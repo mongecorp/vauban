@@ -1,0 +1,332 @@
+//! A Maven file deployed into the repository that holds it, by digest, with the checksums Maven
+//! writes beside it verified against its bytes.
+
+use crate::oci::Registry;
+
+use md5::Md5;
+use sha1::Sha1;
+use sha2::{Digest as _, Sha256, Sha512};
+use vauban_identity_contract::Action;
+use vauban_registry::application::{ChecksumRefused, DeployRefused};
+use vauban_registry::contract::MAVEN_JAR;
+use vauban_registry::domain::{FileChecksums, MavenChecksum, MavenCoordinates};
+
+/// A jar's bytes, of this spec's own, so no other spec holds its blob.
+fn jar_bytes() -> Vec<u8> {
+    format!("a jar {}", uuid::Uuid::now_v7()).into_bytes()
+}
+
+fn maven_repository() -> String {
+    format!("java/{}", uuid::Uuid::now_v7().simple())
+}
+
+async fn maven_registry() -> Registry {
+    Registry::declaring_all(&[format!("{};ecosystem=maven", maven_repository())]).await
+}
+
+fn file(classifier: Option<&str>, extension: &str) -> MavenCoordinates {
+    MavenCoordinates {
+        group: "com.acme".to_owned(),
+        artifact: "app".to_owned(),
+        version: "1.0".to_owned(),
+        classifier: classifier.map(str::to_owned),
+        extension: extension.to_owned(),
+    }
+}
+
+fn jar() -> MavenCoordinates {
+    file(None, "jar")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn checksums_of(bytes: &[u8]) -> FileChecksums {
+    FileChecksums {
+        sha1: hex(&Sha1::digest(bytes)),
+        md5: hex(&Md5::digest(bytes)),
+        sha256: hex(&Sha256::digest(bytes)),
+        sha512: hex(&Sha512::digest(bytes)),
+    }
+}
+
+#[tokio::test]
+async fn holds_a_deployed_file_with_its_bytes_checksums() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    assert_eq!(
+        registry.kept_file(&jar()).await,
+        Some(checksums_of(&jar_bytes))
+    );
+}
+
+#[tokio::test]
+async fn counts_a_reference_on_the_deployed_file_s_blob() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    assert_eq!(registry.reference_count(&digest).await, Some(1));
+}
+
+#[tokio::test]
+async fn refuses_a_file_deployed_again_whatever_its_bytes() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let refused = registry.deployed(None, jar(), b"other bytes").await;
+
+    assert!(matches!(refused, Err(DeployRefused::Taken)), "{refused:?}");
+    assert_eq!(
+        registry.kept_file(&jar()).await,
+        Some(checksums_of(&jar_bytes))
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_file_that_would_take_the_repository_past_its_quota_and_keeps_nothing() {
+    let jar_bytes = jar_bytes();
+    let registry =
+        Registry::declaring_all(&[format!("{};ecosystem=maven;quota=4", maven_repository())]).await;
+
+    let refused = registry.deployed(None, jar(), &jar_bytes).await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::QuotaExceeded)),
+        "{refused:?}"
+    );
+    assert_eq!(registry.kept_file(&jar()).await, None);
+}
+
+#[tokio::test]
+async fn counts_a_deployed_file_in_its_repository_s_usage() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    assert_eq!(registry.usage().await, jar_bytes.len() as u64);
+}
+
+#[tokio::test]
+async fn refuses_a_file_larger_than_a_repository_takes_and_keeps_nothing() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    let refused = registry
+        .deployed_at_most(None, jar(), &jar_bytes, jar_bytes.len() as u64 - 1)
+        .await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::TooLarge)),
+        "{refused:?}"
+    );
+    assert_eq!(registry.kept_file(&jar()).await, None);
+}
+
+#[tokio::test]
+async fn refuses_a_caller_who_may_only_read_the_repository() {
+    let jar_bytes = jar_bytes();
+    let name = maven_repository();
+    let registry = Registry::guarded(&[format!("{name};ecosystem=maven")], &[]).await;
+    let reader = registry.holder(&[Action::Read], &[&name]).await;
+
+    let refused = registry.deployed(Some(&reader), jar(), &jar_bytes).await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::NotPermitted(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_file_deployed_into_a_retired_repository() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.retire().await;
+
+    let refused = registry.deployed(None, jar(), &jar_bytes).await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::Retired(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn ingests_a_release_s_main_jar_as_a_java_archive() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let ingested = registry
+        .ingested(&format!("sha256:{}", checksums_of(&jar_bytes).sha256))
+        .await;
+    assert_eq!(
+        ingested
+            .iter()
+            .map(|event| event["media_type"].clone())
+            .collect::<Vec<_>>(),
+        vec![serde_json::json!(MAVEN_JAR)]
+    );
+}
+
+#[tokio::test]
+async fn ingests_nothing_for_a_pom_or_a_classified_jar() {
+    let registry = maven_registry().await;
+    let (pom, sources) = (b"a pom".as_slice(), b"its sources".as_slice());
+
+    registry
+        .deployed(None, file(None, "pom"), pom)
+        .await
+        .unwrap();
+    registry
+        .deployed(None, file(Some("sources"), "jar"), sources)
+        .await
+        .unwrap();
+
+    let ingested = [
+        registry
+            .ingested(&format!("sha256:{}", checksums_of(pom).sha256))
+            .await,
+        registry
+            .ingested(&format!("sha256:{}", checksums_of(sources).sha256))
+            .await,
+    ];
+    assert_eq!(ingested, [Vec::<serde_json::Value>::new(), Vec::new()]);
+}
+
+#[tokio::test]
+async fn accepts_each_checksum_matching_the_file() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+    let checksums = checksums_of(&jar_bytes);
+
+    for algorithm in [
+        MavenChecksum::Sha1,
+        MavenChecksum::Md5,
+        MavenChecksum::Sha256,
+        MavenChecksum::Sha512,
+    ] {
+        let verified = registry
+            .verified(None, &jar(), algorithm, Some(checksums.by(algorithm)))
+            .await;
+        assert!(verified.is_ok(), "{algorithm:?}: {verified:?}");
+    }
+}
+
+#[tokio::test]
+async fn refuses_a_checksum_the_file_does_not_match_and_withdraws_the_file() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let refused = registry
+        .verified(
+            None,
+            &jar(),
+            MavenChecksum::Sha1,
+            Some(&checksums_of(b"other").sha1),
+        )
+        .await;
+
+    assert!(
+        matches!(refused, Err(ChecksumRefused::Mismatch)),
+        "{refused:?}"
+    );
+    assert_eq!(registry.kept_file(&jar()).await, None);
+}
+
+#[tokio::test]
+async fn takes_a_corrected_deploy_once_a_mismatched_file_is_withdrawn() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), b"corrupted").await.unwrap();
+    registry
+        .verified(
+            None,
+            &jar(),
+            MavenChecksum::Sha1,
+            Some(&checksums_of(&jar_bytes).sha1),
+        )
+        .await
+        .unwrap_err();
+
+    let deployed = registry.deployed(None, jar(), &jar_bytes).await;
+
+    assert!(deployed.is_ok(), "{deployed:?}");
+}
+
+#[tokio::test]
+async fn releases_the_withdrawn_file_s_reference_on_its_blob() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    registry
+        .verified(
+            None,
+            &jar(),
+            MavenChecksum::Md5,
+            Some(&checksums_of(b"other").md5),
+        )
+        .await
+        .unwrap_err();
+
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    assert_eq!(registry.reference_count(&digest).await, Some(0));
+}
+
+#[tokio::test]
+async fn answers_a_checksum_of_a_file_not_deployed_as_not_deployed() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+
+    let refused = registry
+        .verified(
+            None,
+            &jar(),
+            MavenChecksum::Sha1,
+            Some(&checksums_of(&jar_bytes).sha1),
+        )
+        .await;
+
+    assert!(
+        matches!(refused, Err(ChecksumRefused::NotDeployed)),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_checksum_from_a_caller_who_may_only_read_the_repository() {
+    let jar_bytes = jar_bytes();
+    let name = maven_repository();
+    let registry = Registry::guarded(&[format!("{name};ecosystem=maven")], &[]).await;
+    let reader = registry.holder(&[Action::Read], &[&name]).await;
+
+    let refused = registry
+        .verified(
+            Some(&reader),
+            &jar(),
+            MavenChecksum::Sha1,
+            Some(&checksums_of(&jar_bytes).sha1),
+        )
+        .await;
+
+    assert!(
+        matches!(
+            refused,
+            Err(ChecksumRefused::Refused(DeployRefused::NotPermitted(_)))
+        ),
+        "{refused:?}"
+    );
+}

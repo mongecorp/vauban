@@ -8,6 +8,7 @@ mod enforcement_api;
 mod held_artefacts;
 mod holdings_changes;
 mod ingest_activity;
+mod maven_deployment;
 mod newer_schema;
 mod npm_holdings;
 mod npm_placements;

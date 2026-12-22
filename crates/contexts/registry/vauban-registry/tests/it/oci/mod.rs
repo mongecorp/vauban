@@ -20,22 +20,23 @@ use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
-use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
+use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
-    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
-    ReferrerAttachment, apply_retention, declare_repositories, flush_pulls, keep_flushing,
+    ChecksumRefused, DeployRefused, Downloaded, MavenDeployment, PackageDeprecation,
+    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
+    apply_retention, declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
-    RepositoryId, RepositoryName, Upstream,
+    FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum, MavenCoordinates,
+    PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresArtefactHoldings, PostgresManifests, PostgresMavenFiles, PostgresPackageVersions,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -1529,6 +1530,74 @@ impl Registry {
         }
         .publish(&caller, repository, published)
         .await
+    }
+
+    /// The Maven deployment into this registry's repository, taking files up to `largest` bytes.
+    fn maven(
+        &self,
+        largest: u64,
+    ) -> MavenDeployment<PostgresRepositories, DecidedAccess, MemoryStore, PostgresMavenFiles> {
+        MavenDeployment {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            uploads: self.store.clone(),
+            files: PostgresMavenFiles::new(self.pool.clone()),
+            largest,
+        }
+    }
+
+    async fn deployer(&self, bearer: Option<&str>) -> vauban_identity_contract::Caller {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        caller
+    }
+
+    /// Deploys `bytes` under `coordinates`, taking files up to `largest` bytes.
+    pub async fn deployed_at_most(
+        &self,
+        bearer: Option<&str>,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+        largest: u64,
+    ) -> Result<(), DeployRefused> {
+        let caller = self.deployer(bearer).await;
+        self.maven(largest)
+            .deploy(&caller, &self.repository(), coordinates, bytes)
+            .await
+    }
+
+    /// Deploys `bytes` under `coordinates`.
+    pub async fn deployed(
+        &self,
+        bearer: Option<&str>,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+    ) -> Result<(), DeployRefused> {
+        self.deployed_at_most(bearer, coordinates, bytes, u64::MAX)
+            .await
+    }
+
+    /// Checks `stated` as `coordinates`' checksum by `algorithm`.
+    pub async fn verified(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        stated: Option<&str>,
+    ) -> Result<(), ChecksumRefused> {
+        let caller = self.deployer(bearer).await;
+        self.maven(u64::MAX)
+            .verify(&caller, &self.repository(), coordinates, algorithm, stated)
+            .await
+    }
+
+    /// The checksums of the Maven file `coordinates` names, held in this registry's repository.
+    pub async fn kept_file(&self, coordinates: &MavenCoordinates) -> Option<FileChecksums> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
     }
 
     /// The same, as if another publisher held the same version between this publication's first

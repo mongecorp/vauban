@@ -8,9 +8,10 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
-    UpstreamPackument, UpstreamStanding,
+    FileChecksums, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptVersion,
+    MavenCoordinates, PushedManifest, Referrer, Repository, RepositoryId, RepositoryName,
+    RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome, UpstreamPackument,
+    UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -525,6 +526,48 @@ pub enum ManifestsError {
     #[error("the manifest would take its repository past its quota")]
     QuotaExceeded,
     #[error("the manifests are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// Where the Maven files a repository holds are kept, each with its blob counted.
+pub trait MavenFiles: Send + Sync {
+    /// The checksums of the file `coordinates` names in `repository`; none when it holds none.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> impl Future<Output = Result<Option<FileChecksums>, MavenFilesError>> + Send;
+
+    /// Holds `file`, its artefact and a reference on its blob, all of them or none; a file
+    /// already held is refused, whatever its bytes; a classifier-less jar is ingested.
+    fn hold(
+        &self,
+        file: &HeldMavenFile,
+    ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
+
+    /// Holds the file `coordinates` names no more, and its reference on its blob.
+    fn withdraw(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
+
+    /// Bytes `repository` holds against its quota.
+    fn usage(
+        &self,
+        repository: &RepositoryName,
+    ) -> impl Future<Output = Result<u64, MavenFilesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MavenFilesError {
+    #[error("the file is already held")]
+    Taken,
+    #[error("the file would take its repository past its quota")]
+    QuotaExceeded,
+    #[error("the blob {0} is not held")]
+    BlobNotHeld(Digest),
+    #[error("the Maven files are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
