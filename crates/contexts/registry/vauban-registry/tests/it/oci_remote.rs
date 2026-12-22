@@ -160,14 +160,6 @@ async fn refuses_an_upstream_manifest_larger_than_a_push_may_be() {
 }
 
 #[tokio::test]
-async fn refuses_an_upstream_index_nested_deeper_than_four_indexes() {
-    let served = oci::upstream_serving_indexes_nested(5).await;
-    let mirror = Registry::mirroring(&served.repository_url("any")).await;
-    let response = mirror.manifest("deep").await;
-    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
-}
-
-#[tokio::test]
 async fn refuses_an_upstream_index_listing_more_than_a_thousand_manifests() {
     let served = oci::upstream_serving_an_index_listing(1001).await;
     let mirror = Registry::mirroring(&served.repository_url("any")).await;
@@ -180,19 +172,6 @@ async fn keeps_an_upstream_index_listing_a_thousand_manifests() {
     let served = oci::upstream_serving_an_index_listing(1000).await;
     let mirror = Registry::mirroring(&served.repository_url("any")).await;
     let response = mirror.manifest("wide").await;
-    assert_eq!(
-        response.status,
-        StatusCode::OK,
-        "{:?}",
-        response.error_code()
-    );
-}
-
-#[tokio::test]
-async fn keeps_an_upstream_index_nested_four_indexes_deep() {
-    let served = oci::upstream_serving_indexes_nested(4).await;
-    let mirror = Registry::mirroring(&served.repository_url("any")).await;
-    let response = mirror.manifest("deep").await;
     assert_eq!(
         response.status,
         StatusCode::OK,

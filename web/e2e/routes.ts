@@ -3,6 +3,7 @@ export const ROUTES = [
   '/login',
   '/signup',
   '/join',
+  '/reset',
   '/supply',
   '/supply/start',
   '/supply/artefacts',

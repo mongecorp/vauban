@@ -1,6 +1,8 @@
 //! `/api/repositories`: the repositories a person may read, flat and filtered, and one
 //! repository's settings.
 
+use std::collections::HashMap;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
@@ -150,6 +152,20 @@ impl Repositories for Kept {
         Ok(UpstreamStanding::ServingFromCache {
             since: datetime!(2026-12-01 09:00 UTC),
         })
+    }
+
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        let mut standings = HashMap::new();
+        for kept in self
+            .0
+            .iter()
+            .filter(|kept| kept.kind() == RepositoryKind::Remote)
+        {
+            standings.insert(kept.id(), self.upstream_standing(kept.id()).await?);
+        }
+        Ok(standings)
     }
 
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
@@ -302,6 +318,87 @@ async fn the_list_is_filtered_by_kind() {
     .await;
 
     assert_eq!(names(&listed), ["dockerhub"]);
+}
+
+#[tokio::test]
+async fn a_remote_in_the_list_names_its_upstream_and_whether_it_answered() {
+    let (_, listed) = get(
+        vec![remote(1, "dockerhub")],
+        &[1],
+        "/api/repositories",
+        Some(SESSION),
+    )
+    .await;
+
+    let dockerhub = &listed["repositories"][0];
+    assert_eq!(
+        (&dockerhub["upstream"], &dockerhub["upstreamStanding"]),
+        (
+            &json!("https://registry-1.docker.io/library"),
+            &json!({ "kind": "servingFromCache", "since": "2026-12-01T09:00:00Z" })
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_in_the_list_names_its_members_locals_before_remotes() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+    ];
+
+    let (_, listed) = get(kept, &[1], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(
+        listed["repositories"][0]["resolutionOrder"],
+        json!(["released/app", "dockerhub"])
+    );
+}
+
+#[tokio::test]
+async fn a_remote_kept_with_credentials_in_its_address_is_listed_without_them() {
+    let kept = Repository::restore(
+        id(1),
+        name("dockerhub"),
+        RepositoryKind::Remote,
+        Ecosystem::Oci,
+        false,
+        Some(
+            "https://robot:hunter2@registry.example/library"
+                .parse()
+                .expect("an upstream"),
+        ),
+        Vec::new(),
+    );
+
+    let (_, page) = get(vec![kept], &[1], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(
+        page["repositories"][0]["upstream"],
+        "https://registry.example/library"
+    );
+}
+
+#[tokio::test]
+async fn a_local_repository_in_the_list_names_no_upstream_and_no_member() {
+    let (_, listed) = get(
+        vec![local(1, "released/app")],
+        &[1],
+        "/api/repositories",
+        Some(SESSION),
+    )
+    .await;
+
+    let released = &listed["repositories"][0];
+    assert_eq!(
+        (
+            released.get("upstream"),
+            released.get("upstreamStanding"),
+            &released["resolutionOrder"]
+        ),
+        (None, None, &json!([]))
+    );
 }
 
 #[tokio::test]
@@ -459,6 +556,33 @@ async fn a_remote_repository_s_settings_name_its_upstream() {
         repository["upstream"],
         "https://registry-1.docker.io/library"
     );
+}
+
+#[tokio::test]
+async fn a_remote_kept_with_credentials_in_its_address_is_shown_without_them() {
+    let kept = Repository::restore(
+        id(1),
+        name("dockerhub"),
+        RepositoryKind::Remote,
+        Ecosystem::Oci,
+        false,
+        Some(
+            "https://robot:hunter2@registry.example/library"
+                .parse()
+                .expect("an upstream"),
+        ),
+        Vec::new(),
+    );
+
+    let (_, repository) = get(
+        vec![kept],
+        &[1],
+        "/api/repositories/dockerhub",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(repository["upstream"], "https://registry.example/library");
 }
 
 #[tokio::test]

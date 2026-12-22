@@ -108,6 +108,22 @@ every migration is forward-only and leaves the schema usable by the release befo
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
 one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
 
+A large index is built while pushes go on; a long pull or a database backup under way delays it, and
+the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over
+the index left unfinished. Its log names it: as `vauban_migration`, clear it, then upgrade again. The
+old pods keep serving meanwhile.
+
+```sh
+psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
+```
+
+A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
+`vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
+time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
+runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
+only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
+correct the list, or sync again once the cause is gone.
+
 ## Pulling Vauban through Vauban
 
 An install can serve its own images, judged by its own policy. Declare a remote repository over

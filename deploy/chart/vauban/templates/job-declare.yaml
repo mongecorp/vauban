@@ -37,7 +37,10 @@ spec:
                   key: {{ .Values.migrate.databaseSecret.key }}
             {{- include "vauban.auditDatabaseEnv" . | nindent 12 }}
             - name: VAUBAN_REPOSITORIES
-              value: {{ join "," .Values.registry.repositories | quote }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ .Release.Name }}-repositories
+                  key: repositories
             {{- include "vauban.telemetryEnv" . | nindent 12 }}
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}

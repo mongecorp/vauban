@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.state, v.reason, v.denial_ref,\n                      (SELECT to_jsonb(d) FROM denial d WHERE d.ref = v.denial_ref)\n                          AS \"denial: Json<DenialRow>\"\n                 FROM verdict v\n                WHERE v.repository = $1 AND v.artefact_digest = $2\n                  AND v.artefact_facts_version = $3 AND v.matched_facts_version = $4\n                  AND v.provenance_revision = $5\n                  AND v.policy_version = $6 AND v.waiver_set_version = $7\n                  AND (v.valid_until IS NULL OR v.valid_until > now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "denial_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "denial_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "denial: Json<DenialRow>",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "d2f9ee0b59bb0529417cbfb11aec501c8d07c3cad061df7b8f8f7d3b1d481eba"
+}

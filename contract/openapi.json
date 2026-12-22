@@ -1294,6 +1294,33 @@
         "operationId": "read_findings_register",
         "parameters": [
           {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -1316,6 +1343,85 @@
           },
           "400": {
             "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/findings/total": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_total",
+        "parameters": [
+          {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the register the caller may read counts across every page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsTotalView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1523,6 +1629,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The password is too short, too long or guessable",
             "content": {
@@ -1675,6 +1801,26 @@
           },
           "409": {
             "description": "That name is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1918,6 +2064,446 @@
           },
           "503": {
             "description": "The overview cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-reset-lookups": {
+      "post": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Names the person a live reset link is for, without using it.",
+        "operationId": "look_up_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookUpResetLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The person the link is for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLinkFoundView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such link, or one used, expired or withdrawn",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from the client",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-reset-uses": {
+      "post": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Uses a reset link: sets the password the person chooses and signs them out everywhere.",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The password is set; every session of the person is ended"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such link, or one used, expired or withdrawn",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The password is too short, too long or guessable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeakPasswordProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from the client",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Every password check is in use",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets": {
+      "get": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "The reset links waiting to be used; only an install administrator may see them.",
+        "operationId": "list_password_resets",
+        "responses": {
+          "200": {
+            "description": "The reset links waiting to be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLinksView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Issues a reset link for a person who signs in with a password, replacing any earlier one; only\nan install administrator may. The secret is shown this once.",
+        "operationId": "issue_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueResetLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Issued; the secret is shown this once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedResetLinkView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nobody of that name signs in with a password here",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a valid name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets/{name}": {
+      "delete": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Withdraws the reset link waiting for a person; only an install administrator may.",
+        "operationId": "withdraw_password_reset",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person the link was issued for",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No reset link is waiting for that name",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2505,6 +3091,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted",
             "content": {
@@ -2932,6 +3548,211 @@
         }
       }
     },
+    "/api/repository-trust/{name}": {
+      "get": {
+        "tags": [
+          "repository trust"
+        ],
+        "operationId": "read_repository_trust",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whom the repository trusts to sign; its version is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryTrustView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read goes by this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The trust policy cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "repository trust"
+        ],
+        "operationId": "declare_repository_trust",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The ETag of the trust policy the declaration was read over",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareTrust"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The declaration is in force; the ETag is its version"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read goes by this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The trust policy changed since it was read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The declaration is larger than any trust policy"
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The declaration names something a trust policy does not, or is not a trust policy Vauban can keep",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "The request names no version the declaration was read over",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The trust policy cannot be declared for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factor-policy": {
       "get": {
         "tags": [
@@ -3018,6 +3839,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3109,6 +3960,36 @@
           },
           "403": {
             "description": "The passkey did not prove it, or the request came from another origin; or the principal's second factors are its identity provider's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3266,6 +4147,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -3369,6 +4280,26 @@
           },
           "409": {
             "description": "The passkey is already enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3490,6 +4421,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -3586,6 +4547,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The name is empty, too long or holds a control character",
             "content": {
@@ -3660,6 +4641,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3748,6 +4759,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3875,6 +4916,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -3971,6 +5042,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The code is not right",
             "content": {
@@ -4049,6 +5140,26 @@
           },
           "404": {
             "description": "The caller holds no factor by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4162,6 +5273,26 @@
           },
           "409": {
             "description": "The name is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4314,6 +5445,26 @@
           },
           "409": {
             "description": "A token of that name is held, or was",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4505,6 +5656,36 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4715,6 +5896,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The passkey was refused: it did not verify its user, or answered for another site",
             "content": {
@@ -4897,6 +6098,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The code is not right",
             "content": {
@@ -4988,6 +6209,36 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5123,6 +6374,36 @@
           },
           "403": {
             "description": "The proof is not right, or not one the principal may give; or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5341,6 +6622,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts on the principal; the pending session has ended",
             "headers": {
@@ -5430,6 +6741,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts on the principal; the pending session has ended",
             "headers": {
@@ -5500,6 +6841,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5579,6 +6950,26 @@
           },
           "403": {
             "description": "Sign-up is closed, or the request was sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5857,6 +7248,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
             "content": {
@@ -5910,6 +7321,36 @@
           },
           "401": {
             "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6105,6 +7546,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "No declared repository has that name, no feed knows the advisory, or it is one CVE of a record standing for others",
             "content": {
@@ -6177,6 +7638,26 @@
           },
           "403": {
             "description": "The caller may not waive in that repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7279,6 +8760,44 @@
           }
         }
       },
+      "DeclareTrust": {
+        "type": "object",
+        "description": "Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public\nkeys. Either may be left out, and nothing else may be named.",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclaredSigner"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeclaredSigner": {
+        "type": "object",
+        "description": "A signer to trust: nothing but an identity and the issuer that vouches for it.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        },
+        "additionalProperties": false
+      },
       "DegradedLayer": {
         "type": "string",
         "description": "The layer of the platform a breaching signal measures.",
@@ -7692,7 +9211,9 @@
         "description": "A page of the register, and how to read the next.",
         "required": [
           "advisorySet",
-          "advisories"
+          "advisories",
+          "severities",
+          "total"
         ],
         "properties": {
           "advisories": {
@@ -7724,6 +9245,44 @@
             ],
             "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
             "example": "2026-12-10T11:46:00Z"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The severities the register may be read by: those the feeds state of its advisories.",
+            "example": [
+              "CRITICAL",
+              "HIGH"
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the register counts across every page, through the same filters."
+          }
+        }
+      },
+      "FindingsTotalView": {
+        "type": "object",
+        "description": "What the register counts across every page.",
+        "required": [
+          "advisories",
+          "holdings"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "integer",
+            "format": "int64",
+            "example": 128,
+            "minimum": 0
+          },
+          "holdings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings any of them reaches, each once; only the released when `releasedOnly`.",
+            "example": 412,
+            "minimum": 0
           }
         }
       },
@@ -8156,6 +9715,39 @@
               }
             ]
           },
+          "passwordResetLookups": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Naming whom a reset link is for, by the secret it carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passwordResetUses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Using a reset link, by the secret it carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passwordResets": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The reset links waiting to be used, and issuing one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "policy": {
             "oneOf": [
               {
@@ -8326,6 +9918,18 @@
           }
         }
       },
+      "IssueResetLink": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          }
+        }
+      },
       "IssuedInvitationView": {
         "type": "object",
         "description": "An invitation just issued: its secret, shown this once for the administrator to pass on.",
@@ -8377,6 +9981,38 @@
             "example": [
               "abcd-efgh-ijkm-npqr"
             ]
+          }
+        }
+      },
+      "IssuedResetLinkView": {
+        "type": "object",
+        "description": "A reset link just issued: its secret, shown this once for the administrator to hand over.",
+        "required": [
+          "name",
+          "secret",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page that opens the link, the secret only in its fragment; absent where no public URL\nis set.",
+            "example": "https://vauban.example/reset#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd"
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          },
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -8499,6 +10135,17 @@
             ],
             "description": "Absent when the image names no platform for it.",
             "example": "linux/arm64/v8"
+          }
+        }
+      },
+      "LookUpResetLink": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -9182,6 +10829,17 @@
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
+          "issueResetLink": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Issues a reset link for a person who signs in here with a password, sent with their name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "resetFactors": {
             "oneOf": [
               {
@@ -9397,6 +11055,16 @@
             },
             "description": "Every image it lists that its repository does not hold."
           },
+          "readAtMost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How large what is too large may be, in bytes: one attestation, or all of them together.",
+            "example": 268435456,
+            "minimum": 0
+          },
           "refusal": {
             "oneOf": [
               {
@@ -9417,7 +11085,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
+            "description": "Why it would be refused when it cannot be judged: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
           }
         }
       },
@@ -9729,7 +11397,7 @@
           },
           "isFixAvailable": {
             "type": "boolean",
-            "description": "A version that fixes it is published."
+            "description": "A version that fixes it is published for a component the caller may read of."
           },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
@@ -9912,6 +11580,7 @@
           "ecosystem",
           "isEnforcementEnabled",
           "isRetired",
+          "resolutionOrder",
           "links"
         ],
         "properties": {
@@ -9935,6 +11604,91 @@
           "name": {
             "type": "string",
             "example": "released/app"
+          },
+          "resolutionOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remote repository's upstream.",
+            "example": "registry-1.docker.io/library"
+          },
+          "upstreamStanding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpstreamStandingView",
+                "description": "A remote's upstream standing; absent for another kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RepositoryTrustLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "declare": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Declaring another trust policy over the version read: offered to who may set the\nrepository's policy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "RepositoryTrustView": {
+        "type": "object",
+        "description": "Whom a repository trusts to sign. Its version is also the answer's `ETag`, which a declaration\nnames in `If-Match`; a repository that declared none is at version 0 and trusts nobody.",
+        "required": [
+          "repository",
+          "version",
+          "signers",
+          "keys",
+          "links"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PEM public keys, kept as declared; none yet trusts a signature."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryTrustLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "acme/app"
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrustedSignerView"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -10122,6 +11876,84 @@
           "password": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "ResetLinkFoundView": {
+        "type": "object",
+        "description": "Whom a live reset link is for, so the page can name them and a password manager save the new\npassword under their name.",
+        "required": [
+          "name",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          }
+        }
+      },
+      "ResetLinkView": {
+        "type": "object",
+        "description": "A reset link waiting to be used, never with its secret.",
+        "required": [
+          "name",
+          "expiresAt",
+          "withdraw"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          },
+          "withdraw": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ResetLinksView": {
+        "type": "object",
+        "required": [
+          "resetLinks",
+          "issue"
+        ],
+        "properties": {
+          "issue": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "resetLinks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResetLinkView"
+            }
+          }
+        }
+      },
+      "ResetPassword": {
+        "type": "object",
+        "required": [
+          "secret",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -10962,6 +12794,24 @@
           }
         }
       },
+      "TrustedSignerView": {
+        "type": "object",
+        "description": "A signer trusted: the identity its keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        }
+      },
       "TypedRecoveryCode": {
         "type": "object",
         "required": [
@@ -11453,6 +13303,10 @@
       "description": "Joining by an administrator's invitation."
     },
     {
+      "name": "password-resets",
+      "description": "A forgotten password reset through a link an administrator issues."
+    },
+    {
       "name": "principals",
       "description": "The install's principals, for an administrator to act on."
     },
@@ -11487,6 +13341,10 @@
     {
       "name": "policy",
       "description": "The policy in force, read and replaced over the version read."
+    },
+    {
+      "name": "repository trust",
+      "description": "Whom a repository trusts to sign, read and declared over the version read."
     },
     {
       "name": "advisory-feeds",

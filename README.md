@@ -102,7 +102,7 @@ the store's settings and bucket, and, given `migrate.databaseStorageBytes`, room
 | --- | --- | --- |
 | `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
 | `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
-| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret`, for invitations and the registry |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret`, for invitations, reset links and the registry |
 
 ```sql
 CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
@@ -148,8 +148,8 @@ kubectl -n vauban create secret generic vauban-totp-keys \
 A principal may enrol a passkey once the ingress names its host: `serve` is then told its public
 URL, `https://<ingress.host>`, which passkeys are bound to.
 
-Invitations need the audit writer's URL, in `registry.auditDatabaseSecret`. The registry at
-`/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
+Invitations and reset links need the audit writer's URL, in `registry.auditDatabaseSecret`.
+The registry at `/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
 `/v2/token` signs with in `registry.signingKeysSecret` (key `keys`), and the S3 store's
 credentials in `registry.store.credentialsSecret` (keys `access-key-id` and
 `secret-access-key`):
@@ -367,14 +367,15 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
-| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
+| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, is given up on; a download that goes on has no limit |
+| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
+| `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS` | `serve` · `work` | How long a remote npm repository answers from a package's kept upstream document before `work` reads it again, 600 by default; `serve` answers at once from the kept one meanwhile. `registry.npmPackumentRefreshSeconds` in the chart |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
@@ -407,6 +408,15 @@ offers no switch for it, and left out, it stays as it is and the screen decides)
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
 
+An upstream is declared as a host and a path, without credentials: those go only in the file
+`VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
+a name or a password in an upstream is refused, and none of it is applied.
+
+The first pull of a multi-arch image through a remote repository keeps its index and answers at once; the
+manifest and layers of a platform are downloaded when that platform is asked for. One nobody asked for
+before, when the upstream cannot be reached, answers 502 and says it is not held yet: to have every
+platform at hand, pull each once.
+
 In a Maven repository, `enforce` judges every file of a release by the release's main jar. A
 release with no main jar that holds anything besides its pom and the pom's signature (a war, an
 aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
@@ -424,7 +434,7 @@ alone. Declaring it again returns it to service. Both are audited.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
 the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
-one, up to 16 MiB; a longer one, such as the SBOM of a very large image, refuses the promotion.
+one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

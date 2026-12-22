@@ -21,11 +21,11 @@ use vauban_composition::contract::{
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactHeldAsHandler, ArtefactIngestedHandler, PostgresCompositionRecords,
+    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::{ArtefactIngested, MAVEN_JAR, NPM_TARBALL};
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, HeldAs, MAVEN_JAR, NPM_TARBALL};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const ONE_PACKAGE: &[u8] =
@@ -68,6 +68,58 @@ fn published_tarball() -> Pushed {
     ingested(store, digest.to_string(), NPM_TARBALL)
 }
 
+/// A tarball of this spec's own holding `files`, ingested as `left-pad@1.0.0`.
+fn tarball_held_as_left_pad(files: &[(&str, &str)]) -> Pushed {
+    let marker = format!("// {}", uuid::Uuid::now_v7());
+    let mut entries: Vec<Entry> = files
+        .iter()
+        .map(|(path, contents)| Entry::File(path, contents.as_bytes()))
+        .collect();
+    entries.push(Entry::File("package/marker.js", marker.as_bytes()));
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(layer(&entries));
+    held_as(store, digest.to_string(), "left-pad")
+}
+
+fn held_as(store: MemoryStore, digest: String, package: &str) -> Pushed {
+    let payload = serde_json::to_value(ArtefactIngested {
+        repository: "npm/team".to_owned(),
+        digest: digest.clone(),
+        media_type: NPM_TARBALL.to_owned(),
+        pushed_by: None,
+        held_as: Some(HeldAs::npm(package, "1.0.0")),
+    })
+    .expect("a serialisable event");
+    Pushed {
+        store: Arc::new(store),
+        payload,
+        digest,
+    }
+}
+
+/// The same bytes, ingested again as `package@1.0.0`.
+fn again_as(pushed: &Pushed, package: &str) -> Pushed {
+    let mut payload = pushed.payload.clone();
+    payload["held_as"] = serde_json::to_value(HeldAs::npm(package, "1.0.0")).expect("a value");
+    Pushed {
+        store: pushed.store.clone(),
+        payload,
+        digest: pushed.digest.clone(),
+    }
+}
+
+async fn found(pool: &PgPool, digest: &str) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = compositions(pool)
+        .occurrences(digest)
+        .await
+        .expect("the read model is readable")
+        .into_iter()
+        .map(|occurrence| (occurrence.component.purl, occurrence.path))
+        .collect();
+    found.sort();
+    found
+}
+
 /// A jar deployed to a Maven repository as its release's main jar.
 fn deployed_jar(bytes: Vec<u8>) -> Pushed {
     let store = MemoryStore::default();
@@ -88,6 +140,7 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
         digest: digest.clone(),
         media_type: media_type.to_owned(),
         pushed_by: None,
+        held_as: None,
     })
     .expect("a serialisable event");
     Pushed {
@@ -430,6 +483,7 @@ async fn two_deliveries_that_race_record_the_composition_once() {
                 crate::support::IMAGE_MANIFEST,
                 &digest,
                 &composition,
+                None,
             )
             .await
             .expect("the records are writable");
@@ -675,6 +729,229 @@ async fn an_ingested_npm_tarball_read_whole_is_recorded_complete() {
 }
 
 #[tokio::test]
+async fn a_tarball_held_as_a_package_has_that_package_recorded_beside_what_it_holds() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[(
+        "package/package.json",
+        r#"{"name":"right-pad","version":"2.0.0"}"#,
+    )]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [
+            ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
+            (
+                "pkg:npm/right-pad@2.0.0".to_owned(),
+                "package/package.json".to_owned()
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_naming_the_package_it_is_held_as_has_it_recorded_once() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[(
+        "package/package.json",
+        r#"{"name":"left-pad","version":"1.0.0"}"#,
+    )]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:npm/left-pad@1.0.0".to_owned(),
+            "package/package.json".to_owned()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_naming_no_package_has_the_one_it_is_held_as_recorded_and_matched() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        (
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn bytes_already_composed_held_as_another_package_have_it_recorded_and_matched() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[(
+        "package/package.json",
+        r#"{"name":"left-pad","version":"1.0.0"}"#,
+    )]);
+    deliver(&pushed, &pool).await;
+
+    deliver(&again_as(&pushed, "pad-fork"), &pool).await;
+
+    assert_eq!(
+        (
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            vec![
+                (
+                    "pkg:npm/left-pad@1.0.0".to_owned(),
+                    "package/package.json".to_owned()
+                ),
+                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+            ],
+            2
+        )
+    );
+}
+
+#[tokio::test]
+async fn ingesting_bytes_as_the_same_package_again_changes_and_publishes_nothing() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+    deliver(&pushed, &pool).await;
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        (
+            compositions(&pool)
+                .facts_version(&pushed.digest)
+                .await
+                .expect("readable"),
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (1, 1)
+    );
+}
+
+#[tokio::test]
+async fn bytes_ingested_under_two_names_at_once_are_composed_once_holding_both() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+    let other = again_as(&pushed, "pad-fork");
+
+    tokio::join!(deliver(&pushed, &pool), deliver(&other, &pool));
+
+    assert_eq!(
+        (
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPOSITION_RECORDED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            vec![
+                ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
+                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+            ],
+            2
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_package_bytes_are_held_as_leaves_their_composition_s_quality_as_read() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+
+    deliver(&pushed, &pool).await;
+
+    let quality = compositions(&pool)
+        .quality(&pushed.digest)
+        .await
+        .expect("readable");
+    assert!(
+        matches!(quality, Some(CompositionQuality::Unknown { .. })),
+        "{quality:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_scoped_package_is_held_under_its_scope() {
+    let pool = pool().await;
+    let pushed = again_as(&tarball_held_as_left_pad(&[]), "@acme/left-pad");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:npm/%40acme/left-pad@1.0.0".to_owned(),
+            pushed.digest.clone()
+        )]
+    );
+}
+
+/// What `maintain` publishes for bytes held as `package@1.0.0`, delivered once.
+async fn held_as_delivered(pushed: &Pushed, pool: &PgPool, package: &str) -> Result<(), String> {
+    let payload = serde_json::to_value(ArtefactHeldAs {
+        repository: "npm/team".to_owned(),
+        digest: pushed.digest.clone(),
+        media_type: NPM_TARBALL.to_owned(),
+        held_as: HeldAs::npm(package, "1.0.0"),
+    })
+    .expect("a serialisable event");
+    let traversal = StoredLayerTraversal::new(pushed.store.clone(), TraversalLimits::default());
+    let composer = Composer::new(
+        StoredImageManifests::new(pushed.store.clone()),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
+        PostgresCompositionRecords::new(pool.clone()),
+    );
+    ArtefactHeldAsHandler::new(composer)
+        .handle(&payload)
+        .await
+        .map_err(|failure| format!("{failure:?}"))
+}
+
+#[tokio::test]
+async fn a_name_held_before_its_bytes_are_composed_is_added_once_they_are() {
+    let pool = pool().await;
+    let unnamed = tarball_held_as_left_pad(&[]);
+    let mut pushed = again_as(&unnamed, "left-pad");
+    pushed.payload["held_as"] = serde_json::Value::Null;
+
+    let early = held_as_delivered(&pushed, &pool, "left-pad").await;
+    deliver(&pushed, &pool).await;
+    let retried = held_as_delivered(&pushed, &pool, "left-pad").await;
+
+    assert_eq!(
+        (
+            early.is_err(),
+            retried,
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            true,
+            Ok(()),
+            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            1
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_deployed_jar_has_its_coordinates_recorded_at_its_own_digest() {
     let pool = pool().await;
     let pushed = deployed_jar(identified_jar());
@@ -692,6 +969,48 @@ async fn a_deployed_jar_has_its_coordinates_recorded_at_its_own_digest() {
     assert_eq!(
         found,
         [("pkg:maven/com.acme/app@1.0", pushed.digest.as_str())]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_deployed_at_the_coordinates_it_names_has_them_recorded_once() {
+    let pool = pool().await;
+    let mut pushed = deployed_jar(identified_jar());
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::maven("com.acme", "app", "1.0")).expect("a value");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:maven/com.acme/app@1.0".to_owned(),
+            pushed.digest.clone()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
+    let pool = pool().await;
+    let mut pushed = deployed_jar(identified_jar());
+    pushed.payload["held_as"] =
+        serde_json::to_value(HeldAs::maven("com.acme", "other", "1.0")).expect("a value");
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [
+            (
+                "pkg:maven/com.acme/app@1.0".to_owned(),
+                pushed.digest.clone()
+            ),
+            (
+                "pkg:maven/com.acme/other@1.0".to_owned(),
+                pushed.digest.clone()
+            ),
+        ]
     );
 }
 

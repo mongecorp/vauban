@@ -10,6 +10,7 @@ mod decisions;
 mod declared_grants;
 mod fresh_proof;
 mod invitations;
+mod password_resets;
 mod principals;
 mod provider;
 mod provider_sign_in;
