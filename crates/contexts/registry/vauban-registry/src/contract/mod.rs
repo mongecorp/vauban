@@ -140,3 +140,41 @@ pub const REPOSITORY_HOLDINGS_CHANGED: &str = "repository.holdings_changed";
 pub struct RepositoryHoldingsChanged {
     pub repository: String,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_ingestion_an_earlier_release_wrote_as_held_as_nothing() {
+        let ingested: ArtefactIngested = serde_json::from_value(serde_json::json!({
+            "repository": "npm/team",
+            "digest": "sha256:00",
+            "media_type": NPM_TARBALL,
+        }))
+        .expect("an event of an earlier release");
+
+        assert_eq!(ingested.held_as, None);
+    }
+
+    #[test]
+    fn reads_an_ingestion_a_later_release_wrote_with_what_it_does_not_know() {
+        let ingested: Result<ArtefactIngested, _> = serde_json::from_value(serde_json::json!({
+            "repository": "npm/team",
+            "digest": "sha256:00",
+            "media_type": NPM_TARBALL,
+            "held_as": { "ecosystem": "npm", "namespace": "@acme", "name": "pad", "version": "1.0.0" },
+            "named_later": true,
+        }));
+
+        assert!(ingested.is_ok(), "{ingested:?}");
+    }
+
+    #[test]
+    fn holds_a_scoped_npm_package_under_its_scope() {
+        assert_eq!(
+            HeldAs::npm("@acme/pad", "1.0.0").namespace.as_deref(),
+            Some("@acme")
+        );
+    }
+}
