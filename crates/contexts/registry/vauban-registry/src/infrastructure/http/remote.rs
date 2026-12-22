@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 use vauban_identity_contract::PrincipalId;
-use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
+use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use vauban_policy_contract::Enforcement;
 
@@ -156,10 +156,19 @@ where
         .await
         .map_err(unreachable)?
         .ok_or(OciError::ManifestBlobUnknown)?;
-    oci.store.put(digest, blob.content).await.map_err(|error| {
-        tracing::error!(%error, %digest, "a blob pulled through could not be kept");
-        OciError::Unavailable
-    })?;
+    oci.store
+        .put(digest, blob.content)
+        .await
+        .map_err(|error| match error {
+            BlobStoreError::UnreadableContent(error) => {
+                tracing::warn!(%error, %digest, "the upstream stopped in the middle of a blob");
+                OciError::UpstreamUnreachable
+            }
+            error => {
+                tracing::error!(%error, %digest, "a blob pulled through could not be kept");
+                OciError::Unavailable
+            }
+        })?;
     Ok(())
 }
 

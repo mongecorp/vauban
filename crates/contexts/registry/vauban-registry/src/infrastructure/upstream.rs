@@ -11,6 +11,7 @@ use vauban_storage::contract::{Blob, Digest};
 use crate::contract::OCI_MANIFEST_TYPES;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -23,6 +24,10 @@ use crate::domain::{LARGEST_MANIFEST, Upstream};
 const LARGEST_TOKEN_ANSWER: usize = 64 * 1024;
 
 const MOST_REDIRECTS: usize = 10;
+
+const LONGEST_CONNECTING: Duration = Duration::from_secs(10);
+/// How long an upstream may send nothing; a download that goes on has no limit.
+const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct HttpUpstream {
@@ -64,24 +69,48 @@ pub struct DockerConfigError(String);
 
 impl Default for HttpUpstream {
     fn default() -> Self {
+        let (client, elsewhere) = clients(LONGEST_CONNECTING, LONGEST_SILENCE);
         Self {
-            client: vauban_tls::http_client()
-                .redirect(Policy::custom(within_the_origin))
-                .build()
-                .expect("a client over Vauban's TLS builds"),
-            elsewhere: vauban_tls::http_client()
-                .dns_resolver(Arc::new(PublicAddresses))
-                .redirect(Policy::custom(to_public_addresses))
-                .build()
-                .expect("a client over Vauban's TLS builds"),
+            client,
+            elsewhere,
             credentials: HashMap::new(),
         }
     }
 }
 
+/// The clients that ask the upstream itself, and wherever it redirects.
+fn clients(connecting: Duration, silence: Duration) -> (reqwest::Client, reqwest::Client) {
+    let bounded = || {
+        vauban_tls::http_client()
+            .connect_timeout(connecting)
+            .read_timeout(silence)
+    };
+    let client = bounded()
+        .redirect(Policy::custom(within_the_origin))
+        .build()
+        .expect("a client over Vauban's TLS builds");
+    let elsewhere = bounded()
+        .dns_resolver(Arc::new(PublicAddresses))
+        .redirect(Policy::custom(to_public_addresses))
+        .build()
+        .expect("a client over Vauban's TLS builds");
+    (client, elsewhere)
+}
+
 impl HttpUpstream {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Gives up on an upstream it cannot connect to within `connecting`, or that sends nothing for
+    /// `silence`.
+    pub fn giving_up_after(self, connecting: Duration, silence: Duration) -> Self {
+        let (client, elsewhere) = clients(connecting, silence);
+        Self {
+            client,
+            elsewhere,
+            ..self
+        }
     }
 
     /// Signs in to upstreams with the credentials a Docker `config.json` holds for their host.
