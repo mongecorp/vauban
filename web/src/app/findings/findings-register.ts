@@ -3,14 +3,26 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
+import { Clearing } from '@shared/no-match';
+import { severitySaid } from '@shared/severity';
 import { firstValueFrom } from 'rxjs';
-import { FindingsService } from './findings.service';
+import { FindingsQuery, FindingsService } from './findings.service';
 
 type Affordance = components['schemas']['Affordance'];
 type FindingsRegisterView = components['schemas']['FindingsRegisterView'];
+type FindingsTotalView = components['schemas']['FindingsTotalView'];
 type OverviewDegradation = components['schemas']['OverviewDegradation'];
 type Problem = components['schemas']['Problem'];
 type RegisteredAdvisoryView = components['schemas']['RegisteredAdvisoryView'];
+
+/** What narrows the register, as the person chose it; an empty value narrows nothing. */
+export interface FindingsFilters {
+  readonly severity: string;
+  readonly fix: '' | 'published' | 'none';
+  readonly isReleasedOnly: boolean;
+}
+
+export const NO_FILTERS: FindingsFilters = { severity: '', fix: '', isReleasedOnly: false };
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -36,12 +48,69 @@ export class FindingsRegister {
   readonly staleFeeds = signal<readonly OverviewDegradation[]>([]);
   /** The rows expanded to what they affect, by feed and advisory. */
   readonly expanded = signal<ReadonlySet<string>>(new Set());
+  readonly severities = signal<readonly string[]>([]);
+  readonly filters = signal<FindingsFilters>(NO_FILTERS);
+  /** What the filtered register counts: undefined until counted, null when it could not be. */
+  readonly total = signal<FindingsTotalView | null | undefined>(undefined);
+  /** The reads from the first page so far, so an answer to an earlier one is dropped. */
+  private timesRead = 0;
+
+  readonly isNarrowed = computed(() => this.clearings().length > 0);
+
+  /** The filters in force, said in words, so a narrowed register never looks whole. */
+  readonly statement = computed(() => {
+    const { severity, fix, isReleasedOnly } = this.filters();
+    const said = [
+      severity && $localize`of ${severityFiltered(severity)}:severity: severity`,
+      fix === 'published' && $localize`with a fix published`,
+      fix === 'none' && $localize`with none published`,
+      isReleasedOnly && $localize`released`,
+    ].filter(Boolean);
+    const narrowing = said.join(', ');
+    return said.length === 0
+      ? $localize`Showing every advisory found, the most released first.`
+      : $localize`Showing advisories ${narrowing}:filters:, the most released first.`;
+  });
+
+  /** Each filter in force, with the words of the button that clears it alone. */
+  readonly clearings = computed<readonly Clearing[]>(() => {
+    const { severity, fix, isReleasedOnly } = this.filters();
+    const clearings: (Clearing | false)[] = [
+      !!severity && {
+        filter: 'severity',
+        label: $localize`Clear ${severityFiltered(severity)}:severity: severity`,
+      },
+      !!fix && {
+        filter: 'fix',
+        label:
+          fix === 'published' ? $localize`Clear fix published` : $localize`Clear none published`,
+      },
+      isReleasedOnly && { filter: 'isReleasedOnly', label: $localize`Clear released` },
+    ];
+    return clearings.filter((clearing) => clearing !== false);
+  });
+
   readonly isOffered = computed(
     () => !!this.home.affordances().findings || this.home.isUnreadable(),
   );
 
   async load(): Promise<void> {
     await Promise.all([this.readFromTheStart(), this.readFreshness()]);
+  }
+
+  /** Reads the register again from its first page, through `filters`. */
+  async filter(filters: FindingsFilters): Promise<void> {
+    this.filters.set(filters);
+    this.advisories.set(undefined);
+    await this.readFromTheStart();
+  }
+
+  /** Drops one filter, keeping the others in force. */
+  clear(filter: string): Promise<void> {
+    return this.filter({
+      ...this.filters(),
+      [filter]: NO_FILTERS[filter as keyof FindingsFilters],
+    });
   }
 
   /** Reads the register from its first page, as of whichever advisory set is current. */
@@ -53,13 +122,16 @@ export class FindingsRegister {
       }
       return;
     }
+    this.timesRead += 1;
     this.newerSet.set(undefined);
-    const page = await this.read(offered);
+    const page = await this.read(offered, queryOf(this.filters()));
     if (page) {
       this.advisories.set(page.advisories);
       this.advisorySet.set(page.advisorySet);
       this.refreshedAt.set(page.refreshedAt ?? undefined);
+      this.severities.set(page.severities);
       this.more.set(page.next ?? undefined);
+      await this.count(page.total);
     }
   }
 
@@ -94,12 +166,32 @@ export class FindingsRegister {
     this.more.set(page.next ?? undefined);
   }
 
-  private async read(offered: Affordance): Promise<FindingsRegisterView | undefined> {
+  private async count(offered: Affordance): Promise<void> {
+    const asked = this.timesRead;
+    this.total.set(undefined);
+    const total = await firstValueFrom(this.server.total(offered)).catch(() => null);
+    if (asked === this.timesRead) {
+      this.total.set(total);
+    }
+  }
+
+  /** A page read through `offered`; none when refused, or once the register is read anew. */
+  private async read(
+    offered: Affordance,
+    filters?: FindingsQuery,
+  ): Promise<FindingsRegisterView | undefined> {
+    const asked = this.timesRead;
     try {
-      const page = await firstValueFrom(this.server.register(offered));
+      const page = await firstValueFrom(this.server.register(offered, filters));
+      if (asked !== this.timesRead) {
+        return undefined;
+      }
       this.refusal.set(undefined);
       return page;
     } catch (refusal) {
+      if (asked !== this.timesRead) {
+        return undefined;
+      }
       const problem =
         refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
       this.refusal.set(problem?.detail ? problem : UNAVAILABLE);
@@ -120,6 +212,19 @@ export class FindingsRegister {
       this.staleFeeds.set([]);
     }
   }
+}
+
+function severityFiltered(severity: string): string {
+  return severitySaid(severity).toLowerCase();
+}
+
+/** The filters in force, as the query the server reads. */
+function queryOf({ severity, fix, isReleasedOnly }: FindingsFilters): FindingsQuery {
+  return {
+    ...(severity && { severity }),
+    ...(fix && { fixAvailable: fix === 'published' }),
+    ...(isReleasedOnly && { releasedOnly: true }),
+  };
 }
 
 function keyOf(row: RegisteredAdvisoryView): string {
