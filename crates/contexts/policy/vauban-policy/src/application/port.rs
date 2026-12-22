@@ -37,7 +37,8 @@ pub trait VerdictCache: Send + Sync {
         valid_until: Option<OffsetDateTime>,
     ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
 
-    /// What `find` answers for each of a page of keys, in the order asked.
+    /// What `find` answers for each of a page of keys, in the order asked. An adapter overrides it to
+    /// read the page at once.
     fn find_among(
         &self,
         keys: &[VerdictKey],
@@ -51,7 +52,8 @@ pub trait VerdictCache: Send + Sync {
         }
     }
 
-    /// Keeps each of a page of verdicts as `keep` does.
+    /// Keeps each of a page of verdicts as `keep` does. An adapter overrides it to keep the page at
+    /// once.
     fn keep_among(
         &self,
         verdicts: &[KeptVerdict],
@@ -144,7 +146,8 @@ pub trait VerdictKeys: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<VerdictKey, VerdictKeysError>> + Send;
 
-    /// `current` for each of a page of holdings, in the order asked.
+    /// `current` for each of a page of holdings, in the order asked. An adapter overrides it to read
+    /// the page at once.
     fn current_among(
         &self,
         holdings: &[Holding],
@@ -417,7 +420,7 @@ pub trait JudgeArtefact: Send + Sync {
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
 
     /// `judge` for each of a page of holdings, in the order asked: one that cannot be judged keeps
-    /// no other from it.
+    /// no other from it. What judges overrides it to read the page at once.
     fn judge_among(
         &self,
         holdings: &[Holding],
