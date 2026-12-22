@@ -199,6 +199,9 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
         Decision::Unevaluable(UnevaluableReason::CompositionNotRecorded) => {
             PullDecision::RefuseCompositionNotRecorded
         }
+        Decision::Unevaluable(UnevaluableReason::FindingsNotMatched) => {
+            PullDecision::RefuseUnjudged
+        }
         Decision::Unevaluable(_) => PullDecision::ServeUnevaluated,
     }
 }
