@@ -8,8 +8,10 @@ use sha1::Sha1;
 use sha2::{Digest as _, Sha256, Sha512};
 use vauban_identity_contract::Action;
 use vauban_registry::application::{ChecksumRefused, DeployRefused};
-use vauban_registry::contract::MAVEN_JAR;
+use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR};
 use vauban_registry::domain::{FileChecksums, MavenChecksum, MavenCoordinates};
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
+use vauban_storage::contract::Digest;
 
 /// A jar's bytes, of this spec's own, so no other spec holds its blob.
 fn jar_bytes() -> Vec<u8> {
@@ -446,4 +448,29 @@ async fn refuses_a_checksum_from_a_caller_who_may_only_read_the_repository() {
         ),
         "{refused:?}"
     );
+}
+
+#[tokio::test]
+async fn holds_a_release_s_main_jar_as_a_java_archive_and_its_classified_jar_as_nothing() {
+    let registry = maven_registry().await;
+    let (main, sources) = (jar_bytes(), jar_bytes());
+    registry.deployed(None, jar(), &main).await.unwrap();
+    registry
+        .deployed(None, file(Some("sources"), "jar"), &sources)
+        .await
+        .unwrap();
+    let placements = PostgresPlacements::new(registry.pool());
+    let digest = |bytes: &[u8]| -> Digest {
+        format!("sha256:{}", checksums_of(bytes).sha256)
+            .parse()
+            .expect("a digest")
+    };
+
+    let held = [
+        placements.media_types_of(&digest(&main)).await,
+        placements.media_types_of(&digest(&sources)).await,
+    ]
+    .map(|held| held.expect("readable"));
+
+    assert_eq!(held, [vec![MAVEN_JAR.to_owned()], Vec::<String>::new()]);
 }

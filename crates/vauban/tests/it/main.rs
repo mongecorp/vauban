@@ -16,6 +16,7 @@ mod hybrid_key_exchange;
 mod idle_connections;
 mod install_administration;
 mod lineage_reading;
+mod maven_judged;
 mod migration_timings;
 mod multi_arch_promotion;
 mod npm_findings;
