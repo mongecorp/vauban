@@ -13,10 +13,14 @@ use vauban_registry::domain::MavenCoordinates;
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
 fn file(classifier: Option<&str>, extension: &str) -> MavenCoordinates {
+    release_file("1.0", classifier, extension)
+}
+
+fn release_file(version: &str, classifier: Option<&str>, extension: &str) -> MavenCoordinates {
     MavenCoordinates {
         group: "com.acme".to_owned(),
         artifact: "app".to_owned(),
-        version: "1.0".to_owned(),
+        version: version.to_owned(),
         classifier: classifier.map(str::to_owned),
         extension: extension.to_owned(),
     }
@@ -148,4 +152,70 @@ async fn a_deployed_release_s_main_jar_is_not_unheld() {
         .expect("the unheld artefacts are readable");
 
     assert!(!unheld.contains(&jar));
+}
+
+/// The digests of `repository`'s holdings, read `limit` at a time from the first page to the last.
+async fn read_page_by_page(registry: &Registry, limit: usize) -> Vec<String> {
+    let mut read = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let page: Vec<String> = registry
+            .holdings()
+            .held_in(&registry.name, after.as_deref(), limit)
+            .await
+            .expect("the holdings are readable")
+            .into_iter()
+            .map(|holding| holding.digest.to_string())
+            .collect();
+        read.extend(page.iter().cloned());
+        if page.len() < limit {
+            return read;
+        }
+        after = page.last().cloned();
+    }
+}
+
+#[tokio::test]
+async fn a_repository_s_jars_are_read_a_page_at_a_time_each_once_however_many_other_files_it_holds()
+{
+    let name = format!("java/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};ecosystem=maven")]).await;
+    let mut jars = Vec::new();
+    for version in ["1.0", "2.0", "3.0"] {
+        for (classifier, extension) in [(None, "jar"), (Some("sources"), "jar"), (None, "pom")] {
+            let bytes = format!("a {extension} {}", uuid::Uuid::now_v7()).into_bytes();
+            registry
+                .deployed(None, release_file(version, classifier, extension), &bytes)
+                .await
+                .expect("the file is deployed");
+            if classifier.is_none() && extension == "jar" {
+                jars.push(digest_of(&bytes));
+            }
+        }
+    }
+    jars.sort();
+
+    let mut read = read_page_by_page(&registry, 2).await;
+    read.sort();
+
+    assert_eq!(read, jars);
+}
+
+#[tokio::test]
+async fn a_release_of_a_pom_alone_is_neither_held_nor_read_in_its_repository() {
+    let name = format!("java/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};ecosystem=maven")]).await;
+    let bytes = format!("a pom {}", uuid::Uuid::now_v7()).into_bytes();
+    registry
+        .deployed(None, file(None, "pom"), &bytes)
+        .await
+        .expect("the pom is deployed");
+
+    assert_eq!(
+        (
+            holders(&registry, &digest_of(&bytes)).await,
+            read_page_by_page(&registry, 10).await
+        ),
+        (Vec::new(), Vec::new())
+    );
 }
