@@ -69,7 +69,7 @@ where
     ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
@@ -298,7 +298,7 @@ where
     ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
@@ -333,7 +333,7 @@ where
     ) -> Result<Judgement, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         let kept = self.cache.find(&key).await.map_err(failed)?;

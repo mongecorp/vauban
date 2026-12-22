@@ -1,6 +1,6 @@
 use vauban_composition::contract::FactsVersions;
 use vauban_intel::contract::{CurrentAdvisorySet, MatchedFactsVersions};
-use vauban_provenance::contract::ProvenanceRevisions;
+use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions};
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -36,18 +36,19 @@ where
     A: CurrentAdvisorySet,
     V: VersionsInForce,
 {
-    /// One key per digest, in the order asked, each for the repository in its place.
+    /// One key per artefact held, in the order asked, each for the repository in its place.
     async fn keys<'a>(
         &self,
-        digests: Vec<String>,
+        held: Vec<HeldUnder>,
         repositories: impl Iterator<Item = &'a str> + Send,
     ) -> Result<Vec<VerdictKey>, VerdictKeysError> {
+        let digests: Vec<String> = held.iter().map(|held| held.artefact.clone()).collect();
         let in_force = self.versions.in_force().await.map_err(unavailable)?;
         let facts = self.compositions.facts_versions(&digests);
         let facts = facts.await.map_err(unavailable)?;
         let matched = self.matched.matched_facts_versions(&digests);
         let matched = matched.await.map_err(unavailable)?;
-        let provenance = self.provenance.provenance_revisions(&digests);
+        let provenance = self.provenance.provenance_revisions(&held);
         let provenance = provenance.await.map_err(unavailable)?;
         let advisory_set_version = self.advisory_set.version().await.map_err(unavailable)?;
         Ok(digests
@@ -83,11 +84,14 @@ where
     async fn current(
         &self,
         repository: &str,
+        authority: uuid::Uuid,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
-        let keys = self
-            .keys(vec![digest.to_string()], std::iter::once(repository))
-            .await?;
+        let held = HeldUnder {
+            artefact: digest.to_string(),
+            authority,
+        };
+        let keys = self.keys(vec![held], std::iter::once(repository)).await?;
         Ok(keys.into_iter().next().expect("one key is read per digest"))
     }
 
@@ -95,12 +99,15 @@ where
         &self,
         holdings: &[Holding],
     ) -> Result<Vec<VerdictKey>, VerdictKeysError> {
-        let digests = holdings
+        let held = holdings
             .iter()
-            .map(|holding| holding.digest.to_string())
+            .map(|holding| HeldUnder {
+                artefact: holding.digest.to_string(),
+                authority: holding.authority,
+            })
             .collect();
         let repositories = holdings.iter().map(|holding| holding.repository.as_str());
-        self.keys(digests, repositories).await
+        self.keys(held, repositories).await
     }
 }
 
