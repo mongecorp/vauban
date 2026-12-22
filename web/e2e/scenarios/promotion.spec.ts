@@ -105,18 +105,41 @@ async function dockerLoggedIn(page: Page): Promise<void> {
 }
 
 /** Builds `image` for `platform` with Docker's own builder: a Debian 12 root of one clean package. */
-function built(image: string, platform = 'linux/amd64', held = CLEAN): void {
+/** How an image is built: what attestations Docker adds, and how many more clean packages it holds. */
+interface Build {
+  readonly attestations?: readonly string[];
+  readonly morePackages?: number;
+}
+
+/** Builds `image` for `platform` with Docker's own builder: a Debian 12 root holding `held`. */
+function built(image: string, platform = 'linux/amd64', held = CLEAN, build: Build = {}): void {
   const context = mkdtempSync(join(tmpdir(), 'scenarios-promotion-'));
   mkdirSync(join(context, 'etc'));
   mkdirSync(join(context, 'var/lib/dpkg'), { recursive: true });
   writeFileSync(join(context, 'etc/os-release'), 'ID=debian\nVERSION_ID="12"\n');
   writeFileSync(join(context, 'etc/scenarios-marker'), image);
+  const more = Array.from(
+    { length: build.morePackages ?? 0 },
+    (_, n) => `Package: scenarios-filler-${n}\nStatus: install ok installed\nVersion: 1.0\n`,
+  );
   writeFileSync(
     join(context, 'var/lib/dpkg/status'),
-    `Package: ${held.name}\nStatus: install ok installed\nVersion: ${held.version}\n`,
+    [
+      `Package: ${held.name}\nStatus: install ok installed\nVersion: ${held.version}\n`,
+      ...more,
+    ].join('\n'),
   );
   writeFileSync(join(context, 'Dockerfile'), 'FROM scratch\nCOPY etc /etc\nCOPY var /var\n');
-  docker(['build', '--quiet', '--platform', platform, '--tag', image, context]);
+  docker([
+    'build',
+    '--quiet',
+    '--platform',
+    platform,
+    ...(build.attestations ?? []),
+    '--tag',
+    image,
+    context,
+  ]);
 }
 
 /** The digest `tag` names in `repository`, as the artefacts address resolves it. */
@@ -170,6 +193,39 @@ test('an image built by Docker, with the attestation buildkit adds, is promoted'
   built(`${REGISTRY}/${STAGING}:${source}`);
   docker(['push', '--quiet', `${REGISTRY}/${STAGING}:${source}`]);
   const tag = `buildkit-${Date.now()}`;
+
+  await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);
+
+  docker(['pull', '--quiet', `${REGISTRY}/${RELEASE}:${tag}`]);
+});
+
+test('an image built with an SBOM and full provenance attached is promoted', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signedIn(page);
+  await dockerLoggedIn(page);
+  const source = `attested-${Date.now()}`;
+  built(`${REGISTRY}/${STAGING}:${source}`, 'linux/amd64', CLEAN, {
+    attestations: ['--sbom=true', '--provenance=mode=max'],
+  });
+  docker(['push', '--quiet', `${REGISTRY}/${STAGING}:${source}`]);
+  const tag = `attested-${Date.now()}`;
+
+  await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);
+
+  docker(['pull', '--quiet', `${REGISTRY}/${RELEASE}:${tag}`]);
+});
+
+test('an image whose SBOM attestation is large is promoted', async ({ page }) => {
+  test.setTimeout(300_000);
+  await signedIn(page);
+  await dockerLoggedIn(page);
+  const source = `large-attestation-${Date.now()}`;
+  built(`${REGISTRY}/${STAGING}:${source}`, 'linux/amd64', CLEAN, {
+    attestations: ['--sbom=true', '--provenance=mode=max'],
+    morePackages: 5_000,
+  });
+  docker(['push', '--quiet', `${REGISTRY}/${STAGING}:${source}`]);
+  const tag = `large-attestation-${Date.now()}`;
 
   await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);
 
