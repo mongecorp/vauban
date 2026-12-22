@@ -61,6 +61,7 @@ use vauban_identity::infrastructure::registry_token::{
     InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
+use vauban_intel::application::port::Exposures;
 use vauban_intel::application::{
     ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
     ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
@@ -126,8 +127,9 @@ use vauban_registry::application::port::{
 use vauban_registry::application::{
     ListedImages, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
     PackageReading, PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements,
-    ReferrerAttachment, apply_retention, declare_repositories, ingest_uncomposed_images,
-    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
+    ReferrerAttachment, apply_retention, declare_repositories, expire_idle_uploads,
+    ingest_uncomposed_images, ingest_uncomposed_package_versions, keep_flushing,
+    retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -216,6 +218,9 @@ const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
+
+/// How often work checks that what each advisory is kept reaching is what the artefacts add up to.
+const EXPOSURES_CHECK_PERIOD: Duration = Duration::from_secs(600);
 
 mod database_pool;
 mod frame;
@@ -1127,7 +1132,8 @@ async fn work(
     );
     tokio::select! {
         () = worker.run_until(stopping) => {}
-        () = observe_backlog(pool, subscribers, backlog) => {}
+        () = observe_backlog(pool.clone(), subscribers, backlog) => {}
+        () = keep_exposures_counted(PostgresExposures::new(pool)) => {}
         served = metrics => served?,
     }
     Ok(())
@@ -1178,6 +1184,19 @@ async fn observe_backlog(
             Ok(samples) => *latest.lock().expect(BACKLOG_UNPOISONED) = samples,
             Err(error) => tracing::warn!(%error, "the outbox backlog cannot be read"),
         }
+    }
+}
+
+/// Counts again what each advisory reaches whenever a previous release still running has changed it
+/// without the severity or fix this one keeps.
+async fn keep_exposures_counted(exposures: PostgresExposures) {
+    loop {
+        match exposures.recount_drifted().await {
+            Ok(true) => tracing::info!("what each advisory reaches was counted again"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!(%error, "what each advisory reaches cannot be counted"),
+        }
+        tokio::time::sleep(EXPOSURES_CHECK_PERIOD).await;
     }
 }
 
@@ -2177,19 +2196,29 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
-/// One garbage collection; any failure fails the run, so the CronJob's failure pages.
+/// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
+/// the CronJob's failure pages.
 async fn maintain(
     durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let ledger = PostgresBlobLedger::new(durable.pool().await?);
+    let pool = durable.pool().await?;
     let store = durable.store.clone().store()?;
+    let sweep = expire_idle_uploads(&PostgresManifests::new(pool.clone()), &store).await?;
+    println!(
+        "vauban maintain: cancelled {} idle uploads",
+        sweep.cancelled.len()
+    );
+    for (upload, reason) in &sweep.failures {
+        eprintln!("vauban maintain: could not cancel the idle upload {upload}: {reason}");
+    }
+    let ledger = PostgresBlobLedger::new(pool);
     let collection = collect_garbage(&ledger, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
         collection.collected.len()
     );
-    if collection.failures.is_empty() {
+    if collection.failures.is_empty() && sweep.failures.is_empty() {
         return Ok(());
     }
     for (digest, reason) in &collection.failures {
@@ -2199,8 +2228,9 @@ async fn maintain(
         eprintln!("vauban maintain: could not collect {blob}: {reason}");
     }
     Err(format!(
-        "{} garbage collection steps failed",
-        collection.failures.len()
+        "{} garbage collection steps and {} idle upload cancellations failed",
+        collection.failures.len(),
+        sweep.failures.len()
     )
     .into())
 }

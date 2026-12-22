@@ -5,8 +5,8 @@ use sqlx::{PgConnection, PgPool};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{ProvenanceRecords, RecordsError};
-use crate::contract::{ClaimedProvenance, ProvenanceClaims, ReadModelError};
-use crate::domain::ProvenanceClaim;
+use crate::contract::{ClaimedLevels, ClaimedProvenance, ProvenanceClaims, ReadModelError};
+use crate::domain::{LevelsClaim, ProvenanceClaim};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -52,6 +52,32 @@ impl ProvenanceRecords for PostgresProvenance {
         }
         transaction.commit().await.map_err(unavailable)
     }
+
+    async fn keep_levels(
+        &self,
+        subject: &Digest,
+        attestation: &Digest,
+        claim: &LevelsClaim,
+    ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = subject.to_string();
+        let kept = sqlx::query!(
+            "INSERT INTO levels_claim (artefact_digest, attestation_digest, verifier, levels)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (artefact_digest, attestation_digest) DO NOTHING",
+            subject,
+            attestation.to_string(),
+            claim.verifier,
+            &claim.levels,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if kept.rows_affected() == 1 {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
 }
 
 /// Gives the artefact a fresh provenance revision, so a verdict judged on its claims before is
@@ -74,6 +100,18 @@ impl ProvenanceClaims for PostgresProvenance {
         sqlx::query_as!(
             ClaimedProvenance,
             "SELECT attestation_digest, builder, source FROM provenance_claim
+             WHERE artefact_digest = $1 ORDER BY attestation_digest",
+            digest,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)
+    }
+
+    async fn claimed_levels(&self, digest: &str) -> Result<Vec<ClaimedLevels>, ReadModelError> {
+        sqlx::query_as!(
+            ClaimedLevels,
+            "SELECT attestation_digest, verifier, levels FROM levels_claim
              WHERE artefact_digest = $1 ORDER BY attestation_digest",
             digest,
         )
