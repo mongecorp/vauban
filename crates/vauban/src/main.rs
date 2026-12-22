@@ -147,8 +147,10 @@ use vauban_registry::contract::{
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
-use maven_repositories::RegistryMavenDeployments;
-use vauban_registry::application::{LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW};
+use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
+use vauban_registry::application::{
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+};
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -1326,6 +1328,7 @@ async fn oci_registry(
     let tagging_access = access();
     let deprecation_access = access();
     let deployment_access = access();
+    let maven_download_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
@@ -1395,6 +1398,13 @@ async fn oci_registry(
             files: PostgresMavenFiles::new(pool.clone()),
             largest: LARGEST_MAVEN_FILE,
             withdrawal_window: WITHDRAWAL_WINDOW,
+        }),
+        RegistryMavenDownloads(MavenDownload {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: maven_download_access,
+            files: PostgresMavenFiles::new(pool.clone()),
+            store: cache.clone(),
+            enforcement: enforcement.clone(),
         }),
     ));
     let npm = Npm::new(

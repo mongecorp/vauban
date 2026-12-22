@@ -5,7 +5,7 @@ use std::sync::Arc;
 use vauban_composition::application::port::GivenUpCompositions;
 use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::{StoredAwaitedCompositions, StoredImageManifests};
-use vauban_registry::contract::NPM_TARBALL;
+use vauban_registry::contract::{MAVEN_JAR, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 use crate::support::{
@@ -62,6 +62,12 @@ async fn an_image_is_awaited() {
 async fn an_npm_tarball_is_awaited_without_reading_it() {
     let tarball = awaited(Held::As(NPM_TARBALL), b"no manifest at all".to_vec()).await;
     assert_eq!(tarball.expect("readable"), Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn a_deployed_jar_is_awaited_without_reading_it() {
+    let jar = awaited(Held::As(MAVEN_JAR), b"not read yet".to_vec()).await;
+    assert_eq!(jar.expect("readable"), Uncomposed::Awaited);
 }
 
 #[tokio::test]

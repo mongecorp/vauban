@@ -3,7 +3,7 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_registry::contract::HeldMediaTypes;
 use vauban_registry::contract::{
-    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, NPM_TARBALL,
+    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, MAVEN_JAR, NPM_TARBALL,
 };
 use vauban_storage::contract::Digest;
 
@@ -97,14 +97,14 @@ where
             }
             return Ok(());
         }
-        let layers = match ingested.media_type == NPM_TARBALL {
-            true => vec![digest.clone()],
-            false => match self.manifests.layers(digest, &ingested.media_type).await? {
-                Some(layers) => layers,
+        let composition = match ingested.media_type.as_str() {
+            MAVEN_JAR => self.extractor.extract_java_archive(digest).await?,
+            NPM_TARBALL => self.extractor.extract(std::slice::from_ref(digest)).await?,
+            media_type => match self.manifests.layers(digest, media_type).await? {
+                Some(layers) => self.extractor.extract(&layers).await?,
                 None => return Ok(()),
             },
         };
-        let composition = self.extractor.extract(&layers).await?;
         let composition = composition.holding_as(held_as.clone());
         self.records
             .record(
