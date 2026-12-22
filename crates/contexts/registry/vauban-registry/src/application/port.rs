@@ -693,6 +693,13 @@ pub trait PackageVersions: Send + Sync {
         package: &str,
     ) -> impl Future<Output = Result<Vec<KeptVersion>, PackageVersionsError>> + Send;
 
+    /// Whether any of `repositories` holds a version of `package`, read in one question.
+    fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> impl Future<Output = Result<bool, PackageVersionsError>> + Send;
+
     /// The version each of `package`'s tags points at, by tag.
     fn tags(
         &self,

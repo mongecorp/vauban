@@ -45,7 +45,12 @@ enum Keys {
 }
 
 impl VerdictKeys for Keys {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         match self {
             Keys::Resolved => Ok(key()),
             Keys::Unavailable => Err(VerdictKeysError::Unavailable("down".into())),
@@ -98,12 +103,12 @@ impl VerdictCache for Cache {
         &self,
         verdict: &Verdict,
         _: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
             .push(verdict.clone());
-        Ok(())
+        Ok(verdict.clone())
     }
 }
 
@@ -624,7 +629,12 @@ struct ComposedAfterTheFirstPull {
 }
 
 impl VerdictKeys for ComposedAfterTheFirstPull {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         let composed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
         Ok(VerdictKey {
             artefact_facts_version: if composed { 2 } else { 1 },
@@ -640,7 +650,12 @@ struct PolicyChangedAfterTheFirstPull {
 }
 
 impl VerdictKeys for PolicyChangedAfterTheFirstPull {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         let changed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
         Ok(VerdictKey {
             policy_version: if changed { 2 } else { 1 },

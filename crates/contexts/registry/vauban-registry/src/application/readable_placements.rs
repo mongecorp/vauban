@@ -84,6 +84,7 @@ fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
     read.iter()
         .map(|listed| HeldArtefact {
             repository: listed.placement.repository.clone(),
+            authority: listed.placement.authority,
             digest: listed.digest.to_string(),
         })
         .collect()

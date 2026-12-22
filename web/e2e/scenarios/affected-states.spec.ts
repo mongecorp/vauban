@@ -1,7 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { Page } from '@playwright/test';
 import { signInAsOperator } from '../principal';
-import { expect, expectAccessible, syncAdvisory, test, whileServeIsStopped } from './scenario';
+import {
+  expect,
+  expectAccessible,
+  syncAdvisory,
+  test,
+  unlistAdvisory,
+  whileServeIsStopped,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** The advisory tests/scenarios/advisories gives the scenarios. */
@@ -59,6 +66,28 @@ test('a record its feed withdrew is said to be withdrawn, in words', async ({ pa
 
   await expect(page.getByText(/withdrawn by its feed/)).toBeVisible();
   await expectAccessible(page, 'Find affected, a record withdrawn');
+});
+
+test('a record its feed no longer lists is said to be no longer listed, in words', async ({
+  page,
+}) => {
+  await signedIn(page);
+  syncAdvisory({
+    id: 'SCENARIOS-UNLISTED-1',
+    modified: new Date().toISOString(),
+    summary: 'A flaw in scenarios-unlisted-lib, which its feed then stops listing.',
+    affected: [
+      {
+        package: { ecosystem: 'Debian:12', name: 'scenarios-unlisted-lib' },
+        ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.0' }] }],
+      },
+    ],
+  });
+  unlistAdvisory('SCENARIOS-UNLISTED-1');
+  await asked(page, 'SCENARIOS-UNLISTED-1');
+
+  await expect(page.getByText(/no longer listed by its feed/)).toBeVisible();
+  await expectAccessible(page, 'Find affected, a record no longer listed');
 });
 
 test('with the feeds a day old, the answer says advisory feeds are degraded', async ({ page }) => {

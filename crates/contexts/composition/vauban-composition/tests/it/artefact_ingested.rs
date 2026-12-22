@@ -859,7 +859,10 @@ async fn a_tarball_held_as_a_package_has_that_package_recorded_beside_what_it_ho
     assert_eq!(
         found(&pool, &pushed.digest).await,
         [
-            ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
+            (
+                "pkg:npm/left-pad@1.0.0".to_owned(),
+                "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+            ),
             (
                 "pkg:npm/right-pad@2.0.0".to_owned(),
                 "package/package.json".to_owned()
@@ -902,7 +905,10 @@ async fn a_tarball_naming_no_package_has_the_one_it_is_held_as_recorded_and_matc
                 .len()
         ),
         (
-            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            vec![(
+                "pkg:npm/left-pad@1.0.0".to_owned(),
+                "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+            )],
             1
         )
     );
@@ -932,7 +938,10 @@ async fn bytes_already_composed_held_as_another_package_have_it_recorded_and_mat
                     "pkg:npm/left-pad@1.0.0".to_owned(),
                     "package/package.json".to_owned()
                 ),
-                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+                (
+                    "pkg:npm/pad-fork@1.0.0".to_owned(),
+                    "pad-fork/-/pad-fork-1.0.0.tgz".to_owned()
+                ),
             ],
             2
         )
@@ -978,8 +987,14 @@ async fn bytes_ingested_under_two_names_at_once_are_composed_once_holding_both()
         ),
         (
             vec![
-                ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
-                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+                (
+                    "pkg:npm/left-pad@1.0.0".to_owned(),
+                    "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+                ),
+                (
+                    "pkg:npm/pad-fork@1.0.0".to_owned(),
+                    "pad-fork/-/pad-fork-1.0.0.tgz".to_owned()
+                ),
             ],
             2
         )
@@ -1004,7 +1019,7 @@ async fn the_package_bytes_are_held_as_leaves_their_composition_s_quality_as_rea
 }
 
 #[tokio::test]
-async fn a_scoped_package_is_held_under_its_scope() {
+async fn a_scoped_package_is_held_under_its_scope_at_the_path_the_registry_serves_it_at() {
     let pool = pool().await;
     let pushed = again_as(&tarball_held_as_left_pad(&[]), "@acme/left-pad");
 
@@ -1014,7 +1029,7 @@ async fn a_scoped_package_is_held_under_its_scope() {
         found(&pool, &pushed.digest).await,
         [(
             "pkg:npm/%40acme/left-pad@1.0.0".to_owned(),
-            pushed.digest.clone()
+            "@acme/left-pad/-/left-pad-1.0.0.tgz".to_owned()
         )]
     );
 }
@@ -1074,7 +1089,10 @@ async fn a_name_held_before_its_bytes_are_composed_is_added_once_they_are() {
         (
             true,
             Ok(()),
-            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            vec![(
+                "pkg:npm/left-pad@1.0.0".to_owned(),
+                "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+            )],
             1
         )
     );
@@ -1130,7 +1148,7 @@ async fn a_jar_deployed_at_the_coordinates_it_names_has_them_recorded_once() {
 }
 
 #[tokio::test]
-async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
+async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded_each_where_it_was_read() {
     let pool = pool().await;
     let mut pushed = deployed_jar(identified_jar());
     pushed.payload["held_as"] =
@@ -1147,7 +1165,7 @@ async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
             ),
             (
                 "pkg:maven/com.acme/other@1.0".to_owned(),
-                pushed.digest.clone()
+                "com/acme/other/1.0/other-1.0.jar".to_owned()
             ),
         ]
     );

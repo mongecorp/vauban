@@ -98,16 +98,21 @@ where
             .filter(|reached| !reached.verdict.is_provisional())
             .cloned()
             .collect();
-        self.cache.keep_among(&kept).await.map_err(failed)?;
-        let mut reached = reached.into_iter();
+        let kept = self.cache.keep_among(&kept).await.map_err(failed)?;
+        let mut kept = kept.into_iter();
+        let mut judged = reached.into_iter().map(|reached| {
+            if reached.verdict.is_provisional() {
+                return reached.verdict;
+            }
+            kept.next().expect("each verdict kept is answered")
+        });
         Ok(cached
             .into_iter()
             .map(|cached| {
                 cached.unwrap_or_else(|| {
-                    let judged = reached.next();
                     judged
+                        .next()
                         .expect("each holding without a verdict was judged")
-                        .verdict
                 })
             })
             .collect())
@@ -145,9 +150,10 @@ where
                 ..key
             };
             let inherited = policy.for_repository(&holding.repository);
+            let verdict = inherited.judge(key, &facts, now);
             reached.push(KeptVerdict {
-                verdict: inherited.judge(key, &facts, now),
-                valid_until: facts.waived_until(now),
+                valid_until: inherited.holds_until(&verdict, &facts, now),
+                verdict,
             });
         }
         Ok(reached)
