@@ -193,6 +193,66 @@ async fn a_jar_nested_in_a_fat_jar_is_reported_at_its_nested_path() {
 }
 
 #[tokio::test]
+async fn a_jar_a_war_packs_is_reported_at_its_nested_path() {
+    let gson = pom_properties("com.google.code.gson", "gson", "2.10.1");
+    let library = jar(&[(
+        "META-INF/maven/com.google.code.gson/gson/pom.properties",
+        gson.as_bytes(),
+    )]);
+    let shop = pom_properties("com.acme", "shop", "2.0.0");
+    let web_application = jar(&[
+        (
+            "META-INF/maven/com.acme/shop/pom.properties",
+            shop.as_bytes(),
+        ),
+        ("WEB-INF/lib/gson-2.10.1.jar", &library),
+    ]);
+    let composition = composition_of_image(&[Entry::File(
+        "usr/local/tomcat/webapps/shop.war",
+        &web_application,
+    )])
+    .await;
+    assert_eq!(
+        found(&composition),
+        [
+            (
+                "pkg:maven/com.acme/shop@2.0.0".to_owned(),
+                "usr/local/tomcat/webapps/shop.war"
+            ),
+            (
+                "pkg:maven/com.google.code.gson/gson@2.10.1".to_owned(),
+                "usr/local/tomcat/webapps/shop.war!/WEB-INF/lib/gson-2.10.1.jar"
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_an_android_archive_packs_is_reported_at_its_nested_path() {
+    let okio = pom_properties("com.squareup.okio", "okio", "3.6.0");
+    let library = jar(&[(
+        "META-INF/maven/com.squareup.okio/okio/pom.properties",
+        okio.as_bytes(),
+    )]);
+    let android_archive = jar(&[
+        (
+            "AndroidManifest.xml",
+            b"<manifest package=\"com.acme.ui\"/>",
+        ),
+        ("libs/okio-3.6.0.jar", &library),
+    ]);
+    let composition =
+        composition_of_image(&[Entry::File("app/libs/ui-1.0.aar", &android_archive)]).await;
+    assert_eq!(
+        found(&composition),
+        [(
+            "pkg:maven/com.squareup.okio/okio@3.6.0".to_owned(),
+            "app/libs/ui-1.0.aar!/libs/okio-3.6.0.jar"
+        )]
+    );
+}
+
+#[tokio::test]
 async fn a_jar_without_maven_coordinates_is_named_in_a_partial_composition() {
     let anonymous = jar(&[("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")]);
     let composition = composition_of_image(&[

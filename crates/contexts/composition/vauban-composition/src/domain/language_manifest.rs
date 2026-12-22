@@ -1,12 +1,13 @@
 //! The files that say which application packages an artefact holds: npm's `package.json` under
-//! `node_modules`, the one an npm tarball packs, and Java archives.
+//! `node_modules`, the one an npm tarball packs, and Java archives: jars, wars, ears and Android
+//! archives.
 
 use super::{Reading, java_archive, npm_package};
 
 const NODE_MODULES: &str = "node_modules";
 /// Where npm packs a package's own manifest in its tarball.
 const PACKED_PACKAGE_JSON: &str = "package/package.json";
-const JAVA_ARCHIVES: [&str; 3] = [".jar", ".war", ".ear"];
+const JAVA_ARCHIVES: [&str; 4] = [".jar", ".war", ".ear", ".aar"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageManifest {
