@@ -777,7 +777,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             repositories,
             ..
         } => {
-            let declared = declarations(&repositories)?;
+            let declared = declarations(&repositories).map_err(|error| error.to_string())?;
             let pool = durable.pool().await?;
             let audit = PostgresAudit::new(
                 PgPoolOptions::new()
@@ -1252,7 +1252,7 @@ async fn oci_registry(
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
     let repositories = PostgresRepositories::new(pool.clone());
-    let names = declarations(&settings.repositories)?;
+    let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let grants = PostgresGrants::new(pool.clone());

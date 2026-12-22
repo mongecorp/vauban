@@ -20,7 +20,7 @@ use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
 use crate::application::{RepositorySettings, readable_repositories, readable_repository};
 use crate::domain::{
-    Repository, RepositoryFilter, RepositoryKind, RepositoryName, UpstreamStanding,
+    Repository, RepositoryFilter, RepositoryKind, RepositoryName, Upstream, UpstreamStanding,
 };
 
 pub const REPOSITORIES: &str = "/api/repositories";
@@ -344,7 +344,7 @@ impl From<RepositorySettings> for RepositoryView {
                 limit_bytes,
                 used_bytes: settings.used_bytes.unwrap_or_default(),
             }),
-            upstream: repository.upstream().map(ToString::to_string),
+            upstream: repository.upstream().map(Upstream::shown),
             resolution_order: settings
                 .resolution_order
                 .iter()
