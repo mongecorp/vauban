@@ -1,5 +1,6 @@
 mod artefact_ingested;
 mod authorised_reading;
+mod awaited_compositions;
 mod composition_recorded;
 pub mod http;
 mod layer_archive;
@@ -10,6 +11,7 @@ mod stored_manifests;
 
 pub use artefact_ingested::ArtefactIngestedHandler;
 pub use authorised_reading::AuthorisedReading;
+pub use awaited_compositions::StoredAwaitedCompositions;
 pub use composition_recorded::CompositionRecordedHandler;
 pub use postgres::{PostgresCompositionRecords, PostgresLineage};
 pub use rpm_sqlite::TemporaryRpmSqlite;

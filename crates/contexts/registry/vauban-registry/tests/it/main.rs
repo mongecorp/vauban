@@ -12,6 +12,7 @@ mod newer_schema;
 mod npm_holdings;
 mod npm_placements;
 mod npm_remote;
+mod npm_remote_offline;
 mod npm_upstream;
 mod npm_virtual;
 mod oci;
