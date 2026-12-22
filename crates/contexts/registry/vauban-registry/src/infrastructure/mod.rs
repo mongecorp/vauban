@@ -1,6 +1,7 @@
 pub mod audit_trail;
 pub mod authorised_reading;
 mod bounded_json;
+mod download_places;
 pub mod http;
 mod joined;
 pub mod npm_upstream;
