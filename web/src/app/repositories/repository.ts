@@ -150,6 +150,15 @@ const QUOTA_WARNING_SHARE = 0.9;
                 <li>{{ member }}</li>
               }
             </ol>
+            @if (repository.withheldMembers === 1) {
+              <p class="text-muted-foreground text-sm" i18n>
+                1 more member is not named: you may not read it.
+              </p>
+            } @else if (repository.withheldMembers > 1) {
+              <p class="text-muted-foreground text-sm" i18n>
+                {{ repository.withheldMembers }} more members are not named: you may not read them.
+              </p>
+            }
             <p class="text-muted-foreground text-sm" i18n>
               Local repositories always resolve before remote ones.
             </p>

@@ -54,6 +54,7 @@ function settings(overrides: object = {}) {
     quota: { limitBytes: 10_737_418_240, usedBytes: 2_147_483_648 },
     upstream: null,
     resolutionOrder: [],
+    withheldMembers: 0,
     links: { self: SELF },
     ...overrides,
   };
@@ -260,6 +261,33 @@ describe('Repository', () => {
     );
     expect(order).toEqual(['released/app', 'docker-hub']);
     expect(text(fixture)).toContain('Local repositories always resolve before remote ones.');
+  });
+
+  it('says how many members of a virtual repository are left unnamed, after those named', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', resolutionOrder: ['docker-hub'], withheldMembers: 2 }),
+    );
+
+    expect(text(fixture)).toContain('2 more members are not named: you may not read them.');
+  });
+
+  it('says so of a single member left unnamed', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', resolutionOrder: ['docker-hub'], withheldMembers: 1 }),
+    );
+
+    expect(text(fixture)).toContain('1 more member is not named: you may not read it.');
+  });
+
+  it('says nothing of unnamed members when every member is named', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', resolutionOrder: ['docker-hub'], withheldMembers: 0 }),
+    );
+
+    expect(text(fixture)).not.toContain('not named');
   });
 
   it('lists the policy rules the repository inherits, as the server answers them', async () => {

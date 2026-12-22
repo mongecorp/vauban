@@ -28,15 +28,27 @@ export class RepositorySource {
 
   protected readonly resolution = computed(() => {
     const members = this.repository().resolutionOrder;
+    const withheld = this.unreadable(this.repository().withheldMembers);
     const last = members.at(-1);
     if (!last) {
-      return undefined;
+      return withheld && $localize`Resolves through ${withheld}:withheld:`;
     }
     const before = members.slice(0, -1).join(', ');
-    return before
+    const named = before
       ? $localize`Resolves through ${before}:members:, then ${last}:last:`
       : $localize`Resolves through ${last}:member:`;
+    return withheld ? $localize`${named}:named:, and ${withheld}:withheld:` : named;
   });
+
+  /** The members the reader may not read, as many as there are; none when there are none. */
+  private unreadable(count: number): string | undefined {
+    if (count === 0) {
+      return undefined;
+    }
+    return count === 1
+      ? $localize`1 member you may not read`
+      : $localize`${count}:count: members you may not read`;
+  }
 
   /** An upstream as people name it: HTTPS goes without saying, anything else is said. */
   protected withoutHttps(upstream: string): string {
