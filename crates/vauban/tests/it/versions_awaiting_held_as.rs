@@ -10,7 +10,7 @@ use crate::own_database::OwnDatabase;
 
 const NOT_INDEXED_YET: &str = "
     DROP INDEX vauban.package_version_awaiting_held_as;
-    DELETE FROM vauban._sqlx_migrations WHERE version = 20270126121000;
+    DELETE FROM vauban._sqlx_migrations WHERE version = 20270126162000;
 ";
 /// Long enough for a run started to have reached what it waits for.
 const A_WHILE: Duration = Duration::from_secs(2);
