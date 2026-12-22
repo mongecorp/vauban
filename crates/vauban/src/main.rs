@@ -146,6 +146,11 @@ use vauban_registry::contract::{
     REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
+
+use maven_repositories::RegistryMavenDeployments;
+use vauban_registry::application::{LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW};
+use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
+
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
@@ -1317,23 +1322,18 @@ async fn oci_registry(
     let download_access = access();
     let tagging_access = access();
     let deprecation_access = access();
+    let deployment_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
         tokens.clone(),
         DEFAULT_LIFETIME,
     );
-    let maven = maven::router(Maven::new(
-        SecretBearerIdentity::new(
-            TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
-            tokens.clone(),
-            DEFAULT_LIFETIME,
-        ),
-        RegistryMavenRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-    ));
+    let maven_identity = SecretBearerIdentity::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        tokens.clone(),
+        DEFAULT_LIFETIME,
+    );
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1379,6 +1379,21 @@ async fn oci_registry(
         .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
+    let maven = maven::router(Maven::new(
+        maven_identity,
+        RegistryMavenRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+        RegistryMavenDeployments(MavenDeployment {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: deployment_access,
+            uploads: cache.clone(),
+            files: PostgresMavenFiles::new(pool.clone()),
+            largest: LARGEST_MAVEN_FILE,
+            withdrawal_window: WITHDRAWAL_WINDOW,
+        }),
+    ));
     let npm = Npm::new(
         npm_identity,
         PostgresAuditNames::new(pool.clone()),

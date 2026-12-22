@@ -49,6 +49,9 @@ pub const OCI_MANIFEST_TYPES: [&str; 4] = [
 /// The media type an npm version's tarball is ingested as: npm registers none of its own.
 pub const NPM_TARBALL: &str = "application/vnd.vauban.npm.tarball+gzip";
 
+/// The media type a Maven release's main jar is ingested as.
+pub const MAVEN_JAR: &str = "application/java-archive";
+
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";
 
