@@ -15,6 +15,8 @@ use vauban_policy_contract::{ChangedInput, JudgedUpTo, VerdictInputsChanged};
 use vauban_registry::contract::{EnforcedHoldings, Holding, HoldingCursor, HoldingsError};
 use vauban_storage::contract::Digest;
 
+use crate::judged_later::{JudgedLater, NothingLeft};
+
 const NOW: OffsetDateTime = datetime!(2026-12-10 12:00 UTC);
 const PUSHED_AT: OffsetDateTime = datetime!(2026-11-01 12:00 UTC);
 
@@ -132,15 +134,16 @@ impl RejudgingPages for Pages {
     }
 }
 
-fn rejudging(held: usize, judge: Judge) -> HeldRejudging<Held, Judge, Pages> {
+fn rejudging(held: usize, judge: Judge) -> HeldRejudging<Held, Judge, JudgedLater, Pages> {
     HeldRejudging {
         holdings: Held(holdings(held)),
         judging: judge,
+        unjudged: JudgedLater::default(),
         pages: Pages::default(),
     }
 }
 
-fn continued(rejudging: &HeldRejudging<Held, Judge, Pages>) -> Vec<VerdictInputsChanged> {
+fn continued<U>(rejudging: &HeldRejudging<Held, Judge, U, Pages>) -> Vec<VerdictInputsChanged> {
     rejudging
         .pages
         .0
@@ -242,4 +245,41 @@ async fn an_artefact_that_cannot_be_judged_leaves_the_rest_of_the_page_judged() 
             unjudged: 1
         }
     );
+}
+
+#[tokio::test]
+async fn an_artefact_that_cannot_be_judged_is_left_to_be_judged_later() {
+    let judge = Judge {
+        unreadable: Some(holding(1).digest),
+        ..Judge::default()
+    };
+    let rejudging = rejudging(3, judge);
+
+    rejudging
+        .rejudge(&changed(), NOW)
+        .await
+        .expect("the page is judged");
+
+    assert_eq!(
+        rejudging.unjudged.artefacts(),
+        [holding(1).digest.to_string()]
+    );
+}
+
+#[tokio::test]
+async fn no_page_follows_one_whose_unjudged_artefacts_could_not_be_left_for_later() {
+    let rejudging = HeldRejudging {
+        holdings: Held(holdings(HOLDINGS_AT_A_TIME + 1)),
+        judging: Judge {
+            unreadable: Some(holding(1).digest),
+            ..Judge::default()
+        },
+        unjudged: NothingLeft,
+        pages: Pages::default(),
+    };
+
+    let rejudged = rejudging.rejudge(&changed(), NOW).await;
+
+    assert!(rejudged.is_err());
+    assert_eq!(continued(&rejudging), []);
 }

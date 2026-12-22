@@ -220,6 +220,8 @@ An outbox event is deleted only once every subscriber has settled it: a pull ask
 
 Settling a delivery, handled or parked, announces the digest its event names to every `serve`, with PostgreSQL's `LISTEN`/`NOTIFY`. Each `serve` keeps one connection open for it besides its pool, opens it again when it is lost, and then reads the recorded state again. It logs `listening to announcements` each time it connects, which a transaction-mode pooler does not prevent. It needs a direct connection or a pooler in session mode: through one in transaction mode, such as PgBouncer's, no announcement arrives, and a pull held until its artefact is evaluated is held for as long as it may be, then refused.
 
+When policy, waivers, findings or enforcement change, `work` judges again what the change touches. Held artefacts whose composition, findings or other inputs cannot be read at that moment are logged, with the reason for the first, and left in an `artefacts.unjudged` event. It is tried ten times over about an hour and a half, then parked as above; its payload names the artefacts. Where policy is enforced, pulling one judges it too, at any time.
+
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
 
 `work` delivers outbox events oldest due first, whatever their topic: a re-judging waits behind every event due before it. Each further `work` replica shares that wait out, which is what `VaubanOutboxFallingBehind` and `work.autoscaling` answer.

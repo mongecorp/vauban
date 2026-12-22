@@ -14,6 +14,8 @@ use vauban_policy::infrastructure::postgres::{PostgresReevaluations, PostgresVer
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
+use crate::judged_later::JudgedLater;
+
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
 async fn pool() -> PgPool {
@@ -230,6 +232,7 @@ async fn a_released_artefact_judged_by_maintain_and_by_work_became_non_compliant
     reevaluate_released(
         &judging,
         &reevaluations,
+        &JudgedLater::default(),
         std::slice::from_ref(&released),
         now,
     )
@@ -238,6 +241,7 @@ async fn a_released_artefact_judged_by_maintain_and_by_work_became_non_compliant
     reevaluate_released(
         &judging,
         &reevaluations,
+        &JudgedLater::default(),
         std::slice::from_ref(&released),
         now,
     )
