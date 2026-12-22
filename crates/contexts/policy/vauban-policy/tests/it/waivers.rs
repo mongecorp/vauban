@@ -1,6 +1,9 @@
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
-use vauban_policy::domain::{Finding, InvalidWaiver, Severity, Waiver, WaiverRequest, WaiverScope};
+use vauban_policy::domain::{
+    Finding, InvalidWaiver, NamedAdvisory, Severity, Waiver, WaiverRequest, WaiverScope,
+    named_whole,
+};
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
 const DIGEST: &str = "sha256:aaaa";
@@ -252,4 +255,69 @@ fn refuses_a_waiver_whose_advisory_names_no_known_record() {
         granted(the_finding()).naming(Vec::new()),
         Err(InvalidWaiver::UnknownAdvisory)
     );
+}
+
+const SHARED: &str = "DSA-5800-1";
+
+fn standing_for(record: &str, aliases: &[&str]) -> NamedAdvisory {
+    NamedAdvisory {
+        record: record.to_owned(),
+        aliases: aliases.iter().map(|alias| (*alias).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn refuses_a_waiver_named_by_one_cve_of_a_record_standing_for_several() {
+    let records = [standing_for(SHARED, &["CVE-2026-5678", "CVE-2026-9999"])];
+
+    assert_eq!(
+        named_whole("CVE-2026-5678", &records),
+        Err(InvalidWaiver::SharedRecord {
+            advisory: "CVE-2026-5678".to_owned(),
+            records: vec![SHARED.to_owned()],
+            others: vec!["CVE-2026-9999".to_owned()],
+        })
+    );
+}
+
+#[test]
+fn accepts_a_waiver_named_by_the_record_standing_for_several_cves() {
+    let records = [standing_for(SHARED, &["CVE-2026-5678", "CVE-2026-9999"])];
+
+    assert_eq!(named_whole(SHARED, &records), Ok(()));
+}
+
+#[test]
+fn accepts_a_waiver_named_by_the_only_cve_of_a_record() {
+    let records = [standing_for(
+        "GHSA-2026-aaaa-bbbb",
+        &["CVE-2026-1234", "PYSEC-2026-1"],
+    )];
+
+    assert_eq!(named_whole("CVE-2026-1234", &records), Ok(()));
+}
+
+#[test]
+fn a_waiver_granted_before_still_covers_the_findings_of_a_record_standing_for_several_cves() {
+    let kept = granted(the_finding())
+        .naming(vec![SHARED.to_owned()])
+        .expect("a kept waiver names its records");
+
+    assert!(kept.covers(
+        DIGEST,
+        REPOSITORY,
+        AUTHORITY,
+        &finding(SHARED, OPENSSL),
+        NOW
+    ));
+}
+
+#[test]
+fn accepts_a_waiver_named_by_another_id_of_a_record_standing_for_one_cve() {
+    let records = [standing_for(
+        "GHSA-2026-aaaa-bbbb",
+        &["CVE-2026-1234", "PYSEC-2026-1"],
+    )];
+
+    assert_eq!(named_whole("PYSEC-2026-1", &records), Ok(()));
 }

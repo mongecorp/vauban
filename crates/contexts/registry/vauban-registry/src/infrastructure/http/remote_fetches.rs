@@ -1,0 +1,93 @@
+use std::sync::Arc;
+
+use futures_util::FutureExt;
+use tokio::sync::Semaphore;
+use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
+
+use super::error::OciError;
+use super::remote::{PullThrough, UpstreamDownloads};
+use crate::application::port::{Manifests, MissingManifests, NotFetched, Repositories};
+use crate::domain::RepositoryName;
+use crate::infrastructure::joined::Joined;
+
+/// How many manifests are fetched at once, each with all it needs.
+const FETCHED_AT_ONCE: usize = 4;
+
+/// Fetches from upstreams, each in a task of its own that whoever asks for the same manifest joins.
+pub struct RemoteFetches<R, M, S> {
+    remote: Arc<PullThrough<R, M, S>>,
+    running: Joined<(String, String), Result<(), NotFetched>>,
+    room: Arc<Semaphore>,
+}
+
+impl<R, M, S> RemoteFetches<R, M, S> {
+    pub fn new(repositories: R, manifests: M, store: Arc<S>, downloads: UpstreamDownloads) -> Self {
+        Self {
+            remote: Arc::new(PullThrough {
+                repositories,
+                manifests,
+                store,
+                downloads,
+            }),
+            running: Joined::default(),
+            room: Arc::new(Semaphore::new(FETCHED_AT_ONCE)),
+        }
+    }
+}
+
+impl<R, M, S> MissingManifests for RemoteFetches<R, M, S>
+where
+    R: Repositories + 'static,
+    M: Manifests + 'static,
+    S: BlobStore + BlobUploads + 'static,
+{
+    fn fetch(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), NotFetched>> + Send + 'static {
+        let asked = (repository.to_string(), digest.to_string());
+        let fetch = self.running.join(asked, || {
+            let (remote, room) = (Arc::clone(&self.remote), Arc::clone(&self.room));
+            let (repository, digest) = (repository.clone(), digest.clone());
+            async move {
+                let _place = room.acquire_owned().await;
+                fetched(&remote, &repository, &digest).await
+            }
+        });
+        fetch.map(|ended| ended.unwrap_or(Err(NotFetched::NotGiven)))
+    }
+}
+
+async fn fetched<R, M, S>(
+    remote: &PullThrough<R, M, S>,
+    repository: &RepositoryName,
+    digest: &Digest,
+) -> Result<(), NotFetched>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads + 'static,
+{
+    let found = remote.repositories.find(repository).await;
+    let found = found.map_err(|error| not_fetched(repository, digest, &error))?;
+    let Some((repository, upstream)) = found
+        .as_ref()
+        .and_then(|repository| Some((repository, repository.upstream()?)))
+    else {
+        return Err(NotFetched::NoUpstream);
+    };
+    let pulled = remote.pull(repository, upstream, &digest.to_string()).await;
+    pulled
+        .map(|_| ())
+        .map_err(|error: OciError| not_fetched(repository.name(), digest, &format!("{error:?}")))
+}
+
+fn not_fetched(
+    repository: &RepositoryName,
+    digest: &Digest,
+    error: &impl std::fmt::Display,
+) -> NotFetched {
+    tracing::warn!(%repository, %digest, %error, "a manifest could not be fetched");
+    NotFetched::NotGiven
+}

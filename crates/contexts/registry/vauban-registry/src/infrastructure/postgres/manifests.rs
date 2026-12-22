@@ -16,6 +16,7 @@ use crate::domain::{
     HeldManifest, KeptManifest, PushedManifest, Referrer, RepositoryName, TagMove, TagName,
 };
 
+#[derive(Clone)]
 pub struct PostgresManifests {
     pool: PgPool,
 }
@@ -70,9 +71,12 @@ impl Manifests for PostgresManifests {
             return Ok(None);
         };
         let references = sqlx::query_scalar!(
-            "SELECT blob_digest FROM manifest_reference
-             WHERE repository_id = $1 AND artefact_id = $2 AND blob_digest <> $3
-             ORDER BY blob_digest",
+            r#"SELECT blob_digest AS "digest!" FROM manifest_reference
+               WHERE repository_id = $1 AND artefact_id = $2 AND blob_digest <> $3
+               UNION
+               SELECT digest FROM listed_manifest
+               WHERE repository_id = $1 AND artefact_id = $2
+               ORDER BY 1"#,
             row.repository_id,
             row.artefact_id,
             digest.to_string(),
@@ -80,12 +84,20 @@ impl Manifests for PostgresManifests {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
+        let lists = sqlx::query_scalar!(
+            "SELECT digest FROM listed_manifest
+             WHERE repository_id = $1 AND artefact_id = $2
+             ORDER BY digest",
+            row.repository_id,
+            row.artefact_id,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
         Ok(Some(KeptManifest {
             media_type: row.media_type,
-            references: references
-                .iter()
-                .map(|reference| reference.parse().map_err(unavailable))
-                .collect::<Result<_, _>>()?,
+            references: digests(&references)?,
+            lists: digests(&lists)?,
             pushed_at: row.pushed_at,
         }))
     }
@@ -110,6 +122,10 @@ impl Manifests for PostgresManifests {
                         WHERE manifest_reference.repository_id = manifest.repository_id
                           AND manifest_reference.artefact_id <> manifest.artefact_id
                           AND manifest_reference.blob_digest = artefact.digest
+                      ) OR EXISTS (
+                        SELECT 1 FROM listed_manifest
+                        WHERE listed_manifest.repository_id = manifest.repository_id
+                          AND listed_manifest.digest = artefact.digest
                       ) AS "is_referenced!"
                FROM manifest
                JOIN artefact ON artefact.id = manifest.artefact_id
@@ -151,6 +167,25 @@ impl Manifests for PostgresManifests {
                  JOIN artefact ON artefact.id = manifest.artefact_id
                  WHERE repository.name = $1 AND artefact.digest = $2
                ) AS "holds!""#,
+            repository.to_string(),
+            digest.to_string(),
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn lists(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<bool, ManifestsError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM listed_manifest
+                 JOIN repository ON repository.id = listed_manifest.repository_id
+                 WHERE repository.name = $1 AND listed_manifest.digest = $2
+               ) AS "is_listed!""#,
             repository.to_string(),
             digest.to_string(),
         )
@@ -487,6 +522,7 @@ async fn keep(
     .map_err(unavailable)?;
     if inserted.is_some() {
         count_references(transaction, manifest).await?;
+        keep_listed(transaction, manifest).await?;
         publish_holdings_changed(transaction, &digest).await?;
     }
     if let Some(quota) = quota
@@ -597,6 +633,27 @@ async fn count_references(
     Ok(())
 }
 
+/// Keeps what an index lists, whether the repository holds it or not.
+async fn keep_listed(
+    transaction: &mut PgConnection,
+    manifest: &PushedManifest,
+) -> Result<(), ManifestsError> {
+    let listed: Vec<String> = manifest.lists.iter().map(Digest::to_string).collect();
+    sqlx::query!(
+        "INSERT INTO listed_manifest (repository_id, artefact_id, digest)
+         SELECT DISTINCT repository.id, artefact.id, listed
+         FROM repository, artefact, unnest($3::text[]) AS listed
+         WHERE repository.name = $1 AND artefact.digest = $2",
+        manifest.repository.to_string(),
+        manifest.digest.to_string(),
+        &listed,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 /// Removes the manifest and all kept with it, once however many ask at the same time: its row is
 /// taken first, and whoever finds it gone changes nothing.
 async fn delete(
@@ -678,6 +735,12 @@ async fn publish_holdings_changed(
     vauban_outbox::enqueue(transaction, HOLDINGS_CHANGED, &changed)
         .await
         .map_err(unavailable)
+}
+
+fn digests(kept: &[String]) -> Result<Vec<Digest>, ManifestsError> {
+    kept.iter()
+        .map(|digest| digest.parse().map_err(unavailable))
+        .collect()
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {

@@ -55,4 +55,20 @@
     - link "advisory set <n>":
       - /url: /supply/advisories/<n>
     - text: · every feed refreshed since <moment>
+  - search "Filter findings":
+    - group:
+      - text: Severity
+      - combobox "Severity":
+        - option "Any" [selected]
+    - group:
+      - text: Fix
+      - combobox "Fix":
+        - option "Any" [selected]
+        - option "Published"
+        - option "None published"
+    - checkbox "Released only"
+    - text: Released only
+    - button "Filter"
+    - button "Clear"
+  - paragraph: Showing every advisory found, the most released first.
   - paragraph: No findings across the repositories you can read, as of advisory set <n>.

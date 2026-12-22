@@ -5,6 +5,7 @@ mod deprecate_package_versions;
 mod download_package_version;
 mod enforce_policy;
 mod expire_idle_uploads;
+mod fetched_images;
 mod ingest_uncomposed_images;
 mod ingest_uncomposed_package_versions;
 pub mod port;
@@ -31,6 +32,7 @@ pub use enforce_policy::{
 pub use expire_idle_uploads::{
     IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
 };
+pub use fetched_images::FetchedImages;
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
@@ -41,7 +43,8 @@ pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
-    ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
+    ListedRepository, ReadRepositoriesError, RepositorySettings, readable_repositories,
+    readable_repository,
 };
 pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, Narrowing, ReadablePlacements,

@@ -91,6 +91,8 @@ spec:
             - name: VAUBAN_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/upstream/config.json
             {{- end }}
+            - name: VAUBAN_UPSTREAM_DOWNLOADS
+              value: {{ .upstreamDownloads | int64 | quote }}
             - name: VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS
               value: {{ .npmPackumentRefreshSeconds | int64 | quote }}
             {{- if .npmUpstreamCredentialsSecret.name }}
@@ -116,6 +118,10 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "vauban.sessionEnv" $ | nindent 12 }}
+            {{- with $.Values.serve.stalledConnectionSeconds }}
+            - name: VAUBAN_STALLED_CONNECTION_SECONDS
+              value: {{ . | int64 | quote }}
+            {{- end }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL

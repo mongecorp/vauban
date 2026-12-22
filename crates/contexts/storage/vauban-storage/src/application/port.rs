@@ -16,7 +16,8 @@ pub trait BlobLedger: Send + Sync {
         cutoff: SystemTime,
     ) -> impl Future<Output = Result<Vec<Digest>, BlobLedgerError>> + Send;
 
-    /// Re-checks under lock that the blob is still collectable, and marks it as being collected.
+    /// Re-checks under lock that the blob is still collectable, and marks it as being collected: from
+    /// then on nothing can come to reference it.
     fn claim(
         &self,
         digest: &Digest,
@@ -25,7 +26,28 @@ pub trait BlobLedger: Send + Sync {
 
     /// Drops the record of a claimed blob once its bytes are gone.
     fn forget(&self, digest: &Digest) -> impl Future<Output = Result<(), BlobLedgerError>> + Send;
+
+    /// Marked as being collected although something is counted to reference them.
+    fn claimed_yet_counted(
+        &self,
+    ) -> impl Future<Output = Result<Vec<Digest>, BlobLedgerError>> + Send;
+
+    /// Takes back the claim on a blob whose bytes are still there.
+    fn release(&self, digest: &Digest) -> impl Future<Output = Result<(), BlobLedgerError>> + Send;
 }
+
+/// What references blobs, as whoever writes the references tells it.
+pub trait BlobReferences: Send + Sync {
+    /// The repositories something of which references the blob, none if nothing does.
+    fn holders(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<String>, BlobReferencesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("what references blobs cannot be told: {0}")]
+pub struct BlobReferencesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 #[derive(Debug, thiserror::Error)]
 #[error("the blob ledger is unavailable: {0}")]

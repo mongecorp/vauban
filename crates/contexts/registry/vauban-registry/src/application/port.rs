@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -59,6 +59,11 @@ pub trait Repositories: Send + Sync {
         &self,
         authority: RepositoryId,
     ) -> impl Future<Output = Result<UpstreamStanding, RepositoriesError>> + Send;
+
+    /// The standing of every declared remote's upstream, by the remote.
+    fn upstream_standings(
+        &self,
+    ) -> impl Future<Output = Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError>> + Send;
 
     /// Makes a repository already kept enforce policy on every pull.
     fn enable_enforcement(
@@ -391,11 +396,54 @@ pub trait JsonDocuments: Send + Sync {
         digest: &Digest,
         at_most: usize,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, JsonDocumentError>> + Send;
+
+    /// What the document under `digest` says it is, told without holding it whole.
+    fn declared_type(
+        &self,
+        digest: &Digest,
+        at_most: u64,
+    ) -> impl Future<Output = Result<ReadThrough, JsonDocumentError>> + Send;
+}
+
+/// What reading a document through told, and how many bytes of it were read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadThrough {
+    pub declared: DeclaredType,
+    pub length: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclaredType {
+    /// The `_type` of the one JSON object the document is.
+    Of(String),
+    /// Not one JSON object, or one without a `_type`.
+    None,
+    /// Longer than its reader accepts.
+    TooLarge,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("a document cannot be read back: {0}")]
 pub struct JsonDocumentError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Manifests a remote repository's indexes list and it does not hold.
+pub trait MissingManifests: Send + Sync {
+    /// Starts fetching `digest` into `repository` with all it needs, or joins the fetch already
+    /// running, which goes on even when nobody waits for it any more.
+    fn fetch(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), NotFetched>> + Send + 'static;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NotFetched {
+    #[error("the repository has no upstream to fetch from")]
+    NoUpstream,
+    #[error("the upstream did not give the manifest")]
+    NotGiven,
+}
 
 /// What an artefact's promotion is decided by.
 pub trait PromotedImages: Send + Sync {
@@ -410,7 +458,7 @@ pub trait PromotedImages: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 pub enum PromotedImagesError {
     #[error("the artefact cannot be judged: {0:?}")]
-    Unjudgeable(Unjudgeable),
+    Unjudgeable(Box<Unjudgeable>),
     #[error("what the artefact lists could not be read: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -453,6 +501,13 @@ pub trait Manifests: Send + Sync {
     /// Whether `repository` holds `digest`: as a manifest, as a blob one of its manifests
     /// references, or as a blob uploaded or mounted into it.
     fn holds(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Whether an index `repository` holds lists `digest`, held or not.
+    fn lists(
         &self,
         repository: &RepositoryName,
         digest: &Digest,
