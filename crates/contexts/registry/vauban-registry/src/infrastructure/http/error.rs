@@ -230,7 +230,6 @@ fn seconds(undecided: Undecided) -> Option<String> {
         .map(|retry_after| retry_after.as_secs().to_string())
 }
 
-/// Why policy refused, for a client to act on.
 /// What a refused pull tells the client: the rule and the denial, then what policy words more.
 fn refused_message(message: &str, refusal: &Refusal, address: Option<&str>) -> String {
     let denial = address.unwrap_or(refusal.reference.as_str());
@@ -241,6 +240,7 @@ fn refused_message(message: &str, refusal: &Refusal, address: Option<&str>) -> S
     }
 }
 
+/// Why policy refused, for a client to act on.
 fn detail(refusal: &Refusal, address: Option<&str>) -> serde_json::Value {
     let mut detail = serde_json::json!({
         "rule": refusal.rule,
