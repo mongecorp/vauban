@@ -16,6 +16,16 @@ pub trait ArtefactPlacements: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
 }
 
+/// What an artefact is held as, whoever asks: for a context deciding about it, never for an answer
+/// to a caller.
+pub trait HeldMediaTypes: Send + Sync {
+    /// Each media type `digest` is held as, once; none when no repository holds it.
+    fn media_types_of(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<String>, PlacementsError>> + Send;
+}
+
 /// One repository holding an artefact.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
