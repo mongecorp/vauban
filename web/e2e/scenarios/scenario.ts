@@ -316,21 +316,39 @@ export function letFiveMinutesPass(principal: string): void {
   ]);
 }
 
-/** Waits until work has delivered everything due so far, whatever its topic. */
+/**
+ * Waits until work has delivered everything due so far, whatever its topic; fails at once, naming
+ * it, on a delivery work gave up on, since it will never deliver it.
+ */
 export async function untilWorkHasCaughtUp(): Promise<void> {
-  await expect
-    .poll(
-      () =>
-        execFileSync('psql', [
-          process.env['DATABASE_URL'] ?? '',
-          '-tAc',
-          'SELECT count(*) FROM outbox WHERE available_at <= now()',
-        ])
-          .toString()
-          .trim(),
-      { timeout: 60_000 },
-    )
-    .toBe('0');
+  const deadline = Date.now() + 60_000;
+  while (dueDeliveries() !== '0') {
+    expect(deliveriesGivenUpOn(), 'deliveries work gave up on').toBe('');
+    expect(Date.now(), 'work delivers what is due within a minute').toBeLessThan(deadline);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+function dueDeliveries(): string {
+  return execFileSync('psql', [
+    process.env['DATABASE_URL'] ?? '',
+    '-tAc',
+    'SELECT count(*) FROM outbox WHERE available_at <= now()',
+  ])
+    .toString()
+    .trim();
+}
+
+/** Each delivery work parked, as `<subscriber> gave up on <topic>: <failure>`. */
+function deliveriesGivenUpOn(): string {
+  return execFileSync('psql', [
+    process.env['DATABASE_URL'] ?? '',
+    '-tAc',
+    `SELECT coalesce(string_agg(subscriber || ' gave up on ' || topic || ': ' || failure, '; '), '')
+       FROM outbox_delivery WHERE parked_at IS NOT NULL`,
+  ])
+    .toString()
+    .trim();
 }
 
 /** Waits until work has judged again after every policy or waiver change published so far. */
