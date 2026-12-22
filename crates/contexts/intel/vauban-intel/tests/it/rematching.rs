@@ -291,7 +291,7 @@ async fn an_artefact_a_withdrawal_takes_a_finding_from_is_judged_on_a_fresh_find
 }
 
 const WITHDRAWN_ADVISORIES_LOSE_THEIR_RANGES: &str = include_str!(
-    "../../../../../../migrations/20270129090000_withdrawn_advisories_lose_their_ranges.sql"
+    "../../../../../../migrations/20270125110000_withdrawn_advisories_lose_their_ranges.sql"
 );
 const MIGRATION_DATABASE: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 
