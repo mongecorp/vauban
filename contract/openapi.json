@@ -11962,7 +11962,8 @@
         "required": [
           "feed",
           "id",
-          "isWithdrawn"
+          "isWithdrawn",
+          "isNoLongerListed"
         ],
         "properties": {
           "feed": {
@@ -11972,6 +11973,10 @@
           "id": {
             "type": "string",
             "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "isNoLongerListed": {
+            "type": "boolean",
+            "description": "Its feed no longer lists it: it is matched by no range until the feed lists it again."
           },
           "isWithdrawn": {
             "type": "boolean"

@@ -2902,6 +2902,8 @@ export interface components {
             feed: string;
             /** @example GHSA-7fh5-64p2-3v2j */
             id: string;
+            /** @description Its feed no longer lists it: it is matched by no range until the feed lists it again. */
+            isNoLongerListed: boolean;
             isWithdrawn: boolean;
         };
         RuleCountView: {
