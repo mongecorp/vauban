@@ -21,7 +21,10 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
       </h2>
       @if (images().length < count()) {
         <p class="text-muted-foreground text-sm" i18n>
-          Only the first {{ images().length | number }} are shown.
+          {images().length, plural,
+            =1 {Only the first is shown.}
+            other {Only the first {{ images().length | number }} are shown.}
+          }
         </p>
       }
       @if (images().length > 0) {
