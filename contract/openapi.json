@@ -11671,15 +11671,20 @@
           "version",
           "signers",
           "keys",
+          "areKeysVerified",
           "links"
         ],
         "properties": {
+          "areKeysVerified": {
+            "type": "boolean",
+            "description": "Whether a signature made with a declared key is verified: not yet, so a repository trusting\nkeys alone has every artefact it holds refused where a signature is required."
+          },
           "keys": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "PEM public keys, kept as declared; none yet trusts a signature."
+            "description": "PEM public keys, kept as declared."
           },
           "links": {
             "$ref": "#/components/schemas/RepositoryTrustLinks"

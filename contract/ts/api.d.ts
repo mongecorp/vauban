@@ -2794,7 +2794,12 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
-            /** @description PEM public keys, kept as declared; none yet trusts a signature. */
+            /**
+             * @description Whether a signature made with a declared key is verified: not yet, so a repository trusting
+             *     keys alone has every artefact it holds refused where a signature is required.
+             */
+            areKeysVerified: boolean;
+            /** @description PEM public keys, kept as declared. */
             keys: string[];
             links: components["schemas"]["RepositoryTrustLinks"];
             /** @example acme/app */
