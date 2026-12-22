@@ -252,13 +252,15 @@ neither needs nor detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
-TLS ends at the ingress, not in Vauban, so three things are the ingress's to provide:
+TLS ends at the ingress, not in Vauban, so five things are the ingress's to provide:
 
 | Prerequisite | Why | On ingress-nginx |
 | --- | --- | --- |
 | TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
 | `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
 | The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
+| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | the default backend protocol, `HTTP`; do not set `backend-protocol: GRPC` or `H2C` |
+| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | `upstream-keepalive-timeout` stays at its default of 60 s, below `serve`'s 120 |
 
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
@@ -345,6 +347,7 @@ lists them. The ones an operator sets:
 | `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
 | `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup unless it exists and never overwritten: changing the password here later changes nothing. No principal ships otherwise |
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
+| `VAUBAN_STALLED_CONNECTION_SECONDS` | `serve` | How long a connection may go without progress, receiving a request, an upload or a download, or between requests, before `serve` closes it, and the most a request's head may take to arrive, 120 by default, longer than a proxy usually keeps an idle connection to it; a slow transfer that keeps moving is never cut. `serve.stalledConnectionSeconds` in the chart |
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
 | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve` | A Pwned Passwords range endpoint, such as `https://api.pwnedpasswords.com`. Set, a password a person chooses is also refused when the corpus holds it: only the first five characters of its SHA-1 are sent, padding is asked for, and a corpus down or slower than 2 s decides nothing. Unset, nothing leaves the install |
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |

@@ -1,0 +1,153 @@
+//! Connections held to making progress: a read or a write left waiting on the client longer than
+//! the limit fails, and the connection closes. The client is read only when its bytes are needed.
+
+use std::io;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::Router;
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpListener;
+use tokio::time::{Instant, Sleep, sleep};
+use tower_service::Service;
+
+/// How long `serve` keeps a connection that makes no progress, unless set otherwise.
+pub const DEFAULT_STALL_LIMIT: Duration = Duration::from_secs(120);
+
+/// Serves `app` on `listener` until `stopping` resolves, then lets the open connections finish;
+/// each connection closes once it stalls past `limit`, or takes longer to send a request's head.
+pub async fn serve_until(
+    listener: TcpListener,
+    app: Router,
+    limit: Duration,
+    stopping: impl Future<Output = ()>,
+) {
+    let mut connected = app.into_make_service_with_connect_info::<SocketAddr>();
+    let mut connections = http1::Builder::new();
+    connections
+        .half_close(true)
+        .timer(TokioTimer::new())
+        .header_read_timeout(limit);
+    let open = GracefulShutdown::new();
+    tokio::pin!(stopping);
+    loop {
+        let (stream, address) = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(error) => {
+                    tracing::warn!(%error, "a connection could not be accepted");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+            },
+            () = &mut stopping => break,
+        };
+        let Ok(service) = connected.call(address).await;
+        let connection = connections.serve_connection(
+            TokioIo::new(Progressing::new(stream, limit)),
+            TowerToHyperService::new(service),
+        );
+        tokio::spawn(open.watch(connection));
+    }
+    open.shutdown().await;
+}
+
+/// A connection whose reads and writes each fail once they have waited on the peer longer than
+/// the limit without a byte moving; time spent not waiting on the peer is not counted.
+pub struct Progressing<S> {
+    inner: S,
+    limit: Duration,
+    reading: Waiting,
+    writing: Waiting,
+}
+
+/// How long one direction has waited on the peer, if it is waiting.
+struct Waiting {
+    deadline: Pin<Box<Sleep>>,
+    is_waiting: bool,
+}
+
+impl Waiting {
+    fn new() -> Self {
+        Self {
+            deadline: Box::pin(sleep(Duration::ZERO)),
+            is_waiting: false,
+        }
+    }
+
+    /// Notes how a poll in this direction ended: ready ends the wait, pending starts one or fails
+    /// it once the limit has passed.
+    fn after<T>(
+        &mut self,
+        polled: Poll<io::Result<T>>,
+        limit: Duration,
+        context: &mut Context<'_>,
+    ) -> Poll<io::Result<T>> {
+        if polled.is_ready() {
+            self.is_waiting = false;
+            return polled;
+        }
+        if !self.is_waiting {
+            self.is_waiting = true;
+            self.deadline.as_mut().reset(Instant::now() + limit);
+        }
+        match self.deadline.as_mut().poll(context) {
+            Poll::Ready(()) => Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the connection made no progress",
+            ))),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+impl<S> Progressing<S> {
+    pub fn new(inner: S, limit: Duration) -> Self {
+        Self {
+            inner,
+            limit,
+            reading: Waiting::new(),
+            writing: Waiting::new(),
+        }
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Progressing<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut this.inner).poll_read(context, buffer);
+        this.reading.after(polled, this.limit, context)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Progressing<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut this.inner).poll_write(context, buffer);
+        this.writing.after(polled, this.limit, context)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut this.inner).poll_flush(context);
+        this.writing.after(polled, this.limit, context)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(context)
+    }
+}
