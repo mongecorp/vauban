@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
-use maven_repositories::{RegistryMavenDeployments, RegistryMavenRepositories};
+use maven_repositories::RegistryMavenRepositories;
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -133,17 +133,22 @@ use vauban_registry::application::port::{
     RepositoriesError,
 };
 use vauban_registry::application::{
-    FetchedImages, LARGEST_MAVEN_FILE, ListedImages, MavenDeployment, PackageDeprecation,
-    PackageDownload, PackagePublication, PackagePullThrough, PackageReading, PackageTagging,
-    PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment, WITHDRAWAL_WINDOW,
-    apply_retention, declare_repositories, expire_idle_uploads, ingest_uncomposed_package_versions,
-    keep_flushing, retire_undeclared_repositories,
+    FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
+    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
+    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
+    retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
     ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
+
+use maven_repositories::RegistryMavenDeployments;
+use vauban_registry::application::{LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW};
+use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
+
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
@@ -153,9 +158,9 @@ use vauban_registry::infrastructure::http::{
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresMavenFiles,
-    PostgresPackageVersions, PostgresPlacements, PostgresPullLog, PostgresReferencedBlobs,
-    PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
+    PostgresPlacements, PostgresPullLog, PostgresReferencedBlobs, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
