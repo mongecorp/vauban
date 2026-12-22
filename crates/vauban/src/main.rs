@@ -375,7 +375,8 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
-    /// How many layers this process downloads at once from the upstreams of remote repositories.
+    /// How many layers this process downloads at once from one upstream registry; each other one may
+    /// add a download.
     #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
     upstream_downloads: NonZeroUsize,
     #[command(flatten)]

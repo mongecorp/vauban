@@ -1,10 +1,11 @@
 //! Pull-through: a remote repository fetches on a miss, and keeps the manifest with every layer.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use futures_util::future::try_join_all;
+use futures_util::future::{select, try_join_all};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use vauban_policy_contract::Enforcement;
@@ -23,7 +24,7 @@ use crate::infrastructure::upstream::{HttpUpstream, UpstreamError};
 #[derive(Clone)]
 pub struct UpstreamDownloads {
     upstream: HttpUpstream,
-    room: Arc<Semaphore>,
+    places: Places,
     running: Joined<(String, Digest), Result<(), OciError>>,
 }
 
@@ -31,7 +32,7 @@ impl UpstreamDownloads {
     pub fn new(upstream: HttpUpstream, at_once: usize) -> Self {
         Self {
             upstream,
-            room: Arc::new(Semaphore::new(at_once)),
+            places: Places::new(at_once),
             running: Joined::default(),
         }
     }
@@ -65,7 +66,7 @@ impl UpstreamDownloads {
         if is_stored {
             return Ok(());
         }
-        let _place = self.room.acquire().await;
+        let _place = self.places.taken_for(upstream.registry()).await;
         let blob = self
             .upstream
             .blob(upstream, &upstream.repository_for(""), digest)
@@ -83,6 +84,39 @@ impl UpstreamDownloads {
                 OciError::Unavailable
             }
         })
+    }
+}
+
+/// The places downloads take: one kept for each upstream registry, so that a slow one never holds up
+/// another, and the rest for whichever asks.
+#[derive(Clone)]
+struct Places {
+    shared: Arc<Semaphore>,
+    kept: Arc<Mutex<HashMap<String, Arc<Semaphore>>>>,
+}
+
+impl Places {
+    /// As many as one upstream alone may take; each other one adds the place kept for it.
+    fn new(at_once: usize) -> Self {
+        Self {
+            shared: Arc::new(Semaphore::new(at_once.saturating_sub(1))),
+            kept: Arc::default(),
+        }
+    }
+
+    async fn taken_for(&self, registry: &str) -> Result<OwnedSemaphorePermit, AcquireError> {
+        let kept = {
+            let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+            let place = kept
+                .entry(registry.to_owned())
+                .or_insert_with(|| Arc::new(Semaphore::new(1)));
+            Arc::clone(place)
+        };
+        let either = select(
+            Box::pin(kept.acquire_owned()),
+            Box::pin(Arc::clone(&self.shared).acquire_owned()),
+        );
+        either.await.factor_first().0
     }
 }
 
