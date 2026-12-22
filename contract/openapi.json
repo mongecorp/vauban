@@ -7527,7 +7527,8 @@
         "description": "The packaging world an artefact or a repository belongs to.",
         "enum": [
           "oci",
-          "npm"
+          "npm",
+          "maven"
         ]
       },
       "EnforcementImpactView": {
