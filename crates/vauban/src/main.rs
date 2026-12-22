@@ -106,18 +106,19 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
     PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
-    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
+    PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AnnouncedProgress, AuthorisedDenialAccess, AuthorisedWaiverAccess,
+    AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
-    FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified,
-    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
+    NothingVerified, PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
     VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
-    ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, RELEASED_JUDGING,
-    VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
+    ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
+    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
@@ -218,6 +219,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
         (
             POLICY,
             vec![
+                ARTEFACTS_UNJUDGED.to_owned(),
                 COMPOSITION_UNDETERMINED.to_owned(),
                 ENFORCED_REPOSITORY_JUDGING.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
@@ -1087,19 +1089,43 @@ async fn work(
             FINDINGS_CHANGED,
             POLICY,
             FindingsChangedHandler::new(
-                where_enforced_judging(pool.clone(), manifests.clone()),
-                released_reevaluation(pool.clone(), manifests.clone()),
+                where_enforced_judging(
+                    pool.clone(),
+                    manifests.clone(),
+                    PostgresUnjudgedArtefacts::new(pool.clone()),
+                ),
+                released_reevaluation(
+                    pool.clone(),
+                    manifests.clone(),
+                    PostgresUnjudgedArtefacts::new(pool.clone()),
+                ),
+            ),
+        )
+        .subscribe(
+            ARTEFACTS_UNJUDGED,
+            POLICY,
+            ArtefactsUnjudgedHandler::new(
+                where_enforced_judging(pool.clone(), manifests.clone(), LeftToTheDelivery),
+                released_reevaluation(pool.clone(), manifests.clone(), LeftToTheDelivery),
             ),
         )
         .subscribe(
             FINDINGS_MATCHED,
             POLICY,
-            FindingsMatchedHandler::new(where_enforced_judging(pool.clone(), manifests.clone())),
+            FindingsMatchedHandler::new(where_enforced_judging(
+                pool.clone(),
+                manifests.clone(),
+                PostgresUnjudgedArtefacts::new(pool.clone()),
+            )),
         )
         .subscribe(
             PROVENANCE_CHANGED,
             POLICY,
-            ProvenanceChangedHandler::new(where_enforced_judging(pool.clone(), manifests.clone())),
+            ProvenanceChangedHandler::new(where_enforced_judging(
+                pool.clone(),
+                manifests.clone(),
+                PostgresUnjudgedArtefacts::new(pool.clone()),
+            )),
         )
         .subscribe(
             FINDINGS_REBUILT,
@@ -1108,6 +1134,7 @@ async fn work(
                 HeldRejudging {
                     holdings: PostgresArtefactHoldings::new(pool.clone()),
                     judging: artefact_judging(pool.clone(), manifests.clone()),
+                    unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
                     pages: PostgresRejudgingPages::new(pool.clone(), VERDICT_INPUTS_CHANGED),
                 },
                 PostgresPolicies::new(pool.clone()),
@@ -1120,6 +1147,7 @@ async fn work(
             CompositionUndeterminedHandler::new(where_enforced_judging(
                 pool.clone(),
                 manifests.clone(),
+                PostgresUnjudgedArtefacts::new(pool.clone()),
             )),
         )
         .subscribe(
@@ -1128,6 +1156,7 @@ async fn work(
             VerdictInputsChangedHandler::new(HeldRejudging {
                 holdings: PostgresArtefactHoldings::new(pool.clone()),
                 judging: artefact_judging(pool.clone(), manifests.clone()),
+                unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
                 pages: PostgresRejudgingPages::new(pool.clone(), VERDICT_INPUTS_CHANGED),
             }),
         )
@@ -1137,6 +1166,7 @@ async fn work(
             VerdictInputsChangedHandler::new(HeldRejudging {
                 holdings: PostgresArtefactHoldings::new(pool.clone()),
                 judging: artefact_judging(pool.clone(), manifests.clone()),
+                unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
                 pages: PostgresRejudgingPages::new(pool.clone(), JUDGING_UPGRADED),
             }),
         )
@@ -1549,6 +1579,7 @@ type Judging = ArtefactJudging<
 type RebuiltReleased = RebuiltReleasedJudging<
     PostgresArtefactHoldings,
     Judging,
+    PostgresUnjudgedArtefacts,
     PostgresReevaluations,
     PostgresReleasedJudgingPages,
 >;
@@ -1558,19 +1589,22 @@ fn rebuilt_released_judging(pool: PgPool, manifests: InstalledManifests) -> Rebu
     RebuiltReleasedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool.clone(), manifests.clone()),
+        unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
         reevaluations: PostgresReevaluations::new(pool.clone()),
         pages: PostgresReleasedJudgingPages::new(pool),
     }
 }
 
 /// The released holdings of artefacts whose findings changed, judged at once.
-fn released_reevaluation(
+fn released_reevaluation<U>(
     pool: PgPool,
     manifests: InstalledManifests,
-) -> ReleasedReevaluation<PostgresArtefactHoldings, Judging, PostgresReevaluations> {
+    unjudged: U,
+) -> ReleasedReevaluation<PostgresArtefactHoldings, Judging, U, PostgresReevaluations> {
     ReleasedReevaluation {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool.clone(), manifests.clone()),
+        unjudged,
         reevaluations: PostgresReevaluations::new(pool),
     }
 }
@@ -1599,24 +1633,31 @@ fn exposure_pages(pool: PgPool) -> Exposing {
     }
 }
 
-fn where_enforced_judging(
+fn where_enforced_judging<U>(
     pool: PgPool,
     manifests: InstalledManifests,
-) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging> {
+    unjudged: U,
+) -> WhereEnforcedJudging<PostgresArtefactHoldings, Judging, U> {
     WhereEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool, manifests),
+        unjudged,
     }
 }
 
-type NewlyEnforced =
-    NewlyEnforcedJudging<PostgresArtefactHoldings, Judging, PostgresEnforcedRepositoryPages>;
+type NewlyEnforced = NewlyEnforcedJudging<
+    PostgresArtefactHoldings,
+    Judging,
+    PostgresUnjudgedArtefacts,
+    PostgresEnforcedRepositoryPages,
+>;
 
 /// What a repository that began enforcing policy already holds, judged a page at a time.
 fn newly_enforced_judging(pool: PgPool, manifests: InstalledManifests) -> NewlyEnforced {
     NewlyEnforcedJudging {
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         judging: artefact_judging(pool.clone(), manifests.clone()),
+        unjudged: PostgresUnjudgedArtefacts::new(pool.clone()),
         pages: PostgresEnforcedRepositoryPages::new(pool),
     }
 }
@@ -2668,9 +2709,13 @@ async fn reevaluate_released_artefacts(
     manifests: InstalledManifests,
     touched: &[String],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let reevaluated = released_reevaluation(pool, manifests)
-        .reevaluate_released_among(touched, OffsetDateTime::now_utc())
-        .await?;
+    let reevaluated = released_reevaluation(
+        pool.clone(),
+        manifests,
+        PostgresUnjudgedArtefacts::new(pool),
+    )
+    .reevaluate_released_among(touched, OffsetDateTime::now_utc())
+    .await?;
     println!(
         "vauban maintain: {} released artefacts judged, {} could not be judged",
         reevaluated.judged, reevaluated.unjudged
