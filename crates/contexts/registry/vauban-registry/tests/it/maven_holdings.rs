@@ -6,6 +6,7 @@ use crate::oci::Registry;
 use sha2::{Digest as _, Sha256};
 use vauban_registry::contract::{
     ArtefactHoldings, EnforcedHoldings, HeldArtefacts, Holding, HoldingsByRepository,
+    RepositoryHoldings,
 };
 use vauban_registry::domain::MavenCoordinates;
 
@@ -85,6 +86,22 @@ async fn a_deployed_release_is_read_among_what_its_repository_holds() {
     let held: Vec<String> = registry
         .holdings()
         .held_in(&registry.name, None, 10)
+        .await
+        .expect("the holdings are readable")
+        .into_iter()
+        .map(|holding| holding.digest.to_string())
+        .collect();
+
+    assert_eq!(held, [jar]);
+}
+
+#[tokio::test]
+async fn a_deployed_release_is_read_under_the_repository_declared_over_it() {
+    let (registry, [jar, _, _]) = holding_a_release().await;
+
+    let held: Vec<String> = registry
+        .holdings()
+        .held_under(&registry.name)
         .await
         .expect("the holdings are readable")
         .into_iter()

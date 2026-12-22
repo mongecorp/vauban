@@ -18,6 +18,7 @@ mod idle_uploads;
 mod install_administration;
 mod lineage_reading;
 mod listed_manifests_backfill;
+mod maven_findings_register;
 mod maven_judged;
 mod migration_timings;
 mod multi_arch_promotion;
