@@ -10,7 +10,12 @@ import {
 import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { listedImageSaid, missingImagesSaid, unpromotableBecause } from '../listed-image';
+import {
+  attestationsLimitSaid,
+  listedImageSaid,
+  missingImagesSaid,
+  unpromotableBecause,
+} from '../listed-image';
 
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
@@ -51,11 +56,13 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               </button>
             }
           </div>
-          @if (promoted()[target.repository]; as tag) {
-            <p role="status" i18n>Promoted into {{ target.repository }} as {{ tag }}.</p>
-          }
-          @if (previews()[target.repository]; as foreseen) {
-            <p role="status">
+          <p role="status">
+            @if (promoted()[target.repository]; as tag) {
+              <ng-container i18n>Promoted into {{ target.repository }} as {{ tag }}.</ng-container>
+            }
+          </p>
+          <p role="status">
+            @if (previews()[target.repository]; as foreseen) {
               @if (foreseen.missing; as missing) {
                 <ng-container i18n
                   >Promotion into {{ foreseen.to }} would be refused:
@@ -70,11 +77,13 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               }
               @if (foreseen.image; as image) {
                 <span [title]="image.digest">{{
-                  listedImageSaid(image, foreseen.unevaluable)
+                  listedImageSaid(image, foreseen.unevaluable, foreseen.readAtMost)
                 }}</span>
+              } @else if (foreseen.readAtMost; as readAtMost) {
+                {{ attestationsLimitSaid(readAtMost) }}
               }
-            </p>
-          }
+            }
+          </p>
         </div>
       } @empty {
         <p class="text-muted-foreground" i18n>Nowhere you may promote into.</p>
@@ -92,6 +101,7 @@ export class ArtefactPromotion {
   public readonly preview = output<PromotionTargetView>();
   public readonly promote = output<PromotionTargetView>();
 
+  protected readonly attestationsLimitSaid = attestationsLimitSaid;
   protected readonly listedImageSaid = listedImageSaid;
   protected readonly missingImagesSaid = missingImagesSaid;
   private readonly locale = inject(LOCALE_ID);

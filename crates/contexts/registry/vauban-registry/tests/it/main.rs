@@ -51,6 +51,7 @@ mod retirement;
 mod stored_json_documents;
 mod tag_history;
 mod uncomposed_package_versions;
+mod upstream_logs;
 mod upstream_packument_events;
 mod upstream_packuments;
 mod upstream_reachability;

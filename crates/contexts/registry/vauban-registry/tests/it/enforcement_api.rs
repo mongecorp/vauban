@@ -1,6 +1,8 @@
 //! `/api/repository-enforcement/{name}`: what enforcing policy on a repository would refuse, and
 //! enforcing it.
 
+use std::collections::HashMap;
+
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -109,6 +111,12 @@ impl Repositories for Kept {
         _: RepositoryId,
     ) -> Result<UpstreamStanding, RepositoriesError> {
         unreachable!("enforcing reads no upstream")
+    }
+
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        unreachable!("no repository is listed here")
     }
 
     async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {
