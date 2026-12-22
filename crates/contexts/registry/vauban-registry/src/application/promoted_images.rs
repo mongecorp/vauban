@@ -135,7 +135,11 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
         let mut listing = Listing::default();
         let mut missing = Vec::new();
         let mut listed_so_far = 0;
-        let mut indexes = vec![(index.clone(), 1)];
+        let index = ListedManifest {
+            digest: index.clone(),
+            platform: None,
+        };
+        let mut indexes = vec![(index, 1)];
         while let Some((index, depth)) = indexes.pop() {
             let IndexDocument { manifests } = self.document(&index).await?;
             listed_so_far += manifests.len();
@@ -152,15 +156,12 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
                     if depth == DEEPEST_INDEX {
                         return Err(unjudgeable(UnjudgeableReason::NestsTooDeep, None));
                     }
-                    indexes.push((listed.digest, depth + 1));
+                    indexes.push((listed, depth + 1));
                     continue;
                 }
-                let manifest: ManifestDocument = self.document(&listed.digest).await?;
+                let manifest: ManifestDocument = self.document(&listed).await?;
                 if manifest.declares_an_attestation() {
-                    if !self.holds_statements(&manifest).await? {
-                        let reason = UnjudgeableReason::ListsWhatIsNoImage;
-                        return Err(unjudgeable(reason, Some(listed)));
-                    }
+                    self.holds_statements(&manifest, &listed).await?;
                     let attested = manifest.subject.map(|subject| subject.digest);
                     let attested = attested.or_else(|| entry.attested());
                     listing.attestations.push((attested, listed));
@@ -199,31 +200,40 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
 
     async fn document<T: DeserializeOwned>(
         &self,
-        digest: &Digest,
+        listed: &ListedManifest,
     ) -> Result<T, PromotedImagesError> {
-        let read = self.documents.read(digest, LARGEST_MANIFEST).await;
-        let bytes = read.map_err(unavailable)?.unwrap_or_default();
+        let read = self.documents.read(&listed.digest, LARGEST_MANIFEST).await;
+        let bytes = read
+            .map_err(unavailable)?
+            .ok_or_else(|| too_large(listed))?;
         serde_json::from_slice(&bytes).map_err(unavailable)
     }
 
-    /// Whether every layer is an in-toto statement by its bytes, whatever it declares: a client may
-    /// go by them too.
+    /// Refuses a manifest any layer of which is not an in-toto statement by its bytes, whatever it
+    /// declares: a client may go by them too.
     async fn holds_statements(
         &self,
         manifest: &ManifestDocument,
-    ) -> Result<bool, PromotedImagesError> {
+        listed: &ListedManifest,
+    ) -> Result<(), PromotedImagesError> {
         for layer in &manifest.layers {
             let digest = layer.digest.parse().map_err(unavailable)?;
             let read = self.documents.read(&digest, LARGEST_STATEMENT).await;
-            let is_statement = read
+            let bytes = read
                 .map_err(unavailable)?
-                .is_some_and(|bytes| is_statement(&bytes));
-            if !is_statement {
-                return Ok(false);
+                .ok_or_else(|| too_large(listed))?;
+            if !is_statement(&bytes) {
+                let reason = UnjudgeableReason::ListsWhatIsNoImage;
+                return Err(unjudgeable(reason, Some(listed.clone())));
             }
         }
-        Ok(true)
+        Ok(())
     }
+}
+
+fn too_large(listed: &ListedManifest) -> PromotedImagesError {
+    let reason = UnjudgeableReason::ListsWhatIsTooLarge;
+    unjudgeable(reason, Some(listed.clone()))
 }
 
 #[derive(Deserialize)]

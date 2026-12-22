@@ -136,7 +136,7 @@ pub struct PromotionPreviewView {
     /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
     /// `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
     /// `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
-    /// `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
+    /// `lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
     /// The image a multi-arch image lists that is behind it; absent when it is the artefact

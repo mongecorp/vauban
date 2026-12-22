@@ -695,6 +695,23 @@ describe('Artefact', () => {
     );
   });
 
+  it('names by its digest what a multi-arch image lists that is too large to be read', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'lists-what-is-too-large',
+      image: {
+        platform: 'unknown/unknown',
+        digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0',
+      },
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists something too large to be read. It is sha256:4f2a91c4e7b1.',
+    );
+  });
+
   it('names by its digest an image listed without a platform, whole in its title', async () => {
     const fixture = await previewed({
       decision: 'refused',

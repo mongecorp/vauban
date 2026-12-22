@@ -46,6 +46,7 @@ pub enum UnjudgeableReason {
     Unevaluable(Unevaluable),
     ListsNoImage,
     ListsWhatIsNoImage,
+    ListsWhatIsTooLarge,
     ListsWhatIsNotHeld,
     /// What it lists and its repository does not hold is being fetched from the upstream.
     BeingFetched,

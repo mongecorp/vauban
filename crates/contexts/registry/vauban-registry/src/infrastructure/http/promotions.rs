@@ -1,5 +1,6 @@
 //! `/api/promotions`: an artefact asked into another repository, through policy.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_policy_contract::{PromotionGate, Refusal};
+use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
 
 use crate::application::port::{
     Asking, AuditTrail, Manifests, PromotedImages, Repositories, RepositoryAccess,
@@ -20,7 +21,7 @@ use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRe
 
 use super::listed_image::{ListedImageView, reason_said};
 use super::repositories::caller;
-use crate::domain::{ListedManifest, Unjudgeable, UnjudgeableReason};
+use crate::domain::{ListedManifest, RepositoryName, Unjudgeable, UnjudgeableReason};
 
 pub const PROMOTIONS: &str = "/api/promotions";
 
@@ -125,7 +126,7 @@ pub struct PromotionUnevaluableProblem {
     #[serde(rename = "type")]
     #[schema(example = "urn:vauban:problem:promotion-unevaluable")]
     kind: &'static str,
-    detail: &'static str,
+    detail: Cow<'static, str>,
     status: u16,
     #[schema(example = "composition-unknown")]
     reason: &'static str,
@@ -196,7 +197,7 @@ where
     match api.promotions.promote(&caller, &request).await {
         Ok(Promotion::Promoted) => promoted(&request),
         Ok(Promotion::Refused(refusal, listed)) => refused(refusal, listed),
-        Ok(Promotion::Unjudgeable(why)) => unjudgeable(why),
+        Ok(Promotion::Unjudgeable(why)) => unjudgeable(why, &request.source),
         Err(error) => failed(error),
     }
 }
@@ -262,9 +263,9 @@ fn refused(refusal: Refusal, listed: Option<ListedManifest>) -> Response {
 /// Seconds after which a promotion is worth asking again while an image is being fetched.
 const FETCHED_SHORTLY: &str = "10";
 
-fn unjudgeable(why: Unjudgeable) -> Response {
+fn unjudgeable(why: Unjudgeable, source: &RepositoryName) -> Response {
     let is_being_fetched = why.reason == UnjudgeableReason::BeingFetched;
-    let is_one = why.missing.len() == 1;
+    let detail = unjudgeable_said(&why, source);
     let (status, kind) = match is_being_fetched {
         true => (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -274,27 +275,6 @@ fn unjudgeable(why: Unjudgeable) -> Response {
             StatusCode::FORBIDDEN,
             "urn:vauban:problem:promotion-unevaluable",
         ),
-    };
-    let detail = match (why.reason, is_one) {
-        (UnjudgeableReason::BeingFetched, true) => {
-            "An image it lists is still being fetched from its upstream, so it is not promoted yet. Try again in a moment."
-        }
-        (UnjudgeableReason::BeingFetched, false) => {
-            "Images it lists are still being fetched from its upstream, so it is not promoted yet. Try again in a moment."
-        }
-        (UnjudgeableReason::CouldNotBeFetched, true) => {
-            "An image it lists could not be fetched from its upstream, so it is not promoted."
-        }
-        (UnjudgeableReason::CouldNotBeFetched, false) => {
-            "Images it lists could not be fetched from its upstream, so it is not promoted."
-        }
-        (UnjudgeableReason::ListsWhatIsNotHeld, true) => {
-            "An image it lists is not held by the repository it comes from, so it is not promoted."
-        }
-        (UnjudgeableReason::ListsWhatIsNotHeld, false) => {
-            "Images it lists are not held by the repository it comes from, so it is not promoted."
-        }
-        _ => "The artefact cannot be judged yet, so it is not promoted.",
     };
     let body = PromotionUnevaluableProblem {
         kind,
@@ -310,6 +290,40 @@ fn unjudgeable(why: Unjudgeable) -> Response {
         response.headers_mut().insert(header::RETRY_AFTER, shortly);
     }
     response
+}
+
+/// Why nothing was promoted, saying "yet" only of what ends without anyone acting.
+fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, str> {
+    let is_one = why.missing.len() == 1;
+    match (why.reason, is_one) {
+        (UnjudgeableReason::BeingFetched, true) => {
+            "An image it lists is still being fetched from its upstream, so it is not promoted yet. Try again in a moment.".into()
+        }
+        (UnjudgeableReason::BeingFetched, false) => {
+            "Images it lists are still being fetched from its upstream, so it is not promoted yet. Try again in a moment.".into()
+        }
+        (UnjudgeableReason::CouldNotBeFetched, true) => {
+            "An image it lists could not be fetched from its upstream, so it is not promoted.".into()
+        }
+        (UnjudgeableReason::CouldNotBeFetched, false) => {
+            "Images it lists could not be fetched from its upstream, so it is not promoted.".into()
+        }
+        (UnjudgeableReason::ListsWhatIsNotHeld, true) => {
+            format!("An image it lists is not held by {source}, so it is not promoted.").into()
+        }
+        (UnjudgeableReason::ListsWhatIsNotHeld, false) => {
+            format!("Images it lists are not held by {source}, so it is not promoted.").into()
+        }
+        (
+            UnjudgeableReason::Unevaluable(
+                Unevaluable::CompositionNotRecorded
+                | Unevaluable::FindingsNotMatched
+                | Unevaluable::PolicyInputsUnavailable,
+            ),
+            _,
+        ) => "The artefact cannot be judged yet, so it is not promoted.".into(),
+        _ => "The artefact cannot be judged, so it is not promoted.".into(),
+    }
 }
 
 fn failed(error: PromotionError) -> Response {

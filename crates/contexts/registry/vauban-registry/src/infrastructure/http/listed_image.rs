@@ -48,6 +48,7 @@ pub(super) fn reason_said(reason: UnjudgeableReason) -> &'static str {
         },
         UnjudgeableReason::ListsNoImage => "lists-no-image",
         UnjudgeableReason::ListsWhatIsNoImage => "lists-what-is-no-image",
+        UnjudgeableReason::ListsWhatIsTooLarge => "lists-what-is-too-large",
         UnjudgeableReason::ListsWhatIsNotHeld => "lists-what-is-not-held",
         UnjudgeableReason::BeingFetched => "being-fetched",
         UnjudgeableReason::CouldNotBeFetched => "could-not-be-fetched",
