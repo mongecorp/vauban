@@ -101,7 +101,7 @@ where
             .readable(caller, digest)
             .await?
             .into_iter()
-            .find(|placement| placement.repository == source))
+            .find(|placement| placement.repository == source && placement.is_manifest()))
     }
 
     async fn released_targets(

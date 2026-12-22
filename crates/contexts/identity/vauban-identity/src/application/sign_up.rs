@@ -213,6 +213,7 @@ async fn record(audit: &impl Audit, decision: &Decision, code: AuditCode, princi
         token: None,
         package: None,
         tag: None,
+        version: None,
     };
     if let Err(error) = audit.record(decision, event).await {
         tracing::error!(%error, code = code.code(), "an event could not be audited");

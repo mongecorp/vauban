@@ -5,7 +5,9 @@ use sqlx::{Connection, PgConnection, PgPool};
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
 use vauban_composition::contract::{CompositionQuality, Licence};
-use vauban_composition::domain::{Component, Composition, Occurrence, PackageType};
+use vauban_composition::domain::{
+    Component, Composition, IMAGE_MANIFESTS, Occurrence, PackageType,
+};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_storage::contract::Digest;
 
@@ -174,7 +176,7 @@ async fn recorded_holding(package: &str) -> String {
         }],
     };
     PostgresCompositionRecords::new(pool)
-        .record("team/app", &artefact, &composition)
+        .record("team/app", IMAGE_MANIFESTS[0], &artefact, &composition)
         .await
         .expect("the composition is recorded");
     artefact.to_string()

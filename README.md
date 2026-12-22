@@ -167,6 +167,14 @@ that already exists):
 kubectl -n vauban create secret generic vauban-upstream --from-file=config.json="$HOME/.docker/config.json"
 ```
 
+A remote npm repository whose upstream needs a token takes it from an `.npmrc`, named in
+`registry.npmUpstreamCredentialsSecret` (key `.npmrc`): each `//host/:_authToken=` line is sent
+only to that host, and only over HTTPS:
+
+```sh
+kubectl -n vauban create secret generic vauban-npm-upstream --from-file=.npmrc="$HOME/.npmrc"
+```
+
 With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
@@ -271,6 +279,8 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
+On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
+it and meets a verdict.
 
 ### Verifying what you install
 
@@ -340,6 +350,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
+| `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. Not set by the chart |
@@ -398,7 +409,7 @@ does not answer to one of those two readings does not belong.
 
 ```
 crates/
-├─ contexts/             registry · storage · composition · intel · policy · ecosystem · identity
+├─ contexts/             registry · storage · composition · provenance · intel · policy · ecosystem · identity
 │  └─ <ctx>/vauban-<ctx>/src/
 │     ├─ contract/       all another context may import — types and events, and nothing else
 │     ├─ domain/         entities, value objects, domain services. No I/O, no framework

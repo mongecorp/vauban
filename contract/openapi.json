@@ -246,7 +246,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Part of a repository's name, a tag or a digest, in any case.",
+            "description": "Part of a repository's name, a tag, a digest or a package's `name@version`, in any case.",
             "required": false,
             "schema": {
               "type": "string"
@@ -264,7 +264,7 @@
           {
             "name": "ecosystem",
             "in": "query",
-            "description": "`oci`.",
+            "description": "`oci` or `npm`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -6666,13 +6666,17 @@
       },
       "ArtefactPlacementLinks": {
         "type": "object",
-        "required": [
-          "promotionTargets"
-        ],
         "properties": {
           "promotionTargets": {
-            "$ref": "#/components/schemas/Affordance",
-            "description": "The released repositories the caller may promote it into from here."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The released repositories the caller may promote it into from here; absent for what no\npromotion moves."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -6693,6 +6697,17 @@
           },
           "links": {
             "$ref": "#/components/schemas/ArtefactPlacementLinks"
+          },
+          "package": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeldPackageView",
+                "description": "The package version it is held as; absent for an image."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pushedAt": {
             "type": "string",
@@ -6947,6 +6962,14 @@
                 "type": "null"
               }
             ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version of the package the event is about.",
+            "example": "1.0.0"
           },
           "waiver": {
             "type": [
@@ -7916,6 +7939,24 @@
           }
         }
       },
+      "HeldPackageView": {
+        "type": "object",
+        "description": "A package's version, as its ecosystem names it.",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "left-pad"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.0.0"
+          }
+        }
+      },
       "HoldingView": {
         "type": "object",
         "required": [
@@ -8394,6 +8435,17 @@
           "mediaType": {
             "type": "string",
             "example": "application/vnd.oci.image.manifest.v1+json"
+          },
+          "package": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeldPackageView",
+                "description": "The package version it is held as; absent for an image."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "pushedAt": {
             "type": "string",

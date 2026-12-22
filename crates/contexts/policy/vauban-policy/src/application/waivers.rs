@@ -124,6 +124,7 @@ async fn decide(
             token: None,
             package: None,
             tag: None,
+            version: None,
         };
         audit.record(&decision, refused).await?;
         return Err(WaiverError::Refused);
@@ -145,6 +146,7 @@ async fn record(
         token: None,
         package: None,
         tag: None,
+        version: None,
     };
     audit.record(decision, event).await
 }

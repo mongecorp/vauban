@@ -42,7 +42,7 @@ struct Download {
 }
 
 async fn download(
-    npm: Npm<Tokens, Declared, Packages>,
+    npm: Npm<Tokens, Tokens, Declared, Packages>,
     path: &str,
     token: Option<&str>,
 ) -> Download {
@@ -67,8 +67,8 @@ async fn download(
     }
 }
 
-fn npm(packages: Packages) -> Npm<Tokens, Declared, Packages> {
-    Npm::new(Tokens, declared(), packages)
+fn npm(packages: Packages) -> Npm<Tokens, Tokens, Declared, Packages> {
+    Npm::new(Tokens, Tokens, declared(), packages)
 }
 
 fn error_of(download: &Download) -> String {

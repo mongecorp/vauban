@@ -47,5 +47,12 @@
         - /url: /supply/settings
 - paragraph: Standalone · advisory set <n>
 - main:
+  - status
   - heading "Findings" [level=1]
-  - paragraph: This screen is not built yet.
+  - paragraph: One row per advisory, the most released first.
+  - paragraph:
+    - text: As of
+    - link "advisory set <n>":
+      - /url: /supply/advisories/<n>
+    - text: · every feed refreshed since <moment>
+  - paragraph: No findings across the repositories you can read, as of advisory set <n>.

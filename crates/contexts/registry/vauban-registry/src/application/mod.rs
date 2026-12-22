@@ -1,13 +1,16 @@
 mod apply_retention;
 mod attach_referrer;
 mod declare_repositories;
+mod deprecate_package_versions;
 mod download_package_version;
 mod enforce_policy;
+mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
 mod promote_artefact;
 mod publish_package_version;
 mod pull_activity;
+mod pull_through_package;
 mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
@@ -17,14 +20,17 @@ mod tag_package_versions;
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::{DeclarationError, declare_repositories};
+pub use deprecate_package_versions::{DeprecationRefused, PackageDeprecation};
 pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };
+pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use publish_package_version::{PackagePublication, PublishRefused};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
+pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
     ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,

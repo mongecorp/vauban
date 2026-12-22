@@ -107,6 +107,7 @@ pub async fn change_policy(
         token: caller.token(),
         package: None,
         tag: None,
+        version: None,
     };
     audit.record(&decision, event).await?;
     Ok(superseding)

@@ -3,19 +3,21 @@
 use std::collections::BTreeMap;
 
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
+use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, Undecided};
 use vauban_registry::application::port::{
-    AuditTrail, PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
+    AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
+    RepositoryReading, UpstreamPackuments,
 };
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    PublishRefused as Refused, TaggingRefused,
+    DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
+    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused as Refused,
+    TaggingRefused,
 };
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
@@ -62,14 +64,15 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
 }
 
 /// npm packages, published, read and tagged as the registry does it for any package version.
-pub struct RegistryNpmPackages<R, G, S, V, E, T> {
+pub struct RegistryNpmPackages<R, G, S, V, E, T, U, K> {
     pub publication: PackagePublication<R, G, S, V, T>,
-    pub reading: PackageReading<R, G, V>,
-    pub download: PackageDownload<R, G, V, S, E>,
+    pub reading: PackageReading<R, G, V, U, K>,
+    pub download: PackageDownload<R, G, V, S, E, U, K>,
     pub tagging: PackageTagging<R, G, V, T>,
+    pub deprecation: PackageDeprecation<R, G, V, T>,
 }
 
-impl<R, G, S, V, E, T> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T>
+impl<R, G, S, V, E, T, U, K> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -77,6 +80,8 @@ where
     V: PackageVersions,
     E: Enforcement,
     T: AuditTrail,
+    U: PackageUpstream,
+    K: UpstreamPackuments,
 {
     async fn publish(
         &self,
@@ -102,6 +107,7 @@ where
             .map_err(|refused| match refused {
                 Refused::NotPermitted(_) => PublishRefused::NotPermitted,
                 Refused::Retired(_) => PublishRefused::Retired,
+                Refused::PullsThrough(_) => PublishRefused::PullsThrough,
                 Refused::VersionTaken { .. } => PublishRefused::VersionTaken,
                 Refused::QuotaExceeded => PublishRefused::QuotaExceeded,
                 other => PublishRefused::Unavailable(Box::new(other)),
@@ -117,12 +123,12 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         let kept = self
             .reading
             .versions(caller, &repository, package)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(npm_unavailable)?;
         Ok(kept
             .into_iter()
             .map(|kept| NpmVersion {
@@ -130,6 +136,7 @@ where
                 metadata: kept.metadata,
                 integrity: kept.integrity,
                 published_at: kept.published_at,
+                deprecated: kept.deprecated,
             })
             .collect())
     }
@@ -144,12 +151,12 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         let downloaded = self
             .download
             .tarball(caller, &repository, package, version)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(npm_unavailable)?;
         Ok(match downloaded {
             Downloaded::Served(blob) => NpmTarball::Served {
                 size: blob.size,
@@ -173,11 +180,32 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
-        self.tagging
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
+        self.reading
             .tags(caller, &repository, package)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))
+            .map_err(npm_unavailable)
+    }
+
+    async fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> Result<(), DeprecateRefused> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| DeprecateRefused::Unavailable(Box::new(error)))?;
+        self.deprecation
+            .deprecate(
+                caller,
+                &repository,
+                &deprecation.package,
+                &deprecation.versions,
+            )
+            .await
+            .map_err(deprecate_refused)
     }
 
     async fn set_tag(
@@ -216,13 +244,33 @@ where
     }
 }
 
+/// The registry's reading failure as npm answers it: an upstream's apart from Vauban's own.
+fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable {
+    match failed {
+        PackageReadingUnavailable::UpstreamFailed(upstream) => {
+            NpmPackagesUnavailable::UpstreamFailed(Box::new(upstream))
+        }
+        unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
+    }
+}
+
 fn tag_refused(refused: TaggingRefused) -> TagRefused {
     match refused {
         TaggingRefused::NotPermitted(_) => TagRefused::NotPermitted,
         TaggingRefused::Retired(_) => TagRefused::Retired,
+        TaggingRefused::PullsThrough(_) => TagRefused::PullsThrough,
         TaggingRefused::VersionNotKept => TagRefused::VersionNotKept,
         TaggingRefused::TagNotKept => TagRefused::TagNotKept,
         other => TagRefused::Unavailable(Box::new(other)),
+    }
+}
+
+fn deprecate_refused(refused: DeprecationRefused) -> DeprecateRefused {
+    match refused {
+        DeprecationRefused::NotPermitted(_) => DeprecateRefused::NotPermitted,
+        DeprecationRefused::Retired(_) => DeprecateRefused::Retired,
+        DeprecationRefused::PullsThrough(_) => DeprecateRefused::PullsThrough,
+        other => DeprecateRefused::Unavailable(Box::new(other)),
     }
 }
 

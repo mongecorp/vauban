@@ -6,11 +6,11 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::Digest;
 
-use crate::contract::{Placement, PlacementsError};
+use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
     RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
-    UpstreamStanding,
+    UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -305,6 +305,26 @@ pub trait AuditTrail: Send + Sync {
         tarball: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `actor` deprecated `package` at `version`, whose tarball is `tarball`.
+    fn package_deprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// `actor` deprecated `package` at `version` no more.
+    fn package_undeprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// `repository`'s declaration pointed it at another upstream.
     fn upstream_declared(
         &self,
@@ -525,6 +545,32 @@ pub trait PackageVersions: Send + Sync {
         version: &str,
     ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
 
+    /// Deprecates `version` with `message`, or no more without one; answers its tarball when
+    /// that changed its deprecation, none when it did not or the repository does not keep it.
+    fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Digest>, PackageVersionsError>> + Send;
+
+    /// The tarballs of the versions published before `published_before` and never ingested
+    /// again, as their holding ingested them, oldest first: `limit` of them after the first
+    /// `skipped`.
+    fn tarballs_never_ingested_again(
+        &self,
+        published_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
+
+    /// Ingests a held version's tarball again, as holding it did, and keeps that it was.
+    fn ingest_again(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), PackageVersionsError>> + Send;
+
     /// Removes `tag`; answers the tarball of the version it pointed at, none when there was no
     /// such tag.
     fn remove_tag(
@@ -560,3 +606,61 @@ pub trait PullLog: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the pulls could not be recorded: {0}")]
 pub struct PullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The npm registry a remote repository pulls through from.
+pub trait PackageUpstream: Send + Sync {
+    /// The package's document; none when upstream knows no such package.
+    fn packument(
+        &self,
+        upstream: &Upstream,
+        package: &str,
+    ) -> impl Future<Output = Result<Option<UpstreamPackument>, PackageUpstreamError>> + Send;
+
+    /// The tarball upstream serves at `url`, on its own origin; none when it holds none there.
+    fn tarball(
+        &self,
+        upstream: &Upstream,
+        url: &str,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, PackageUpstreamError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PackageUpstreamError {
+    #[error("the upstream cannot be reached: {0}")]
+    Unreachable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the upstream refused with status {0}")]
+    Refused(u16),
+    #[error("the upstream answered more than this registry reads")]
+    TooLarge,
+    #[error("the upstream names a tarball on another origin")]
+    ElsewhereServed,
+}
+
+/// The package documents a remote repository keeps from its upstream.
+pub trait UpstreamPackuments: Send + Sync {
+    /// The document kept for `package`; none when its upstream was never read for it.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<Option<KeptPackument>, UpstreamPackumentsError>> + Send;
+
+    /// Keeps `packument` as the one read last for `package`.
+    fn keep(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        packument: &UpstreamPackument,
+    ) -> impl Future<Output = Result<(), UpstreamPackumentsError>> + Send;
+}
+
+/// A package's upstream document, and when it was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptPackument {
+    pub packument: UpstreamPackument,
+    pub fetched_at: OffsetDateTime,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream documents cannot be read: {0}")]
+pub struct UpstreamPackumentsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

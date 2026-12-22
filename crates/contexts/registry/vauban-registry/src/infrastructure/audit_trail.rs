@@ -42,6 +42,7 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
             token,
             package: None,
             tag: None,
+            version: None,
         };
         self.record(actor, action, repository, event).await;
     }
@@ -74,6 +75,20 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
     }
 }
 
+/// An event `actor` caused about `package` at `version`, whose tarball is `tarball`.
+fn of_version(
+    actor: &Caller,
+    code: AuditCode,
+    package: &str,
+    version: &str,
+    tarball: &Digest,
+) -> AuditEvent {
+    AuditEvent {
+        version: Some(version.to_owned()),
+        ..named(actor, code, tarball, Some(package), None)
+    }
+}
+
 /// An event `actor` caused about `tarball`, naming what the ecosystem calls it.
 fn named(
     actor: &Caller,
@@ -90,6 +105,7 @@ fn named(
         token: actor.token(),
         package: package.map(str::to_owned),
         tag: tag.map(str::to_owned),
+        version: None,
     }
 }
 
@@ -143,6 +159,42 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             tarball,
             Some(package),
             Some(tag),
+        );
+        self.account_named(actor, repository, event).await;
+    }
+
+    async fn package_deprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        let event = of_version(
+            actor,
+            AuditCode::PackageDeprecated,
+            package,
+            version,
+            tarball,
+        );
+        self.account_named(actor, repository, event).await;
+    }
+
+    async fn package_undeprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        let event = of_version(
+            actor,
+            AuditCode::PackageUndeprecated,
+            package,
+            version,
+            tarball,
         );
         self.account_named(actor, repository, event).await;
     }

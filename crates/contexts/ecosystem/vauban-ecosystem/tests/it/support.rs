@@ -1,6 +1,6 @@
 //! The fakes and the client the npm protocol's specifications run against.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,22 +9,44 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
-use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
+use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
+use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 
 /// A reader's token: it may write `writable` too, and nothing else.
 pub const TOKEN: &str = "a-reader-s-token";
 
-/// One token, naming a reader.
+/// A token whose owner nobody is named after any more.
+pub const FORGOTTEN_TOKEN: &str = "a-forgotten-reader-s-token";
+
+/// Two tokens, each naming a reader; only the first reader is still named, `sam`.
 pub struct Tokens;
 
 impl Identity for Tokens {
     async fn resolve(&self, bearer: &str) -> Result<Option<Caller>, IdentityError> {
-        Ok((bearer == TOKEN).then(reader))
+        Ok(match bearer {
+            TOKEN => Some(reader()),
+            FORGOTTEN_TOKEN => Some(Caller::unscoped(PrincipalId::from_uuid(
+                uuid::Uuid::from_u128(2),
+            ))),
+            _ => None,
+        })
+    }
+}
+
+impl PrincipalNames for Tokens {
+    async fn names(
+        &self,
+        principals: &[PrincipalId],
+    ) -> Result<HashMap<PrincipalId, String>, IdentityError> {
+        Ok(principals
+            .iter()
+            .filter(|principal| **principal == reader().principal())
+            .map(|principal| (*principal, "sam".to_owned()))
+            .collect())
     }
 }
 
@@ -89,6 +111,7 @@ pub struct Packages {
     answering: Answering,
     pub kept: Arc<Mutex<Vec<(String, Publication)>>>,
     pub tags: Arc<Mutex<BTreeMap<String, String>>>,
+    pub deprecations: Arc<Mutex<Vec<(String, Deprecation)>>>,
 }
 
 impl Packages {
@@ -97,11 +120,16 @@ impl Packages {
             answering,
             kept: Arc::default(),
             tags: Arc::default(),
+            deprecations: Arc::default(),
         }
     }
 
     pub fn kept(&self) -> Vec<(String, Publication)> {
         self.kept.lock().expect("the kept publications").clone()
+    }
+
+    pub fn deprecations(&self) -> Vec<(String, Deprecation)> {
+        self.deprecations.lock().expect("the deprecations").clone()
     }
 }
 
@@ -135,6 +163,31 @@ impl NpmPackages for Packages {
         Err(refusal)
     }
 
+    async fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> Result<(), DeprecateRefused> {
+        match self.answering {
+            Answering::Kept if caller.principal() == PrincipalId::ANONYMOUS => {
+                Err(DeprecateRefused::NotPermitted)
+            }
+            Answering::NotPermitted => Err(DeprecateRefused::NotPermitted),
+            Answering::Retired => Err(DeprecateRefused::Retired),
+            Answering::Unavailable => {
+                Err(DeprecateRefused::Unavailable("the store is down".into()))
+            }
+            _ => {
+                self.deprecations
+                    .lock()
+                    .expect("the deprecations")
+                    .push((repository.name.clone(), deprecation.clone()));
+                Ok(())
+            }
+        }
+    }
+
     async fn versions(
         &self,
         _: &Caller,
@@ -142,7 +195,9 @@ impl NpmPackages for Packages {
         package: &str,
     ) -> Result<Vec<NpmVersion>, NpmPackagesUnavailable> {
         if let Answering::Unavailable = self.answering {
-            return Err(NpmPackagesUnavailable("the database is down".into()));
+            return Err(NpmPackagesUnavailable::Unavailable(
+                "the database is down".into(),
+            ));
         }
         Ok(self
             .kept()
@@ -156,6 +211,7 @@ impl NpmPackages for Packages {
                 metadata: publication.metadata,
                 integrity: publication.integrity.as_str().to_owned(),
                 published_at: time::OffsetDateTime::UNIX_EPOCH + time::Duration::days(order as i64),
+                deprecated: None,
             })
             .collect())
     }
@@ -211,7 +267,9 @@ impl NpmPackages for Packages {
         _: &str,
     ) -> Result<BTreeMap<String, String>, NpmPackagesUnavailable> {
         if let Answering::Unavailable = self.answering {
-            return Err(NpmPackagesUnavailable("the database is down".into()));
+            return Err(NpmPackagesUnavailable::Unavailable(
+                "the database is down".into(),
+            ));
         }
         Ok(self.tags.lock().expect("the tags").clone())
     }
@@ -278,7 +336,11 @@ pub async fn send(
     packages: Packages,
     request: Request<Body>,
 ) -> Answer {
-    answered(router(Npm::new(Tokens, repositories, packages)), request).await
+    answered(
+        router(Npm::new(Tokens, Tokens, repositories, packages)),
+        request,
+    )
+    .await
 }
 
 /// `router` answering `request`.
