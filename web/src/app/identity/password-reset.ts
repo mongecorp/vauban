@@ -24,6 +24,20 @@ export class PasswordReset {
   private readonly server = inject(PasswordResetService);
   private readonly home = inject(ApiHome);
 
+  /** Whom the link carrying `secret` is for, where the home offers to look it up; a refusal
+   * answers why it no longer works, none that it cannot be looked up here. */
+  async lookUp(secret: string): Promise<{ name: string } | ResetRefusal | undefined> {
+    const offered = this.home.affordances().passwordResetLookups;
+    if (!offered) {
+      return undefined;
+    }
+    try {
+      return await firstValueFrom(this.server.lookUp(offered, { secret }));
+    } catch (refusal) {
+      return refusalOf(refusal);
+    }
+  }
+
   /** Sets the chosen password with `secret`; a refusal answers why, none that it is set. */
   async reset(secret: string, password: string): Promise<ResetRefusal | undefined> {
     const offered = this.home.affordances().passwordResetUses;

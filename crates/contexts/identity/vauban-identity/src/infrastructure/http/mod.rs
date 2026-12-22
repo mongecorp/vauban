@@ -34,8 +34,9 @@ pub use invitations::{
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 pub use password_resets::{
-    IssueResetLink, IssuedResetLinkView, PASSWORD_RESET_USES, PASSWORD_RESETS, ResetLinkView,
-    ResetLinksView, ResetPassword,
+    IssueResetLink, IssuedResetLinkView, LookUpResetLink, PASSWORD_RESET_LOOKUPS,
+    PASSWORD_RESET_USES, PASSWORD_RESETS, ResetLinkFoundView, ResetLinkView, ResetLinksView,
+    ResetPassword,
 };
 pub use principals::{PATH as PRINCIPALS, PrincipalAffordances, PrincipalView, PrincipalsView};
 pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
@@ -1092,6 +1093,10 @@ where
             delete(password_resets::withdraw::<S, R, H, T, Z, A, B>),
         )
         .route(
+            password_resets::PASSWORD_RESET_LOOKUPS,
+            post(password_resets::look_up::<S, R, H, T, Z, A, B>),
+        )
+        .route(
             password_resets::PASSWORD_RESET_USES,
             post(password_resets::reset::<S, R, H, T, Z, A, B>),
         )
@@ -1449,6 +1454,7 @@ where
         password_resets::issue,
         password_resets::list,
         password_resets::withdraw,
+        password_resets::look_up,
         password_resets::reset,
         sign_up::switch,
         sign_up::list,

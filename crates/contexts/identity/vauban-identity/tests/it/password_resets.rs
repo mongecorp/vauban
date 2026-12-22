@@ -233,6 +233,16 @@ impl Install {
         (name, secret, administrator)
     }
 
+    async fn look_up(&self, secret: &str) -> Answer {
+        self.send(
+            Method::POST,
+            "/api/password-reset-lookups",
+            "",
+            Some(json!({ "secret": secret })),
+        )
+        .await
+    }
+
     async fn reset(&self, secret: &str, password: &str) -> Answer {
         self.send(
             Method::POST,
@@ -550,4 +560,101 @@ async fn an_expired_reset_link_is_forgotten() {
             .unwrap();
 
     assert!(forgotten >= 1);
+}
+
+#[tokio::test]
+async fn looking_a_reset_link_up_names_the_person_it_is_for() {
+    let install = install().await;
+    let (name, secret, _) = install.issued().await;
+
+    let found = install.look_up(&secret).await;
+
+    assert_eq!(
+        (found.status, found.body["name"].clone()),
+        (StatusCode::OK, json!(name))
+    );
+}
+
+#[tokio::test]
+async fn looking_a_reset_link_up_leaves_it_to_be_used() {
+    let install = install().await;
+    let (_, secret, _) = install.issued().await;
+    install.look_up(&secret).await;
+
+    let used = install.reset(&secret, CHOSEN).await;
+
+    assert_eq!(used.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_used_withdrawn_expired_unknown_or_orphaned_link_looks_up_alike() {
+    let install = install().await;
+    let (_, used, _) = install.issued().await;
+    install.reset(&used, CHOSEN).await;
+    let (withdrawn_name, withdrawn, administrator) = install.issued().await;
+    install
+        .send(
+            Method::DELETE,
+            &format!("/api/password-resets/{withdrawn_name}"),
+            &administrator,
+            None,
+        )
+        .await;
+    let (expired_name, expired, _) = install.issued().await;
+    install.age_reset(&expired_name).await;
+    let (issuer, cookie) = install.administrator().await;
+    let (orphaned_name, _) = install.signed_in().await;
+    let orphaned = install.issue(&cookie, &orphaned_name).await.body["secret"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let issuer = PrincipalId::from_uuid(install.principal_named(&issuer).await);
+    PostgresGrants::new(install.pool.clone())
+        .take_back(&Grant::new(issuer, Action::Administer, Resource::install()).unwrap())
+        .await
+        .unwrap();
+
+    let mut answers: Vec<(StatusCode, Value)> = Vec::new();
+    for secret in [used, withdrawn, expired, "A".repeat(43), orphaned] {
+        let answer = install.look_up(&secret).await;
+        answers.push((answer.status, answer.body));
+    }
+
+    let refusal = answers[0].clone();
+    assert_eq!(refusal.0, StatusCode::NOT_FOUND);
+    assert!(
+        answers.iter().all(|answer| *answer == refusal),
+        "{answers:?}"
+    );
+}
+
+#[tokio::test]
+async fn looking_reset_links_up_counts_against_the_same_guesses_as_using_them() {
+    let install = install().await;
+    let client = a_client_of_its_own();
+    for _ in 0..50 {
+        install
+            .send_from(
+                client,
+                "same-origin",
+                Method::POST,
+                "/api/password-reset-lookups",
+                "",
+                Some(json!({ "secret": "A".repeat(43) })),
+            )
+            .await;
+    }
+
+    let used = install
+        .send_from(
+            client,
+            "same-origin",
+            Method::POST,
+            "/api/password-reset-uses",
+            "",
+            Some(json!({ "secret": "A".repeat(43), "password": CHOSEN })),
+        )
+        .await;
+
+    assert_eq!(used.status, StatusCode::TOO_MANY_REQUESTS);
 }

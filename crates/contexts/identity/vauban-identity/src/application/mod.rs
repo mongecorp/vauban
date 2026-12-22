@@ -53,8 +53,9 @@ pub use passkey_enrolment::{
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use password_resets::{
-    IssuedReset, PasswordResetError, ResetLinkError, ResetRequest, forget_expired_password_resets,
-    issue_reset_link, pending_reset_links, reset_password, withdraw_reset_link,
+    IssuedReset, PasswordResetError, ResetLinkError, ResetLinkFound, ResetRequest,
+    forget_expired_password_resets, issue_reset_link, look_up_reset_link, pending_reset_links,
+    reset_password, withdraw_reset_link,
 };
 pub use port::{
     AuditNames, AuditRecords, BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential,

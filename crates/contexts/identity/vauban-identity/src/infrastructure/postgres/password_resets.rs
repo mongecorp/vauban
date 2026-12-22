@@ -99,9 +99,10 @@ impl PasswordResets for PostgresPasswordResets {
 
     async fn open(&self, secret: &ResetHash) -> Result<Option<OpenReset>, IdentityStoreError> {
         let row = sqlx::query!(
-            "SELECT principal.id, principal.name, password_reset.issued_by
-             FROM password_reset JOIN principal ON principal.id = password_reset.principal_id
-             WHERE password_reset.secret_hash = $1 AND password_reset.expires_at > now()",
+            r#"SELECT principal.id, principal.name, password_reset.issued_by,
+                      EXTRACT(EPOCH FROM password_reset.expires_at)::float8 AS "expires!"
+               FROM password_reset JOIN principal ON principal.id = password_reset.principal_id
+               WHERE password_reset.secret_hash = $1 AND password_reset.expires_at > now()"#,
             &secret.0[..]
         )
         .fetch_optional(&self.pool)
@@ -112,6 +113,7 @@ impl PasswordResets for PostgresPasswordResets {
                 principal: PrincipalId::from_uuid(row.id),
                 name: name(&row.name)?,
                 issued_by: PrincipalId::from_uuid(row.issued_by),
+                expires_at: at(row.expires),
             })
         })
         .transpose()

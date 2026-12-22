@@ -1,5 +1,5 @@
 use core::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditEvent, Authorisation, AuthorisationError, Decision, Outcome,
@@ -133,6 +133,44 @@ impl From<ChoiceError> for PasswordResetError {
             ChoiceError::Busy(_) => Self::Busy,
         }
     }
+}
+
+/// Whom a live reset link is for, and until when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResetLinkFound {
+    pub name: PrincipalName,
+    pub expires_at: SystemTime,
+}
+
+/// Names the person a live reset link is for, without using it. Each attempt counts against the
+/// same guesses as using a link, and every link that no longer works gets the same refusal.
+pub async fn look_up_reset_link(
+    resets: &impl PasswordResets,
+    throttle: &impl SignInThrottle,
+    authorisation: &impl Authorisation,
+    secret: &str,
+    address: IpAddr,
+) -> Result<ResetLinkFound, PasswordResetError> {
+    let address = ThrottleKey::for_address(address);
+    if let Some(wait) = throttle.attempt(&address, &ADDRESS_POLICY).await? {
+        return Err(PasswordResetError::Throttled(wait));
+    }
+    let secret = ResetSecret::from_text(secret).ok_or(PasswordResetError::Invalid)?;
+    let reset = resets
+        .open(&secret.hash())
+        .await?
+        .ok_or(PasswordResetError::Invalid)?;
+    let decision = authorisation
+        .check(reset.issued_by, Action::Administer, Resource::install())
+        .await?;
+    if decision.outcome() != Outcome::Permitted {
+        return Err(PasswordResetError::Invalid);
+    }
+    throttle.refund(&address).await?;
+    Ok(ResetLinkFound {
+        name: reset.name,
+        expires_at: reset.expires_at,
+    })
 }
 
 /// Uses a reset link: sets the chosen password and signs the person out everywhere, leaving their

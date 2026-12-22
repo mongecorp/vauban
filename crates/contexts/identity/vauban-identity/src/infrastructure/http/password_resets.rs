@@ -27,6 +27,7 @@ use crate::domain::{Password, PrincipalName, RESET_LINK_LIFETIME};
 pub const PASSWORD_RESETS: &str = "/api/password-resets";
 pub const PASSWORD_RESET: &str = "/api/password-resets/{name}";
 pub const PASSWORD_RESET_USES: &str = "/api/password-reset-uses";
+pub const PASSWORD_RESET_LOOKUPS: &str = "/api/password-reset-lookups";
 
 /// The reset routes' state, as every request shares it.
 type Shared<S, R, H, T, Z, A, B> = State<Arc<PasswordResetsApi<S, R, H, T, Z, A, B>>>;
@@ -69,6 +70,22 @@ pub struct ResetLinkView {
     /// Seconds since the Unix epoch.
     pub expires_at: u64,
     pub withdraw: Affordance,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct LookUpResetLink {
+    pub secret: String,
+}
+
+/// Whom a live reset link is for, so the page can name them and a password manager save the new
+/// password under their name.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetLinkFoundView {
+    #[schema(example = "jordan")]
+    pub name: String,
+    /// Seconds since the Unix epoch.
+    pub expires_at: u64,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -269,6 +286,48 @@ pub async fn withdraw<S: Sessions, R: PasswordResets, H, T, Z: Authorisation, A:
     }
 }
 
+/// Names the person a live reset link is for, without using it.
+#[utoipa::path(
+    post,
+    path = PASSWORD_RESET_LOOKUPS,
+    operation_id = "look_up_password_reset",
+    tag = "password-resets",
+    request_body = LookUpResetLink,
+    responses(
+        (status = 200, description = "The person the link is for", body = ResetLinkFoundView),
+        (status = 403, description = "Sent from another origin", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 404, description = "No such link, or one used, expired or withdrawn", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 429, description = "Too many attempts from the client", body = Problem,
+         content_type = "application/problem+json",
+         headers(("Retry-After" = u64, description = "Seconds to wait")))
+    )
+)]
+pub async fn look_up<S, R: PasswordResets, H, T: SignInThrottle, Z: Authorisation, A, B>(
+    State(api): Shared<S, R, H, T, Z, A, B>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(asked): Json<LookUpResetLink>,
+) -> Response {
+    let found = application::look_up_reset_link(
+        &api.resets,
+        &api.throttle,
+        &api.authorisation,
+        &asked.secret,
+        api.proxies.client(peer.ip(), &headers),
+    )
+    .await;
+    match found {
+        Ok(found) => Json(ResetLinkFoundView {
+            name: found.name.to_string(),
+            expires_at: epoch_seconds(found.expires_at),
+        })
+        .into_response(),
+        Err(error) => use_refused(error),
+    }
+}
+
 /// Uses a reset link: sets the password the person chooses and signs them out everywhere.
 #[utoipa::path(
     post,
@@ -330,15 +389,23 @@ pub async fn reset<
     .await;
     match reset {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(PasswordResetError::Invalid) => Problem::new(
+        Err(error) => use_refused(error),
+    }
+}
+
+/// Why a reset link could not be looked up or used: one answer for every link that no longer
+/// works.
+fn use_refused(error: PasswordResetError) -> Response {
+    match error {
+        PasswordResetError::Invalid => Problem::new(
             StatusCode::NOT_FOUND,
             "password-reset-invalid",
             "This reset link no longer works: it was used, withdrawn or it expired. Ask an install \
              administrator for a new one.",
         )
         .into_response(),
-        Err(PasswordResetError::Weak(weak)) => weak_password(weak),
-        Err(PasswordResetError::Throttled(wait)) => come_back_after(
+        PasswordResetError::Weak(weak) => weak_password(weak),
+        PasswordResetError::Throttled(wait) => come_back_after(
             wait,
             Problem::new(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -346,7 +413,7 @@ pub async fn reset<
                 "Too many attempts. Wait before trying again.",
             ),
         ),
-        Err(PasswordResetError::Busy) => come_back_after(
+        PasswordResetError::Busy => come_back_after(
             Duration::from_secs(1),
             Problem::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -354,7 +421,7 @@ pub async fn reset<
                 "Resetting is busy. Try again in a moment.",
             ),
         ),
-        Err(PasswordResetError::Store(_) | PasswordResetError::Authorisation(_)) => {
+        PasswordResetError::Store(_) | PasswordResetError::Authorisation(_) => {
             unavailable().into_response()
         }
     }

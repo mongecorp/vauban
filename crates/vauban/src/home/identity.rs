@@ -3,6 +3,7 @@ use vauban_identity::infrastructure::http as session;
 
 pub(super) fn offer_to_visitors(home: &mut HomeAffordances) {
     home.invitation_acceptances = Some(Affordance::post(session::INVITATION_ACCEPTANCES));
+    home.password_reset_lookups = Some(Affordance::post(session::PASSWORD_RESET_LOOKUPS));
     home.password_reset_uses = Some(Affordance::post(session::PASSWORD_RESET_USES));
 }
 

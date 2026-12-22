@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT principal.id, principal.name, password_reset.issued_by\n             FROM password_reset JOIN principal ON principal.id = password_reset.principal_id\n             WHERE password_reset.secret_hash = $1 AND password_reset.expires_at > now()",
+  "query": "SELECT principal.id, principal.name, password_reset.issued_by,\n                      EXTRACT(EPOCH FROM password_reset.expires_at)::float8 AS \"expires!\"\n               FROM password_reset JOIN principal ON principal.id = password_reset.principal_id\n               WHERE password_reset.secret_hash = $1 AND password_reset.expires_at > now()",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,12 @@
             "name": "issued_by"
           }
         }
+      },
+      {
+        "ordinal": 3,
+        "name": "expires!",
+        "type_info": "Float8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -45,8 +51,9 @@
     "nullable": [
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "805e6738f524a42d506d3d4e35c667e024707dd69ebdd7abb59d3f33575223e1"
+  "hash": "b2c86e829b1f4823c0f5e091c83495e8724cc85006c277b5cdef7c0e5a833cf2"
 }

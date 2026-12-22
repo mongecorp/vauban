@@ -109,12 +109,14 @@ mod tests {
             (
                 &home["invitationAcceptances"]["href"],
                 &home["passwordResetUses"]["href"],
+                &home["passwordResetLookups"]["href"],
                 &home["denial"]["href"],
                 &home["verdict"]["href"]
             ),
             (
                 &json!("/api/invitation-acceptances"),
                 &json!("/api/password-reset-uses"),
+                &json!("/api/password-reset-lookups"),
                 &json!("/api/denials/{reference}"),
                 &json!("/api/verdict{?repository,reference}")
             )

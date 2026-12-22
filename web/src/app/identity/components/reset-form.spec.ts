@@ -11,6 +11,8 @@ import { ResetForm } from './reset-form';
 class Screen {}
 
 const RESET = { method: 'POST', href: '/api/password-reset-uses' };
+const LOOKUP = { method: 'POST', href: '/api/password-reset-lookups' };
+const OK = { status: 200, statusText: 'OK' };
 const PASSWORD = 'violet tractor mumbles quietly';
 
 const NO_CONTENT = { status: 204, statusText: 'No Content' };
@@ -141,5 +143,46 @@ describe('ResetForm', () => {
     const harness = await openedAt('/reset');
 
     expect(text(harness)).toContain('This link holds no password reset.');
+  });
+
+  describe('where the link can be looked up', () => {
+    beforeEach(async () => {
+      const loading = TestBed.inject(ApiHome).load();
+      server
+        .expectOne('/api')
+        .flush({ affordances: { passwordResetUses: RESET, passwordResetLookups: LOOKUP } });
+      await loading;
+    });
+
+    it('names the person the link is for, for a password manager too', async () => {
+      const harness = await openedAt('/reset#Xk2q-secret');
+      const looked = server.expectOne({ method: 'POST', url: LOOKUP.href });
+      looked.flush({ name: 'jordan', expiresAt: 1_796_000_000 }, OK);
+      await settled(harness);
+
+      expect(looked.request.body).toEqual({ secret: 'Xk2q-secret' });
+      expect(text(harness)).toContain('For jordan.');
+      const username = document.querySelector<HTMLInputElement>('input[autocomplete="username"]');
+      expect(username?.value).toBe('jordan');
+    });
+
+    it('says at once that a link no longer works, offering no password to choose', async () => {
+      const harness = await openedAt('/reset#Xk2q-secret');
+      server.expectOne({ method: 'POST', url: LOOKUP.href }).flush(
+        {
+          type: 'urn:vauban:problem:password-reset-invalid',
+          detail:
+            'This reset link no longer works: it was used, withdrawn or it expired. Ask an install administrator for a new one.',
+          status: 404,
+        },
+        NOT_FOUND,
+      );
+      await settled(harness);
+
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+        'This reset link no longer works',
+      );
+      expect(document.querySelector('#reset-password')).toBeNull();
+    });
   });
 });

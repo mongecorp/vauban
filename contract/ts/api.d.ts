@@ -466,6 +466,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/password-reset-lookups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Names the person a live reset link is for, without using it. */
+        post: operations["look_up_password_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/password-reset-uses": {
         parameters: {
             query?: never;
@@ -2052,6 +2069,7 @@ export interface components {
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
             overview?: components["schemas"]["Affordance"] | null;
+            passwordResetLookups?: components["schemas"]["Affordance"] | null;
             passwordResetUses?: components["schemas"]["Affordance"] | null;
             passwordResets?: components["schemas"]["Affordance"] | null;
             policy?: components["schemas"]["Affordance"] | null;
@@ -2175,6 +2193,9 @@ export interface components {
              * @example linux/arm64/v8
              */
             platform?: string | null;
+        };
+        LookUpResetLink: {
+            secret: string;
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -2738,6 +2759,19 @@ export interface components {
             name: string;
             /** Format: password */
             password: string;
+        };
+        /**
+         * @description Whom a live reset link is for, so the page can name them and a password manager save the new
+         *     password under their name.
+         */
+        ResetLinkFoundView: {
+            /**
+             * Format: int64
+             * @description Seconds since the Unix epoch.
+             */
+            expiresAt: number;
+            /** @example jordan */
+            name: string;
         };
         /** @description A reset link waiting to be used, never with its secret. */
         ResetLinkView: {
@@ -4621,6 +4655,68 @@ export interface operations {
             /** @description The overview cannot be read for now */
             503: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    look_up_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookUpResetLink"];
+            };
+        };
+        responses: {
+            /** @description The person the link is for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetLinkFoundView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such link, or one used, expired or withdrawn */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts from the client */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {

@@ -657,6 +657,7 @@ pub struct OpenReset {
     pub principal: PrincipalId,
     pub name: PrincipalName,
     pub issued_by: PrincipalId,
+    pub expires_at: SystemTime,
 }
 
 /// Whether sign-up is open, and who opened it.
