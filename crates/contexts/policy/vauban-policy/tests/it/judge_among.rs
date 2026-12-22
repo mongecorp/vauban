@@ -190,14 +190,13 @@ impl VerdictCache for Install {
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         self.count("kept verdict");
-        let verdict = verdict.clone();
         self.kept.lock().expect("not poisoned").push(KeptVerdict {
-            verdict,
+            verdict: verdict.clone(),
             valid_until,
         });
-        Ok(())
+        Ok(verdict.clone())
     }
     async fn find_among(
         &self,
@@ -211,11 +210,14 @@ impl VerdictCache for Install {
             .map(|key| verdict_under(key).map(|kept| kept.verdict.clone()))
             .collect())
     }
-    async fn keep_among(&self, verdicts: &[KeptVerdict]) -> Result<(), VerdictCacheError> {
+    async fn keep_among(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Vec<Verdict>, VerdictCacheError> {
         self.count("kept verdicts of the page");
         let mut kept = self.kept.lock().expect("not poisoned");
         kept.extend_from_slice(verdicts);
-        Ok(())
+        Ok(verdicts.iter().map(|kept| kept.verdict.clone()).collect())
     }
 }
 
@@ -314,11 +316,13 @@ impl Policies for &Install {
             rule,
         };
         let minimum = Severity::High;
+        let maximum_age_days = 30;
         let policy = Policy::new(vec![
             authored("no-high", Rule::SeverityThreshold { minimum }),
             authored("licence-known", Rule::UndeterminedLicence),
+            authored("recent", Rule::ArtefactStaleness { maximum_age_days }),
         ]);
-        Ok((1, policy.expect("two rules")))
+        Ok((1, policy.expect("three rules")))
     }
     async fn current_version(&self) -> Result<i64, PoliciesError> {
         unreachable!("the verdict key reads the policy version")

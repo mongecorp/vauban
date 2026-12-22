@@ -103,12 +103,12 @@ impl VerdictCache for Cache {
         &self,
         verdict: &Verdict,
         _: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
             .push(verdict.clone());
-        Ok(())
+        Ok(verdict.clone())
     }
 }
 
