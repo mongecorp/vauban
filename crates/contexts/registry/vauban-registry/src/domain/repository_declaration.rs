@@ -38,11 +38,11 @@ pub enum InvalidDeclaration {
     #[error(transparent)]
     Upstream(#[from] InvalidUpstream),
     #[error(
-        "entry {position} of the declaration holds an `@` outside a grant: credentials go only in \
-         the file VAUBAN_UPSTREAM_CREDENTIALS names, or VAUBAN_NPM_UPSTREAM_CREDENTIALS for an npm \
-         repository, never in an upstream's address"
+        "entry {position} of the declaration: an upstream is a registry host, then an optional \
+         path; credentials go only in the file VAUBAN_UPSTREAM_CREDENTIALS names, or \
+         VAUBAN_NPM_UPSTREAM_CREDENTIALS for an npm repository"
     )]
-    CredentialsInUpstream { position: usize },
+    UpstreamAddress { position: usize },
     #[error("a virtual repository groups at least one member")]
     EmptyGroup,
     #[error(transparent)]
@@ -60,9 +60,9 @@ pub fn declarations(
 ) -> Result<Vec<RepositoryDeclaration>, InvalidDeclaration> {
     if let Some(index) = entries
         .iter()
-        .position(|entry| states_credentials(entry.as_ref()))
+        .position(|entry| !is_upstream_an_address(entry.as_ref().trim()))
     {
-        return Err(InvalidDeclaration::CredentialsInUpstream {
+        return Err(InvalidDeclaration::UpstreamAddress {
             position: index + 1,
         });
     }
@@ -74,15 +74,23 @@ pub fn declarations(
         .collect()
 }
 
-/// Whether `entry` holds an `@` that neither a grant nor an npm scope explains.
-fn states_credentials(entry: &str) -> bool {
+/// Whether the upstream `entry` names, if it names one, is a host and a path alone. An `@` that
+/// neither a grant nor an npm scope explains is a piece of credentials.
+fn is_upstream_an_address(entry: &str) -> bool {
     let (repository, rules) = entry.split_once(';').unwrap_or((entry, ""));
-    let (name, address) = repository.split_once('=').unwrap_or((repository, ""));
-    name.contains('@')
-        || upstream::states_credentials(address)
-        || rules
+    let (name, declared) = match repository.split_once('=') {
+        Some((name, declared)) => (name, Some(declared)),
+        None => (repository, None),
+    };
+    let is_address = declared.is_none_or(|declared| {
+        declared.starts_with('[')
+            || (!upstream::states_credentials(declared) && declared.parse::<Upstream>().is_ok())
+    });
+    is_address
+        && !name.contains('@')
+        && rules
             .split(';')
-            .any(|rule| rule.contains('@') && !is_grant(rule))
+            .all(|rule| !rule.contains('@') || is_grant(rule))
 }
 
 fn is_grant(rule: &str) -> bool {
@@ -339,7 +347,7 @@ mod tests {
                 "https://robot:hunter2/@registry.example",
             ]
             .map(|upstream| declarations(&["team/app".to_owned(), format!("remote={upstream}")])),
-            [const { Err(InvalidDeclaration::CredentialsInUpstream { position: 2 }) }; 7]
+            [const { Err(InvalidDeclaration::UpstreamAddress { position: 2 }) }; 7]
         );
     }
 
@@ -354,8 +362,26 @@ mod tests {
                     "4@registry.example"
                 ]),
                 declarations(&["remote=https://robot:hunter2", "a=b4@registry.example"]),
+                declarations(&["remote=https://robot:hunter2;read=4@registry.example"]),
             ],
-            [1, 3, 2].map(|position| Err(InvalidDeclaration::CredentialsInUpstream { position }))
+            [1, 1, 1, 1].map(|position| Err(InvalidDeclaration::UpstreamAddress { position }))
+        );
+    }
+
+    #[test]
+    fn names_the_position_of_an_upstream_that_is_no_address() {
+        assert_eq!(
+            ["", "/library/nginx", "ftp://registry.example"]
+                .map(|upstream| declarations(&[format!("remote={upstream}")])),
+            [const { Err(InvalidDeclaration::UpstreamAddress { position: 1 }) }; 3]
+        );
+    }
+
+    #[test]
+    fn a_remote_may_be_at_an_ipv6_address() {
+        assert_eq!(
+            declarations(&["remote=http://[::1]:5000/library"]).unwrap()[0].kind,
+            DeclaredKind::Remote("http://[::1]:5000/library".parse().unwrap())
         );
     }
 

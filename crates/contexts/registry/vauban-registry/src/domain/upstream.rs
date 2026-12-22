@@ -9,8 +9,8 @@ pub struct Upstream {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{0}` is not an upstream: a registry host, then an optional path")]
-pub struct InvalidUpstream(String);
+#[error("an upstream is a registry host, then an optional path")]
+pub struct InvalidUpstream;
 
 impl Upstream {
     /// The registry's base URL, scheme included.
@@ -24,9 +24,18 @@ impl Upstream {
         if !states_credentials(&kept) {
             return kept;
         }
-        match (kept.split_once("://"), kept.rsplit_once('@')) {
-            (Some((scheme, _)), Some((_, address))) => format!("{scheme}://{address}"),
-            _ => kept,
+        let Some((scheme, address)) = kept.split_once("://") else {
+            return kept;
+        };
+        let opens_a_segment = |at: usize| address[..at].ends_with('/');
+        let end = address
+            .rmatch_indices('@')
+            .map(|(at, _)| at)
+            .find(|&at| !opens_a_segment(at))
+            .or_else(|| address.find('@'));
+        match end {
+            Some(end) => format!("{scheme}://{}", &address[end + 1..]),
+            None => kept,
         }
     }
 
@@ -62,22 +71,22 @@ impl Upstream {
     }
 }
 
-/// Whether `address` holds an `@` that opens no npm scope in its path. An `@` after a port that is
-/// no number opens none: a password holding a `/` puts one there.
+/// Whether `address` holds an `@` that opens no npm scope in its path, or a port that is no
+/// number, which is the start of a password.
 pub(super) fn states_credentials(address: &str) -> bool {
     let address = address
         .split_once("://")
         .map_or(address, |(_, address)| address);
     let (host, path) = address.split_once('/').unwrap_or((address, ""));
+    let after_ipv6 = host.rsplit_once(']').map_or(host, |(_, rest)| rest);
     let is_host = !host.contains('@')
-        && host
+        && after_ipv6
             .split_once(':')
             .is_none_or(|(_, port)| port.bytes().all(|digit| digit.is_ascii_digit()));
-    address.contains('@')
-        && !(is_host
-            && path
-                .split('/')
-                .all(|segment| matches!(segment.rfind('@'), None | Some(0))))
+    !is_host
+        || path
+            .split('/')
+            .any(|segment| segment.rfind('@').is_some_and(|index| index > 0))
 }
 
 fn joined(path: &str, below: &str) -> String {
@@ -92,10 +101,9 @@ impl FromStr for Upstream {
     type Err = InvalidUpstream;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let invalid = || InvalidUpstream(text.to_owned());
         let (scheme, rest) = match text.split_once("://") {
             Some((scheme @ ("http" | "https"), rest)) => (scheme, rest),
-            Some(_) => return Err(invalid()),
+            Some(_) => return Err(InvalidUpstream),
             None => ("https", text),
         };
         let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
@@ -105,7 +113,7 @@ impl FromStr for Upstream {
                 .split('/')
                 .any(|segment| segment.is_empty() && !path.is_empty())
         {
-            return Err(invalid());
+            return Err(InvalidUpstream);
         }
         Ok(Self {
             registry: format!("{scheme}://{host}"),
@@ -176,6 +184,8 @@ mod tests {
                 "https://robot:hun/ter2@nexus.corp",
                 "https://nexus.corp/docker-hosted",
                 "https://nexus.corp/npm/@acme",
+                "https://robot:hunter2@nexus.corp/npm/@acme",
+                "https://robot:hunter2/@nexus.corp",
             ]
             .map(|text| upstream(text).shown()),
             [
@@ -184,6 +194,8 @@ mod tests {
                 "https://nexus.corp",
                 "https://nexus.corp/docker-hosted",
                 "https://nexus.corp/npm/@acme",
+                "https://nexus.corp/npm/@acme",
+                "https://nexus.corp",
             ]
         );
     }
@@ -213,6 +225,15 @@ mod tests {
             "library/nginx"
         );
         assert_eq!(upstream("nexus.corp").repository_for("nginx"), "nginx");
+    }
+
+    #[test]
+    fn a_refusal_does_not_repeat_the_address() {
+        let refused = "ftp://robot:hunter2@nexus.corp"
+            .parse::<Upstream>()
+            .expect_err("an upstream is reached over http or https");
+
+        assert!(!refused.to_string().contains("nexus"), "{refused}");
     }
 
     #[test]
