@@ -1,0 +1,214 @@
+//! A promotion takes what is attached to the image with it: the signatures cosign 2 stores under
+//! the image's tag, and what refers to it, for an index and for each image it lists. No byte is
+//! copied, and a target's own signatures are never replaced by fewer.
+
+use crate::oci;
+
+use axum::http::{Method, StatusCode};
+use oci::{AskedGate, OCI_INDEX, OCI_MANIFEST, Registry};
+use vauban_policy_contract::PromotionDecision;
+
+const SIGNATURE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
+
+async fn promoting(target_rules: &str) -> (Registry, String) {
+    let id = uuid::Uuid::now_v7().simple();
+    let source = format!("built/{id}");
+    let target = format!("releases/{id}");
+    let registry = Registry::declaring_all(&[source, format!("{target}{target_rules}")]).await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Promote));
+    (registry, target)
+}
+
+/// The tag cosign 2 stores the signatures of `image` under.
+fn signature_tag(image: &str) -> String {
+    format!("{}.sig", image.replace(':', "-"))
+}
+
+/// Pushes into `repository`, under `image`'s signature tag, a manifest carrying `layers` as its
+/// signatures; answers its bytes.
+async fn signed_under_its_tag(
+    registry: &Registry,
+    repository: &str,
+    image: &str,
+    layers: &[&str],
+) -> Vec<u8> {
+    let config = registry.empty_config().await;
+    let manifest = oci::image_manifest(&config, layers);
+    registry.holding_blobs_of(repository, &manifest).await;
+    let uri = format!("/v2/{repository}/manifests/{}", signature_tag(image));
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest.clone(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED);
+    manifest
+}
+
+/// Pushes a signature referring to `image` into the source; answers its digest.
+async fn signed_by_a_referrer(registry: &Registry, image: &[u8], digest: &str) -> String {
+    let referrer = oci::referrer_manifest(image, digest, SIGNATURE, &registry.empty_config().await);
+    let referrer_digest = oci::blob_digest(&referrer);
+    let uri = format!("/v2/{}/manifests/{referrer_digest}", registry.name);
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            referrer,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED);
+    referrer_digest
+}
+
+/// The digests of what refers to `subject` in `repository`.
+async fn referrers_in(registry: &Registry, repository: &str, subject: &str) -> Vec<String> {
+    let uri = format!("/v2/{repository}/referrers/{subject}");
+    let response = registry.send(Method::GET, &uri, &[], Vec::new()).await;
+    response.json()["manifests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|listed| listed["digest"].as_str().map(str::to_owned))
+        .collect()
+}
+
+async fn layers(registry: &Registry, count: usize) -> Vec<String> {
+    let mut layers = Vec::new();
+    for _ in 0..count {
+        layers.push(registry.stored_blob(16).await.0);
+    }
+    layers
+}
+
+#[tokio::test]
+async fn takes_the_signatures_stored_under_the_image_s_tag_into_the_target() {
+    let (registry, target) = promoting("").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    let signed = layers(&registry, 1).await;
+    let signatures = signed_under_its_tag(&registry, &registry.name, &digest, &[&signed[0]]).await;
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!((served.status, served.body), (StatusCode::OK, signatures));
+}
+
+#[tokio::test]
+async fn takes_what_refers_to_the_image_into_the_target() {
+    let (registry, target) = promoting("").await;
+    let (image, digest) = registry.pushed_manifest("1.0").await;
+    let referrer = signed_by_a_referrer(&registry, &image, &digest).await;
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(referrers_in(&registry, &target, &digest).await, [referrer]);
+}
+
+#[tokio::test]
+async fn takes_what_is_attached_to_an_index_and_to_each_image_it_lists() {
+    let (registry, target) = promoting("").await;
+    let (amd64, amd64_digest) = registry.pushed_manifest("amd64").await;
+    let index = oci::image_index(&[(&amd64, &amd64_digest)]);
+    let index_digest = oci::blob_digest(&index);
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_INDEX)],
+            index.clone(),
+        )
+        .await;
+    let on_the_image = signed_by_a_referrer(&registry, &amd64, &amd64_digest).await;
+    let signed = layers(&registry, 1).await;
+    signed_under_its_tag(&registry, &registry.name, &index_digest, &[&signed[0]]).await;
+
+    registry
+        .promote(&target, &index_digest, "latest", None)
+        .await;
+
+    let index_signed = registry
+        .manifest_in(&target, &signature_tag(&index_digest))
+        .await;
+    assert_eq!(
+        (
+            index_signed.status,
+            referrers_in(&registry, &target, &amd64_digest).await
+        ),
+        (StatusCode::OK, vec![on_the_image])
+    );
+}
+
+#[tokio::test]
+async fn promoting_again_takes_a_signature_added_since() {
+    let (registry, target) = promoting("").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    let signed = layers(&registry, 2).await;
+    signed_under_its_tag(&registry, &registry.name, &digest, &[&signed[0]]).await;
+    registry.promote(&target, &digest, "1.0", None).await;
+    let both = signed_under_its_tag(
+        &registry,
+        &registry.name,
+        &digest,
+        &[&signed[0], &signed[1]],
+    )
+    .await;
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!(served.body, both);
+}
+
+#[tokio::test]
+async fn never_replaces_the_target_s_signatures_with_fewer() {
+    let (registry, target) = promoting("").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    let signed = layers(&registry, 2).await;
+    signed_under_its_tag(&registry, &registry.name, &digest, &[&signed[0]]).await;
+    let held = signed_under_its_tag(&registry, &target, &digest, &[&signed[0], &signed[1]]).await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!((response.status, served.body), (StatusCode::CREATED, held));
+}
+
+#[tokio::test]
+async fn an_immutable_target_keeps_the_signatures_it_holds_and_promotes() {
+    let (registry, target) = promoting(";immutable").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    let signed = layers(&registry, 2).await;
+    signed_under_its_tag(
+        &registry,
+        &registry.name,
+        &digest,
+        &[&signed[0], &signed[1]],
+    )
+    .await;
+    let held = signed_under_its_tag(&registry, &target, &digest, &[&signed[0]]).await;
+
+    let response = registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!((response.status, served.body), (StatusCode::CREATED, held));
+}
+
+#[tokio::test]
+async fn copies_no_byte_of_what_it_takes() {
+    let (registry, target) = promoting("").await;
+    let (image, digest) = registry.pushed_manifest("1.0").await;
+    signed_by_a_referrer(&registry, &image, &digest).await;
+    let signed = layers(&registry, 1).await;
+    signed_under_its_tag(&registry, &registry.name, &digest, &[&signed[0]]).await;
+    let stored = registry.stored_objects();
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(registry.stored_objects(), stored);
+}

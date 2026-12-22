@@ -561,6 +561,12 @@ the whole. Out of a remote repository, the images it does not hold yet are fetch
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
 one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
 
+What is attached to a promoted image comes with it, for an index and for each image it lists: what
+refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.att` and `.sbom`), with
+no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
+when the target is immutable, or when what it points at carries something the source's does not.
+Signatures are kept by digest, so the target judges them under its own trust policy.
+
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
