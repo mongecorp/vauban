@@ -2030,6 +2030,31 @@ impl Registry {
         .await
     }
 
+    /// The tarball of `package` at `version` as a HEAD of it tells it, asked by the holder of
+    /// `bearer`, with `enforcement` in place.
+    pub async fn headed(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+        version: &str,
+        enforcement: impl Enforcement,
+    ) -> Downloaded {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackageDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+            pull_through: self.pull_through(),
+        }
+        .head(&caller, &self.repository(), package, version)
+        .await
+        .expect("the package versions answer")
+    }
+
     /// The package tagging of this registry's repository, accounted to its trail.
     pub fn tagging(
         &self,

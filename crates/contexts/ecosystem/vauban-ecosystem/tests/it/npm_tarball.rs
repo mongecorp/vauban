@@ -1,7 +1,7 @@
 //! The tarball `npm install` downloads, as far as policy lets it pass.
 
 use axum::body::{Body, to_bytes};
-use axum::http::{Request, StatusCode, header};
+use axum::http::{Method, Request, StatusCode, header};
 use serde_json::json;
 use tower::ServiceExt;
 use vauban_ecosystem::domain::Publication;
@@ -46,7 +46,16 @@ async fn download(
     path: &str,
     token: Option<&str>,
 ) -> Download {
-    let mut request = Request::get(path);
+    asked(npm, Method::GET, path, token).await
+}
+
+async fn asked(
+    npm: Npm<Tokens, Tokens, Declared, Packages, Advisories>,
+    method: Method,
+    path: &str,
+    token: Option<&str>,
+) -> Download {
+    let mut request = Request::builder().method(method).uri(path);
     if let Some(token) = token {
         request = request.header("authorization", format!("Bearer {token}"));
     }
@@ -309,5 +318,27 @@ async fn serves_a_scoped_tarball_named_without_its_scope() {
     assert_eq!(
         (download.status, download.body.as_slice()),
         (StatusCode::OK, b"hello".as_slice())
+    );
+}
+
+#[tokio::test]
+async fn tells_a_head_of_a_tarball_policy_refuses_its_type_and_length_without_asking_policy() {
+    let headed = asked(
+        npm(holding_left_pad(Answering::RefusedByPolicy)),
+        Method::HEAD,
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            headed.status,
+            headed
+                .headers
+                .get(header::CONTENT_LENGTH)
+                .map(|value| value.to_str().unwrap())
+        ),
+        (StatusCode::OK, Some("5"))
     );
 }

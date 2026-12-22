@@ -269,3 +269,36 @@ async fn serves_no_tarball_when_authorisation_cannot_answer_as_no_pull_is_served
         Err(PackageReadingUnavailable::Unavailable(_))
     ));
 }
+
+#[tokio::test]
+async fn tells_a_head_of_a_tarball_policy_refuses_without_asking_policy() {
+    let (registry, tarball) = holding_left_pad().await;
+    registry.enforcing_policy().await;
+    let policy = Deciding::always(refused());
+
+    let headed = registry
+        .headed(None, "left-pad", "1.0.0", policy.clone())
+        .await;
+
+    assert_eq!((bytes_of(headed).await, policy.asked()), (Some(tarball), 0));
+}
+
+#[tokio::test]
+async fn tells_a_head_of_no_tarball_for_a_caller_who_may_not_read_the_repository() {
+    let name = npm_repository();
+    let registry = Registry::guarded(&[format!("{name};ecosystem=npm")], &[]).await;
+    let writer = registry.holder(&[Action::Write], &[&name]).await;
+    registry.published(Some(&writer), left_pad()).await.unwrap();
+    let stranger = registry.holder(&[], &[]).await;
+
+    let headed = registry
+        .headed(
+            Some(&stranger),
+            "left-pad",
+            "1.0.0",
+            Deciding::always(PullDecision::Serve),
+        )
+        .await;
+
+    assert!(matches!(headed, Downloaded::NotKept));
+}

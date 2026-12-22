@@ -167,6 +167,22 @@ impl Packages {
     pub fn deprecations(&self) -> Vec<(String, Deprecation)> {
         self.deprecations.lock().expect("the deprecations").clone()
     }
+
+    /// The tarball of a kept version, served.
+    fn served(&self, package: &str, version: &str) -> NpmTarball {
+        let tarball = self
+            .kept()
+            .into_iter()
+            .find(|(_, publication)| {
+                publication.package == package && publication.version == version
+            })
+            .map(|(_, publication)| publication.tarball)
+            .expect("a kept version has its tarball");
+        NpmTarball::Served {
+            size: tarball.len() as u64,
+            content: Box::pin(std::io::Cursor::new(tarball)),
+        }
+    }
 }
 
 impl NpmPackages for Packages {
@@ -286,18 +302,21 @@ impl NpmPackages for Packages {
             }
             _ => {}
         }
-        let tarball = self
-            .kept()
-            .into_iter()
-            .find(|(_, publication)| {
-                publication.package == package && publication.version == version
-            })
-            .map(|(_, publication)| publication.tarball)
-            .expect("a kept version has its tarball");
-        Ok(NpmTarball::Served {
-            size: tarball.len() as u64,
-            content: Box::pin(std::io::Cursor::new(tarball)),
-        })
+        Ok(self.served(package, version))
+    }
+
+    async fn tarball_head(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        let kept = self.versions(caller, repository, package).await?;
+        if !kept.iter().any(|kept| kept.version == version) {
+            return Ok(NpmTarball::NotKept);
+        }
+        Ok(self.served(package, version))
     }
 
     async fn tags(

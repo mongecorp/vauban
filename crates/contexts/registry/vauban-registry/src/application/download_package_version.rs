@@ -76,6 +76,30 @@ where
         Ok(blob.map_or(Downloaded::NotKept, Downloaded::Served))
     }
 
+    /// The tarball of `package` at `version` in `repository`, as a HEAD tells it: policy is not
+    /// asked.
+    pub async fn head(
+        &self,
+        caller: &Caller,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> Result<Downloaded, PackageReadingUnavailable> {
+        let Some(kept) = readable(&self.repositories, &self.access, caller, repository).await?
+        else {
+            return Ok(Downloaded::NotKept);
+        };
+        let Some((_, version)) = self.held_through(caller, &kept, package, version).await? else {
+            return Ok(Downloaded::NotKept);
+        };
+        let blob = self
+            .store
+            .get(&version.tarball)
+            .await
+            .map_err(unavailable)?;
+        Ok(blob.map_or(Downloaded::NotKept, Downloaded::Served))
+    }
+
     /// `version` of `package` as `repository` holds it; a remote's pulled through on its first
     /// download.
     async fn held(
