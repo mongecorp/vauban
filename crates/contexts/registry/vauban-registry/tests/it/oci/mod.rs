@@ -22,10 +22,10 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, FetchedImages, ListedImages, PackageDeprecation, PackageDownload,
+    Downloaded, FetchedImages, IdleSweep, ListedImages, PackageDeprecation, PackageDownload,
     PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
     PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
-    declare_repositories, flush_pulls, keep_flushing,
+    declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
@@ -42,7 +42,9 @@ use vauban_registry::infrastructure::postgres::{
     PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
-use vauban_storage::contract::{BlobStore, Digest};
+use vauban_storage::contract::{
+    BlobStore, BlobStoreError, BlobUploads, Digest, Stored, UploadError, UploadId,
+};
 
 use memory_store::MemoryStore;
 
@@ -2154,6 +2156,52 @@ impl Registry {
         .expect("retention applies");
     }
 
+    /// Cancels the uploads left idle past the day, as maintain does; answers the ones cancelled.
+    pub async fn expire_idle_uploads(&self) -> Vec<UploadId> {
+        self.sweep_idle_uploads(&*self.store).await.cancelled
+    }
+
+    /// One sweep of idle uploads over `uploads`, as maintain makes it.
+    pub async fn sweep_idle_uploads(&self, uploads: &impl BlobUploads) -> IdleSweep {
+        expire_idle_uploads(&PostgresManifests::new(self.pool.clone()), uploads)
+            .await
+            .expect("the upload sessions are readable")
+    }
+
+    /// This registry's store, refusing to cancel the upload at `location`.
+    pub fn refusing_to_cancel(&self, location: &str) -> RefusingToCancel {
+        RefusingToCancel {
+            store: self.store.clone(),
+            refused: upload_at(location),
+        }
+    }
+
+    /// Makes the upload at `location` look last appended to `hours` ago.
+    pub async fn leave_idle(&self, location: &str, hours: i32) {
+        sqlx::query(
+            "UPDATE upload_session SET touched_at = now() - make_interval(hours => $2)
+             WHERE upload_id = $1",
+        )
+        .bind(upload_at(location).as_uuid())
+        .bind(hours)
+        .execute(&self.pool)
+        .await
+        .expect("the upload session is recorded");
+    }
+
+    /// Whether the store still holds the upload at `location`.
+    pub async fn stores_upload(&self, location: &str) -> bool {
+        self.store.received(upload_at(location)).await.is_ok()
+    }
+
+    /// Removes the upload at `location` from the store, its record left as it was.
+    pub async fn lose_stored_parts(&self, location: &str) {
+        self.store
+            .cancel(upload_at(location))
+            .await
+            .expect("the store holds the upload");
+    }
+
     /// Makes a manifest of this registry's repository look pushed `days` ago.
     pub async fn backdate(&self, digest: &str, days: i32) {
         sqlx::query(
@@ -2282,6 +2330,15 @@ impl Registry {
     }
 }
 
+/// The upload a location such as `/v2/<name>/blobs/uploads/<id>` names.
+pub fn upload_at(location: &str) -> UploadId {
+    location
+        .rsplit('/')
+        .next()
+        .and_then(|id| id.parse().ok())
+        .expect("a location naming an upload")
+}
+
 /// Package versions whose first read answers what was kept before another publisher overtook it.
 struct OvertakenVersions {
     kept: PostgresPackageVersions,
@@ -2368,5 +2425,43 @@ impl PackageVersions for OvertakenVersions {
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
         self.kept.ingest_again(ingested).await
+    }
+}
+
+/// An upload store whose cancelling of one upload fails as an unavailable store does.
+pub struct RefusingToCancel {
+    store: std::sync::Arc<MemoryStore>,
+    refused: UploadId,
+}
+
+impl BlobUploads for RefusingToCancel {
+    async fn start(&self) -> Result<UploadId, UploadError> {
+        self.store.start().await
+    }
+
+    async fn append(
+        &self,
+        upload: UploadId,
+        offset: u64,
+        content: impl tokio::io::AsyncRead + Unpin + Send,
+    ) -> Result<u64, UploadError> {
+        self.store.append(upload, offset, content).await
+    }
+
+    async fn received(&self, upload: UploadId) -> Result<u64, UploadError> {
+        self.store.received(upload).await
+    }
+
+    async fn finish(&self, upload: UploadId, digest: &Digest) -> Result<Stored, UploadError> {
+        self.store.finish(upload, digest).await
+    }
+
+    async fn cancel(&self, upload: UploadId) -> Result<(), UploadError> {
+        if upload == self.refused {
+            return Err(UploadError::Store(BlobStoreError::Unavailable(
+                "the store refuses to cancel this upload".into(),
+            )));
+        }
+        self.store.cancel(upload).await
     }
 }

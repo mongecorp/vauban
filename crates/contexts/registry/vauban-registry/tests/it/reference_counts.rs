@@ -4,6 +4,7 @@ use crate::oci;
 
 use axum::http::{Method, StatusCode};
 use oci::{OCI_INDEX, OCI_MANIFEST, Registry};
+use vauban_registry::application::port::Manifests;
 
 #[tokio::test]
 async fn counts_a_layer_once_for_each_manifest_that_references_it() {
@@ -42,6 +43,36 @@ async fn releases_a_layer_when_the_last_manifest_over_it_is_deleted() {
     registry.deleted_manifest(&second).await;
     assert_eq!(registry.reference_count(&layer).await, Some(0));
     assert!(registry.is_unreferenced(&layer).await);
+}
+
+#[tokio::test]
+async fn releases_a_layer_once_when_an_untagged_manifest_is_deleted_twice_at_the_same_time() {
+    let registry = Registry::start().await;
+    let repository = registry.repository();
+    for round in 0..20 {
+        let (layer, _) = registry.stored_blob(512).await;
+        let (_, kept) = registry.pushed_manifest_over(&layer, "kept").await;
+        let (_, deleted) = registry.pushed_manifest_over(&layer, "moved").await;
+        registry.pushed_manifest("moved").await;
+        let digest = deleted.parse().expect("a digest");
+        let manifests = registry.manifests();
+
+        let (one, other) = tokio::join!(
+            manifests.delete(&repository, &digest),
+            manifests.delete(&repository, &digest)
+        );
+
+        let deletions = [one.expect("a deletion"), other.expect("a deletion")];
+        assert_eq!(
+            deletions.iter().filter(|is_deleted| **is_deleted).count(),
+            1
+        );
+        assert_eq!(
+            registry.reference_count(&layer).await,
+            Some(1),
+            "round {round}, where {kept} is over it"
+        );
+    }
 }
 
 #[tokio::test]

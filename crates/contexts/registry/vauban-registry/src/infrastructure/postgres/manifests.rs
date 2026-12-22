@@ -231,6 +231,31 @@ impl Manifests for PostgresManifests {
         .map_err(unavailable)
     }
 
+    async fn touch_upload(&self, upload: UploadId) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "UPDATE upload_session SET touched_at = now() WHERE upload_id = $1",
+            upload.as_uuid()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn idle_uploads(&self, idle: Duration) -> Result<Vec<UploadId>, ManifestsError> {
+        let idle_seconds = i64::try_from(idle.as_secs()).unwrap_or(i64::MAX);
+        let idle = sqlx::query_scalar!(
+            "SELECT upload_id FROM upload_session
+              WHERE touched_at < now() - make_interval(secs => $1::bigint)
+              ORDER BY touched_at",
+            idle_seconds
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(idle.into_iter().map(UploadId::from_uuid).collect())
+    }
+
     async fn end_upload(&self, upload: UploadId) -> Result<(), ManifestsError> {
         sqlx::query!(
             "DELETE FROM upload_session WHERE upload_id = $1",
@@ -627,12 +652,27 @@ async fn keep_listed(
     Ok(())
 }
 
+/// Removes the manifest and all kept with it, once however many ask at the same time: its row is
+/// taken first, and whoever finds it gone changes nothing.
 async fn delete(
     transaction: &mut PgConnection,
     repository: &RepositoryName,
     digest: &Digest,
 ) -> Result<bool, ManifestsError> {
     let (repository, digest) = (repository.to_string(), digest.to_string());
+    let deleted = sqlx::query!(
+        "DELETE FROM manifest USING repository, artefact
+         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
+           AND repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    if deleted.rows_affected() == 0 {
+        return Ok(false);
+    }
     sqlx::query!(
         "DELETE FROM tag USING repository, artefact
          WHERE tag.repository_id = repository.id AND tag.artefact_id = artefact.id
@@ -679,21 +719,8 @@ async fn delete(
     .execute(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    let deleted = sqlx::query!(
-        "DELETE FROM manifest USING repository, artefact
-         WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
-           AND repository.name = $1 AND artefact.digest = $2",
-        repository,
-        digest,
-    )
-    .execute(&mut *transaction)
-    .await
-    .map_err(unavailable)?;
-    let is_deleted = deleted.rows_affected() > 0;
-    if is_deleted {
-        publish_holdings_changed(transaction, &digest).await?;
-    }
-    Ok(is_deleted)
+    publish_holdings_changed(transaction, &digest).await?;
+    Ok(true)
 }
 
 async fn publish_holdings_changed(

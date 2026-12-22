@@ -109,3 +109,20 @@ async fn keeps_a_platform_its_index_lists_however_late_it_was_asked_for() {
     assert!(mirrored.holds(&mirrored.amd64).await);
     assert!(mirrored.holds(&mirrored.arm64).await);
 }
+
+#[tokio::test]
+async fn forgets_what_an_index_lists_once_it_is_deleted() {
+    let mirrored = Mirrored::start().await;
+    mirrored.mirror.manifest("latest").await;
+    let arm64 = mirrored.arm64.parse().expect("a digest");
+    let (manifests, repository) = (mirrored.mirror.manifests(), mirrored.mirror.repository());
+    let before = manifests.lists(&repository, &arm64).await;
+
+    mirrored.mirror.deleted_manifest(&mirrored.index).await;
+
+    let after = manifests.lists(&repository, &arm64).await;
+    assert_eq!(
+        (before.expect("an answer"), after.expect("an answer")),
+        (true, false)
+    );
+}
