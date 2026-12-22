@@ -102,7 +102,7 @@ the store's settings and bucket, and, given `migrate.databaseStorageBytes`, room
 | --- | --- | --- |
 | `vauban_migration` | owns the schema: the only role with DDL | `migrate.databaseSecret` |
 | `vauban_app` | reads and writes what each migration grants it, nothing more | `serve.databaseSecret` |
-| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret`, for invitations and the registry |
+| `vauban_audit_writer` | inserts and reads the audit record, and cannot change it | `registry.auditDatabaseSecret`, for invitations, reset links and the registry |
 
 ```sql
 CREATE ROLE vauban_migration    LOGIN PASSWORD '…';
@@ -148,8 +148,8 @@ kubectl -n vauban create secret generic vauban-totp-keys \
 A principal may enrol a passkey once the ingress names its host: `serve` is then told its public
 URL, `https://<ingress.host>`, which passkeys are bound to.
 
-Invitations need the audit writer's URL, in `registry.auditDatabaseSecret`. The registry at
-`/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
+Invitations and reset links need the audit writer's URL, in `registry.auditDatabaseSecret`.
+The registry at `/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
 `/v2/token` signs with in `registry.signingKeysSecret` (key `keys`), and the S3 store's
 credentials in `registry.store.credentialsSecret` (keys `access-key-id` and
 `secret-access-key`):
@@ -367,7 +367,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
-| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations and no registry |
+| `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |

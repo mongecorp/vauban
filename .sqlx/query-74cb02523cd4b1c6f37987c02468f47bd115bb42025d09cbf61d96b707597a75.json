@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH consumed AS (\n                   DELETE FROM password_reset WHERE secret_hash = $1 AND expires_at > now()\n                   RETURNING principal_id\n               ),\n               set AS (\n                   UPDATE password_credential SET hash = $2\n                   WHERE principal_id IN (SELECT principal_id FROM consumed)\n                   RETURNING principal_id\n               ),\n               signed_out AS (\n                   DELETE FROM session WHERE principal_id IN (SELECT principal_id FROM set)\n               ),\n               pending_signed_out AS (\n                   DELETE FROM pending_session\n                   WHERE principal_id IN (SELECT principal_id FROM set)\n               )\n               SELECT count(*) AS \"set!\" FROM set",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "set!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "74cb02523cd4b1c6f37987c02468f47bd115bb42025d09cbf61d96b707597a75"
+}
