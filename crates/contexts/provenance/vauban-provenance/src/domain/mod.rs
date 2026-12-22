@@ -8,4 +8,6 @@ pub use attestation::{
 };
 pub use fields_named_once::names_each_field_once;
 pub use provenance_claim::{ProvenanceClaim, UnreadableProvenance};
-pub use signature::{SignatureRefusal, SignatureVerdict, Signer, is_cosign_signature};
+pub use signature::{
+    SignatureRefusal, SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature,
+};

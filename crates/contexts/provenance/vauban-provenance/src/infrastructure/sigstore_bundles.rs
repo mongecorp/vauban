@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use sha2::{Digest as _, Sha256};
 use sigstore::bundle::Bundle;
 use sigstore::bundle::verify::policy::PolicyResult;
 use sigstore::bundle::verify::{
@@ -24,10 +25,14 @@ use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
 
 use super::signing_certificate::signer_named;
+use crate::application::port::{SignatureCheck, SignatureChecks};
 use crate::domain::{
     Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
-    is_cosign_signature, names_each_field_once,
+    VerifiedSignature, is_cosign_signature, names_each_field_once,
 };
+
+/// Sigstore's public trusted root, as the release that embeds it was built.
+pub const SIGSTORE_PUBLIC_ROOT: &[u8] = include_bytes!("sigstore_trusted_root.json");
 
 /// The largest bundle read: a Sigstore bundle is a few kilobytes.
 pub const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
@@ -35,6 +40,7 @@ pub const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
 /// The certificate authorities and transparency logs a signature is checked against, and each
 /// log's key by the id a log entry names it by.
 pub struct TrustRoot {
+    digest: String,
     verifier: Verifier,
     log_keys: BTreeMap<String, CosignVerificationKey>,
 }
@@ -65,7 +71,11 @@ impl TrustRoot {
         }
         let root = SigstoreTrustRoot::from_trusted_root_json_unchecked(json).map_err(unusable)?;
         let verifier = Verifier::new(Default::default(), root).map_err(unusable)?;
-        Ok(Self { verifier, log_keys })
+        Ok(Self {
+            digest: Digest::from_sha256(&Sha256::digest(json)).to_string(),
+            verifier,
+            log_keys,
+        })
     }
 }
 
@@ -75,9 +85,36 @@ pub async fn verify_signature(
     trusted: &[Signer],
     root: &TrustRoot,
 ) -> SignatureVerdict {
-    match verdict(bundle, artefact, trusted, root).await {
+    let signer = verified_signature(bundle, artefact, root)
+        .await
+        .and_then(|verified| trusted_signer(verified.signer, trusted));
+    match signer {
         Ok(signer) => SignatureVerdict::Verified(signer),
         Err(refusal) => SignatureVerdict::Refused(refusal),
+    }
+}
+
+/// Signatures checked against the trusted root alone: a signer verified there is kept, trusted or
+/// not, for policy to judge.
+pub struct SigstoreSignatures {
+    root: TrustRoot,
+}
+
+impl SigstoreSignatures {
+    pub fn new(root: TrustRoot) -> Self {
+        Self { root }
+    }
+}
+
+impl SignatureChecks for SigstoreSignatures {
+    async fn checked(&self, bundle: &[u8], subject: &Digest) -> Option<SignatureCheck> {
+        match verified_signature(bundle, subject, &self.root).await {
+            Err(SignatureRefusal::NotABundle(_) | SignatureRefusal::NotASignature) => None,
+            outcome => Some(SignatureCheck {
+                trusted_root: self.root.digest.clone(),
+                outcome,
+            }),
+        }
     }
 }
 
@@ -93,12 +130,12 @@ pub async fn verify_attestation(
     }
 }
 
-async fn verdict(
+/// Who signed the artefact, as the trusted root verifies it, whether or not they are trusted.
+async fn verified_signature(
     bundle: &[u8],
     artefact: &Digest,
-    trusted: &[Signer],
     root: &TrustRoot,
-) -> Result<Signer, SignatureRefusal> {
+) -> Result<VerifiedSignature, SignatureRefusal> {
     let parsed = parsed(bundle)?;
     if !is_signature(&parsed) {
         return Err(SignatureRefusal::NotASignature);
@@ -106,7 +143,7 @@ async fn verdict(
     if let Some(statement) = statement_of(&parsed) {
         about(&statement, artefact)?;
     }
-    signed_by(parsed, artefact, trusted, root).await
+    verified_signer(parsed, artefact, root).await
 }
 
 async fn attested(
@@ -122,7 +159,10 @@ async fn attested(
     let signed = envelope.payload.clone();
     let statement = statement_of(&parsed).ok_or(SignatureRefusal::NotAnAttestation)?;
     about(&statement, artefact)?;
-    let signer = signed_by(parsed, artefact, trusted, root).await?;
+    let signer = trusted_signer(
+        verified_signer(parsed, artefact, root).await?.signer,
+        trusted,
+    )?;
     Ok(Attestation {
         signer,
         predicate_type: statement.predicate_type,
@@ -160,15 +200,16 @@ fn about(statement: &InTotoStatement, artefact: &Digest) -> Result<(), Signature
     ))
 }
 
-/// The trusted signer whose certificate the library verified the bundle with, the log having
-/// vouched for its one entry.
-async fn signed_by(
+/// The signer whose certificate the library verified the bundle with, and the one log entry that
+/// vouched for it.
+async fn verified_signer(
     parsed: Bundle,
     artefact: &Digest,
-    trusted: &[Signer],
     root: &TrustRoot,
-) -> Result<Signer, SignatureRefusal> {
-    root.logged(only_log_entry(&parsed)?)?;
+) -> Result<VerifiedSignature, SignatureRefusal> {
+    let entry = only_log_entry(&parsed)?;
+    let log_id = root.logged(entry)?;
+    let integrated_time = entry.integrated_time;
     let verified = VerifiedCertificate::default();
     root.verifier
         .verify_digest_with(sha256(artefact), parsed, &verified, true)
@@ -177,7 +218,14 @@ async fn signed_by(
     let certificate = verified
         .certificate()
         .ok_or_else(|| SignatureRefusal::Invalid("no certificate was verified".to_owned()))?;
-    let signer = signer_named(&certificate)?;
+    Ok(VerifiedSignature {
+        signer: signer_named(&certificate)?,
+        log_id,
+        integrated_time,
+    })
+}
+
+fn trusted_signer(signer: Signer, trusted: &[Signer]) -> Result<Signer, SignatureRefusal> {
     if trusted.contains(&signer) {
         Ok(signer)
     } else {
@@ -268,17 +316,17 @@ fn sha256(artefact: &Digest) -> ArtifactDigest {
 }
 
 impl TrustRoot {
-    /// Whether the log the entry names vouches for it: its signed entry timestamp, over the
-    /// entry's body, time and index, and its inclusion proof, from the checkpoint the log signed
-    /// down to the entry's leaf.
-    fn logged(&self, entry: &TransparencyLogEntry) -> Result<(), SignatureRefusal> {
+    /// The id of the log the entry names, once it vouches for it: its signed entry timestamp, over
+    /// the entry's body, time and index, and its inclusion proof, from the checkpoint the log
+    /// signed down to the entry's leaf.
+    fn logged(&self, entry: &TransparencyLogEntry) -> Result<String, SignatureRefusal> {
         let log_id = entry.log_id.as_ref().ok_or(SignatureRefusal::NotInTheLog)?;
         let id = hex(&log_id.key_id);
         let key = self.log_keys.get(&id).ok_or(SignatureRefusal::UnknownLog)?;
         let is_logged = has_signed_timestamp(entry, &id, key)
             && inclusion_proof(entry)
                 .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok());
-        is_logged.then_some(()).ok_or(SignatureRefusal::NotInTheLog)
+        is_logged.then_some(id).ok_or(SignatureRefusal::NotInTheLog)
     }
 }
 

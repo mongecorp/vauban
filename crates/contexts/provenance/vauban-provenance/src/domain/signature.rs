@@ -14,6 +14,15 @@ pub struct Signer {
     pub issuer: String,
 }
 
+/// A signature that holds against a trusted root, whoever signed it, and the log entry that
+/// vouched for it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedSignature {
+    pub signer: Signer,
+    pub log_id: String,
+    pub integrated_time: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureVerdict {
     Verified(Signer),

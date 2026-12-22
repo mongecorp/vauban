@@ -3,7 +3,7 @@ use std::future::Future;
 use vauban_registry::contract::ArtefactIngested;
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::domain::ProvenanceClaim;
+use crate::domain::{ProvenanceClaim, SignatureRefusal, VerifiedSignature};
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
 /// it is delivered.
@@ -18,6 +18,7 @@ pub trait RecordProvenance: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedBundle {
     pub subject: Digest,
+    pub digest: Digest,
     pub content: Vec<u8>,
 }
 
@@ -42,6 +43,25 @@ pub enum AttestationError {
     StoreUnavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// What checking a signature against a trusted root came to, and which root it was checked
+/// against.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureCheck {
+    pub trusted_root: String,
+    pub outcome: Result<VerifiedSignature, SignatureRefusal>,
+}
+
+/// Checks a signature bundle over an artefact against the trusted root alone, whoever signed.
+pub trait SignatureChecks: Send + Sync {
+    /// Who signed `subject`, or why the signature does not hold; none when the bundle is no
+    /// signature at all. A verified signer is not yet trusted: that is policy's to decide.
+    fn checked(
+        &self,
+        bundle: &[u8],
+        subject: &Digest,
+    ) -> impl Future<Output = Option<SignatureCheck>> + Send;
+}
+
 /// Where claims are kept, with the revision they move.
 pub trait ProvenanceRecords: Send + Sync {
     /// All of it in one transaction; a claim already kept from this attestation changes nothing.
@@ -50,6 +70,18 @@ pub trait ProvenanceRecords: Send + Sync {
         subject: &Digest,
         attestation: &Digest,
         claim: &ProvenanceClaim,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// Where signatures are kept, with the revision they move.
+pub trait SignatureRecords: Send + Sync {
+    /// All of it in one transaction; a signature already kept changes nothing.
+    fn keep_signature(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        bundle: &Digest,
+        check: &SignatureCheck,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 

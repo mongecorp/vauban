@@ -112,7 +112,8 @@ use vauban_policy_contract::{
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
+    SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
@@ -913,6 +914,7 @@ async fn work(
             ProvenanceRecordingHandler::new(
                 StoredAttestations::new(custody.clone()),
                 PostgresProvenance::new(pool.clone()),
+                SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
             ),
         )
         .subscribe(

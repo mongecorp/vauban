@@ -12,7 +12,8 @@ use sqlx::PgPool;
 use vauban_outbox::Handler;
 use vauban_provenance::contract::ProvenanceClaims;
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler, PostgresProvenance, StoredAttestations,
+    ArtefactIngestedHandler, PostgresProvenance, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
+    StoredAttestations, TrustRoot,
 };
 use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
 use vauban_storage::contract::Digest;
@@ -118,6 +119,9 @@ async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_t
     ArtefactIngestedHandler::new(
         StoredAttestations::new(attested.store.clone()),
         PostgresProvenance::new(pool.clone()),
+        SigstoreSignatures::new(
+            TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT).expect("the root parses"),
+        ),
     )
     .handle(&ingested)
     .await

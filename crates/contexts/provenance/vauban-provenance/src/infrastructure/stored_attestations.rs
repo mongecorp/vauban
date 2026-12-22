@@ -80,7 +80,11 @@ impl<S: BlobStore> Attestations for StoredAttestations<S> {
         if content.len() > Self::BUNDLE_SIZE_BOUND {
             return Ok(None);
         }
-        Ok(Some(AttachedBundle { subject, content }))
+        Ok(Some(AttachedBundle {
+            subject,
+            digest: bundle,
+            content,
+        }))
     }
 }
 

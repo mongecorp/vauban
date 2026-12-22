@@ -4,9 +4,9 @@
 use sqlx::{PgConnection, PgPool};
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{ProvenanceRecords, RecordsError};
+use crate::application::port::{ProvenanceRecords, RecordsError, SignatureCheck, SignatureRecords};
 use crate::contract::{ClaimedProvenance, ProvenanceClaims, ReadModelError};
-use crate::domain::ProvenanceClaim;
+use crate::domain::{ProvenanceClaim, SignatureRefusal};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -51,6 +51,70 @@ impl ProvenanceRecords for PostgresProvenance {
             revise(&mut transaction, &subject).await?;
         }
         transaction.commit().await.map_err(unavailable)
+    }
+}
+
+impl SignatureRecords for PostgresProvenance {
+    async fn keep_signature(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        bundle: &Digest,
+        check: &SignatureCheck,
+    ) -> Result<(), RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = subject.to_string();
+        let kept = sqlx::query!(
+            "INSERT INTO signature_fact
+                    (artefact_digest, signature_digest, bundle_digest, trusted_root, identity,
+                     issuer, log_id, integrated_at, refusal, detail)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10)
+             ON CONFLICT (artefact_digest, signature_digest) DO NOTHING",
+            subject,
+            signature.to_string(),
+            bundle.to_string(),
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
+            verified.map(|verified| verified.log_id.as_str()),
+            verified.map(|verified| verified.integrated_time),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if kept.rows_affected() == 1 {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
+    match refusal {
+        SignatureRefusal::NotABundle(_) => "not-a-bundle",
+        SignatureRefusal::NotASignature => "not-a-signature",
+        SignatureRefusal::NotAnAttestation => "not-an-attestation",
+        SignatureRefusal::NotInTheLog => "not-in-the-log",
+        SignatureRefusal::UnknownLog => "unknown-log",
+        SignatureRefusal::UnknownAuthority => "unknown-authority",
+        SignatureRefusal::OverAnotherArtefact(_) => "over-another-artefact",
+        SignatureRefusal::AmbiguousSigner => "ambiguous-signer",
+        SignatureRefusal::UntrustedSigner(_) => "untrusted-signer",
+        SignatureRefusal::Invalid(_) => "invalid",
+    }
+}
+
+fn refusal_detail(refusal: &SignatureRefusal) -> Option<String> {
+    match refusal {
+        SignatureRefusal::NotABundle(detail) | SignatureRefusal::Invalid(detail) => {
+            Some(detail.clone())
+        }
+        SignatureRefusal::OverAnotherArtefact(subjects) => Some(subjects.join(", ")),
+        _ => None,
     }
 }
 
