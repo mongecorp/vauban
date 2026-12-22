@@ -19,6 +19,11 @@ Two properties follow, and each is enforced rather than intended:
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
   constructed without a `Denial`. An outage never looks like a policy refusal.
 
+Signatures are read in the two forms cosign writes them: the Sigstore bundle cosign 3 attaches to an
+image as a referrer, and the layers cosign 2 stores under the image's tag, `sha256-<digest>.sig`.
+A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
+promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
+
 > **Status — scaffolded, empty, and gated.** Every gate below runs; almost nothing is
 > implemented behind them, which is the intended order. Twelve crates compile as stubs, one
 > route (`/health`) generates the contract, the migration engine runs with no migrations yet,

@@ -8,7 +8,7 @@ use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
 };
 use crate::contract::{
-    HeldMediaTypes, HeldPackage, MAVEN_JAR, NPM_TARBALL, Placement, PlacementsError,
+    HeldMediaTypes, HeldPackage, MAVEN_JAR, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
 };
 
 pub struct PostgresPlacements {
@@ -51,6 +51,28 @@ impl HeldMediaTypes for PostgresPlacements {
             digest.to_string(),
             NPM_TARBALL,
             MAVEN_JAR,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl ManifestTags for PostgresPlacements {
+    async fn tags_ever_at(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<Vec<String>, PlacementsError> {
+        sqlx::query_scalar!(
+            "SELECT DISTINCT tag_move.tag
+             FROM tag_move
+             JOIN repository ON repository.id = tag_move.repository_id
+             JOIN artefact ON artefact.id = tag_move.artefact_id
+             WHERE repository.name = $1 AND artefact.digest = $2
+             ORDER BY tag_move.tag",
+            repository,
+            digest.to_string(),
         )
         .fetch_all(&self.pool)
         .await

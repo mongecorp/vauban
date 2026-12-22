@@ -73,7 +73,7 @@ where
             .attached_bundle(attestation, &ingested.media_type)
             .await?
         else {
-            return Ok(());
+            return self.keep_tag_signatures(ingested, attestation).await;
         };
         if let Some(check) = self
             .signatures
@@ -92,6 +92,32 @@ where
         } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
             self.records
                 .keep_levels(&bundle.subject, attestation, &claim)
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+impl<A, R, S, H> ProvenanceRecording<A, R, S, H>
+where
+    A: Attestations,
+    R: ProvenanceRecords + SignatureRecords,
+    S: SignatureChecks,
+{
+    /// Keeps each signature cosign 2 stored under an image's tag, as the tag's image's.
+    async fn keep_tag_signatures(
+        &self,
+        ingested: &ArtefactIngested,
+        manifest: &Digest,
+    ) -> Result<(), ProvenanceFailure> {
+        let signed = self
+            .attestations
+            .signed_under_tags(&ingested.repository, manifest, &ingested.media_type)
+            .await?;
+        for signed in signed {
+            let check = self.signatures.checked_under_tag(&signed).await;
+            self.records
+                .keep_signature(&signed.image, &signed.signature, &signed.manifest, &check)
                 .await?;
         }
         Ok(())

@@ -21,6 +21,16 @@ pub struct VerifiedSignature {
     pub signer: Signer,
     pub log_id: String,
     pub integrated_time: i64,
+    pub assurance: Assurance,
+}
+
+/// What vouched that the signature's log entry was logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assurance {
+    /// A proof of inclusion, from a checkpoint the log signed down to the entry.
+    InclusionProof,
+    /// Only the log's signed promise to include the entry, as cosign 2 keeps under a tag.
+    SignedPromise,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +56,8 @@ pub enum SignatureRefusal {
     /// Its certificate does not name exactly one identity and one issuer.
     AmbiguousSigner,
     UntrustedSigner(Signer),
+    /// Signed with a key rather than a keyless certificate, so the trusted root cannot vouch.
+    SignedWithAKey,
     Invalid(String),
 }
 

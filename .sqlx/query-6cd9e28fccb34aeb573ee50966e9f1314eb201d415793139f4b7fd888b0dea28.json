@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT tag_move.tag\n             FROM tag_move\n             JOIN repository ON repository.id = tag_move.repository_id\n             JOIN artefact ON artefact.id = tag_move.artefact_id\n             WHERE repository.name = $1 AND artefact.digest = $2\n             ORDER BY tag_move.tag",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tag",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tag_move",
+            "name": "tag"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6cd9e28fccb34aeb573ee50966e9f1314eb201d415793139f4b7fd888b0dea28"
+}

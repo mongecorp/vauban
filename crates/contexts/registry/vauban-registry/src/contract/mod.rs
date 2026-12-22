@@ -20,7 +20,7 @@ pub use artefact_holdings::{
 pub use artefact_placements::{
     ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError,
 };
-pub use artefact_tags::ArtefactTags;
+pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};

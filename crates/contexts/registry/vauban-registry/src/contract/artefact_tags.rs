@@ -16,3 +16,13 @@ pub trait ArtefactTags: Send + Sync {
         tag: &str,
     ) -> impl Future<Output = Result<Option<Digest>, PlacementsError>> + Send;
 }
+
+/// The tags a manifest has been pushed or moved under, whoever asks.
+pub trait ManifestTags: Send + Sync {
+    /// Every tag that has pointed at `digest` in `repository`, whether it still does or not.
+    fn tags_ever_at(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<String>, PlacementsError>> + Send;
+}
