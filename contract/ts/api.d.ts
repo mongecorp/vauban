@@ -2180,8 +2180,13 @@ export interface components {
             /** @description Those that hold the multi-arch image without it. */
             notHeldIn: components["schemas"]["LackingView"][];
         };
-        /** @description The images a multi-arch image lists, in its order, its attestations left out. */
+        /**
+         * @description The images a multi-arch image lists, in its order, its attestations left out: the first 1,000
+         *     when it lists more.
+         */
         IndexedImagesView: {
+            /** @description How many it lists, shown here or not. */
+            count: number;
             images: components["schemas"]["IndexedImageView"][];
         };
         /** @description The rules of the policy in force a repository inherits. */

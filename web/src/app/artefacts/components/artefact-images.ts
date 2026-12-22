@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
@@ -10,16 +11,20 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
 /** Each image a multi-arch image lists, and where it is held, on one row each. */
 @Component({
   selector: 'vb-artefact-images',
-  imports: [NgIcon, RouterLink],
+  imports: [DecimalPipe, NgIcon, RouterLink],
   providers: [provideIcons({ lucideCircleCheck, lucideCircleMinus, lucideDownload })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @let count = images().length;
     <section aria-labelledby="images" class="flex flex-col gap-2">
       <h2 id="images" class="text-lg font-semibold" i18n>
-        {count, plural, =1 {Lists 1 image} other {Lists {{ count }} images}}
+        {count(), plural, =1 {Lists 1 image} other {Lists {{ count() | number }} images}}
       </h2>
-      @if (count > 0) {
+      @if (images().length < count()) {
+        <p class="text-muted-foreground text-sm" i18n>
+          Only the first {{ images().length | number }} are shown.
+        </p>
+      }
+      @if (images().length > 0) {
         <ul class="flex flex-col divide-y rounded-md border">
           @for (image of images(); track $index) {
             <li class="flex flex-col gap-1 p-3 text-sm">
@@ -71,6 +76,8 @@ type IndexedImageView = components['schemas']['IndexedImageView'];
 })
 export class ArtefactImages {
   public readonly images = input.required<readonly IndexedImageView[]>();
+  /** How many it lists, shown or not. */
+  public readonly count = input.required<number>();
 
   protected readonly shortDigest = shortDigest;
   private readonly joined = new Intl.ListFormat(inject(LOCALE_ID));

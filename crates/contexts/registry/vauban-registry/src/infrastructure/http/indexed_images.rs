@@ -18,7 +18,7 @@ use super::repositories::{Affordance, Problem, caller, unavailable};
 use crate::application::port::{
     JsonDocuments, ManifestHolders, Placements, Repositories, RepositoryReading,
 };
-use crate::application::{IndexedImage, IndexedImages, Lacking};
+use crate::application::{IndexedImage, IndexedImages, Lacking, Listing};
 
 pub const IMAGES: &str = "/api/artefacts/{digest}/images";
 
@@ -36,9 +36,12 @@ impl<P, R, A, H, D, S> IndexedImagesApi<P, R, A, H, D, S> {
 
 type Shared<P, R, A, H, D, S> = Arc<IndexedImagesApi<P, R, A, H, D, S>>;
 
-/// The images a multi-arch image lists, in its order, its attestations left out.
+/// The images a multi-arch image lists, in its order, its attestations left out: the first 1,000
+/// when it lists more.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct IndexedImagesView {
+    /// How many it lists, shown here or not.
+    count: usize,
     images: Vec<IndexedImageView>,
 }
 
@@ -128,9 +131,9 @@ where
         return unknown();
     };
     match api.images.of(&caller, &digest).await {
-        Ok(Some(images)) => {
+        Ok(Some(Listing { images, count })) => {
             let images = images.into_iter().map(Into::into).collect();
-            (StatusCode::OK, Json(IndexedImagesView { images })).into_response()
+            (StatusCode::OK, Json(IndexedImagesView { count, images })).into_response()
         }
         Ok(None) => unknown(),
         Err(error) => {

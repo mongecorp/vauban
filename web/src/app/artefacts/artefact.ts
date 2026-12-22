@@ -67,8 +67,8 @@ import { mediaTypeSaid } from './named';
           <vb-artefact-quality [composition]="composition" />
         }
         <vb-artefact-repositories [holdings]="page.holdings()" />
-        @if (page.images(); as images) {
-          <vb-artefact-images [images]="images" />
+        @if (page.images(); as listed) {
+          <vb-artefact-images [images]="listed.images" [count]="listed.count" />
         }
         <hlm-tabs [tab]="'composition'">
           <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>

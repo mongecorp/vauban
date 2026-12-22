@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use vauban_identity_contract::Caller;
 use vauban_storage::contract::Digest;
 
@@ -5,7 +7,14 @@ use super::port::{JsonDocuments, ManifestHolders, Placements, Repositories, Repo
 use super::promoted_images::IndexDocument;
 use super::readable_placements::ReadablePlacements;
 use crate::contract::{ArtefactPlacements, Placement, PlacementsError};
-use crate::domain::{LARGEST_MANIFEST, ListedManifest};
+use crate::domain::{LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS};
+
+/// What an index lists: its first [`MOST_LISTED_MANIFESTS`] images, and how many it has in all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    pub images: Vec<IndexedImage>,
+    pub count: usize,
+}
 
 /// An image an index lists, and where the caller may read that it is held.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +54,7 @@ where
         &self,
         caller: &Caller,
         digest: &Digest,
-    ) -> Result<Option<Vec<IndexedImage>>, PlacementsError> {
+    ) -> Result<Option<Listing>, PlacementsError> {
         let placements = self.placements.readable(caller, digest).await?;
         if !placements.first().is_some_and(Placement::is_index) {
             return Ok(None);
@@ -57,17 +66,20 @@ where
                 repository: placement.repository,
             });
         }
-        let listed = self.listed(digest).await?;
+        let (listed, count) = self.listed(digest).await?;
         let digests: Vec<Digest> = listed.iter().map(|image| image.digest.clone()).collect();
         let holders = self.holders.holders_of(&digests).await?;
         let readable = self.placements.readable_authorities(caller).await?;
+        let mut held_in = HashMap::<String, Vec<String>>::new();
+        for holder in holders {
+            if readable.contains(&holder.authority) {
+                let held_in = held_in.entry(holder.digest).or_default();
+                held_in.push(holder.repository);
+            }
+        }
         let images = listed.into_iter().map(|listed| {
-            let digest = listed.digest.to_string();
-            let held_in: Vec<String> = holders
-                .iter()
-                .filter(|holder| holder.digest == digest && readable.contains(&holder.authority))
-                .map(|holder| holder.repository.clone())
-                .collect();
+            let held_in = held_in.get(&listed.digest.to_string());
+            let held_in = held_in.cloned().unwrap_or_default();
             let not_held_in = holding_the_index
                 .iter()
                 .filter(|holding| !held_in.contains(&holding.repository))
@@ -79,21 +91,31 @@ where
                 not_held_in,
             }
         });
-        Ok(Some(images.collect()))
+        Ok(Some(Listing {
+            images: images.collect(),
+            count,
+        }))
     }
 
-    async fn listed(&self, index: &Digest) -> Result<Vec<ListedManifest>, PlacementsError> {
+    /// The first images `index` lists, and how many it has in all.
+    async fn listed(
+        &self,
+        index: &Digest,
+    ) -> Result<(Vec<ListedManifest>, usize), PlacementsError> {
         let read = self.documents.read(index, LARGEST_MANIFEST).await;
         let bytes = read
             .map_err(unreadable)?
             .ok_or_else(|| PlacementsError(format!("{index} is larger than an index is").into()))?;
         let document: IndexDocument = serde_json::from_slice(&bytes).map_err(unreadable)?;
-        document
-            .manifests
-            .iter()
+        let entries = document.manifests.iter();
+        let images: Vec<_> = entries
             .filter(|entry| !entry.is_marked_as_attestation())
+            .collect();
+        let shown = images.iter().take(MOST_LISTED_MANIFESTS);
+        let listed = shown
             .map(|entry| entry.listed().map_err(unreadable))
-            .collect()
+            .collect::<Result<_, _>>()?;
+        Ok((listed, images.len()))
     }
 }
 

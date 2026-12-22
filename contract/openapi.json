@@ -9983,11 +9983,17 @@
       },
       "IndexedImagesView": {
         "type": "object",
-        "description": "The images a multi-arch image lists, in its order, its attestations left out.",
+        "description": "The images a multi-arch image lists, in its order, its attestations left out: the first 1,000\nwhen it lists more.",
         "required": [
+          "count",
           "images"
         ],
         "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many it lists, shown here or not.",
+            "minimum": 0
+          },
           "images": {
             "type": "array",
             "items": {

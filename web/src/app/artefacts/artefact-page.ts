@@ -12,7 +12,7 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type FindingView = components['schemas']['FindingView'];
-type IndexedImageView = components['schemas']['IndexedImageView'];
+type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
 type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
@@ -38,8 +38,8 @@ export class ArtefactPage {
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
-  /** What it lists, once read; undefined for what lists nothing. */
-  readonly images = signal<IndexedImageView[] | undefined>(undefined);
+  /** The images it lists, once read; undefined for what lists nothing. */
+  readonly images = signal<IndexedImagesView | undefined>(undefined);
   readonly isShowingAllComponents = signal(false);
 
   /** The components with findings, which composition opens on, or every one once asked. */
@@ -155,12 +155,15 @@ export class ArtefactPage {
   /** Asks what policy would decide now of promoting from `from` into `target`. */
   async preview(from: string, target: PromotionTargetView): Promise<void> {
     try {
-      const foreseen = await firstValueFrom(this.server.promotionPreview(target.links.preview));
+      const foreseen = await this.answer(this.server.promotionPreview(target.links.preview));
       this.previews.update((previews) => ({
         ...previews,
         [from]: { ...previews[from], [target.repository]: foreseen },
       }));
     } catch (refusal) {
+      if (refusal instanceof EmptyError) {
+        return;
+      }
       this.refusal.set(problemOf(refusal));
     }
   }
@@ -174,15 +177,20 @@ export class ArtefactPage {
     this.promoting.set(undefined);
   }
 
-  /** Promotes as asked, under `tag`; a refusal stays with the question. */
+  /** Promotes as asked, under `tag`; a refusal stays with the question. Leaving the artefact does not
+   * stop the promotion, whose end is then not said of the next one. */
   async promote(tag: string): Promise<void> {
     const asked = this.promoting();
     const offered = asked?.target.links.promote;
     if (!asked || !offered) {
       return;
     }
+    const artefact = this.artefact();
     try {
       await firstValueFrom(this.server.promote(offered, tag));
+      if (this.artefact() !== artefact) {
+        return;
+      }
       const { from, target } = asked;
       this.promoted.update((made) => ({
         ...made,
@@ -190,6 +198,9 @@ export class ArtefactPage {
       }));
       this.promoting.set(undefined);
     } catch (refusal) {
+      if (this.artefact() !== artefact) {
+        return;
+      }
       this.promotionRefusal.set(problemOf(refusal));
     }
   }
@@ -216,7 +227,7 @@ export class ArtefactPage {
 
   private async list(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.images.set((await this.answer(this.server.images(offered))).images);
+      this.images.set(await this.answer(this.server.images(offered)));
     }
   }
 
