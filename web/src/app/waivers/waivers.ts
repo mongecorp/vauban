@@ -1,10 +1,21 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  OnInit,
+  viewChild,
+} from '@angular/core';
+import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideClock } from '@ng-icons/lucide';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { WaiverRow } from './components/waiver-row';
 import { WaiverRegister } from './waiver-register.service';
+
+type Affordance = components['schemas']['Affordance'];
+type GrantWaiver = components['schemas']['GrantWaiver'];
 
 /** Waivers: the exceptions in force, those about to expire, and those ended. */
 @Component({
@@ -51,7 +62,14 @@ import { WaiverRegister } from './waiver-register.service';
           </ul>
         </section>
         <section aria-labelledby="grant" class="flex flex-col gap-3">
-          <h2 id="grant" class="text-lg font-semibold" i18n>Grant a waiver</h2>
+          <h2 #grantHeading id="grant" tabindex="-1" class="text-lg font-semibold" i18n>
+            Grant a waiver
+          </h2>
+          <p role="status" class="text-sm" [class.sr-only]="!register.isGranted()">
+            @if (register.isGranted()) {
+              <ng-container i18n>Waiver granted.</ng-container>
+            }
+          </p>
           @if (kept.affordances.grant && kept.affordances.consequence) {
             <vb-grant-form
               [grantable]="kept.grantable"
@@ -60,7 +78,7 @@ import { WaiverRegister } from './waiver-register.service';
               [isReviewing]="register.isReviewing()"
               [isGranting]="register.isGranting()"
               (consider)="register.consider(kept.affordances.consequence, $event)"
-              (grant)="register.grant(kept.affordances.grant, $event)"
+              (grant)="grant(kept.affordances.grant, $event)"
               (change)="register.change()"
             />
           } @else {
@@ -85,8 +103,17 @@ import { WaiverRegister } from './waiver-register.service';
 })
 export class Waivers implements OnInit {
   protected readonly register = inject(WaiverRegister);
+  private readonly grantHeading = viewChild<ElementRef<HTMLElement>>('grantHeading');
 
   ngOnInit(): Promise<void> {
     return this.register.load();
+  }
+
+  /** Grants the waiver, then moves focus off the button it leaves with to the section's heading. */
+  protected async grant(offered: Affordance, waiver: GrantWaiver): Promise<void> {
+    await this.register.grant(offered, waiver);
+    if (this.register.isGranted()) {
+      this.grantHeading()?.nativeElement.focus();
+    }
   }
 }

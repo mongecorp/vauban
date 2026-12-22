@@ -118,9 +118,14 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
 use vauban_provenance::contract::PROVENANCE_CHANGED;
+use vauban_provenance::infrastructure::http::{
+    self as provenance_http, RepositoryTrustApi, repository_trust_router,
+};
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
+    PostgresTrustPolicies, StoredAttestations,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
@@ -2165,6 +2170,13 @@ async fn web_session(
             audit.clone(),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(repository_trust_router(RepositoryTrustApi::new(
+            PostgresTrustPolicies::new(pool.clone()),
+            DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            authorisation(),
+            audit.clone(),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(policy_router(PolicyApi::new(
             PostgresPolicies::new(pool.clone()),
             authorisation(),
@@ -2222,6 +2234,25 @@ impl RepositoryDirectory for DeclaredRepositories {
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
             .collect())
+    }
+}
+
+impl RepositoryAuthorities for DeclaredRepositories {
+    async fn authority_named(
+        &self,
+        name: &str,
+    ) -> Result<Option<uuid::Uuid>, RepositoriesUnavailable> {
+        let Ok(name) = name.parse() else {
+            return Ok(None);
+        };
+        let found = self
+            .0
+            .find(&name)
+            .await
+            .map_err(|error| RepositoriesUnavailable(Box::new(error)))?;
+        Ok(found
+            .filter(|repository| repository.declared_by().is_none())
+            .map(|repository| repository.id().as_uuid()))
     }
 }
 
@@ -2675,6 +2706,7 @@ fn contexts_openapi() -> utoipa::openapi::OpenApi {
         session::openapi(),
         composition_http::openapi(),
         policy_http::openapi(),
+        provenance_http::openapi(),
         intel_http::openapi(),
         storage_http::openapi(),
         oci::openapi(),

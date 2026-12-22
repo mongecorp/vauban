@@ -4,7 +4,7 @@ import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
-import { AffectedArtefacts as Reading } from './affected-artefacts.service';
+import { AffectedArtefactsReading } from './affected-artefacts-reading';
 
 type Affordance = components['schemas']['Affordance'];
 
@@ -12,12 +12,10 @@ type Affordance = components['schemas']['Affordance'];
 @Component({
   selector: 'vb-affected-artefacts',
   imports: [HlmButtonImports, HlmSkeletonImports, Refusal, RouterLink],
-  providers: [Reading],
+  providers: [AffectedArtefactsReading],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (reading.refusal(); as refusal) {
-      <vb-refusal [problem]="refusal" />
-    } @else if (reading.artefacts(); as artefacts) {
+    @if (reading.artefacts(); as artefacts) {
       @if (artefacts.length === 0) {
         <p class="text-muted-foreground" i18n>No artefact it affects is held any more.</p>
       } @else {
@@ -41,6 +39,9 @@ type Affordance = components['schemas']['Affordance'];
             </li>
           }
         </ul>
+        @if (reading.refusal(); as refusal) {
+          <vb-refusal [problem]="refusal" />
+        }
         @if (reading.more()) {
           <div>
             <button
@@ -56,6 +57,8 @@ type Affordance = components['schemas']['Affordance'];
           </div>
         }
       }
+    } @else if (reading.refusal(); as refusal) {
+      <vb-refusal [problem]="refusal" />
     } @else {
       <div
         class="flex flex-col gap-2"
@@ -71,7 +74,7 @@ type Affordance = components['schemas']['Affordance'];
 })
 export class AffectedArtefacts implements OnInit {
   public readonly link = input.required<Affordance>();
-  protected readonly reading = inject(Reading);
+  protected readonly reading = inject(AffectedArtefactsReading);
 
   ngOnInit(): Promise<void> {
     return this.reading.read(this.link());
