@@ -37,7 +37,7 @@ serve:
   # 120 seconds, not "no limit", longer than ingress-nginx keeps an idle connection to serve.
   stalledConnectionSeconds: ""
   # The prefixes the ingress sends to the backend; every other path is the SPA's.
-  pathPrefixes: [/api, /v2, /npm]
+  pathPrefixes: [/api, /v2, /npm, /maven]
   # The application role's URL, `vauban_app`. Set, serve answers the web session at /api/session.
   # The role must exist, with search_path = vauban and USAGE on the schema (README, Installing).
   databaseSecret:

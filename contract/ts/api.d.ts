@@ -1780,7 +1780,7 @@ export interface components {
          * @description The packaging world an artefact or a repository belongs to.
          * @enum {string}
          */
-        EcosystemView: "oci" | "npm";
+        EcosystemView: "oci" | "npm" | "maven";
         /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
          *     and `neither` split `refused`, each refused artefact counted once, in that order.
@@ -2087,6 +2087,16 @@ export interface components {
              * @example pending
              */
             verdict: string;
+        };
+        /** @description The manifest of a multi-arch image that a refusal is about. */
+        ListedImageView: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /**
+             * @description Absent when the image names no platform for it.
+             * @example linux/arm64/v8
+             */
+            platform?: string | null;
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -2416,14 +2426,16 @@ export interface components {
             decision: string;
             /** @example team/app */
             from: string;
+            image?: components["schemas"]["ListedImageView"] | null;
             refusal?: components["schemas"]["ForeseenRefusalView"] | null;
             /** @example releases/app */
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
              *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
-             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
-             *     `policy-inputs-unavailable`.
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
+             *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
+             *     `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
              */
             unevaluable?: string | null;
         };
@@ -2439,6 +2451,7 @@ export interface components {
             advisory?: string | null;
             component?: string | null;
             detail: string;
+            image?: components["schemas"]["ListedImageView"] | null;
             links: components["schemas"]["PromotionRefusalLinks"];
             path?: string | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */

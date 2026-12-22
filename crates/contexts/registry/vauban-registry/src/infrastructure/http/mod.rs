@@ -5,6 +5,7 @@ mod blobs;
 mod ecosystem;
 mod enforcement;
 mod error;
+mod listed_image;
 mod manifests;
 mod promotion_preview;
 mod promotions;
@@ -241,7 +242,7 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
         };
         match repository.ecosystem() {
             Ecosystem::Oci => Ok(repository),
-            Ecosystem::Npm => Err(OciError::NameUnknown),
+            Ecosystem::Npm | Ecosystem::Maven => Err(OciError::NameUnknown),
         }
     }
 
