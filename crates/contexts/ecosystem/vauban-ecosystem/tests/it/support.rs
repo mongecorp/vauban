@@ -9,9 +9,10 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployments, MavenRepository,
-    NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
-    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployments, MavenDownloads,
+    MavenDownloadsUnavailable, MavenFileDownload, MavenRepository, NpmAdvisories, NpmPackages,
+    NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, NpmTarball,
+    PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{
     ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
@@ -426,6 +427,94 @@ impl MavenDeployments for Deployments {
 
     async fn may_deploy(&self, _: &Caller, _: &MavenRepository) -> Result<(), MavenDeployRefused> {
         self.answer()
+    }
+}
+
+/// The bytes of the one file [`Downloads`] holds.
+pub const FILE_BYTES: &[u8] = b"a jar's bytes";
+
+/// The SHA-1 [`Downloads`] states for the one file it holds.
+pub const FILE_SHA1: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
+
+/// What [`Downloads`] answers for the one file it holds, whatever its path.
+#[derive(Clone, Copy, Default)]
+pub enum Holding {
+    #[default]
+    Nothing,
+    Served,
+    Refused,
+    BeingEvaluated,
+    CompositionGivenUp,
+    PolicyUnavailable,
+    Unavailable,
+}
+
+/// Maven downloads holding one file, [`FILE_BYTES`], decided as `holding` says.
+#[derive(Clone, Copy, Default)]
+pub struct Downloads {
+    pub holding: Holding,
+}
+
+impl Downloads {
+    pub fn holding(holding: Holding) -> Self {
+        Self { holding }
+    }
+
+    fn is_kept(self) -> Result<bool, MavenDownloadsUnavailable> {
+        match self.holding {
+            Holding::Unavailable => Err(MavenDownloadsUnavailable("the database is down".into())),
+            Holding::Nothing => Ok(false),
+            _ => Ok(true),
+        }
+    }
+}
+
+impl MavenDownloads for Downloads {
+    async fn file(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &MavenPath,
+    ) -> Result<MavenFileDownload, MavenDownloadsUnavailable> {
+        self.is_kept()?;
+        Ok(match self.holding {
+            Holding::Served => MavenFileDownload::Served {
+                size: FILE_BYTES.len() as u64,
+                content: Box::pin(FILE_BYTES),
+            },
+            Holding::Refused => MavenFileDownload::Refused {
+                rule: "no-critical".to_owned(),
+                denial: "dn_0000".to_owned(),
+            },
+            Holding::BeingEvaluated => MavenFileDownload::BeingEvaluated {
+                retry_after: Some(Duration::from_secs(5)),
+            },
+            Holding::CompositionGivenUp => MavenFileDownload::CompositionGivenUp,
+            Holding::PolicyUnavailable => MavenFileDownload::PolicyUnavailable {
+                retry_after: Some(Duration::from_secs(30)),
+            },
+            Holding::Nothing | Holding::Unavailable => MavenFileDownload::NotKept,
+        })
+    }
+
+    async fn size(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &MavenPath,
+    ) -> Result<Option<u64>, MavenDownloadsUnavailable> {
+        Ok(self.is_kept()?.then_some(FILE_BYTES.len() as u64))
+    }
+
+    async fn checksum(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &MavenPath,
+        algorithm: ChecksumAlgorithm,
+    ) -> Result<Option<String>, MavenDownloadsUnavailable> {
+        let is_sha1 = algorithm == ChecksumAlgorithm::Sha1;
+        Ok((self.is_kept()? && is_sha1).then(|| FILE_SHA1.to_owned()))
     }
 }
 

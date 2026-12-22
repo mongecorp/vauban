@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
-use maven_repositories::{RegistryMavenDeployments, RegistryMavenRepositories};
+use maven_repositories::{
+    RegistryMavenDeployments, RegistryMavenDownloads, RegistryMavenRepositories,
+};
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -120,9 +122,9 @@ use vauban_provenance::infrastructure::{
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    LARGEST_MAVEN_FILE, MavenDeployment, PackageDeprecation, PackageDownload, PackagePublication,
-    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
-    ReadablePlacements, ReferrerAttachment, WITHDRAWAL_WINDOW, apply_retention,
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, WITHDRAWAL_WINDOW, apply_retention,
     declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
     retire_undeclared_repositories,
 };
@@ -1189,6 +1191,7 @@ async fn oci_registry(
     let tagging_access = access();
     let deprecation_access = access();
     let deployment_access = access();
+    let maven_download_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
@@ -1252,6 +1255,13 @@ async fn oci_registry(
             files: PostgresMavenFiles::new(pool.clone()),
             largest: LARGEST_MAVEN_FILE,
             withdrawal_window: WITHDRAWAL_WINDOW,
+        }),
+        RegistryMavenDownloads(MavenDownload {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: maven_download_access,
+            files: PostgresMavenFiles::new(pool.clone()),
+            store: cache.clone(),
+            enforcement: enforcement.clone(),
         }),
     ));
     let npm = Npm::new(

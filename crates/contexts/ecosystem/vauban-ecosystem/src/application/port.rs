@@ -94,6 +94,62 @@ pub enum MavenDeployRefused {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// Where the Maven files a repository holds are downloaded, as far as policy lets their release
+/// pass.
+pub trait MavenDownloads: Send + Sync {
+    /// The file `file` names in `repository`, as far as the caller may read it and policy lets
+    /// its release pass.
+    fn file(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        file: &MavenPath,
+    ) -> impl Future<Output = Result<MavenFileDownload, MavenDownloadsUnavailable>> + Send;
+
+    /// The size of the file `file` names, policy unasked; none when it is not kept.
+    fn size(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        file: &MavenPath,
+    ) -> impl Future<Output = Result<Option<u64>, MavenDownloadsUnavailable>> + Send;
+
+    /// The checksum by `algorithm` of the file `file` names, in lowercase hex, policy unasked;
+    /// none when it is not kept.
+    fn checksum(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        file: &MavenPath,
+        algorithm: ChecksumAlgorithm,
+    ) -> impl Future<Output = Result<Option<String>, MavenDownloadsUnavailable>> + Send;
+}
+
+/// What a download of a Maven file comes to.
+pub enum MavenFileDownload {
+    Served {
+        size: u64,
+        content: Pin<Box<dyn AsyncRead + Send>>,
+    },
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
+    Refused { rule: String, denial: String },
+    /// Not decided by policy yet, as it is still evaluating the release; asked again after
+    /// `retry_after`.
+    BeingEvaluated { retry_after: Option<Duration> },
+    /// Never to be decided until an operator acts: reading the release's composition failed.
+    CompositionGivenUp,
+    /// The same, matching the release against the advisories having failed.
+    MatchingGivenUp,
+    /// Not decided by policy yet, as it cannot be asked; asked again after `retry_after`.
+    PolicyUnavailable { retry_after: Option<Duration> },
+    /// Alike for a repository the caller may not read and a file it does not hold.
+    NotKept,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the Maven files are unavailable: {0}")]
+pub struct MavenDownloadsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The declared npm repositories, and whether a caller may read each.
 pub trait NpmRepositories: Send + Sync {
     /// None alike for a repository nobody declared and one of another ecosystem.
