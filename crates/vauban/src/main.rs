@@ -60,7 +60,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
-    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
+    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenBasicCredentials, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::port::Exposures;
@@ -137,9 +137,9 @@ use vauban_registry::application::port::{
     RepositoriesError,
 };
 use vauban_registry::application::{
-    FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
-    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
-    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    FetchedImages, IndexedImages, ListedImages, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
     publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
@@ -332,6 +332,10 @@ enum Cmd {
             value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
         )]
         database_storage_bytes: Option<NonZeroU64>,
+        /// Seconds the run may be kept waiting in all by transactions open on the tables it alters, a
+        /// database backup's for instance, before it fails.
+        #[arg(long, env = "VAUBAN_MIGRATION_PATIENCE_SECONDS", default_value_t = 40)]
+        patience_seconds: u64,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -860,7 +864,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             database_url,
             store,
             database_storage_bytes,
-        } => migrate(&database_url, store, database_storage_bytes).await,
+            patience_seconds,
+        } => {
+            let patience = Duration::from_secs(patience_seconds);
+            migrate(&database_url, store, database_storage_bytes, patience).await
+        }
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -1040,6 +1048,7 @@ async fn work(
                 StoredAttestations::new(custody.clone()),
                 PostgresProvenance::new(pool.clone()),
                 SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
+                PostgresPlacements::new(pool.clone()),
             ),
         )
         .subscribe(
@@ -1259,12 +1268,14 @@ fn composer(
     StoredImageManifests<DurableStore>,
     Extractor<StoredLayerTraversal<DurableStore>, TemporaryRpmSqlite>,
     PostgresCompositionRecords,
+    PostgresPlacements,
 > {
     let traversal = StoredLayerTraversal::new(store.clone(), limits);
     Composer::new(
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
-        PostgresCompositionRecords::new(pool),
+        PostgresCompositionRecords::new(pool.clone()),
+        PostgresPlacements::new(pool),
     )
 }
 
@@ -1386,7 +1397,7 @@ async fn oci_registry(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
         keys,
-        proxies,
+        proxies.clone(),
     ));
     let store = settings.durable.store()?;
     let cache = Arc::new(
@@ -1426,28 +1437,35 @@ async fn oci_registry(
         .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
-    let maven = maven::router(Maven::new(
-        maven_identity,
-        RegistryMavenRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-        RegistryMavenDeployments(MavenDeployment {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: deployment_access,
-            uploads: cache.clone(),
-            files: PostgresMavenFiles::new(pool.clone()),
-            largest: LARGEST_MAVEN_FILE,
-            withdrawal_window: WITHDRAWAL_WINDOW,
-        }),
-        RegistryMavenDownloads(MavenDownload {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: maven_download_access,
-            files: PostgresMavenFiles::new(pool.clone()),
-            store: cache.clone(),
-            enforcement: enforcement.clone(),
-        }),
-    ));
+    let maven = maven::router(
+        Maven::new(
+            maven_identity,
+            TokenBasicCredentials::new(
+                PostgresTokens::new(pool.clone()),
+                PostgresSignInThrottle::new(pool.clone()),
+            ),
+            RegistryMavenRepositories::new(
+                PostgresRepositories::new(pool.clone()),
+                CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+            ),
+            RegistryMavenDeployments(MavenDeployment {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: deployment_access,
+                uploads: cache.clone(),
+                files: PostgresMavenFiles::new(pool.clone()),
+                largest: LARGEST_MAVEN_FILE,
+                withdrawal_window: WITHDRAWAL_WINDOW,
+            }),
+            RegistryMavenDownloads(MavenDownload {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: maven_download_access,
+                files: PostgresMavenFiles::new(pool.clone()),
+                store: cache.clone(),
+                enforcement: enforcement.clone(),
+            }),
+        )
+        .behind(proxies),
+    );
     let npm = Npm::new(
         npm_identity,
         PostgresAuditNames::new(pool.clone()),
@@ -2227,6 +2245,18 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(oci::indexed_images_router(oci::IndexedImagesApi::new(
+            IndexedImages {
+                placements: ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                holders: PostgresPlacements::new(pool.clone()),
+                documents: manifests.clone(),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),
@@ -2771,6 +2801,7 @@ async fn migrate(
     database_url: &str,
     store: StoreSettings,
     database_storage_bytes: Option<NonZeroU64>,
+    patience: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -2801,9 +2832,10 @@ async fn migrate(
     }
     let before = migration_timings::applied_versions(&mut connection).await?;
     let started = Instant::now();
-    sqlx::migrate!("../../migrations")
-        .run(&mut *connection)
-        .await?;
+    let migrations = sqlx::migrate!("../../migrations");
+    migration_runs::migrate(&mut connection, &migrations, &before, patience)
+        .await
+        .map_err(|error| error.to_string())?;
     let applied = migration_timings::applied_since(&mut connection, &before).await?;
     for line in migration_timings::report(&applied, started.elapsed()) {
         println!("{line}");

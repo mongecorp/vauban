@@ -1,4 +1,5 @@
 mod maven;
+mod maven_basic;
 mod maven_deploy;
 mod maven_download;
 mod npm;

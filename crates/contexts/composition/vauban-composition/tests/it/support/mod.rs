@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use tokio::io::{AsyncRead, AsyncReadExt};
+use vauban_registry::contract::{HeldMediaTypes, PlacementsError};
 use vauban_storage::contract::{Blob, BlobContent, BlobStore, BlobStoreError, Digest, Stored};
 
 pub const DPKG_STATUS: &str = "var/lib/dpkg/status";
@@ -408,4 +409,21 @@ pub fn referrer_manifest(subject: &Digest, document: &Digest, media_type: &str) 
         "subject": { "mediaType": IMAGE_MANIFEST, "digest": subject.to_string(), "size": 1 },
     }))
     .expect("a JSON manifest")
+}
+
+/// Holds every artefact as one media type, as none, or cannot be read.
+pub enum Held {
+    As(&'static str),
+    Nowhere,
+    Unreadable,
+}
+
+impl HeldMediaTypes for Held {
+    async fn media_types_of(&self, _: &Digest) -> Result<Vec<String>, PlacementsError> {
+        match self {
+            Held::As(media_type) => Ok(vec![(*media_type).to_owned()]),
+            Held::Nowhere => Ok(Vec::new()),
+            Held::Unreadable => Err(PlacementsError("down".into())),
+        }
+    }
 }
