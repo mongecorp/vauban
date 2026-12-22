@@ -28,6 +28,9 @@ spec:
     {{- range $.Values.serve.pathPrefixes }}
     - matches:
         - path: { type: PathPrefix, value: {{ . }} }
+      {{- with $.Values.gateway.requestTimeout }}
+      timeouts: { request: {{ . }} }
+      {{- end }}
       backendRefs:
         - name: {{ $.Release.Name }}-serve
           port: 80
