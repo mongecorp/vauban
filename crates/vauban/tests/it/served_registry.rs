@@ -67,7 +67,7 @@ pub struct ServedRegistry {
     serve: Running,
     _work: Running,
     bearer: String,
-    _database: OwnDatabase,
+    pub database: OwnDatabase,
 }
 
 impl ServedRegistry {
@@ -83,7 +83,7 @@ impl ServedRegistry {
             serve: running(serve),
             _work: running(database.vauban("work")),
             bearer,
-            _database: database,
+            database,
         }
     }
 
@@ -98,8 +98,9 @@ impl ServedRegistry {
         )
         .and_then(|()| stream.write_all(body))
         .expect("the request is sent");
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).expect("serve answers");
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).expect("serve answers");
+        let answer = String::from_utf8_lossy(&answer);
         let (head, body) = answer.split_once("\r\n\r\n").expect("a head and a body");
         let status = head.split(' ').nth(1).expect("a status line");
         Answer {

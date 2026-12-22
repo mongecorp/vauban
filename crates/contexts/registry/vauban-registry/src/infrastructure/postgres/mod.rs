@@ -2,6 +2,7 @@
 
 mod artefact_holdings;
 mod declaration_turns;
+mod holdings_changes;
 mod manifests;
 mod maven_files;
 mod package_versions;

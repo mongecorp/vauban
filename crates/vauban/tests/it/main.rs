@@ -3,6 +3,7 @@ mod announcements_heard;
 mod api_home;
 mod audited_registry;
 mod composition;
+mod counted_where_received;
 mod decided_once_matched;
 mod declaration;
 mod denial_access;

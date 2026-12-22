@@ -2,11 +2,12 @@
 
 use sqlx::{PgConnection, PgPool};
 
+use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{
     Manifests, ManifestsError, RepositoryUsage, UncomposedManifests, UsageError,
 };
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HOLDINGS_CHANGED, HoldingsChanged};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Digest, UploadId};
 
@@ -524,7 +525,9 @@ async fn keep(
     if inserted.is_some() {
         count_references(transaction, manifest).await?;
         keep_listed(transaction, manifest).await?;
-        publish_holdings_changed(transaction, &digest).await?;
+        publish_holdings_changed(transaction, &digest)
+            .await
+            .map_err(unavailable)?;
     }
     if let Some(quota) = quota
         && usage_of(transaction, &repository)
@@ -722,20 +725,10 @@ async fn delete(
     .execute(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    publish_holdings_changed(transaction, &digest).await?;
-    Ok(true)
-}
-
-async fn publish_holdings_changed(
-    transaction: &mut PgConnection,
-    digest: &str,
-) -> Result<(), ManifestsError> {
-    let changed = HoldingsChanged {
-        digest: digest.to_owned(),
-    };
-    vauban_outbox::enqueue(transaction, HOLDINGS_CHANGED, &changed)
+    publish_holdings_changed(transaction, &digest)
         .await
-        .map_err(unavailable)
+        .map_err(unavailable)?;
+    Ok(true)
 }
 
 fn digests(kept: &[String]) -> Result<Vec<Digest>, ManifestsError> {
