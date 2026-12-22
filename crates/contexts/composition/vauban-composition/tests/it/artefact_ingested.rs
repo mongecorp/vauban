@@ -656,6 +656,49 @@ async fn an_artefact_no_repository_holds_any_longer_whose_layer_is_gone_records_
 }
 
 #[tokio::test]
+async fn an_artefact_deleted_from_one_repository_and_held_in_another_is_composed() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+
+    holding(pushed.store.clone(), pool.clone(), Held::As(IMAGE_MANIFEST))
+        .handle(&pushed.payload)
+        .await
+        .expect("the delivery is handled");
+
+    assert!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable")
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_pushed_again_after_its_deletion_left_nothing_recorded_is_composed() {
+    let pool = pool().await;
+    let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    holding(
+        Arc::new(MemoryStore::default()),
+        pool.clone(),
+        Held::Nowhere,
+    )
+    .handle(&pushed.payload)
+    .await
+    .expect("the deleted artefact's delivery is handled");
+
+    deliver(&pushed, &pool).await;
+
+    assert!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable")
+            .is_some()
+    );
+}
+
+#[tokio::test]
 async fn an_ingested_npm_tarball_has_its_package_and_its_bundled_dependencies_recorded() {
     let pool = pool().await;
     let pushed = published_tarball();
