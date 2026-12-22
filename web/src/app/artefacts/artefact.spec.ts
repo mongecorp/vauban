@@ -371,6 +371,17 @@ describe('Artefact', () => {
     expect(link?.getAttribute('href')).toBe('/supply/advisories/42');
   });
 
+  it("names each verdict's link to the advisory set by the repository the verdict is for", async () => {
+    const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      '[aria-labelledby="held-in"] a',
+    );
+    expect(link?.getAttribute('aria-label')).toBe(
+      'advisory set 42, which the verdict in team/app was judged against',
+    );
+  });
+
   it('names the rule, advisory and component that make it non-compliant', async () => {
     const fixture = await judged([
       {
@@ -1308,6 +1319,32 @@ describe('Artefact, inside the frame', () => {
 
     expect((fixture.nativeElement as HTMLElement).textContent?.replace(/\s+/g, ' ')).toContain(
       'No known advisory affects it, as of advisory set 42.',
+    );
+    server.verify();
+  });
+
+  it("names the findings' link to the advisory set as what they were read against", async () => {
+    const server = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(Artefact);
+    fixture.componentRef.setInput('digest', DIGEST);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: READ }).flush(
+      artefact({
+        placements: [],
+        links: { self: { method: 'GET', href: READ }, findings: FINDINGS },
+      }),
+    );
+    await new Promise((answered) => setTimeout(answered));
+    server.expectOne({ method: 'GET', url: FINDINGS.href }).flush({ findings: [] });
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      'a[href="/supply/advisories/42"]',
+    );
+    expect(link?.getAttribute('aria-label')).toBe(
+      'advisory set 42, which the findings were read against',
     );
     server.verify();
   });
