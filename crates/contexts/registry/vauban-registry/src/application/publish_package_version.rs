@@ -26,8 +26,8 @@ pub enum PublishRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
-    #[error("`{0}` holds only what it pulls through from its upstream")]
-    PullsThrough(RepositoryName),
+    #[error("`{0}` is not a local repository: it holds only what its upstream or members hold")]
+    NotLocal(RepositoryName),
     #[error("{package}@{version} is already published")]
     VersionTaken { package: String, version: String },
     #[error("the version would take its repository past its quota")]
@@ -69,8 +69,8 @@ where
         if kept.is_retired() {
             return Err(PublishRefused::Retired(repository.clone()));
         }
-        if kept.kind() == RepositoryKind::Remote {
-            return Err(PublishRefused::PullsThrough(repository.clone()));
+        if kept.kind() != RepositoryKind::Local {
+            return Err(PublishRefused::NotLocal(repository.clone()));
         }
         let already = self
             .versions

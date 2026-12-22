@@ -21,8 +21,8 @@ pub enum DeprecationRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
-    #[error("`{0}` holds only what it pulls through from its upstream")]
-    PullsThrough(RepositoryName),
+    #[error("`{0}` is not a local repository: it holds only what its upstream or members hold")]
+    NotLocal(RepositoryName),
     #[error("deprecating is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -102,8 +102,8 @@ where
             return Err(DeprecationRefused::Retired(repository.clone()));
         }
         match kept.kind() {
-            RepositoryKind::Remote => Err(DeprecationRefused::PullsThrough(repository.clone())),
-            _ => Ok(kept),
+            RepositoryKind::Local => Ok(kept),
+            _ => Err(DeprecationRefused::NotLocal(repository.clone())),
         }
     }
 }

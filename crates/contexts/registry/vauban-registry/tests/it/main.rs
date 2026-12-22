@@ -13,6 +13,7 @@ mod npm_holdings;
 mod npm_placements;
 mod npm_remote;
 mod npm_upstream;
+mod npm_virtual;
 mod oci;
 mod oci_access;
 mod oci_delete;

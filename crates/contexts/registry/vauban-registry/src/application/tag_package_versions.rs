@@ -21,8 +21,8 @@ pub enum TaggingRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
-    #[error("`{0}` holds only what it pulls through from its upstream")]
-    PullsThrough(RepositoryName),
+    #[error("`{0}` is not a local repository: it holds only what its upstream or members hold")]
+    NotLocal(RepositoryName),
     #[error("the repository holds no such version")]
     VersionNotKept,
     #[error("the package has no such tag")]
@@ -115,8 +115,8 @@ where
             return Err(TaggingRefused::Retired(repository.clone()));
         }
         match kept.kind() {
-            RepositoryKind::Remote => Err(TaggingRefused::PullsThrough(repository.clone())),
-            _ => Ok(kept),
+            RepositoryKind::Local => Ok(kept),
+            _ => Err(TaggingRefused::NotLocal(repository.clone())),
         }
     }
 }

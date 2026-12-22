@@ -4,6 +4,7 @@ use crate::oci::Registry;
 
 use serde_json::json;
 use vauban_identity_contract::Action;
+use vauban_registry::application::PackageReadingUnavailable;
 use vauban_registry::domain::PublishedVersion;
 
 fn npm_repository() -> String {
@@ -83,11 +84,22 @@ async fn reads_the_versions_for_a_caller_who_may_read_the_repository() {
 }
 
 #[tokio::test]
-async fn reads_the_versions_when_authorisation_cannot_answer_as_a_pull_is_served() {
+async fn reads_no_version_when_authorisation_cannot_answer_as_no_pull_is_served() {
     let open = Registry::declaring_all(&[format!("{};ecosystem=npm", npm_repository())]).await;
     open.published(None, left_pad("1.0.0")).await.unwrap();
-
     let undecided = open.deciding(crate::oci::Readable::Undecidable);
 
-    assert_eq!(undecided.read_versions(None, "left-pad").await.len(), 1);
+    let read = undecided
+        .reading()
+        .versions(
+            &undecided.caller(None).await,
+            &undecided.repository(),
+            "left-pad",
+        )
+        .await;
+
+    assert!(matches!(
+        read,
+        Err(PackageReadingUnavailable::Unavailable(_))
+    ));
 }

@@ -105,8 +105,8 @@ pub enum DeprecateRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
-    #[error("the repository holds only what it pulls through from its upstream")]
-    PullsThrough,
+    #[error("the repository is not a local one: it holds only what its upstream or members hold")]
+    NotLocal,
     #[error("deprecating is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -118,8 +118,8 @@ pub enum TagRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
-    #[error("the repository holds only what it pulls through from its upstream")]
-    PullsThrough,
+    #[error("the repository is not a local one: it holds only what its upstream or members hold")]
+    NotLocal,
     #[error("the repository holds no such version")]
     VersionNotKept,
     #[error("the package has no such tag")]
@@ -160,8 +160,8 @@ pub enum PublishRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
-    #[error("the repository holds only what it pulls through from its upstream")]
-    PullsThrough,
+    #[error("the repository is not a local one: it holds only what its upstream or members hold")]
+    NotLocal,
     #[error("the version is already published")]
     VersionTaken,
     #[error("the version would take the repository past its quota")]
