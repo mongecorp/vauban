@@ -10,7 +10,7 @@ use vauban_identity_contract::{
 use super::port::{
     RepositoriesUnavailable, RepositoryAuthorities, TrustPolicies, TrustPoliciesError,
 };
-use crate::domain::{TrustPolicy, UntrustworthyDeclaration};
+use crate::domain::{TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RepositoryTrustError {
@@ -78,7 +78,7 @@ pub async fn declare_trust(
     audit: &impl Audit,
     caller: &Caller,
     name: &str,
-    declaration: &[u8],
+    declaration: TrustDeclaration,
     read: i64,
 ) -> Result<i64, RepositoryTrustError> {
     let repository = readable(repositories, authorisation, caller, name).await?;

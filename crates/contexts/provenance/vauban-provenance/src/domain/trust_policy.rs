@@ -1,6 +1,5 @@
 //! Whom a repository trusts to sign what it holds: signers named by identity and issuer, and keys.
 
-use serde::Deserialize;
 use sigstore::crypto::CosignVerificationKey;
 use uuid::Uuid;
 
@@ -16,27 +15,14 @@ pub struct TrustPolicy {
 }
 
 /// What is declared of a trust policy, before it is kept.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustDeclaration {
-    #[serde(default)]
-    pub signers: Vec<DeclaredSigner>,
-    #[serde(default)]
+    pub signers: Vec<Signer>,
     pub keys: Vec<String>,
-}
-
-/// A signer as a declaration names it: nothing but an identity and an issuer.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeclaredSigner {
-    pub identity: String,
-    pub issuer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UntrustworthyDeclaration {
-    #[error("the declaration cannot be read: {0}")]
-    Unreadable(String),
     #[error("a signer names no identity or no issuer")]
     UnnamedSigner,
     #[error("a signer's identity or issuer holds a null character")]
@@ -57,9 +43,10 @@ impl TrustPolicy {
     }
 
     /// The policy `declaration` makes of this one, one version on.
-    pub fn declared(&self, declaration: &[u8]) -> Result<Self, UntrustworthyDeclaration> {
-        let declaration: TrustDeclaration = serde_json::from_slice(declaration)
-            .map_err(|error| UntrustworthyDeclaration::Unreadable(error.to_string()))?;
+    pub fn declared(
+        &self,
+        declaration: TrustDeclaration,
+    ) -> Result<Self, UntrustworthyDeclaration> {
         if declaration
             .signers
             .iter()
@@ -82,14 +69,7 @@ impl TrustPolicy {
         Ok(Self {
             repository: self.repository,
             version: self.version + 1,
-            signers: declaration
-                .signers
-                .into_iter()
-                .map(|signer| Signer {
-                    identity: signer.identity,
-                    issuer: signer.issuer,
-                })
-                .collect(),
+            signers: declaration.signers,
             keys: declaration.keys,
         })
     }
@@ -127,8 +107,21 @@ mod tests {
         }
     }
 
-    fn declared(declaration: serde_json::Value) -> Result<TrustPolicy, UntrustworthyDeclaration> {
-        TrustPolicy::none(repository()).declared(declaration.to_string().as_bytes())
+    fn declared(
+        signers: &[(&str, &str)],
+        keys: &[&str],
+    ) -> Result<TrustPolicy, UntrustworthyDeclaration> {
+        let declaration = TrustDeclaration {
+            signers: signers
+                .iter()
+                .map(|(identity, issuer)| Signer {
+                    identity: (*identity).to_owned(),
+                    issuer: (*issuer).to_owned(),
+                })
+                .collect(),
+            keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+        };
+        TrustPolicy::none(repository()).declared(declaration)
     }
 
     #[test]
@@ -138,62 +131,36 @@ mod tests {
 
     #[test]
     fn trusts_a_signer_it_names_by_identity_and_issuer() {
-        let policy = declared(serde_json::json!({
-            "signers": [{ "identity": WORKFLOW, "issuer": GITHUB }],
-        }))
-        .expect("a readable declaration");
+        let policy = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
 
         assert!(policy.trusts(&release()));
     }
 
     #[test]
     fn trusts_no_identity_vouched_for_by_another_issuer() {
-        let policy = declared(serde_json::json!({
-            "signers": [{ "identity": WORKFLOW, "issuer": GOOGLE }],
-        }))
-        .expect("a readable declaration");
+        let policy = declared(&[(WORKFLOW, GOOGLE)], &[]).expect("a trustworthy declaration");
 
         assert!(!policy.trusts(&release()));
     }
 
     #[test]
     fn trusts_nobody_by_a_declared_key_alone() {
-        let policy = declared(serde_json::json!({ "keys": [KEY] })).expect("a usable key");
+        let policy = declared(&[], &[KEY]).expect("a usable key");
 
         assert!(!policy.trusts(&release()));
     }
 
     #[test]
     fn is_one_version_on_from_the_policy_it_replaces() {
-        let policy = declared(serde_json::json!({ "keys": [KEY] })).expect("a usable key");
+        let policy = declared(&[], &[KEY]).expect("a usable key");
 
         assert_eq!((policy.version, policy.keys), (1, vec![KEY.to_owned()]));
     }
 
     #[test]
-    fn refuses_a_declaration_naming_a_field_it_does_not_know() {
-        assert!(matches!(
-            declared(serde_json::json!({ "signer": [] })),
-            Err(UntrustworthyDeclaration::Unreadable(_))
-        ));
-    }
-
-    #[test]
-    fn refuses_a_signer_naming_a_field_it_does_not_know() {
-        assert!(matches!(
-            declared(serde_json::json!({
-                "signers": [{ "identity": WORKFLOW, "issuer": GITHUB, "ref": "refs/tags/v1" }],
-            })),
-            Err(UntrustworthyDeclaration::Unreadable(_))
-        ));
-    }
-
-    #[test]
     fn refuses_a_signer_whose_name_holds_a_null_character() {
         assert_eq!(
-            declared(serde_json::json!({
-                "signers": [{ "identity": "release\u{0}", "issuer": GITHUB }],
-            })),
+            declared(&[("release\u{0}", GITHUB)], &[]),
             Err(UntrustworthyDeclaration::NullInSigner)
         );
     }
@@ -201,9 +168,7 @@ mod tests {
     #[test]
     fn refuses_a_signer_naming_no_issuer() {
         assert_eq!(
-            declared(serde_json::json!({
-                "signers": [{ "identity": WORKFLOW, "issuer": "" }],
-            })),
+            declared(&[(WORKFLOW, "")], &[]),
             Err(UntrustworthyDeclaration::UnnamedSigner)
         );
     }
@@ -213,7 +178,7 @@ mod tests {
         let key = format!("{KEY}\u{0}");
 
         assert_eq!(
-            declared(serde_json::json!({ "keys": [key] })),
+            declared(&[], &[&key]),
             Err(UntrustworthyDeclaration::UnusableKey(0))
         );
     }
@@ -221,7 +186,7 @@ mod tests {
     #[test]
     fn refuses_a_key_no_signature_can_be_verified_with() {
         assert_eq!(
-            declared(serde_json::json!({ "keys": [KEY, "not a key"] })),
+            declared(&[], &[KEY, "not a key"]),
             Err(UntrustworthyDeclaration::UnusableKey(1))
         );
     }

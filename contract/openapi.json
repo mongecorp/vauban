@@ -3028,20 +3028,10 @@
           }
         ],
         "requestBody": {
-          "description": "`signers`, each an `identity` and an `issuer` matched exactly, and `keys`, each a PEM public key; either may be left out, and nothing else may be named",
           "content": {
             "application/json": {
               "schema": {
-                "type": "string"
-              },
-              "example": {
-                "keys": [],
-                "signers": [
-                  {
-                    "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
-                    "issuer": "https://token.actions.githubusercontent.com"
-                  }
-                ]
+                "$ref": "#/components/schemas/DeclareTrust"
               }
             }
           },
@@ -3105,7 +3095,7 @@
             "description": "The declaration is larger than any trust policy"
           },
           "422": {
-            "description": "The declaration is not a trust policy Vauban can keep",
+            "description": "The declaration names something a trust policy does not, or is not a trust policy Vauban can keep",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7483,6 +7473,44 @@
             "example": "ci-releases"
           }
         }
+      },
+      "DeclareTrust": {
+        "type": "object",
+        "description": "Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public\nkeys. Either may be left out, and nothing else may be named.",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclaredSigner"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeclaredSigner": {
+        "type": "object",
+        "description": "A signer to trust: nothing but an identity and the issuer that vouches for it.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        },
+        "additionalProperties": false
       },
       "DegradedLayer": {
         "type": "string",

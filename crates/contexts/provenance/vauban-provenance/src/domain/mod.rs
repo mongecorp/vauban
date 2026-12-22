@@ -14,4 +14,4 @@ pub use levels_claim::LevelsClaim;
 pub use provenance_claim::ProvenanceClaim;
 pub use signature::{SignatureRefusal, SignatureVerdict, Signer, is_cosign_signature};
 pub use statement::UnreadableProvenance;
-pub use trust_policy::{DeclaredSigner, TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};
+pub use trust_policy::{TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};

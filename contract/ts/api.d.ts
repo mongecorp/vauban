@@ -1714,6 +1714,21 @@ export interface components {
             name: string;
         };
         /**
+         * @description Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public
+         *     keys. Either may be left out, and nothing else may be named.
+         */
+        DeclareTrust: {
+            keys?: string[];
+            signers?: components["schemas"]["DeclaredSigner"][];
+        };
+        /** @description A signer to trust: nothing but an identity and the issuer that vouches for it. */
+        DeclaredSigner: {
+            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
+            identity: string;
+            /** @example https://token.actions.githubusercontent.com */
+            issuer: string;
+        };
+        /**
          * @description The layer of the platform a breaching signal measures.
          * @enum {string}
          */
@@ -5492,21 +5507,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `signers`, each an `identity` and an `issuer` matched exactly, and `keys`, each a PEM public key; either may be left out, and nothing else may be named */
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "keys": [],
-                 *       "signers": [
-                 *         {
-                 *           "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
-                 *           "issuer": "https://token.actions.githubusercontent.com"
-                 *         }
-                 *       ]
-                 *     }
-                 */
-                "application/json": string;
+                "application/json": components["schemas"]["DeclareTrust"];
             };
         };
         responses: {
@@ -5569,7 +5572,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The declaration is not a trust policy Vauban can keep */
+            /** @description The declaration names something a trust policy does not, or is not a trust policy Vauban can keep */
             422: {
                 headers: {
                     [name: string]: unknown;

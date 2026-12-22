@@ -429,3 +429,17 @@ async fn declaring_the_policy_in_force_again_keeps_its_version_and_records_nothi
         (StatusCode::NO_CONTENT, Some("\"1\""), vec![])
     );
 }
+
+#[tokio::test]
+async fn refuses_a_declaration_naming_a_field_it_does_not_know_and_keeps_nothing() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, _) = install
+        .declare(HERE, Some("\"0\""), json!({ "signer": [releases()] }))
+        .await;
+
+    assert_eq!(
+        (status, install.kept.of(acme_app())),
+        (StatusCode::UNPROCESSABLE_ENTITY, None)
+    );
+}

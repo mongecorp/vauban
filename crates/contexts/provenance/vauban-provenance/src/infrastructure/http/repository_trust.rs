@@ -3,19 +3,19 @@
 
 use std::sync::Arc;
 
-use axum::body::Bytes;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessions};
 
 use crate::application::port::{RepositoryAuthorities, TrustPolicies};
 use crate::application::{RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust};
-use crate::domain::Signer;
+use crate::domain::{Signer, TrustDeclaration};
 
 pub const REPOSITORY_TRUST: &str = "/api/repository-trust/{*name}";
 const REPOSITORY_TRUST_ROOT: &str = "/api/repository-trust";
@@ -80,6 +80,45 @@ impl From<Signer> for TrustedSignerView {
         Self {
             identity: signer.identity,
             issuer: signer.issuer,
+        }
+    }
+}
+
+/// Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public
+/// keys. Either may be left out, and nothing else may be named.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeclareTrust {
+    #[serde(default)]
+    signers: Vec<DeclaredSigner>,
+    #[serde(default)]
+    keys: Vec<String>,
+}
+
+/// A signer to trust: nothing but an identity and the issuer that vouches for it.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredSigner {
+    #[schema(
+        example = "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+    )]
+    identity: String,
+    #[schema(example = "https://token.actions.githubusercontent.com")]
+    issuer: String,
+}
+
+impl From<DeclareTrust> for TrustDeclaration {
+    fn from(declared: DeclareTrust) -> Self {
+        Self {
+            signers: declared
+                .signers
+                .into_iter()
+                .map(|signer| Signer {
+                    identity: signer.identity,
+                    issuer: signer.issuer,
+                })
+                .collect(),
+            keys: declared.keys,
         }
     }
 }
@@ -288,18 +327,7 @@ where
         ("name" = String, Path, description = "The repository's name, slashes and all"),
         ("If-Match" = String, Header, description = "The ETag of the trust policy the declaration was read over")
     ),
-    request_body(
-        content = String,
-        content_type = "application/json",
-        description = "`signers`, each an `identity` and an `issuer` matched exactly, and `keys`, each a PEM public key; either may be left out, and nothing else may be named",
-        example = json!({
-            "signers": [{
-                "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
-                "issuer": "https://token.actions.githubusercontent.com"
-            }],
-            "keys": []
-        })
-    ),
+    request_body = DeclareTrust,
     responses(
         (status = 204, description = "The declaration is in force; the ETag is its version"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
@@ -307,7 +335,7 @@ where
         (status = 404, description = "No repository the caller may read goes by this name", body = Problem, content_type = "application/problem+json"),
         (status = 412, description = "The trust policy changed since it was read", body = Problem, content_type = "application/problem+json"),
         (status = 413, description = "The declaration is larger than any trust policy"),
-        (status = 422, description = "The declaration is not a trust policy Vauban can keep", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "The declaration names something a trust policy does not, or is not a trust policy Vauban can keep", body = Problem, content_type = "application/problem+json"),
         (status = 428, description = "The request names no version the declaration was read over", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The trust policy cannot be declared for now", body = Problem, content_type = "application/problem+json")
     )
@@ -316,7 +344,7 @@ pub async fn declare<P, R, Z, A, S>(
     State(api): Shared<P, R, Z, A, S>,
     Path(name): Path<String>,
     headers: HeaderMap,
-    declaration: Bytes,
+    declaration: Result<Json<DeclareTrust>, JsonRejection>,
 ) -> Response
 where
     P: TrustPolicies,
@@ -339,6 +367,10 @@ where
     let Some(read) = named else {
         return refusal(RepositoryTrustError::Stale);
     };
+    let Json(declaration) = match declaration {
+        Ok(declaration) => declaration,
+        Err(unreadable) => return unreadable.into_response(),
+    };
     let declared = declare_trust(
         &api.policies,
         &api.repositories,
@@ -346,7 +378,7 @@ where
         &api.audit,
         &caller,
         &name,
-        &declaration,
+        declaration.into(),
         read,
     )
     .await;
