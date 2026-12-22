@@ -1,6 +1,7 @@
 use spdx::Expression;
 use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
+use vauban_provenance::contract::SignatureStanding;
 
 use super::{
     ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, Rule,
@@ -98,7 +99,7 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             CompositionQuality::Partial { .. } => *refuses_partial,
             CompositionQuality::Unknown { .. } => true,
         },
-        Rule::SignatureRequired => !facts.is_signature_verified,
+        Rule::SignatureRequired => !matches!(facts.signature, SignatureStanding::Trusted { .. }),
         Rule::ProvenanceRequired { builder, source } => match &facts.provenance {
             None => true,
             Some(provenance) => {

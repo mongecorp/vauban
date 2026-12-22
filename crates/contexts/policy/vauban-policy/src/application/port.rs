@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
+use vauban_provenance::contract::SignatureStanding;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -255,7 +256,7 @@ pub enum WaiversError {
 /// What is verified about where an artefact came from: its signature and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
-    pub is_signature_verified: bool,
+    pub signature: SignatureStanding,
     pub provenance: Option<Provenance>,
 }
 

@@ -1,3 +1,4 @@
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceError};
@@ -8,7 +9,7 @@ pub struct NothingVerified;
 impl ProvenanceEvidence for NothingVerified {
     async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
-            is_signature_verified: false,
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             provenance: None,
         })
     }

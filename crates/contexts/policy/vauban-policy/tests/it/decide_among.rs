@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -278,7 +279,7 @@ struct Unsigned;
 impl ProvenanceEvidence for Unsigned {
     async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
-            is_signature_verified: false,
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             provenance: None,
         })
     }

@@ -203,7 +203,7 @@ where
                 .map(judged_finding)
                 .collect(),
             occurrences,
-            is_signature_verified: evidence.is_signature_verified,
+            signature: evidence.signature,
             provenance: evidence.provenance,
             pushed_at,
             advisories_refreshed_at: self

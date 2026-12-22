@@ -7,6 +7,7 @@ use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Judged, Policy, Provenance, Rule, Severity,
     UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
 const AUTHORITY: uuid::Uuid = uuid::Uuid::from_u128(42);
@@ -64,7 +65,7 @@ fn clean_facts() -> ArtefactFacts {
         composition: CompositionQuality::Complete,
         findings: vec![],
         occurrences: vec![],
-        is_signature_verified: true,
+        signature: signed_by_a_trusted_signer(),
         provenance: Some(Provenance {
             builder: CI.to_owned(),
             source: SOURCE.to_owned(),
@@ -274,7 +275,7 @@ fn unknown_composition_no_rule_refuses_is_unevaluable_rather_than_compliant() {
 #[test]
 fn refuses_an_unsigned_artefact_when_a_signature_is_required() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -412,7 +413,7 @@ fn the_denial_names_the_first_rule_that_fires_in_policy_order() {
 #[test]
 fn the_denial_names_the_author_and_last_change_of_the_rule() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let Verdict::NonCompliant { denial, .. } =
@@ -662,7 +663,7 @@ fn a_licence_refusal_names_the_component_and_its_path_without_an_advisory() {
 #[test]
 fn a_signature_refusal_names_no_finding() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -672,7 +673,7 @@ fn a_signature_refusal_names_no_finding() {
 #[test]
 fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -685,7 +686,7 @@ fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
 #[test]
 fn a_denial_names_the_repository_the_artefact_and_the_advisory_set_it_was_judged_on() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -755,4 +756,12 @@ fn a_waiver_that_covers_none_of_its_findings_does_not_bound_it() {
     };
 
     assert_eq!(facts.waived_until(NOW), None);
+}
+
+fn signed_by_a_trusted_signer() -> SignatureStanding {
+    SignatureStanding::Trusted {
+        identity: "https://github.com/example/app/.github/workflows/release.yml@refs/heads/main"
+            .to_owned(),
+        issuer: "https://token.actions.githubusercontent.com".to_owned(),
+    }
 }
