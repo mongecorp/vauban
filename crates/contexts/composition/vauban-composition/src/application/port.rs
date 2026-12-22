@@ -2,17 +2,23 @@ use std::future::Future;
 use std::io;
 
 use vauban_identity_contract::Caller;
-use vauban_registry::contract::{ArtefactIngested, AttachError};
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{CompositionRecorded, Limit, ReadModelError};
-use crate::domain::{Composition, PackageDatabases, SuppliedClaims};
+use crate::domain::{Composition, Occurrence, PackageDatabases, SuppliedClaims};
 
 /// Composes an ingested artefact and records the outcome, once however often it is delivered.
 pub trait ComposeArtefact: Send + Sync {
     fn compose(
         &self,
         ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
+
+    /// Adds the package bytes already composed are held as; refused until they are composed.
+    fn hold_as(
+        &self,
+        held: &ArtefactHeldAs,
     ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
 }
 
@@ -27,6 +33,8 @@ pub enum CompositionFailure {
     Extraction(#[from] ExtractionError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+    #[error("the bytes held as a package are not composed yet")]
+    NotComposedYet,
 }
 
 impl CompositionFailure {
@@ -111,14 +119,26 @@ pub trait CompositionRecords: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
-    /// All of it in one transaction; recording a digest already recorded changes nothing.
+    /// All of it in one transaction; recording a digest already recorded only adds `held_as` to
+    /// it, as [`CompositionRecords::add_held_as`] does.
     fn record(
         &self,
         repository: &str,
         media_type: &str,
         digest: &Digest,
         composition: &Composition,
+        held_as: Option<&Occurrence>,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// Adds `held_as` to the composition recorded for `digest` unless it holds that package, and
+    /// asks for it to be matched; false when nothing is recorded for `digest` yet.
+    fn add_held_as(
+        &self,
+        repository: &str,
+        media_type: &str,
+        digest: &Digest,
+        held_as: &Occurrence,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
     /// Records what `sbom` claims of `subject`, once, reconciled with the subject's composition
     /// if it is already recorded.

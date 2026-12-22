@@ -1,3 +1,4 @@
+mod artefact_held_as;
 mod artefact_ingested;
 mod authorised_reading;
 mod awaited_compositions;
@@ -9,6 +10,7 @@ mod rpm_sqlite;
 mod stored_layers;
 mod stored_manifests;
 
+pub use artefact_held_as::ArtefactHeldAsHandler;
 pub use artefact_ingested::{ArtefactIngestedHandler, COMPOSITION};
 pub use authorised_reading::AuthorisedReading;
 pub use awaited_compositions::StoredAwaitedCompositions;

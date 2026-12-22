@@ -21,9 +21,9 @@ use vauban_composition::contract::{
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, AuthorisedReading, COMPOSITION, CompositionRecordedHandler,
-    PostgresCompositionRecords, PostgresLineage, StoredAwaitedCompositions, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
+    CompositionRecordedHandler, PostgresCompositionRecords, PostgresLineage,
+    StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
@@ -138,11 +138,11 @@ use vauban_registry::application::{
     PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
     ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
-    retire_undeclared_repositories,
+    publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
-    ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
-    ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
+    ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
+    REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -187,6 +187,14 @@ const REGISTRY: &str = "registry";
 fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
     vec![
         (
+            COMPOSITION,
+            vec![
+                ARTEFACT_HELD_AS.to_owned(),
+                ARTEFACT_INGESTED.to_owned(),
+                COMPOSITION_RECORDED.to_owned(),
+            ],
+        ),
+        (
             INTEL,
             vec![
                 HOLDINGS_CHANGED.to_owned(),
@@ -195,13 +203,6 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_EXPOSURE_PAGE.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
                 REPOSITORY_HOLDINGS_CHANGED.to_owned(),
-            ],
-        ),
-        (
-            COMPOSITION,
-            vec![
-                ARTEFACT_INGESTED.to_owned(),
-                COMPOSITION_RECORDED.to_owned(),
             ],
         ),
         (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
@@ -832,6 +833,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
+            publish_what_versions_are_held_as_once(&durable).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
@@ -995,6 +997,7 @@ async fn work(
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(audit_database_url).await?);
     let manifests = durable.manifests();
     let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
+    let held_as_composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let matching = ArtefactMatching {
         compositions: PostgresCompositionRecords::new(pool.clone()),
@@ -1007,6 +1010,11 @@ async fn work(
             ARTEFACT_INGESTED,
             COMPOSITION,
             ArtefactIngestedHandler::new(composer),
+        )
+        .subscribe(
+            ARTEFACT_HELD_AS,
+            COMPOSITION,
+            ArtefactHeldAsHandler::new(held_as_composer),
         )
         .subscribe(
             ARTEFACT_INGESTED,
@@ -2404,6 +2412,20 @@ async fn compose_uncomposed_package_versions(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} npm versions again for composition");
+    Ok(())
+}
+
+/// How many versions one transaction publishes what they are held as of.
+const HELD_AS_PER_BATCH: u64 = 500;
+
+/// Publishes, once, the package each npm version held is held as, so composition adds it to bytes
+/// composed before their ingestion named it.
+async fn publish_what_versions_are_held_as_once(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let versions = PostgresPackageVersions::new(durable.pool().await?);
+    let published = publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH).await?;
+    println!("vauban maintain: published what {published} npm versions are held as");
     Ok(())
 }
 
