@@ -9,11 +9,13 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, FoundRepository, NpmAdvisories, NpmPackages, NpmPackagesUnavailable,
-    NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused,
-    TagRefused,
+    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployments, MavenRepository,
+    NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
-use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
+use vauban_ecosystem::domain::{
+    ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
+};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
@@ -358,6 +360,72 @@ impl NpmAdvisories for Advisories {
                 Some((package.name.clone(), filed.clone()))
             })
             .collect())
+    }
+}
+
+/// What was sent, in order.
+pub type Sent<T> = Arc<Mutex<Vec<T>>>;
+
+/// Maven deployments that keep what they are sent, refusing everything with `refusal` once set.
+#[derive(Clone, Default)]
+pub struct Deployments {
+    pub refusal: Option<fn() -> MavenDeployRefused>,
+    /// Each file deployed, by its path's coordinates, with its bytes.
+    pub deployed: Sent<(MavenPath, Vec<u8>)>,
+    /// Each checksum checked, with what its body stated.
+    pub verified: Sent<(MavenPath, ChecksumAlgorithm, Option<String>)>,
+}
+
+impl Deployments {
+    pub fn refusing(refusal: fn() -> MavenDeployRefused) -> Self {
+        Self {
+            refusal: Some(refusal),
+            ..Self::default()
+        }
+    }
+
+    fn answer(&self) -> Result<(), MavenDeployRefused> {
+        self.refusal.map_or(Ok(()), |refusal| Err(refusal()))
+    }
+}
+
+impl MavenDeployments for Deployments {
+    async fn deploy(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        file: &MavenPath,
+        mut body: impl tokio::io::AsyncRead + Unpin + Send,
+    ) -> Result<(), MavenDeployRefused> {
+        let mut bytes = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut body, &mut bytes)
+            .await
+            .expect("the body reads");
+        self.answer()?;
+        self.deployed
+            .lock()
+            .expect("the deployed")
+            .push((file.clone(), bytes));
+        Ok(())
+    }
+
+    async fn verify(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        file: &MavenPath,
+        algorithm: ChecksumAlgorithm,
+        stated: Option<String>,
+    ) -> Result<(), MavenDeployRefused> {
+        self.verified
+            .lock()
+            .expect("the verified")
+            .push((file.clone(), algorithm, stated));
+        self.answer()
+    }
+
+    async fn may_deploy(&self, _: &Caller, _: &MavenRepository) -> Result<(), MavenDeployRefused> {
+        self.answer()
     }
 }
 

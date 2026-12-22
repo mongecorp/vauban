@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
-use maven_repositories::RegistryMavenRepositories;
+use maven_repositories::{RegistryMavenDeployments, RegistryMavenRepositories};
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -120,10 +120,10 @@ use vauban_provenance::infrastructure::{
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
-    PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
-    apply_retention, declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
-    retire_undeclared_repositories,
+    LARGEST_MAVEN_FILE, MavenDeployment, PackageDeprecation, PackageDownload, PackagePublication,
+    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
+    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -137,8 +137,9 @@ use vauban_registry::infrastructure::http::{
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresMavenFiles,
+    PostgresPackageVersions, PostgresPlacements, PostgresPullLog, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -1186,23 +1187,18 @@ async fn oci_registry(
     let download_access = access();
     let tagging_access = access();
     let deprecation_access = access();
+    let deployment_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
         tokens.clone(),
         DEFAULT_LIFETIME,
     );
-    let maven = maven::router(Maven::new(
-        SecretBearerIdentity::new(
-            TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
-            tokens.clone(),
-            DEFAULT_LIFETIME,
-        ),
-        RegistryMavenRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-    ));
+    let maven_identity = SecretBearerIdentity::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        tokens.clone(),
+        DEFAULT_LIFETIME,
+    );
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1242,6 +1238,20 @@ async fn oci_registry(
         )
         .counting_hours_in(unevaluated),
     );
+    let maven = maven::router(Maven::new(
+        maven_identity,
+        RegistryMavenRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+        RegistryMavenDeployments(MavenDeployment {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: deployment_access,
+            uploads: cache.clone(),
+            files: PostgresMavenFiles::new(pool.clone()),
+            largest: LARGEST_MAVEN_FILE,
+        }),
+    ));
     let npm = Npm::new(
         npm_identity,
         PostgresAuditNames::new(pool.clone()),

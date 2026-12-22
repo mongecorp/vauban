@@ -8,12 +8,12 @@ use vauban_ecosystem::application::port::{
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
 use vauban_identity_contract::{Caller, PrincipalId};
 
-use crate::support::{Answer, TOKEN, Tokens, answered};
+use crate::support::{Answer, Deployments, TOKEN, Tokens, answered};
 
 const JAR: &str = "com/acme/app/1.0/app-1.0.jar";
 
 /// `open` anyone may read, `open/java` and `team/java` only a token, `team/locked` nobody.
-struct Declared;
+pub struct Declared;
 
 impl MavenRepositories for Declared {
     async fn find(
@@ -61,7 +61,7 @@ async fn send(
         request = request.header("authorization", format!("Bearer {token}"));
     }
     answered(
-        router(Maven::new(Tokens, repositories)),
+        router(Maven::new(Tokens, repositories, Deployments::default())),
         request.body(Body::empty()).expect("a request"),
     )
     .await
@@ -132,10 +132,10 @@ async fn refuses_a_percent_encoded_slash_inside_a_segment() {
 }
 
 #[tokio::test]
-async fn refuses_any_method_but_reading_with_the_methods_it_allows() {
+async fn refuses_any_method_but_reading_and_deploying_with_the_methods_it_allows() {
     let answer = send(
         Declared,
-        Method::PUT,
+        Method::DELETE,
         &format!("/maven/team/java/{JAR}"),
         Some(TOKEN),
     )
@@ -149,7 +149,10 @@ async fn refuses_any_method_but_reading_with_the_methods_it_allows() {
                 .get(header::ALLOW)
                 .map(|allow| allow.to_str().unwrap().to_owned())
         ),
-        (StatusCode::METHOD_NOT_ALLOWED, Some("GET, HEAD".to_owned()))
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            Some("GET, HEAD, PUT".to_owned())
+        )
     );
 }
 

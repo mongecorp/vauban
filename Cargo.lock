@@ -6171,6 +6171,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "flate2",
+ "futures-util",
  "serde",
  "serde_json",
  "sha2 0.11.3",

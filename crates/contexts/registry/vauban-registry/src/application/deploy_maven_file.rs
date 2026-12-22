@@ -15,6 +15,9 @@ use crate::domain::{
     FileChecksums, HeldMavenFile, MavenChecksum, MavenCoordinates, RepositoryKind, RepositoryName,
 };
 
+/// The largest Maven file a repository takes, in bytes: distributions and fat jars pass npm's cap.
+pub const LARGEST_MAVEN_FILE: u64 = 2 * 1024 * 1024 * 1024;
+
 /// Maven files deployed into the repository that holds them, each by digest.
 pub struct MavenDeployment<R, G, U, F> {
     pub repositories: R,
@@ -143,6 +146,15 @@ where
             .await
             .map_err(|error| ChecksumRefused::Refused(unavailable(error)))?;
         Err(ChecksumRefused::Mismatch)
+    }
+
+    /// Whether `caller` may deploy into `repository`.
+    pub async fn may_deploy(
+        &self,
+        caller: &Caller,
+        repository: &RepositoryName,
+    ) -> Result<(), DeployRefused> {
+        self.writable(caller, repository).await.map(|_| ())
     }
 
     /// The bytes `repository` has room for, once the caller may write it.
