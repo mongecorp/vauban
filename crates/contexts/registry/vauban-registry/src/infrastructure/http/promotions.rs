@@ -251,6 +251,7 @@ fn unevaluable(reason: Unevaluable) -> Response {
         reason: match reason {
             Unevaluable::CompositionUnknown => "composition-unknown",
             Unevaluable::CompositionNotRecorded => "composition-not-recorded",
+            Unevaluable::FindingsNotMatched => "findings-not-matched",
             Unevaluable::CompositionPartial => "composition-partial",
             Unevaluable::ProvenanceUnverifiable => "provenance-unverifiable",
             Unevaluable::PolicyInputsUnavailable => "policy-inputs-unavailable",

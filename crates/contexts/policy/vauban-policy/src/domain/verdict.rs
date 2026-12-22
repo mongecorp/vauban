@@ -74,12 +74,24 @@ impl Verdict {
             | Verdict::Unevaluable { key, .. } => key,
         }
     }
+
+    /// Whether it says only that matching is still to come, which moves no part of its key.
+    pub fn awaits_matching(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Unevaluable {
+                reason: UnevaluableReason::FindingsNotMatched,
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnevaluableReason {
     CompositionUnknown,
     CompositionNotRecorded,
+    FindingsNotMatched,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,

@@ -68,7 +68,7 @@ use vauban_intel::contract::{
     REPOSITORY_EXPOSURE_PAGE,
 };
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
-use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
+use vauban_intel::infrastructure::components_extracted::{ComponentsExtractedHandler, INTEL};
 use vauban_intel::infrastructure::exposure_events::{
     ExposureRebuildRequestedHandler, FindingsChangedExposureHandler, HoldingsChangedHandler,
     RepositoryExposurePageHandler, RepositoryHoldingsChangedHandler,
@@ -159,7 +159,6 @@ use vauban_telemetry::Sample;
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const COMPOSITION: &str = "composition";
-const INTEL: &str = "intel";
 const POLICY: &str = "policy";
 const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
@@ -212,6 +211,7 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
+mod database_pool;
 mod frame;
 mod home;
 mod migration_timings;
@@ -613,7 +613,9 @@ struct StoreSettings {
 impl DurableSettings {
     async fn pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
         let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
-        Ok(PgPoolOptions::new().connect(&database_url).await?)
+        Ok(database_pool::database_pool()
+            .connect(&database_url)
+            .await?)
     }
 
     fn store(self) -> Result<S3BlobStore, String> {

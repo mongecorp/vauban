@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    DeprecateRefused, FoundRepository, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
     NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
@@ -44,7 +44,7 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
         &self,
         caller: &Caller,
         name: &str,
-    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+    ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
         let Ok(name) = name.parse() else {
             return Ok(None);
         };
@@ -57,8 +57,11 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
             .may_read(caller, repository.authority())
             .await
             .map_err(unavailable)?;
-        Ok(may_read.then(|| NpmRepository {
-            name: name.to_string(),
+        Ok(Some(match may_read {
+            true => FoundRepository::Readable(NpmRepository {
+                name: name.to_string(),
+            }),
+            false => FoundRepository::Unreadable,
         }))
     }
 }
@@ -347,7 +350,7 @@ mod tests {
         )
     }
 
-    async fn found(pool: &PgPool, name: &str) -> Option<NpmRepository> {
+    async fn found(pool: &PgPool, name: &str) -> Option<FoundRepository> {
         npm_repositories(pool)
             .find(&Caller::anonymous(), name)
             .await
@@ -359,23 +362,34 @@ mod tests {
         let pool = pool().await;
         let name = kept(&pool, "npm", true).await;
 
-        assert_eq!(found(&pool, &name).await, Some(NpmRepository { name }));
+        assert_eq!(
+            found(&pool, &name).await,
+            Some(FoundRepository::Readable(NpmRepository { name }))
+        );
     }
 
     #[tokio::test]
-    async fn finds_alike_no_repository_nobody_declared_none_the_caller_may_not_read_and_no_oci_one()
-    {
+    async fn finds_an_npm_repository_the_caller_may_not_read_as_unreadable() {
         let pool = pool().await;
         let unreadable = kept(&pool, "npm", false).await;
+
+        assert_eq!(
+            found(&pool, &unreadable).await,
+            Some(FoundRepository::Unreadable)
+        );
+    }
+
+    #[tokio::test]
+    async fn finds_alike_no_repository_nobody_declared_and_no_oci_one() {
+        let pool = pool().await;
         let oci = kept(&pool, "oci", true).await;
 
         assert_eq!(
             (
                 found(&pool, "npm/undeclared").await,
-                found(&pool, &unreadable).await,
-                found(&pool, &oci).await,
+                found(&pool, &oci).await
             ),
-            (None, None, None)
+            (None, None)
         );
     }
 

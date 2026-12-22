@@ -55,7 +55,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing and installing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
@@ -183,7 +183,11 @@ page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain
 syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
 read-only, or from `maintain.advisories.source`, downloaded into scratch space. `npm audit` is
 answered from every feed synced, to anyone who may read an npm repository, so a private feed
-mirrored here is readable through it. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
+yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry
+it is set to, so it never reaches Vauban. An advisory its source does not rate is answered as
+`high`, as npm itself would show it, and its title says so; Vauban's own findings keep its severity
+unknown. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
@@ -212,7 +216,11 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
 
+An outbox event is deleted only once every subscriber has settled it: a pull asks the outbox whether an artefact's matching is still owed, so nothing else may purge it.
+
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
+
+`work` delivers outbox events oldest due first, whatever their topic: a re-judging waits behind every event due before it. Each further `work` replica shares that wait out, which is what `VaubanOutboxFallingBehind` and `work.autoscaling` answer.
 
 Every process tells its events on stdout, at the level `RUST_LOG` names, `info` unless set. Named
 a collector in `telemetry.otlp.endpoint`, `serve`, `work`, `maintain` and `migrate` also export
@@ -438,7 +446,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 ├─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 ├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
-├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing and installing unmodified
+├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
@@ -492,7 +500,7 @@ otherwise decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
-| `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, or install it back, with its own commands and configuration |
+| `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
 | `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
 
 AXE covers the colour half of WCAG AA as well as focus order, labels and roles, so `e2e` is the

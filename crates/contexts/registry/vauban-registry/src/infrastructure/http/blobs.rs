@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio_util::io::ReaderStream;
@@ -13,6 +13,7 @@ use vauban_storage::contract::{
 use vauban_policy_contract::Enforcement;
 
 use super::error::OciError;
+use super::room::within;
 use super::{Oci, Use, Who, content, manifests};
 use crate::application::port::{Manifests, ManifestsError, Repositories, RepositoryAccess};
 use crate::domain::{Repository, RepositoryKind};
@@ -70,10 +71,12 @@ pub(super) async fn start<
         return Ok(accepted(name, upload, 0));
     };
     let digest = parse_digest(closing)?;
+    let room = room_for(oci, &repository, 0, declared_length(&body)).await?;
+    let (content, crossing) = within(content(body), room);
     oci.store
-        .append(upload, 0, content(body))
+        .append(upload, 0, content)
         .await
-        .map_err(upload_error)?;
+        .map_err(|error| past_the_quota(crossing.is_crossed(), error))?;
     finish(oci, &repository, upload, &digest).await
 }
 
@@ -95,11 +98,13 @@ pub(super) async fn append<
     let repository = oci.writable(name, who).await?;
     let upload = owned_upload(oci, who, &repository, upload).await?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
+    let room = room_for(oci, &repository, received, declared_length(&body)).await?;
     let offset = match headers.get(header::CONTENT_RANGE) {
         Some(range) => range_start(range).ok_or(OciError::BlobUploadInvalid)?,
         None => received,
     };
-    match oci.store.append(upload, offset, content(body)).await {
+    let (content, crossing) = within(content(body), room);
+    match oci.store.append(upload, offset, content).await {
         Ok(received) => {
             oci.manifests
                 .touch_upload(upload)
@@ -108,7 +113,7 @@ pub(super) async fn append<
             Ok(accepted(name, upload, received))
         }
         Err(UploadError::OutOfOrder { expected }) => Ok(not_satisfiable(name, upload, expected)),
-        Err(error) => Err(upload_error(error)),
+        Err(error) => Err(past_the_quota(crossing.is_crossed(), error)),
     }
 }
 
@@ -131,10 +136,12 @@ pub(super) async fn close<
     let upload = owned_upload(oci, who, &repository, upload).await?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
+    let room = room_for(oci, &repository, received, declared_length(&body)).await?;
+    let (content, crossing) = within(content(body), room);
     oci.store
-        .append(upload, received, content(body))
+        .append(upload, received, content)
         .await
-        .map_err(upload_error)?;
+        .map_err(|error| past_the_quota(crossing.is_crossed(), error))?;
     finish(oci, &repository, upload, &digest).await
 }
 
@@ -244,6 +251,52 @@ pub(super) async fn fetch<
         Body::from_stream(ReaderStream::new(blob.content)),
     )
         .into_response())
+}
+
+/// How many more bytes the upload may receive: refused when what the repository holds, what the
+/// upload received and the declared length would pass the quota, or with no declared length once
+/// they reach it; unbounded without a quota.
+async fn room_for<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    received: u64,
+    declared: Option<u64>,
+) -> Result<u64, OciError> {
+    let Some(quota) = repository.rules().quota else {
+        return Ok(u64::MAX);
+    };
+    let usage = oci
+        .manifests
+        .usage(repository.name())
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+    let held = usage.saturating_add(received);
+    let room = quota.saturating_sub(held);
+    let is_past_the_quota = held > quota
+        || match declared {
+            Some(declared) => declared > room,
+            None => room == 0,
+        };
+    match is_past_the_quota {
+        true => Err(OciError::QuotaExceeded),
+        false => Ok(room),
+    }
+}
+
+/// The quota answer for an append whose body tried to pass its room, else the upload's own.
+fn past_the_quota(is_crossed: bool, error: UploadError) -> OciError {
+    match is_crossed {
+        true => OciError::QuotaExceeded,
+        false => upload_error(error),
+    }
+}
+
+/// The body's length when the request declares it.
+fn declared_length(body: &Body) -> Option<u64> {
+    HttpBody::size_hint(body).exact()
 }
 
 async fn finish<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G, E>(

@@ -599,7 +599,7 @@ pub trait PackageVersions: Send + Sync {
         limit: u64,
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
 
-    /// Ingests a held version's tarball again, as holding it did, and keeps that it was.
+    /// Ingests a held version's tarball again, as holding it did, once however often it is asked.
     fn ingest_again(
         &self,
         ingested: &ArtefactIngested,

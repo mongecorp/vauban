@@ -10,6 +10,23 @@ pub fn audit_severity(stated: &str) -> Option<&'static str> {
     }
 }
 
+/// The severity `npm audit` is told of an advisory, and what its title adds when that severity
+/// is not its source's: `high`, the word npm itself applies to an advisory without one.
+pub fn told_severity(stated: Option<&str>) -> (&'static str, Option<String>) {
+    match stated {
+        None => ("high", Some("no severity stated by its source".to_owned())),
+        Some(word) => match audit_severity(word) {
+            Some(ranked) => (ranked, None),
+            None => (
+                "high",
+                Some(format!(
+                    "its source states {word}, a severity npm does not rank"
+                )),
+            ),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
