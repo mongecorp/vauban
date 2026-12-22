@@ -4,7 +4,7 @@
 use crate::own_database::OwnDatabase;
 
 const KEPT_SO_FAR: &str =
-    include_str!("../../../../migrations/20270117100000_listed_manifests_kept_so_far.sql");
+    include_str!("../../../../migrations/20270127110000_listed_manifests_kept_so_far.sql");
 /// An index of two images and an image of one layer, as the previous release recorded them.
 const KEPT_BEFORE: &str = "
     SET search_path TO vauban;

@@ -106,6 +106,54 @@ fn maven_orders_strings_no_version_spells_in_a_cycle_as_comparable_version_does(
 }
 
 #[test]
+fn maven_orders_a_release_word_before_another_qualifier_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("5", "5jre"),
+            PackageEcosystem::Maven.compare_versions("5jre", "5ga-alpha"),
+            PackageEcosystem::Maven.compare_versions("5ga-alpha", "5"),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
+
+#[test]
+fn maven_orders_a_trailing_release_word_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("5.alpha-alpha", "5.alpha-ga"),
+            PackageEcosystem::Maven.compare_versions("5.alpha-ga", "5.alpha.sp-1"),
+            PackageEcosystem::Maven.compare_versions("5.alpha.sp-1", "5.alpha-alpha"),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
+
+#[test]
+fn maven_orders_qualifiers_after_a_dot_and_a_hyphen_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("5.sp.alpha-1", "5alpha"),
+            PackageEcosystem::Maven.compare_versions("5alpha", "5"),
+            PackageEcosystem::Maven.compare_versions("5", "5.sp.alpha-1"),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
+
+#[test]
+fn maven_orders_a_release_word_inside_a_qualifier_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("7", "7.alphaga-0"),
+            PackageEcosystem::Maven.compare_versions("7.alphaga-0", "7alpha"),
+            PackageEcosystem::Maven.compare_versions("7alpha", "7"),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
+
+#[test]
 fn maven_orders_a_version_too_long_to_order_without_exhausting_the_stack() {
     let nested = "1-".repeat(512 * 1024);
     assert_eq!(

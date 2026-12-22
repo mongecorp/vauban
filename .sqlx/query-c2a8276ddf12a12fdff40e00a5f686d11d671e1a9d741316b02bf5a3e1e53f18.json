@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM exposed_advisory WHERE is_fixed IS NULL)\n               OR (SELECT coalesce(sum(fixed), 0) FROM advisory_exposure_total)\n                  <> (SELECT coalesce(sum(held.holdings), 0)\n                        FROM exposed_advisory AS exposed\n                        JOIN held_digest AS held ON held.digest = exposed.digest\n                       WHERE exposed.is_fixed) AS \"has_drifted!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "has_drifted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c2a8276ddf12a12fdff40e00a5f686d11d671e1a9d741316b02bf5a3e1e53f18"
+}

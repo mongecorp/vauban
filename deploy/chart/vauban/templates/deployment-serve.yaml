@@ -118,6 +118,10 @@ spec:
             {{- end }}
             {{- end }}
             {{- include "vauban.sessionEnv" $ | nindent 12 }}
+            {{- with $.Values.serve.stalledConnectionSeconds }}
+            - name: VAUBAN_STALLED_CONNECTION_SECONDS
+              value: {{ . | int64 | quote }}
+            {{- end }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL

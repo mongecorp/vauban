@@ -524,6 +524,18 @@ pub trait Manifests: Send + Sync {
         principal: PrincipalId,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
+    /// Records that `upload` just received bytes.
+    fn touch_upload(
+        &self,
+        upload: UploadId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The uploads that have received no bytes for longer than `idle`, the longest idle first.
+    fn idle_uploads(
+        &self,
+        idle: std::time::Duration,
+    ) -> impl Future<Output = Result<Vec<UploadId>, ManifestsError>> + Send;
+
     /// Forgets who started `upload`, once it is finished or cancelled.
     fn end_upload(
         &self,
