@@ -633,6 +633,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repository-trust/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_repository_trust"];
+        put: operations["declare_repository_trust"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/second-factor-policy": {
         parameters: {
             query?: never;
@@ -2591,6 +2607,24 @@ export interface components {
             /** @example released/app */
             name: string;
         };
+        RepositoryTrustLinks: {
+            declare?: components["schemas"]["Affordance"] | null;
+            self: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description Whom a repository trusts to sign. Its version is also the answer's `ETag`, which a declaration
+         *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
+         */
+        RepositoryTrustView: {
+            /** @description PEM public keys, kept as declared; none yet trusts a signature. */
+            keys: string[];
+            links: components["schemas"]["RepositoryTrustLinks"];
+            /** @example acme/app */
+            repository: string;
+            signers: components["schemas"]["TrustedSignerView"][];
+            /** Format: int64 */
+            version: number;
+        };
         /**
          * @description The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
          *     served, never refused, for it.
@@ -2906,6 +2940,13 @@ export interface components {
             name?: string | null;
             remove: components["schemas"]["Affordance"];
             rename: components["schemas"]["Affordance"];
+        };
+        /** @description A signer trusted: the identity its keyless certificate names, and the issuer that vouched. */
+        TrustedSignerView: {
+            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
+            identity: string;
+            /** @example https://token.actions.githubusercontent.com */
+            issuer: string;
         };
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */
@@ -5367,6 +5408,184 @@ export interface operations {
                 };
             };
             /** @description Repositories cannot be changed for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_repository_trust: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whom the repository trusts to sign; its version is the ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryTrustView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read goes by this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The trust policy cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    declare_repository_trust: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag of the trust policy the declaration was read over */
+                "If-Match": string;
+            };
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description `signers`, each an `identity` and an `issuer` matched exactly, and `keys`, each a PEM public key; either may be left out, and nothing else may be named */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "keys": [],
+                 *       "signers": [
+                 *         {
+                 *           "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+                 *           "issuer": "https://token.actions.githubusercontent.com"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description The declaration is in force; the ETag is its version */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not set the repository's policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read goes by this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The trust policy changed since it was read */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The declaration is larger than any trust policy */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The declaration is not a trust policy Vauban can keep */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request names no version the declaration was read over */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The trust policy cannot be declared for now */
             503: {
                 headers: {
                     [name: string]: unknown;
