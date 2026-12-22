@@ -10,6 +10,7 @@ use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
 use vauban_composition::contract::{
     AwaitedCompositions, COMPONENTS_EXTRACTED, CompositionQuality, Licence, ReadModelError,
+    Uncomposed,
 };
 use vauban_composition::domain::{
     Component, Composition, IMAGE_MANIFESTS, Occurrence, PackageType,
@@ -28,7 +29,7 @@ use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
-use vauban_policy_contract::{Enforcement, PullDecision};
+use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision};
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
@@ -39,8 +40,8 @@ const REPOSITORY: &str = "team/app";
 struct NoneAwaited;
 
 impl AwaitedCompositions for NoneAwaited {
-    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
-        Ok(false)
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
+        Ok(Uncomposed::Never)
     }
 }
 
@@ -162,6 +163,22 @@ async fn recorded_holding_left_pad(pool: &PgPool, version: &str) -> Digest {
     digest
 }
 
+/// Parks every delivery owed to matching, or releases them as the README says.
+async fn parked(pool: &PgPool, is_parked: bool) {
+    sqlx::query(
+        "INSERT INTO outbox_delivery (event_id, subscriber, topic, parked_at)
+         SELECT id, $1, topic, CASE WHEN $3 THEN now() END FROM outbox WHERE topic = $2
+         ON CONFLICT (event_id, subscriber) DO UPDATE
+         SET parked_at = EXCLUDED.parked_at, attempts = 0",
+    )
+    .bind(INTEL)
+    .bind(COMPONENTS_EXTRACTED)
+    .bind(is_parked)
+    .execute(pool)
+    .await
+    .expect("the deliveries are kept");
+}
+
 /// Delivers what recording asked of matching, as `work` does.
 async fn matched(pool: &PgPool) {
     let matching = ArtefactMatching {
@@ -212,6 +229,27 @@ async fn a_pull_waits_for_its_artefact_to_be_matched_then_is_served_when_nothing
     assert_eq!(
         (before, after),
         (PullDecision::RefuseUnjudged, PullDecision::Serve)
+    );
+}
+
+#[tokio::test]
+async fn a_pull_says_its_matching_was_given_up_on_until_it_is_released_and_succeeds() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let held = recorded_holding_left_pad(&pool, "1.0.1").await;
+    parked(&pool, true).await;
+
+    let given_up = pull(&pool, &held).await;
+    parked(&pool, false).await;
+    matched(&pool).await;
+    let released = pull(&pool, &held).await;
+
+    assert_eq!(
+        (given_up, released),
+        (
+            PullDecision::RefuseGivenUp(EvaluationStep::Matching),
+            PullDecision::Serve
+        )
     );
 }
 

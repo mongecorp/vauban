@@ -59,3 +59,125 @@ async fn refuses_new_uploads_once_the_repository_is_full() {
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(response.error_code(), Some("DENIED".to_owned()));
 }
+
+async fn appended(registry: &Registry, location: &str, size: usize) -> oci::Response {
+    let length = size.to_string();
+    registry
+        .send(
+            Method::PATCH,
+            location,
+            &[("content-length", length.as_str())],
+            vec![7; size],
+        )
+        .await
+}
+
+#[tokio::test]
+async fn accepts_an_append_that_brings_the_upload_to_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    let response = appended(&registry, &location, 1024).await;
+    assert_eq!(response.status, StatusCode::ACCEPTED);
+}
+
+#[tokio::test]
+async fn refuses_an_append_declared_one_byte_past_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    let response = appended(&registry, &location, 1025).await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    assert_eq!(response.error_code(), Some("DENIED".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_an_append_past_the_quota_counting_what_the_upload_already_received() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1024).await;
+    let response = appended(&registry, &location, 1).await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_an_append_without_a_declared_length_once_the_upload_holds_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1024).await;
+    let response = registry
+        .send_streamed(Method::PATCH, &location, vec![7; 1])
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_an_append_past_the_quota_counting_what_the_repository_holds() {
+    let name = unique_name();
+    let unbounded = Registry::declaring_all(std::slice::from_ref(&name)).await;
+    unbounded.pushed_manifest("1.0").await;
+    let held = unbounded.usage().await;
+    let bounded = Registry::declaring_all(&[format!("{name};quota={}", held + 1024)]).await;
+    let location = bounded.start_upload().await;
+    let response = appended(&bounded, &location, 1025).await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn keeps_the_upload_going_after_refusing_an_append_past_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1000).await;
+    appended(&registry, &location, 100).await;
+    let response = appended(&registry, &location, 24).await;
+    assert_eq!(response.status, StatusCode::ACCEPTED);
+    assert_eq!(response.header("range"), Some("0-1023"));
+}
+
+#[tokio::test]
+async fn refuses_closing_an_upload_with_a_last_chunk_declared_past_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    let chunk = vec![7; 1025];
+    let digest = oci::blob_digest(&chunk);
+    let uri = format!("{location}?digest={digest}");
+    let response = registry
+        .send(Method::PUT, &uri, &[("content-length", "1025")], chunk)
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_a_monolithic_upload_declared_past_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let blob = vec![7; 1025];
+    let uri = format!(
+        "/v2/{}/blobs/uploads/?digest={}",
+        registry.name,
+        oci::blob_digest(&blob)
+    );
+    let response = registry
+        .send(Method::POST, &uri, &[("content-length", "1025")], blob)
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refuses_an_append_of_no_declared_length_that_streams_past_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1000).await;
+    let response = registry
+        .send_streamed(Method::PATCH, &location, vec![7; 100])
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn keeps_what_an_upload_received_within_the_quota_when_a_stream_crosses_it() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1000).await;
+    registry
+        .send_streamed(Method::PATCH, &location, vec![7; 100])
+        .await;
+    assert!(registry.received_by(&location).await <= 1024);
+}
