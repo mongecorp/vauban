@@ -16,6 +16,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::{Policy, VerdictKey, Waiver};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates};
+use vauban_provenance::contract::ProvenanceRevisions;
 
 const POLICY_VERSION: i64 = 7;
 const ADVISORY_SET: i64 = 42;
@@ -34,6 +35,7 @@ fn key(repository: &str, digest: &str, facts_version: i64) -> VerdictKey {
         artefact_digest: digest.to_owned(),
         artefact_facts_version: facts_version,
         matched_facts_version: 0,
+        provenance_revision: 0,
         policy_version: POLICY_VERSION,
         advisory_set_version: ADVISORY_SET,
         waiver_set_version: WAIVER_SET,
@@ -159,11 +161,49 @@ impl MatchedFactsVersions for Unmatched {
     }
 }
 
+/// Each named artefact's provenance revision; 0 for any other.
+#[derive(Default)]
+struct Provenance(Vec<(&'static str, i64)>);
+
+impl ProvenanceRevisions for &Provenance {
+    async fn provenance_revisions(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<i64>, vauban_provenance::contract::ReadModelError> {
+        Ok(digests
+            .iter()
+            .map(|digest| {
+                self.0
+                    .iter()
+                    .find(|(changed, _)| changed == digest)
+                    .map_or(0, |(_, revision)| *revision)
+            })
+            .collect())
+    }
+}
+
 async fn states_of(facts: &Facts, judged: &Judged, held: &[HeldArtefact]) -> Vec<VerdictState> {
-    PageVerdicts::new(facts, Unmatched, AdvisorySet, Install, Register, judged)
-        .of(held)
-        .await
-        .expect("every input is readable")
+    states_with(&Provenance::default(), facts, judged, held).await
+}
+
+async fn states_with(
+    provenance: &Provenance,
+    facts: &Facts,
+    judged: &Judged,
+    held: &[HeldArtefact],
+) -> Vec<VerdictState> {
+    PageVerdicts::new(
+        facts,
+        Unmatched,
+        provenance,
+        AdvisorySet,
+        Install,
+        Register,
+        judged,
+    )
+    .of(held)
+    .await
+    .expect("every input is readable")
 }
 
 #[tokio::test]
@@ -193,6 +233,27 @@ async fn answers_the_state_judged_under_each_artefact_s_current_key() {
         states,
         [VerdictState::NonCompliant, VerdictState::Compliant]
     );
+}
+
+#[tokio::test]
+async fn answers_pending_for_the_one_artefact_whose_provenance_changed_since_it_was_judged() {
+    let judged = Judged {
+        states: vec![
+            (key("team/app", "sha256:a", 2), VerdictState::Compliant),
+            (key("team/app", "sha256:b", 2), VerdictState::Compliant),
+        ],
+        ..Judged::default()
+    };
+
+    let states = states_with(
+        &Provenance(vec![("sha256:b", 1)]),
+        &Facts::default(),
+        &judged,
+        &[held("team/app", "sha256:a"), held("team/app", "sha256:b")],
+    )
+    .await;
+
+    assert_eq!(states, [VerdictState::Compliant, VerdictState::Pending]);
 }
 
 #[tokio::test]

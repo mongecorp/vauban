@@ -6328,6 +6328,7 @@ dependencies = [
  "vauban-openapi",
  "vauban-outbox",
  "vauban-policy-contract",
+ "vauban-provenance",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
