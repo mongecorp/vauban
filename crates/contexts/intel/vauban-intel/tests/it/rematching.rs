@@ -228,6 +228,68 @@ async fn an_advisory_that_no_longer_affects_the_version_takes_its_finding_away()
     assert!(findings_of(&pool, &artefact).await.is_empty());
 }
 
+/// `advisory`, withdrawn by its feed at `modified`.
+fn withdrawn(advisory: &Advisory, modified: &str) -> Advisory {
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&advisory.document).expect("the record as kept");
+    record["modified"] = modified.into();
+    record["withdrawn"] = modified.into();
+    Advisory::from_osv(record.to_string().as_bytes()).expect("an OSV record")
+}
+
+/// The findings revision `artefact` is judged on; none before it was ever matched.
+async fn revision_of(pool: &PgPool, artefact: &str) -> Option<i64> {
+    sqlx::query_scalar("SELECT facts_version FROM findings_matched WHERE artefact_digest = $1")
+        .bind(artefact)
+        .fetch_optional(pool)
+        .await
+        .expect("the revisions are readable")
+}
+
+#[tokio::test]
+async fn a_withdrawn_advisory_takes_its_findings_away() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let affecting = advisory("GHSA-1", &package, "1.0.1", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, std::slice::from_ref(&affecting)).await;
+    rematched(&pool, &corpus).await;
+    committed(
+        &pool,
+        &feed,
+        &[withdrawn(&affecting, "2026-12-02T00:00:00Z")],
+    )
+    .await;
+
+    rematched(&pool, &corpus).await;
+
+    assert!(findings_of(&pool, &artefact).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_artefact_a_withdrawal_takes_a_finding_from_is_judged_on_a_fresh_findings_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let affecting = advisory("GHSA-1", &package, "1.0.1", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, std::slice::from_ref(&affecting)).await;
+    rematched(&pool, &corpus).await;
+    let judged_on = revision_of(&pool, &artefact).await;
+    let set = committed(
+        &pool,
+        &feed,
+        &[withdrawn(&affecting, "2026-12-02T00:00:00Z")],
+    )
+    .await;
+
+    let answered = rematched(&pool, &corpus).await;
+
+    assert!(answered.contains(&(set, vec![artefact.clone()])));
+    assert_ne!(revision_of(&pool, &artefact).await, judged_on);
+}
+
 #[tokio::test]
 async fn answers_the_artefacts_whose_findings_changed_under_each_set() {
     let _turn = THE_ADVISORY_SET.lock().await;
