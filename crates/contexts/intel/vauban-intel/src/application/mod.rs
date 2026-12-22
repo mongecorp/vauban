@@ -1,6 +1,7 @@
 mod advisories_affecting;
 mod advisory_feeds;
 mod affected_by;
+mod affected_versions;
 mod artefact_findings;
 mod exposure_pages;
 mod feed_age;

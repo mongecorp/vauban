@@ -32,7 +32,7 @@ pub async fn match_artefact(
 }
 
 /// What `filed` finds in the artefact at `occurrence`.
-pub(super) fn finding(digest: &str, occurrence: &Occurrence, filed: &FiledRange) -> Finding {
+fn finding(digest: &str, occurrence: &Occurrence, filed: &FiledRange) -> Finding {
     Finding {
         artefact_digest: digest.to_owned(),
         component_purl: occurrence.component.purl.clone(),

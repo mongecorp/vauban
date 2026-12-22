@@ -199,7 +199,7 @@ async fn run(connection: &mut PgConnection, statements: Vec<String>) -> Result<(
 }
 
 /// `affected` as `COPY` reads CSV: every text quoted, an absent one left empty, which reads NULL.
-fn csv(affected: &[AffectedVersion]) -> String {
+pub(super) fn csv(affected: &[AffectedVersion]) -> String {
     let field = |value: Option<&str>| {
         value.map_or_else(String::new, |value| {
             format!("\"{}\"", value.replace('"', "\"\""))

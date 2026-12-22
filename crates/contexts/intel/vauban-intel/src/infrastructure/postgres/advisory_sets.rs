@@ -299,7 +299,7 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             .map_err(unmatched)?;
         let advisories: Vec<AdvisoryReference> = sqlx::query!(
             "SELECT feed, id FROM advisory
-             WHERE changed_in_set = $1 AND ($2::text IS NULL OR (feed, id) > ($2, $3))
+             WHERE changed_in_set = $1 AND (feed, id) > (COALESCE($2, ''), COALESCE($3, ''))
              ORDER BY feed, id
              LIMIT $4",
             set,

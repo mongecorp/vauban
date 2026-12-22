@@ -171,6 +171,14 @@ pub trait FindingsByAdvisory: Send + Sync {
         advisories: &[AdvisoryReference],
         findings: &[Finding],
     ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
+
+    /// Replaces every finding of `advisories` with one per occurrence of each `affected` component
+    /// version, all at once, and answers the artefacts whose findings changed.
+    fn replace_affected(
+        &self,
+        advisories: &[AdvisoryReference],
+        affected: &[AffectedVersion],
+    ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
 }
 
 /// What advisories file their ranges under: an ecosystem and a package in it.

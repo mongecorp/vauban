@@ -6,8 +6,8 @@ use crate::THE_ADVISORY_SET;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, ArtefactOccurrence, Component, CompositionQuality, Licence, Occurrence,
-    PackageName, PackageOccurrences, ReadModelError,
+    ArtefactCompositions, ArtefactOccurrence, Component, ComponentsNamed, CompositionQuality,
+    Licence, NamedComponent, Occurrence, PackageName, ReadModelError,
 };
 use vauban_intel::application::port::{
     AdvisoryReference, AdvisorySetDeltas, ChangedAdvisories, MatchingError,
@@ -36,17 +36,48 @@ fn digest() -> String {
     format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string())
 }
 
-/// Composition's record of the corpus: every occurrence it holds answers any package named.
-struct Corpus(Vec<ArtefactOccurrence>);
+/// Composition's record of the corpus, kept as composition keeps it: matching reads the component
+/// versions held of each package named, and the artefacts they occur in are found in the database.
+struct Corpus {
+    pool: PgPool,
+    held: Vec<ArtefactOccurrence>,
+}
 
-impl PackageOccurrences for Corpus {
-    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
-        Ok(self.0.clone())
+impl ComponentsNamed for Corpus {
+    async fn components_named(
+        &self,
+        packages: &[PackageName],
+    ) -> Result<Vec<NamedComponent>, ReadModelError> {
+        let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT c.id, c.purl, c.name, c.version
+               FROM component c JOIN artefact_component o ON o.component_id = c.id
+              WHERE c.purl_type = 'npm' AND c.name = ANY($1)",
+        )
+        .bind(&names)
+        .fetch_all(&self.pool)
+        .await
+        .expect("the components are readable");
+        Ok(rows
+            .into_iter()
+            .map(|(handle, purl, name, version)| NamedComponent {
+                handle,
+                component: Component {
+                    purl,
+                    purl_type: "npm".to_owned(),
+                    namespace: None,
+                    name,
+                    version,
+                    licence: Licence::Undetermined,
+                    source: None,
+                },
+            })
+            .collect())
     }
 }
 
-/// An artefact holding the npm package `package` at 1.0.0, as composition records it.
-fn holding(package: &str) -> (String, Corpus) {
+/// An artefact of its own, recorded by composition holding the npm package `package` at 1.0.0.
+async fn holding(pool: &PgPool, package: &str) -> (String, Corpus) {
     let artefact = digest();
     let occurrence = ArtefactOccurrence {
         artefact_digest: artefact.clone(),
@@ -64,7 +95,33 @@ fn holding(package: &str) -> (String, Corpus) {
             layer: digest(),
         },
     };
-    (artefact, Corpus(vec![occurrence]))
+    let component: i64 = sqlx::query_scalar(
+        "INSERT INTO component (purl, purl_type, name, version, licence)
+         VALUES ($1, 'npm', $2, '1.0.0', '{\"state\": \"undetermined\"}')
+         ON CONFLICT (purl) DO UPDATE SET purl = EXCLUDED.purl
+         RETURNING id",
+    )
+    .bind(&occurrence.occurrence.component.purl)
+    .bind(package)
+    .fetch_one(pool)
+    .await
+    .expect("the component is recorded");
+    sqlx::query(
+        "INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&artefact)
+    .bind(component)
+    .bind(&occurrence.occurrence.path)
+    .bind(&occurrence.occurrence.layer)
+    .execute(pool)
+    .await
+    .expect("the occurrence is recorded");
+    let corpus = Corpus {
+        pool: pool.clone(),
+        held: vec![occurrence],
+    };
+    (artefact, corpus)
 }
 
 /// `id` on `package`, affecting every version before `fixed`, as modified at `modified`.
@@ -118,7 +175,7 @@ async fn a_new_advisory_finds_the_artefacts_already_recorded_with_its_package() 
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     committed(
         &pool,
         &feed,
@@ -141,7 +198,7 @@ async fn an_advisory_that_no_longer_affects_the_version_takes_its_finding_away()
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     committed(
         &pool,
         &feed,
@@ -176,7 +233,7 @@ async fn answers_the_artefacts_whose_findings_changed_under_each_set() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     let set = committed(
         &pool,
         &feed,
@@ -199,7 +256,7 @@ async fn leaves_the_findings_of_advisories_the_set_did_not_change_alone() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     let kept = Finding {
         artefact_digest: artefact.clone(),
         component_purl: format!("pkg:npm/{package}@1.0.0"),
@@ -238,7 +295,7 @@ async fn a_delta_run_again_after_a_crash_changes_nothing() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     let set = committed(
         &pool,
         &feed,
@@ -267,7 +324,7 @@ async fn a_delta_already_run_is_not_run_again() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (_, corpus) = holding(&package);
+    let (_, corpus) = holding(&pool, &package).await;
     let set = committed(
         &pool,
         &feed,
@@ -291,7 +348,7 @@ async fn a_commit_whose_delta_never_ran_is_matched_by_the_next_run() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     committed(
         &pool,
         &feed,
@@ -325,7 +382,7 @@ async fn an_advisory_recorded_into_a_set_after_its_delta_ran_is_matched_by_the_n
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     let set = committed(
         &pool,
         &unique("feed"),
@@ -403,7 +460,13 @@ fn recording_again(
 }
 
 fn delta(pool: &PgPool, corpus: &Corpus) -> tokio::task::JoinHandle<()> {
-    let (pool, corpus) = (pool.clone(), Corpus(corpus.0.clone()));
+    let (pool, corpus) = (
+        pool.clone(),
+        Corpus {
+            pool: pool.clone(),
+            held: corpus.held.clone(),
+        },
+    );
     tokio::spawn(async move {
         rematched(&pool, &corpus).await;
     })
@@ -414,7 +477,7 @@ async fn an_advisory_written_but_not_yet_committed_while_a_delta_runs_is_matched
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     let set = a_set_holding_ghsa_1(&pool, &feed, &package).await;
     let mut ranges_held = pool.begin().await.expect("a transaction");
     sqlx::query("DELETE FROM advisory_range WHERE feed = $1 AND advisory_id = 'GHSA-1'")
@@ -467,6 +530,7 @@ impl ArtefactCompositions for Recorded {
 /// see it.
 struct RecordedDuringTheRead {
     pool: PgPool,
+    corpus: Corpus,
     holding: ArtefactOccurrence,
     ingest: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -475,7 +539,11 @@ impl RecordedDuringTheRead {
     fn of(pool: &PgPool, corpus: &Corpus) -> Self {
         Self {
             pool: pool.clone(),
-            holding: corpus.0[0].clone(),
+            corpus: Corpus {
+                pool: pool.clone(),
+                held: corpus.held.clone(),
+            },
+            holding: corpus.held[0].clone(),
             ingest: std::sync::Mutex::new(None),
         }
     }
@@ -489,10 +557,13 @@ impl RecordedDuringTheRead {
     }
 }
 
-impl PackageOccurrences for RecordedDuringTheRead {
-    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
+impl ComponentsNamed for RecordedDuringTheRead {
+    async fn components_named(
+        &self,
+        packages: &[PackageName],
+    ) -> Result<Vec<NamedComponent>, ReadModelError> {
         if self.ingest.lock().expect("unpoisoned").is_some() {
-            return Ok(vec![self.holding.clone()]);
+            return self.corpus.components_named(packages).await;
         }
         let matching = ArtefactMatching {
             compositions: Recorded(vec![self.holding.occurrence.clone()]),
@@ -533,7 +604,7 @@ async fn an_artefact_matched_at_ingest_while_a_delta_reads_the_corpus_keeps_its_
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     committed(
         &pool,
         &feed,
@@ -642,8 +713,8 @@ async fn a_set_matched_a_page_at_a_time_finds_what_matching_it_whole_finds() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let (paged_package, whole_package) = (unique("pkg"), unique("pkg"));
-    let (paged_artefact, paged_corpus) = holding(&paged_package);
-    let (whole_artefact, whole_corpus) = holding(&whole_package);
+    let (paged_artefact, paged_corpus) = holding(&pool, &paged_package).await;
+    let (whole_artefact, whole_corpus) = holding(&pool, &whole_package).await;
     three_advisories_on(&pool, &unique("feed"), &paged_package).await;
     rematched_in_pages_of(&pool, &Paged::reading(&pool, usize::MAX), &paged_corpus, 1)
         .await
@@ -663,7 +734,7 @@ async fn reads_a_set_no_more_than_a_page_at_a_time() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let package = unique("pkg");
-    let (_, corpus) = holding(&package);
+    let (_, corpus) = holding(&pool, &package).await;
     three_advisories_on(&pool, &unique("feed"), &package).await;
     let deltas = Paged::reading(&pool, usize::MAX);
 
@@ -679,7 +750,7 @@ async fn a_run_stopped_halfway_leaves_its_set_unmatched_and_the_next_run_complet
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let package = unique("pkg");
-    let (artefact, corpus) = holding(&package);
+    let (artefact, corpus) = holding(&pool, &package).await;
     let set = three_advisories_on(&pool, &unique("feed"), &package).await;
     let stopped = rematched_in_pages_of(&pool, &Paged::reading(&pool, 1), &corpus, 1).await;
     let is_left_unmatched = PostgresAdvisorySets::new(pool.clone())
@@ -700,6 +771,61 @@ async fn a_run_stopped_halfway_leaves_its_set_unmatched_and_the_next_run_complet
             true,
             true,
             ["GHSA-1", "GHSA-2", "GHSA-3"].map(String::from).to_vec()
+        )
+    );
+}
+
+/// The corpus, keeping how many component versions each read answered.
+struct Counted {
+    corpus: Corpus,
+    answered: std::sync::Mutex<Vec<usize>>,
+}
+
+impl ComponentsNamed for Counted {
+    async fn components_named(
+        &self,
+        packages: &[PackageName],
+    ) -> Result<Vec<NamedComponent>, ReadModelError> {
+        let named = self.corpus.components_named(packages).await?;
+        self.answered.lock().expect("unpoisoned").push(named.len());
+        Ok(named)
+    }
+}
+
+#[tokio::test]
+async fn a_page_decides_a_component_version_once_and_finds_every_artefact_holding_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let package = unique("pkg");
+    let (first, corpus) = holding(&pool, &package).await;
+    let (second, _) = holding(&pool, &package).await;
+    let (third, _) = holding(&pool, &package).await;
+    three_advisories_on(&pool, &unique("feed"), &package).await;
+    let counted = Counted {
+        corpus,
+        answered: std::sync::Mutex::default(),
+    };
+
+    rematch_advisories(
+        &PostgresAdvisorySets::new(pool.clone()),
+        &counted,
+        &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
+    )
+    .await
+    .expect("every input is readable");
+
+    let found = [
+        findings_of(&pool, &first).await,
+        findings_of(&pool, &second).await,
+        findings_of(&pool, &third).await,
+    ];
+    assert_eq!(
+        (counted.answered.lock().expect("unpoisoned").clone(), found),
+        (
+            vec![1],
+            [(); 3].map(|_| ["GHSA-1", "GHSA-2", "GHSA-3"].map(String::from).to_vec())
         )
     );
 }
