@@ -26,6 +26,10 @@ pub enum SignatureRefusal {
     NotASignature,
     NotAnAttestation,
     NotInTheLog,
+    /// Logged, or timestamped, by a log the trusted root holds no key for.
+    UnknownLog,
+    /// Certified by an authority the trusted root does not hold.
+    UnknownAuthority,
     /// Over another artefact: the subjects it claims, unverified and bounded.
     OverAnotherArtefact(Vec<String>),
     UntrustedSigner(Signer),

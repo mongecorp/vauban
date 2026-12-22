@@ -10,7 +10,8 @@ use base64::engine::general_purpose::STANDARD;
 use sigstore::bundle::Bundle;
 use sigstore::bundle::verify::policy::{Identity, PolicyResult};
 use sigstore::bundle::verify::{
-    ArtifactDigest, SignatureErrorKind, VerificationError, VerificationPolicy, Verifier,
+    ArtifactDigest, CertificateErrorKind, SignatureErrorKind, VerificationError,
+    VerificationPolicy, Verifier,
 };
 use sigstore::crypto::{CosignVerificationKey, Signature};
 use sigstore::rekor::models::InclusionProof;
@@ -170,9 +171,7 @@ async fn signed_by(
     trusted: &[Signer],
     root: &TrustRoot,
 ) -> Result<Signer, SignatureRefusal> {
-    if !root.has_logged(only_log_entry(&parsed)?) {
-        return Err(SignatureRefusal::NotInTheLog);
-    }
+    root.logged(only_log_entry(&parsed)?)?;
     let verified = VerifiedCertificate::default();
     root.verifier
         .verify_digest_with(sha256(artefact), parsed, &verified, true)
@@ -243,8 +242,23 @@ fn refusal(error: VerificationError) -> SignatureRefusal {
         VerificationError::Signature(SignatureErrorKind::SubjectDigestMismatch) => {
             SignatureRefusal::OverAnotherArtefact(Vec::new())
         }
+        VerificationError::Certificate(CertificateErrorKind::VerificationFailed(
+            webpki::Error::UnknownIssuer,
+        )) => SignatureRefusal::UnknownAuthority,
+        VerificationError::Certificate(CertificateErrorKind::Sct(ref sct))
+            if is_timestamped_by_an_unknown_log(sct) =>
+        {
+            SignatureRefusal::UnknownLog
+        }
         other => SignatureRefusal::Invalid(other.to_string()),
     }
+}
+
+/// Whether a certificate's timestamp failed for want of its log's key, which sigstore reports only
+/// in words.
+fn is_timestamped_by_an_unknown_log(failure: &dyn std::error::Error) -> bool {
+    std::iter::successors(Some(failure), |error| error.source())
+        .any(|error| error.to_string() == "requested key not in keyring")
 }
 
 fn sha256(artefact: &Digest) -> ArtifactDigest {
@@ -303,17 +317,14 @@ impl TrustRoot {
     /// Whether the log the entry names vouches for it: its signed entry timestamp, over the
     /// entry's body, time and index, and its inclusion proof, from the checkpoint the log signed
     /// down to the entry's leaf.
-    fn has_logged(&self, entry: &TransparencyLogEntry) -> bool {
-        let Some(log_id) = entry.log_id.as_ref() else {
-            return false;
-        };
+    fn logged(&self, entry: &TransparencyLogEntry) -> Result<(), SignatureRefusal> {
+        let log_id = entry.log_id.as_ref().ok_or(SignatureRefusal::NotInTheLog)?;
         let id = hex(&log_id.key_id);
-        let Some(key) = self.log_keys.get(&id) else {
-            return false;
-        };
-        has_signed_timestamp(entry, &id, key)
+        let key = self.log_keys.get(&id).ok_or(SignatureRefusal::UnknownLog)?;
+        let is_logged = has_signed_timestamp(entry, &id, key)
             && inclusion_proof(entry)
-                .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok())
+                .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok());
+        is_logged.then_some(()).ok_or(SignatureRefusal::NotInTheLog)
     }
 }
 

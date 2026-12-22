@@ -6347,6 +6347,7 @@ name = "vauban-provenance"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "rustls-webpki",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",

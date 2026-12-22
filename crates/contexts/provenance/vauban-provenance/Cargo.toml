@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.22"
+rustls-webpki = { version = "0.103", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 sigstore = { version = "0.15.1", default-features = false, features = ["verify", "sigstore-trust-root", "rustls-tls"] }
