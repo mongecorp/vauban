@@ -25,4 +25,21 @@ impl Composition {
             occurrences: Vec::new(),
         }
     }
+
+    /// The same, holding `held_as` too unless a component it holds is that package already.
+    pub fn holding_as(mut self, held_as: Option<Occurrence>) -> Self {
+        if let Some(held_as) = held_as
+            && !self.names(&held_as.component)
+        {
+            self.occurrences.push(held_as);
+        }
+        self
+    }
+
+    fn names(&self, component: &Component) -> bool {
+        let purl = component.purl();
+        self.occurrences
+            .iter()
+            .any(|occurrence| occurrence.component.purl() == purl)
+    }
 }

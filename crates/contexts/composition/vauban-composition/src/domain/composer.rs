@@ -1,14 +1,18 @@
 //! From `artefact.ingested` to a recorded composition: the analysis ingest never waits for.
 
 use vauban_identity_contract::PrincipalId;
-use vauban_registry::contract::{ArtefactIngested, HeldMediaTypes, NPM_TARBALL};
+use vauban_registry::contract::HeldMediaTypes;
+use vauban_registry::contract::{
+    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, NPM_TARBALL,
+};
 use vauban_storage::contract::Digest;
 
-use super::SuppliedClaims;
+use super::{Component, Occurrence, Package, PackageType, SuppliedClaims};
 use crate::application::port::{
     ComposeArtefact, CompositionFailure, CompositionRecords, ExtractComposition, ImageManifests,
     SuppliedDocument,
 };
+use crate::contract::Licence;
 
 pub struct Composer<M, E, R, H> {
     manifests: M,
@@ -43,6 +47,19 @@ where
             outcome => outcome,
         }
     }
+
+    async fn hold_as(&self, held: &ArtefactHeldAs) -> Result<(), CompositionFailure> {
+        let digest: Digest = held.digest.parse()?;
+        let occurrence = held_as_occurrence(&held.held_as, &digest);
+        let is_composed = self
+            .records
+            .add_held_as(&held.repository, &held.media_type, &digest, &occurrence)
+            .await?;
+        if !is_composed {
+            return Err(CompositionFailure::NotComposedYet);
+        }
+        Ok(())
+    }
 }
 
 impl<M, E, R, H> Composer<M, E, R, H>
@@ -61,6 +78,10 @@ where
         ingested: &ArtefactIngested,
         digest: &Digest,
     ) -> Result<(), CompositionFailure> {
+        let held_as = ingested
+            .held_as
+            .as_ref()
+            .map(|held_as| held_as_occurrence(held_as, digest));
         let supplied = self
             .manifests
             .supplied_sbom(digest, &ingested.media_type)
@@ -69,6 +90,11 @@ where
             return self.record_supplied(ingested, digest, document).await;
         }
         if self.records.is_recorded(digest).await? {
+            if let Some(held_as) = &held_as {
+                self.records
+                    .add_held_as(&ingested.repository, &ingested.media_type, digest, held_as)
+                    .await?;
+            }
             return Ok(());
         }
         let layers = match ingested.media_type == NPM_TARBALL {
@@ -79,12 +105,14 @@ where
             },
         };
         let composition = self.extractor.extract(&layers).await?;
+        let composition = composition.holding_as(held_as.clone());
         self.records
             .record(
                 &ingested.repository,
                 &ingested.media_type,
                 digest,
                 &composition,
+                held_as.as_ref(),
             )
             .await?;
         Ok(())
@@ -111,5 +139,27 @@ impl<M, E, R: CompositionRecords, H> Composer<M, E, R, H> {
             .record_supplied(&document.subject, sbom, supplier, &claims)
             .await?;
         Ok(())
+    }
+}
+
+/// The package an artefact is held as, found at its own digest.
+fn held_as_occurrence(held_as: &HeldAs, digest: &Digest) -> Occurrence {
+    let package_type = match held_as.ecosystem {
+        HeldEcosystem::Npm => PackageType::Npm,
+        HeldEcosystem::Maven => PackageType::Maven,
+    };
+    let package = Package {
+        package_type,
+        namespace: held_as.namespace.clone(),
+        name: held_as.name.clone(),
+        version: held_as.version.clone(),
+        architecture: None,
+        licence: Licence::Undetermined,
+        source: None,
+    };
+    Occurrence {
+        component: Component::of(package, None),
+        path: digest.to_string(),
+        layer: digest.clone(),
     }
 }

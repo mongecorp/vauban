@@ -1,6 +1,7 @@
 //! What signatures are checked against: certificate authorities and logs, each with the time it was
 //! in force, so one since retired still vouches for what it saw in its time.
 
+use sha2::{Digest as _, Sha256};
 use sigstore::bundle::verify::Verifier;
 use sigstore::crypto::CosignVerificationKey;
 use sigstore::errors::SigstoreError;
@@ -9,10 +10,13 @@ use sigstore_protobuf_specs::dev::sigstore::common::v1::TimeRange;
 use sigstore_protobuf_specs::dev::sigstore::trustroot::v1::{
     CertificateAuthority, TransparencyLogInstance, TrustedRoot,
 };
+use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
 use x509_cert::ext::pkix::sct::SignedCertificateTimestampList;
 
 pub struct TrustRoot {
+    /// The root's own digest, kept beside each signature checked against it.
+    pub(super) digest: String,
     /// Checks against every authority, retired ones included.
     pub(super) verifier: Verifier,
     logs: Vec<Log>,
@@ -38,11 +42,17 @@ impl TrustRoot {
         let verifier = verifier(&authorities, &certificate_logs)
             .map_err(|error| UnusableTrustRoot(error.to_string()))?;
         Ok(Self {
+            digest: Digest::from_sha256(&Sha256::digest(json)).to_string(),
             verifier,
             logs,
             certificate_logs,
             authorities,
         })
+    }
+
+    /// Whether the root states a transparency log named `id`, in force or not.
+    pub(super) fn knows_log(&self, id: &[u8]) -> bool {
+        self.logs.iter().any(|log| log.id == id)
     }
 
     /// The key of the transparency log named `id`, if the log was in force at `instant`.

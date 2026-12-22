@@ -15,7 +15,8 @@ use vauban_provenance::contract::{
     ClaimedLevels, PROVENANCE_CHANGED, ProvenanceClaims, ProvenanceRevisions,
 };
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler, PostgresProvenance, StoredAttestations,
+    ArtefactIngestedHandler, PostgresProvenance, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
+    StoredAttestations, TrustRoot,
 };
 use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
 use vauban_storage::contract::Digest;
@@ -151,11 +152,15 @@ async fn handled(
         digest: digest.to_string(),
         media_type: media_type.to_owned(),
         pushed_by: None,
+        held_as: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(
         StoredAttestations::new(attested.store.clone()),
         PostgresProvenance::new(pool.clone()),
+        SigstoreSignatures::new(
+            TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT).expect("the root parses"),
+        ),
         held,
     )
     .handle(&ingested)

@@ -4,6 +4,7 @@ mod claimed_levels;
 mod provenance_claims;
 mod repository_trust_api;
 mod signature_verification;
+mod signatures_pushed;
 mod support;
 mod trust_policies;
 mod trusted_root_validity;

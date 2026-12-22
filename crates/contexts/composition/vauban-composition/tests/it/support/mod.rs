@@ -164,6 +164,18 @@ pub fn image_manifest(layers: &[Digest]) -> Vec<u8> {
 
 /// An OCI manifest whose config names what it is: an image, or any other artefact.
 pub fn manifest(config_media_type: &str, layers: &[Digest]) -> Vec<u8> {
+    manifest_with_config(config_media_type, &position_digest(999), layers)
+}
+
+/// A config that describes no root filesystem, as a Helm chart's or an SBOM's.
+pub const NO_ROOT_FILESYSTEM: &[u8] = br#"{"apiVersion":"v2","name":"chart","version":"1.0.0"}"#;
+
+/// An OCI manifest whose config, stored as `config`, is declared as `config_media_type`.
+pub fn manifest_with_config(
+    config_media_type: &str,
+    config: &Digest,
+    layers: &[Digest],
+) -> Vec<u8> {
     let layers: Vec<serde_json::Value> = layers
         .iter()
         .map(|digest| {
@@ -179,7 +191,7 @@ pub fn manifest(config_media_type: &str, layers: &[Digest]) -> Vec<u8> {
         "mediaType": IMAGE_MANIFEST,
         "config": {
             "mediaType": config_media_type,
-            "digest": position_digest(999).to_string(),
+            "digest": config.to_string(),
             "size": 1,
         },
         "layers": layers,

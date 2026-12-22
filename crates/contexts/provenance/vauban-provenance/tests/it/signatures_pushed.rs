@@ -1,0 +1,236 @@
+//! A cosign signature pushed as a referrer of an image is verified against the trusted root alone
+//! and kept as a fact about that image: who signed it, or why it does not hold. Whom to trust is
+//! policy's to decide.
+
+use crate::support::{Held, MemoryStore};
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use vauban_outbox::Handler;
+use vauban_provenance::contract::ProvenanceClaims;
+use vauban_provenance::infrastructure::{
+    ArtefactIngestedHandler, PostgresProvenance, SigstoreSignatures, StoredAttestations, TrustRoot,
+};
+use vauban_registry::contract::ArtefactIngested;
+use vauban_storage::contract::Digest;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+const BUNDLE_MEDIA_TYPE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
+const BUNDLE: &[u8] = include_bytes!("../signatures/cosign-keyless.sigstore.json");
+const TRUSTED_ROOT: &[u8] = include_bytes!("../signatures/trusted_root.json");
+const SIGNED_IMAGE: &str =
+    "sha256:c0a27beac000421ab241a3e6e5a26e2abf4a1b33b984303f32712903a120b9d5";
+const COSIGN_RELEASE: &str = "keyless@projectsigstore.iam.gserviceaccount.com";
+const GOOGLE: &str = "https://accounts.google.com";
+const REKOR: &str = "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d";
+const INTEGRATED_TIME: i64 = 1_796_309_699;
+const TRUSTED_ROOT_DIGEST: &str =
+    "sha256:6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// A signature pushed as a referrer of `subject`, in a store of its own.
+struct Signed {
+    store: Arc<MemoryStore>,
+    bundle: Digest,
+    signature: Digest,
+}
+
+fn signed(subject: &str, bundle: &[u8]) -> Signed {
+    let store = MemoryStore::default();
+    let bundle = store.hold(bundle.to_vec());
+    let signature = store.hold(
+        serde_json::to_vec(&json!({
+            "schemaVersion": 2,
+            "mediaType": IMAGE_MANIFEST,
+            "artifactType": BUNDLE_MEDIA_TYPE,
+            "config": { "mediaType": "application/vnd.oci.empty.v1+json",
+                        "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                        "size": 2 },
+            "layers": [{ "mediaType": BUNDLE_MEDIA_TYPE, "digest": bundle.to_string(), "size": 1 }],
+            "subject": { "mediaType": IMAGE_MANIFEST, "digest": subject, "size": 1 },
+        }))
+        .expect("a JSON manifest"),
+    );
+    Signed {
+        store: Arc::new(store),
+        bundle,
+        signature,
+    }
+}
+
+/// A subject of its own, so that no other spec's signature is kept against it.
+fn another_image() -> String {
+    format!("sha256:{}", uuid::Uuid::now_v7().simple()).replace('-', "") + &"0".repeat(32)
+}
+
+async fn deliver(signed: &Signed, pool: &PgPool) {
+    let ingested = serde_json::to_value(ArtefactIngested {
+        repository: "library/app".to_owned(),
+        digest: signed.signature.to_string(),
+        media_type: IMAGE_MANIFEST.to_owned(),
+        pushed_by: None,
+        held_as: None,
+    })
+    .expect("a serialisable event");
+    ArtefactIngestedHandler::new(
+        StoredAttestations::new(signed.store.clone()),
+        PostgresProvenance::new(pool.clone()),
+        SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
+        Held::Somewhere,
+    )
+    .handle(&ingested)
+    .await
+    .expect("the delivery is handled");
+}
+
+/// What is kept of the signature `signature` over `subject`: its signer, or why it does not hold.
+async fn kept(pool: &PgPool, subject: &str, signature: &Digest) -> Option<Value> {
+    sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object('identity', identity, 'issuer', issuer, 'refusal', refusal)
+           FROM signature_fact WHERE artefact_digest = $1 AND signature_digest = $2",
+    )
+    .bind(subject)
+    .bind(signature.to_string())
+    .fetch_optional(pool)
+    .await
+    .expect("the facts are readable")
+}
+
+/// What the signature `signature` over `subject` was checked against.
+async fn checked_against(pool: &PgPool, subject: &str, signature: &Digest) -> Option<Value> {
+    sqlx::query_scalar::<_, Value>(
+        "SELECT jsonb_build_object('bundle', bundle_digest, 'log', log_id,
+                                   'integrated_time', extract(epoch FROM integrated_at)::bigint,
+                                   'trusted_root', trusted_root)
+           FROM signature_fact WHERE artefact_digest = $1 AND signature_digest = $2",
+    )
+    .bind(subject)
+    .bind(signature.to_string())
+    .fetch_optional(pool)
+    .await
+    .expect("the facts are readable")
+}
+
+async fn revision(pool: &PgPool, subject: &str) -> i64 {
+    PostgresProvenance::new(pool.clone())
+        .revision(subject)
+        .await
+        .expect("the read model is readable")
+}
+
+#[tokio::test]
+async fn a_pushed_cosign_signature_is_kept_as_verified_with_its_signer() {
+    let pool = pool().await;
+    let signed = signed(SIGNED_IMAGE, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        kept(&pool, SIGNED_IMAGE, &signed.signature).await,
+        Some(json!({ "identity": COSIGN_RELEASE, "issuer": GOOGLE, "refusal": null }))
+    );
+}
+
+#[tokio::test]
+async fn a_signature_over_another_image_is_kept_as_refused() {
+    let pool = pool().await;
+    let subject = another_image();
+    let signed = signed(&subject, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        kept(&pool, &subject, &signed.signature).await,
+        Some(json!({ "identity": null, "issuer": null, "refusal": "over-another-artefact" }))
+    );
+}
+
+#[tokio::test]
+async fn keeping_a_signature_moves_the_image_s_revision() {
+    let pool = pool().await;
+    let subject = another_image();
+    let signed = signed(&subject, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_ne!(revision(&pool, &subject).await, 0);
+}
+
+#[tokio::test]
+async fn a_replayed_signature_changes_nothing() {
+    let pool = pool().await;
+    let subject = another_image();
+    let signed = signed(&subject, BUNDLE);
+    deliver(&signed, &pool).await;
+    let first = (
+        kept(&pool, &subject, &signed.signature).await,
+        revision(&pool, &subject).await,
+    );
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        (
+            kept(&pool, &subject, &signed.signature).await,
+            revision(&pool, &subject).await
+        ),
+        first
+    );
+}
+
+#[tokio::test]
+async fn a_bundle_that_is_no_signature_keeps_no_signature_fact() {
+    let pool = pool().await;
+    let subject = another_image();
+    let signed = signed(&subject, br#"{"mediaType":"not a sigstore bundle"}"#);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(kept(&pool, &subject, &signed.signature).await, None);
+}
+
+#[tokio::test]
+async fn a_verified_signature_is_kept_with_the_log_entry_and_trusted_root_that_vouched() {
+    let pool = pool().await;
+    let signed = signed(SIGNED_IMAGE, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        checked_against(&pool, SIGNED_IMAGE, &signed.signature).await,
+        Some(json!({
+            "bundle": signed.bundle.to_string(),
+            "log": REKOR,
+            "integrated_time": INTEGRATED_TIME,
+            "trusted_root": TRUSTED_ROOT_DIGEST,
+        }))
+    );
+}
+
+#[tokio::test]
+async fn a_refused_signature_is_kept_with_the_trusted_root_it_was_refused_against() {
+    let pool = pool().await;
+    let subject = another_image();
+    let signed = signed(&subject, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        checked_against(&pool, &subject, &signed.signature).await,
+        Some(json!({
+            "bundle": signed.bundle.to_string(),
+            "log": null,
+            "integrated_time": null,
+            "trusted_root": TRUSTED_ROOT_DIGEST,
+        }))
+    );
+}

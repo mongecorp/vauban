@@ -86,7 +86,7 @@ async fn an_artefact_composed_meanwhile_is_not_given_up() {
         occurrences: vec![],
     };
     PostgresCompositionRecords::new(pool.clone())
-        .record("team/app", IMAGE_MANIFESTS[0], &digest, &composition)
+        .record("team/app", IMAGE_MANIFESTS[0], &digest, &composition, None)
         .await
         .expect("the composition is recorded");
     assert!(!is_given_up(&pool, &digest).await);

@@ -18,19 +18,20 @@ use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessi
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
+    Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
 };
-use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
+use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, FetchedImages, IdleSweep, ListedImages, PackageDeprecation, PackageDownload,
-    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
-    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
-    declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
+    ChecksumRefused, DeployRefused, Downloaded, FetchedImages, IdleSweep, ListedImages,
+    MavenDeployment, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
+    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
+    ReferrerAttachment, WITHDRAWAL_WINDOW, apply_retention, declare_repositories,
+    expire_idle_uploads, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
-    RepositoryId, RepositoryName, Upstream,
+    FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum, MavenCoordinates,
+    PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -38,8 +39,8 @@ use vauban_registry::infrastructure::http::{
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresArtefactHoldings, PostgresManifests, PostgresMavenFiles, PostgresPackageVersions,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{
@@ -984,6 +985,18 @@ impl Registry {
         Self::declaring_each(name, &[declaration], downloads).await
     }
 
+    /// A registry declaring each of `declarations`, downloading `at_once` blobs at most from its
+    /// upstreams.
+    pub async fn declaring_at_most(declarations: &[String; 2], at_once: usize) -> Self {
+        let name = declarations[0]
+            .split('=')
+            .next()
+            .expect("a name")
+            .to_owned();
+        let downloads = UpstreamDownloads::new(HttpUpstream::new(), at_once);
+        Self::declaring_each(name, declarations, downloads).await
+    }
+
     /// The same, signing in to the upstream with a Docker config's credentials.
     pub async fn mirroring_with(upstream: &str, docker_config: &str) -> Self {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
@@ -1692,6 +1705,99 @@ impl Registry {
         .await
     }
 
+    /// The Maven deployment into this registry's repository, taking files up to `largest` bytes.
+    fn maven(
+        &self,
+        largest: u64,
+        withdrawal_window: time::Duration,
+    ) -> MavenDeployment<PostgresRepositories, DecidedAccess, MemoryStore, PostgresMavenFiles> {
+        MavenDeployment {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            uploads: self.store.clone(),
+            files: PostgresMavenFiles::new(self.pool.clone()),
+            largest,
+            withdrawal_window,
+        }
+    }
+
+    async fn deployer(&self, bearer: Option<&str>) -> vauban_identity_contract::Caller {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        caller
+    }
+
+    /// Deploys `bytes` under `coordinates`, taking files up to `largest` bytes.
+    pub async fn deployed_at_most(
+        &self,
+        bearer: Option<&str>,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+        largest: u64,
+    ) -> Result<(), DeployRefused> {
+        let caller = self.deployer(bearer).await;
+        self.maven(largest, WITHDRAWAL_WINDOW)
+            .deploy(&caller, &self.repository(), coordinates, bytes)
+            .await
+    }
+
+    /// Deploys `bytes` under `coordinates`.
+    pub async fn deployed(
+        &self,
+        bearer: Option<&str>,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+    ) -> Result<(), DeployRefused> {
+        self.deployed_at_most(bearer, coordinates, bytes, u64::MAX)
+            .await
+    }
+
+    /// Checks `stated` as `coordinates`' checksum by `algorithm`.
+    pub async fn verified(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        stated: Option<&str>,
+    ) -> Result<(), ChecksumRefused> {
+        self.verified_within(bearer, coordinates, algorithm, stated, WITHDRAWAL_WINDOW)
+            .await
+    }
+
+    /// The same, a deploy's own checksum taken only within `window` of it.
+    pub async fn verified_within(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        stated: Option<&str>,
+        window: time::Duration,
+    ) -> Result<(), ChecksumRefused> {
+        let caller = self.deployer(bearer).await;
+        self.maven(u64::MAX, window)
+            .verify(&caller, &self.repository(), coordinates, algorithm, stated)
+            .await
+    }
+
+    /// Withdraws the Maven file `coordinates` names as holding the bytes digested as `digest`.
+    pub async fn withdrawn(&self, coordinates: &MavenCoordinates, digest: &str) {
+        let digest: Digest = digest.parse().expect("a digest");
+        PostgresMavenFiles::new(self.pool.clone())
+            .withdraw(&self.repository(), coordinates, &digest)
+            .await
+            .expect("the Maven files are writable");
+    }
+
+    /// The checksums of the Maven file `coordinates` names, held in this registry's repository.
+    pub async fn kept_file(&self, coordinates: &MavenCoordinates) -> Option<FileChecksums> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
+            .map(|kept| kept.checksums)
+    }
+
     /// The same, as if another publisher held the same version between this publication's first
     /// read and its own hold.
     pub async fn published_in_a_race(
@@ -1892,6 +1998,16 @@ impl Registry {
             .await
             .expect("the blob reads");
         Some(content)
+    }
+
+    /// The fetches a promotion out of this registry's repository asks for.
+    pub fn fetches(&self) -> impl MissingManifests + use<> {
+        RemoteFetches::new(
+            PostgresRepositories::new(self.pool.clone()),
+            PostgresManifests::new(self.pool.clone()),
+            self.store.clone(),
+            downloads(),
+        )
     }
 
     pub fn documents(&self) -> StoredJsonDocuments<MemoryStore> {
@@ -2411,6 +2527,10 @@ impl PackageVersions for OvertakenVersions {
         self.kept
             .tarballs_never_ingested_again(published_before, skipped, limit)
             .await
+    }
+
+    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit).await
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {

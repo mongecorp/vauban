@@ -1,0 +1,71 @@
+use vauban_identity_contract::PrincipalId;
+use vauban_storage::contract::Digest;
+
+use super::RepositoryName;
+
+/// A file of a Maven release, by the coordinates its path spells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MavenCoordinates {
+    /// Dotted, as a POM writes it: `com.acme`.
+    pub group: String,
+    pub artifact: String,
+    pub version: String,
+    pub classifier: Option<String>,
+    pub extension: String,
+}
+
+/// What a file's bytes digest to by each algorithm Maven checksums with, in lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChecksums {
+    pub sha1: String,
+    pub md5: String,
+    pub sha256: String,
+    pub sha512: String,
+}
+
+/// The checksums Maven writes beside a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MavenChecksum {
+    Sha1,
+    Md5,
+    Sha256,
+    Sha512,
+}
+
+impl FileChecksums {
+    /// The file's digest by `algorithm`.
+    pub fn by(&self, algorithm: MavenChecksum) -> &str {
+        match algorithm {
+            MavenChecksum::Sha1 => &self.sha1,
+            MavenChecksum::Md5 => &self.md5,
+            MavenChecksum::Sha256 => &self.sha256,
+            MavenChecksum::Sha512 => &self.sha512,
+        }
+    }
+}
+
+/// A held file: its checksums, who deployed it and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptMavenFile {
+    pub checksums: FileChecksums,
+    pub deployed_by: PrincipalId,
+    pub deployed_at: time::OffsetDateTime,
+}
+
+/// A deployed file to hold: its bytes stored as the blob `digest`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldMavenFile {
+    pub repository: RepositoryName,
+    pub coordinates: MavenCoordinates,
+    pub digest: Digest,
+    pub size: u64,
+    pub checksums: FileChecksums,
+    pub deployed_by: PrincipalId,
+}
+
+impl MavenCoordinates {
+    /// Whether the file is a release's main jar, the one whose composition is the release's.
+    pub fn is_main_jar(&self) -> bool {
+        self.classifier.is_none() && self.extension == "jar"
+    }
+}

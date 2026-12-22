@@ -39,7 +39,7 @@ mod tests {
 
     use super::*;
 
-    const ADMINISTERED: [(&str, &str); 11] = [
+    const ADMINISTERED: [(&str, &str); 12] = [
         ("advisoryFeeds", "/api/advisory-feeds"),
         ("affected", "/api/advisories/{id}/affected"),
         ("audit", "/api/audit"),
@@ -47,6 +47,7 @@ mod tests {
         ("gettingStarted", "/api/getting-started"),
         ("invitations", "/api/invitations"),
         ("outboundDestinations", "/api/outbound-destinations"),
+        ("passwordResets", "/api/password-resets"),
         ("principals", "/api/principals"),
         ("secondFactorPolicy", "/api/second-factor-policy"),
         ("serviceAccounts", "/api/service-accounts"),
@@ -107,11 +108,15 @@ mod tests {
         assert_eq!(
             (
                 &home["invitationAcceptances"]["href"],
+                &home["passwordResetUses"]["href"],
+                &home["passwordResetLookups"]["href"],
                 &home["denial"]["href"],
                 &home["verdict"]["href"]
             ),
             (
                 &json!("/api/invitation-acceptances"),
+                &json!("/api/password-reset-uses"),
+                &json!("/api/password-reset-lookups"),
                 &json!("/api/denials/{reference}"),
                 &json!("/api/verdict{?repository,reference}")
             )
