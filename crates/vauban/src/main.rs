@@ -121,7 +121,7 @@ use vauban_provenance::infrastructure::{
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    DeclarationTurns, DeclaredType, JsonDocumentError, JsonDocuments, Repositories,
+    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, Repositories,
     RepositoriesError,
 };
 use vauban_registry::application::{
@@ -696,7 +696,7 @@ impl JsonDocuments for InstalledManifests {
         &self,
         digest: &Digest,
         at_most: u64,
-    ) -> Result<DeclaredType, JsonDocumentError> {
+    ) -> Result<ReadThrough, JsonDocumentError> {
         let store = self
             .0
             .clone()

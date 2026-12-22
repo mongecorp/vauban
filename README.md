@@ -413,7 +413,7 @@ alone. Declaring it again returns it to service. Both are audited.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
 the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
-one, up to 16 MiB; a longer one, such as the SBOM of a very large image, refuses the promotion.
+one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use tokio::io::AsyncRead;
-use vauban_registry::application::port::{DeclaredType, JsonDocuments};
+use vauban_registry::application::port::{DeclaredType, JsonDocuments, ReadThrough};
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, Digest, Stored};
 
@@ -58,10 +58,14 @@ async fn read(recorded: u64, at_most: usize) -> Option<Vec<u8>> {
     read.expect("the store answers")
 }
 
-async fn declared_type(content: impl Into<Vec<u8>>, at_most: u64) -> DeclaredType {
+async fn read_through(content: impl Into<Vec<u8>>, at_most: u64) -> ReadThrough {
     let documents = holding(content, 1);
-    let declared = documents.declared_type(&digest(), at_most).await;
-    declared.expect("the store answers")
+    let read = documents.declared_type(&digest(), at_most).await;
+    read.expect("the store answers")
+}
+
+async fn declared_type(content: impl Into<Vec<u8>>, at_most: u64) -> DeclaredType {
+    read_through(content, at_most).await.declared
 }
 
 const AMPLE: u64 = 64 * 1024 * 1024;
@@ -123,20 +127,51 @@ async fn finds_too_large_an_object_longer_than_its_reader_accepts() {
 }
 
 #[tokio::test]
-async fn finds_too_large_an_object_one_string_of_which_would_fill_memory() {
-    let string = "x".repeat(16 * 1024 * 1024 + 1);
+async fn tells_how_much_of_a_document_it_read() {
+    let content = r#"{"_type":"mine","a":[1,2,3]}"#;
 
-    for content in [
-        format!(r#"{{"_type":"mine","a":"{string}"}}"#),
-        format!(r#"{{"_type":"mine","{string}":1}}"#),
-    ] {
-        assert_eq!(declared_type(content, AMPLE).await, DeclaredType::TooLarge);
-    }
+    let read = read_through(content, AMPLE).await;
+
+    assert_eq!(read.length, content.len() as u64);
 }
 
 #[tokio::test]
-async fn finds_too_large_an_object_nested_deeper_than_any_statement_is() {
-    let content = format!(r#"{{"_type":"mine","a":{}"#, "[".repeat(2_000));
+async fn reads_past_a_long_string_inside_what_the_object_holds() {
+    let string = "x".repeat(17 * 1024 * 1024);
+    let content = format!(r#"{{"_type":"mine","a":["{string}",{{"{string}":1}}]}}"#);
 
-    assert_eq!(declared_type(content, AMPLE).await, DeclaredType::TooLarge);
+    assert_eq!(
+        declared_type(content, AMPLE).await,
+        DeclaredType::Of("mine".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn tells_no_type_of_what_would_have_to_be_held_to_be_read() {
+    let long = "x".repeat(65 * 1024);
+    let escaped = r"\n".repeat(65 * 1024);
+
+    for (which, content) in [
+        ("a long key", format!(r#"{{"_type":"mine","{long}":1}}"#)),
+        (
+            "a long key, all of it escaped",
+            format!(r#"{{"_type":"mine","{escaped}":1}}"#),
+        ),
+        ("a long type", format!(r#"{{"_type":"{long}"}}"#)),
+        ("one long string", format!(r#""{long}""#)),
+        (
+            "a deep list",
+            format!(
+                r#"{{"_type":"mine","a":{}{}}}"#,
+                "[".repeat(2_000),
+                "]".repeat(2_000)
+            ),
+        ),
+    ] {
+        assert_eq!(
+            declared_type(content, AMPLE).await,
+            DeclaredType::None,
+            "{which}"
+        );
+    }
 }

@@ -9,8 +9,9 @@ use vauban_policy_contract::{
 use vauban_registry::application::ListedImages;
 use vauban_registry::application::port::{
     DeclaredType, JsonDocumentError, JsonDocuments, PromotedImages, PromotedImagesError,
+    ReadThrough,
 };
-use vauban_registry::domain::UnjudgeableReason;
+use vauban_registry::domain::{Unjudgeable, UnjudgeableReason};
 use vauban_storage::contract::Digest;
 
 use crate::oci::{self, AskedGate, OCI_INDEX, OCI_MANIFEST, Registry, Response, blob_digest};
@@ -333,63 +334,133 @@ async fn is_refused_naming_what_declares_an_attestation_and_holds_none() {
 }
 
 #[tokio::test]
-async fn is_refused_naming_an_attestation_too_large_to_be_read() {
+async fn brings_an_attestation_as_large_as_the_sbom_of_a_large_image() {
     let promoting = Promoting::everything().await;
     let amd64 = promoting.image("linux/amd64").await;
-    let past_the_bound = format!(
-        r#"{{"_type":"https://in-toto.io/Statement/v1","padding":"{}"}}"#,
-        "x".repeat(16 * 1024 * 1024 + 1)
+    let statement = format!(
+        r#"{{"_type":"https://in-toto.io/Statement/v0.1","predicate":["{}"]}}"#,
+        "x".repeat(18 * 1024 * 1024)
     );
-    let attestation = promoting
-        .attesting(&amd64, past_the_bound.into_bytes())
-        .await;
+    let attestation = promoting.attesting(&amd64, statement.into_bytes()).await;
     let index = promoting.index(&[&amd64, &attestation]).await;
 
     let response = promoting.promoted(&index).await;
 
-    assert_eq!(
-        told(&response),
-        (
-            StatusCode::FORBIDDEN,
-            json!("lists-what-is-too-large"),
-            named(&attestation, "unknown/unknown")
-        )
-    );
+    assert_eq!(response.status, StatusCode::CREATED);
+    assert!(promoting.enters_the_target(&attestation).await);
 }
 
-/// Every document here is longer than its reader accepts.
-struct TooLarge;
+const MIB: u64 = 1024 * 1024;
 
-impl JsonDocuments for TooLarge {
-    async fn read(&self, _: &Digest, _: usize) -> Result<Option<Vec<u8>>, JsonDocumentError> {
-        Ok(None)
+/// Documents as they are kept, each attestation passing for one of `length` bytes; none is read
+/// past `manifests_up_to`.
+struct Passing<D> {
+    documents: D,
+    manifests_up_to: usize,
+    length: u64,
+}
+
+impl<D: JsonDocuments> JsonDocuments for Passing<D> {
+    async fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, JsonDocumentError> {
+        let at_most = at_most.min(self.manifests_up_to);
+        self.documents.read(digest, at_most).await
     }
 
-    async fn declared_type(&self, _: &Digest, _: u64) -> Result<DeclaredType, JsonDocumentError> {
-        Ok(DeclaredType::TooLarge)
+    async fn declared_type(
+        &self,
+        _: &Digest,
+        at_most: u64,
+    ) -> Result<ReadThrough, JsonDocumentError> {
+        let is_within = self.length <= at_most;
+        Ok(ReadThrough {
+            declared: match is_within {
+                true => DeclaredType::Of("https://in-toto.io/Statement/v1".to_owned()),
+                false => DeclaredType::TooLarge,
+            },
+            length: self.length.min(at_most),
+        })
     }
+}
+
+impl Promoting {
+    /// What keeps an index of one image and `attestations` of it from being judged, each of
+    /// `length` bytes.
+    async fn unjudgeable_over(&self, attestations: usize, length: u64) -> Option<Unjudgeable> {
+        let amd64 = self.image("linux/amd64").await;
+        let attestation = self.attestation_of(&amd64).await;
+        let mut listed = vec![&amd64];
+        listed.extend(std::iter::repeat_n(&attestation, attestations));
+        let index = self.index(&listed).await;
+        self.unjudgeable(&index, usize::MAX, length).await
+    }
+
+    async fn unjudgeable(
+        &self,
+        index: &Value,
+        manifests_up_to: usize,
+        length: u64,
+    ) -> Option<Unjudgeable> {
+        let images = ListedImages {
+            manifests: self.registry.manifests(),
+            documents: Passing {
+                documents: self.registry.documents(),
+                manifests_up_to,
+                length,
+            },
+        };
+        let digest = digest(index).parse().expect("a digest");
+        let judged = images.images_of(&self.registry.repository(), &digest).await;
+        match judged {
+            Ok(_) => None,
+            Err(PromotedImagesError::Unjudgeable(why)) => Some(*why),
+            Err(error) => panic!("the images are read: {error}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn reads_an_attestation_of_256_mebibytes_and_names_a_larger_one() {
+    let promoting = Promoting::everything().await;
+
+    let largest = promoting.unjudgeable_over(1, 256 * MIB).await;
+    let larger = promoting.unjudgeable_over(1, 256 * MIB + 1).await;
+
+    assert_eq!(largest, None);
+    let larger = larger.expect("it is not judged");
+    assert_eq!(larger.reason, UnjudgeableReason::AttestationTooLarge);
+    assert!(larger.listed.is_some());
+}
+
+#[tokio::test]
+async fn reads_a_gibibyte_of_attestations_counting_one_each_time_it_is_listed() {
+    let promoting = Promoting::everything().await;
+
+    let most = promoting.unjudgeable_over(4, 256 * MIB).await;
+    let more = promoting.unjudgeable_over(5, 256 * MIB).await;
+
+    assert_eq!(most, None);
+    let more = more.expect("it is not judged");
+    assert_eq!(
+        (more.reason, more.listed),
+        (UnjudgeableReason::AttestationsTooLarge, None)
+    );
 }
 
 #[tokio::test]
 async fn cannot_be_judged_when_a_manifest_is_too_large_to_be_read() {
     let promoting = Promoting::everything().await;
     let index = promoting.index(&[]).await;
-    let images = ListedImages {
-        manifests: promoting.registry.manifests(),
-        documents: TooLarge,
-    };
 
-    let judged = images
-        .images_of(
-            &promoting.registry.repository(),
-            &digest(&index).parse().expect("a digest"),
-        )
-        .await;
+    let why = promoting.unjudgeable(&index, 1, 0).await;
 
-    assert!(matches!(
-        judged,
-        Err(PromotedImagesError::Unjudgeable(why)) if why.reason == UnjudgeableReason::ListsWhatIsTooLarge
-    ));
+    assert_eq!(
+        why.map(|why| why.reason),
+        Some(UnjudgeableReason::ListsWhatIsTooLarge)
+    );
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@ use tokio_util::io::SyncIoBridge;
 use vauban_storage::contract::{BlobContent, BlobStore, Digest};
 
 use super::bounded_json;
-use crate::application::port::{DeclaredType, JsonDocumentError, JsonDocuments};
+use crate::application::port::{JsonDocumentError, JsonDocuments, ReadThrough};
 
 /// Documents as the durable store holds them.
 pub struct StoredJsonDocuments<S>(pub Arc<S>);
@@ -30,7 +30,7 @@ impl<S: BlobStore> JsonDocuments for StoredJsonDocuments<S> {
         &self,
         digest: &Digest,
         at_most: u64,
-    ) -> Result<DeclaredType, JsonDocumentError> {
+    ) -> Result<ReadThrough, JsonDocumentError> {
         let content = SyncIoBridge::new(self.content(digest).await?);
         tokio::task::spawn_blocking(move || bounded_json::declared_type(content, at_most))
             .await

@@ -8,8 +8,9 @@ use vauban_storage::contract::Digest;
 
 use super::port::{DeclaredType, JsonDocuments, Manifests, PromotedImages, PromotedImagesError};
 use crate::domain::{
-    DEEPEST_INDEX, KeptManifest, LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS, Platform,
-    PromotedImage, RepositoryName, Unjudgeable, UnjudgeableReason,
+    DEEPEST_INDEX, KeptManifest, LARGEST_ATTESTATION, LARGEST_MANIFEST, ListedManifest,
+    MOST_ATTESTATION_READ, MOST_LISTED_MANIFESTS, Platform, PromotedImage, RepositoryName,
+    Unjudgeable, UnjudgeableReason,
 };
 
 const INDEXES: [&str; 2] = [
@@ -25,9 +26,6 @@ const STATEMENTS: [&str; 2] = [
     "https://in-toto.io/Statement/v0.1",
     "https://in-toto.io/Statement/v1",
 ];
-
-/// The longest attestation read through to tell that it is one.
-const LARGEST_STATEMENT: u64 = 256 * 1024 * 1024;
 
 /// What policy decides of a promotion, and the listed image behind a refusal, if one is.
 pub(super) enum Decided {
@@ -135,6 +133,7 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
         let mut listing = Listing::default();
         let mut missing = Vec::new();
         let mut listed_so_far = 0;
+        let mut left_to_read = MOST_ATTESTATION_READ;
         let index = ListedManifest {
             digest: index.clone(),
             platform: None,
@@ -161,7 +160,8 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
                 }
                 let manifest: ManifestDocument = self.document(&listed).await?;
                 if manifest.declares_an_attestation() {
-                    self.holds_statements(&manifest, &listed).await?;
+                    self.holds_statements(&manifest, &listed, &mut left_to_read)
+                        .await?;
                     let attested = manifest.subject.map(|subject| subject.digest);
                     let attested = attested.or_else(|| entry.attested());
                     listing.attestations.push((attested, listed));
@@ -210,22 +210,31 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
     }
 
     /// Refuses a manifest any layer of which is not an in-toto statement by its bytes, whatever it
-    /// declares: a client may go by them too.
+    /// declares: a client may go by them too. What it reads is taken off `left_to_read`.
     async fn holds_statements(
         &self,
         manifest: &ManifestDocument,
         listed: &ListedManifest,
+        left_to_read: &mut u64,
     ) -> Result<(), PromotedImagesError> {
         for layer in &manifest.layers {
             let digest = layer.digest.parse().map_err(unavailable)?;
-            let declared = self
+            let at_most = LARGEST_ATTESTATION.min(*left_to_read);
+            let read = self
                 .documents
-                .declared_type(&digest, LARGEST_STATEMENT)
+                .declared_type(&digest, at_most)
                 .await
                 .map_err(unavailable)?;
-            match declared {
+            *left_to_read -= read.length;
+            match read.declared {
                 DeclaredType::Of(kind) if STATEMENTS.contains(&kind.as_str()) => {}
-                DeclaredType::TooLarge => return Err(too_large(listed)),
+                DeclaredType::TooLarge if at_most < LARGEST_ATTESTATION => {
+                    return Err(unjudgeable(UnjudgeableReason::AttestationsTooLarge, None));
+                }
+                DeclaredType::TooLarge => {
+                    let reason = UnjudgeableReason::AttestationTooLarge;
+                    return Err(unjudgeable(reason, Some(listed.clone())));
+                }
                 DeclaredType::Of(_) | DeclaredType::None => {
                     let reason = UnjudgeableReason::ListsWhatIsNoImage;
                     return Err(unjudgeable(reason, Some(listed.clone())));

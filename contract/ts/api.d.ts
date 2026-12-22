@@ -2429,15 +2429,22 @@ export interface components {
             image?: components["schemas"]["ListedImageView"] | null;
             /** @description Every image it lists that its repository does not hold. */
             missing?: components["schemas"]["ListedImageView"][];
+            /**
+             * Format: int64
+             * @description How large what is too large may be, in bytes: one attestation, or all of them together.
+             * @example 268435456
+             */
+            readAtMost?: number | null;
             refusal?: components["schemas"]["ForeseenRefusalView"] | null;
             /** @example releases/app */
             to: string;
             /**
-             * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
+             * @description Why it would be refused when it cannot be judged: `composition-unknown`,
              *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
              *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
-             *     `lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
+             *     `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,
+             *     `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
              */
             unevaluable?: string | null;
         };

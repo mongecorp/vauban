@@ -1,31 +1,37 @@
-//! Reads what a JSON document says it is, holding none of it but its longest string.
+//! Reads what a JSON document says it is, holding next to nothing of it.
 
 use std::fmt;
 use std::io::{self, BufReader, ErrorKind, Read};
 
 use serde::de::{Deserialize, Deserializer, Error, IgnoredAny, MapAccess, Visitor};
 
-use crate::application::port::DeclaredType;
+use crate::application::port::{DeclaredType, ReadThrough};
 
-/// A parser keeps the string it reads and a mark for each level it is in: both are capped.
-const LONGEST_STRING: usize = 16 * 1024 * 1024;
+/// What a parser holds of a document it reads through: a string of the outermost object, and a mark
+/// for each level it is in. Neither is this long in a document that declares a type.
+const LONGEST_OUTER_STRING: usize = 64 * 1024;
 const DEEPEST_VALUE: usize = 1_000;
 
 /// The type declared by the document `content` holds, unless reading it fails.
-pub(super) fn declared_type(content: impl Read, at_most: u64) -> io::Result<DeclaredType> {
+pub(super) fn declared_type(content: impl Read, at_most: u64) -> io::Result<ReadThrough> {
     let mut bounded = Bounded {
         content: BufReader::with_capacity(64 * 1024, content),
         left: at_most,
         nesting: Nesting::default(),
-        is_past_a_bound: false,
+        is_too_large: false,
     };
     let parsed = serde_json::from_reader::<_, OneObject>(BufReader::new(&mut bounded));
-    match parsed {
-        Ok(OneObject(declared)) => Ok(declared.map_or(DeclaredType::None, DeclaredType::Of)),
-        Err(_) if bounded.is_past_a_bound => Ok(DeclaredType::TooLarge),
-        Err(error) if error.is_io() => Err(error.into()),
-        Err(_) => Ok(DeclaredType::None),
-    }
+    let declared = match parsed {
+        Ok(OneObject(declared)) => declared.map_or(DeclaredType::None, DeclaredType::Of),
+        Err(_) if bounded.is_too_large => DeclaredType::TooLarge,
+        Err(_) if bounded.nesting.is_past_a_bound() => DeclaredType::None,
+        Err(error) if error.is_io() => return Err(error.into()),
+        Err(_) => DeclaredType::None,
+    };
+    Ok(ReadThrough {
+        declared,
+        length: at_most - bounded.left,
+    })
 }
 
 /// Content that ends in an error past any of its bounds.
@@ -33,21 +39,22 @@ struct Bounded<R> {
     content: R,
     left: u64,
     nesting: Nesting,
-    is_past_a_bound: bool,
+    is_too_large: bool,
 }
 
 impl<R: Read> Read for Bounded<R> {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         let read = self.content.read(into)?;
-        let is_within = into[..read].iter().all(|byte| self.nesting.takes(*byte));
-        match self.left.checked_sub(read as u64) {
-            Some(left) if is_within => self.left = left,
-            _ => {
-                self.is_past_a_bound = true;
-                return Err(ErrorKind::FileTooLarge.into());
-            }
+        let Some(left) = self.left.checked_sub(read as u64) else {
+            self.is_too_large = true;
+            return Err(ErrorKind::FileTooLarge.into());
+        };
+        self.left = left;
+        if into[..read].iter().all(|byte| self.nesting.takes(*byte)) {
+            Ok(read)
+        } else {
+            Err(ErrorKind::InvalidData.into())
         }
-        Ok(read)
     }
 }
 
@@ -62,17 +69,29 @@ struct Nesting {
 impl Nesting {
     /// Goes past `byte`, and answers whether the document is still within its bounds.
     fn takes(&mut self, byte: u8) -> bool {
-        match (self.string, byte) {
-            (Some(_), _) if self.is_escaped => self.is_escaped = false,
-            (Some(_), b'\\') => self.is_escaped = true,
-            (Some(_), b'"') => self.string = None,
-            (Some(length), _) => self.string = Some(length + 1),
-            (None, b'"') => self.string = Some(0),
-            (None, b'{' | b'[') => self.depth += 1,
-            (None, b'}' | b']') => self.depth = self.depth.saturating_sub(1),
-            (None, _) => {}
+        match self.string {
+            Some(_) if byte == b'"' && !self.is_escaped => self.string = None,
+            Some(length) => {
+                self.string = Some(length + 1);
+                self.is_escaped = byte == b'\\' && !self.is_escaped;
+            }
+            None => match byte {
+                b'"' => self.string = Some(0),
+                b'{' | b'[' => self.depth += 1,
+                b'}' | b']' => self.depth = self.depth.saturating_sub(1),
+                _ => {}
+            },
         }
-        self.depth <= DEEPEST_VALUE && self.string.is_none_or(|length| length <= LONGEST_STRING)
+        !self.is_past_a_bound()
+    }
+
+    fn is_past_a_bound(&self) -> bool {
+        let is_outer = self.depth <= 1;
+        self.depth > DEEPEST_VALUE
+            || is_outer
+                && self
+                    .string
+                    .is_some_and(|length| length > LONGEST_OUTER_STRING)
     }
 }
 

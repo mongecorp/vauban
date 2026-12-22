@@ -397,7 +397,14 @@ pub trait JsonDocuments: Send + Sync {
         &self,
         digest: &Digest,
         at_most: u64,
-    ) -> impl Future<Output = Result<DeclaredType, JsonDocumentError>> + Send;
+    ) -> impl Future<Output = Result<ReadThrough, JsonDocumentError>> + Send;
+}
+
+/// What reading a document through told, and how many bytes of it were read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadThrough {
+    pub declared: DeclaredType,
+    pub length: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -406,7 +413,7 @@ pub enum DeclaredType {
     Of(String),
     /// Not one JSON object, or one without a `_type`.
     None,
-    /// Longer than its reader accepts, whole or in one of its strings.
+    /// Longer than its reader accepts.
     TooLarge,
 }
 
