@@ -18,6 +18,7 @@ sigstore_protobuf_specs = "0.5"
 sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
+uuid.workspace = true
 vauban-outbox.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
