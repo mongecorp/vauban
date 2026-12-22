@@ -290,6 +290,7 @@ airgap-test:
 release-test:
     ./tests/release/tag.sh
     ./tests/release/images.sh
+    ./tests/release/registry.sh
     ./tests/release/run.sh
 
 # The durable store's suite against one S3 implementation: rustfs, ceph, or external (VAUBAN_TEST_S3_*).
@@ -393,19 +394,25 @@ candidates:
     #!/usr/bin/env bash
     set -euo pipefail
     tree="tree-$(git rev-parse --short=12 'HEAD^{tree}')"
+    declare -A digest
+    pushed=$(mktemp)
+    trap 'rm -f "$pushed"' EXIT
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
       candidate="{{ REGISTRY }}/$name-ci:$tree"
-      if docker buildx imagetools inspect "$candidate" >/dev/null 2>&1; then
+      if digest[$name]=$({{ just_executable() }} digest "$candidate" 2>/dev/null); then
         echo "→ $candidate already built"
         continue
       fi
       cache="type=registry,ref={{ REGISTRY }}/$name:buildcache"
       docker buildx build --push --tag "$candidate" --build-context contract=contract/ts \
-        --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
+        --metadata-file "$pushed" --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
+      digest[$name]=$(jq -r '."containerimage.digest"' "$pushed")
+      {{ just_executable() }} served "$candidate" "${digest[$name]}"
     done
-    {{ just_executable() }} web-check "{{ REGISTRY }}/vauban-web-ci:$tree"
-    {{ just_executable() }} scenarios "{{ REGISTRY }}/vauban-web-ci:$tree" "{{ REGISTRY }}/vauban-ci:$tree"
+    web="{{ REGISTRY }}/vauban-web-ci@${digest[vauban-web]}"
+    {{ just_executable() }} web-check "$web"
+    {{ just_executable() }} scenarios "$web" "{{ REGISTRY }}/vauban-ci@${digest[vauban]}"
 
 # Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
 prune-candidates days="14":
@@ -436,12 +443,46 @@ prune-candidates days="14":
 release-images tag:
     #!/usr/bin/env bash
     set -euo pipefail
+    pushed=$(mktemp)
+    trap 'rm -f "$pushed"' EXIT
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
       cache="type=gha,scope=$name"
       docker buildx build --push --tag "{{ REGISTRY }}/$name:{{ tag }}" --build-context contract=contract/ts \
-        --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
+        --metadata-file "$pushed" --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
+      {{ just_executable() }} served "{{ REGISTRY }}/$name:{{ tag }}" "$(jq -r '."containerimage.digest"' "$pushed")"
     done
+
+# The digest the registry serves under a name.
+digest artefact:
+    @docker buildx imagetools inspect --format '{{{{.Manifest.Digest}}' "{{ artefact }}"
+
+# Waits until the registry serves what was just pushed; past `tries`, two seconds apart, refuses it.
+served artefact digest tries="30":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for _ in $(seq {{ tries }}); do
+      found=$({{ just_executable() }} digest "{{ artefact }}" 2>&1) || true
+      [[ "$found" == "{{ digest }}" ]] && exit 0
+      sleep 2
+    done
+    echo "the registry does not serve {{ artefact }} as {{ digest }}, just pushed; it answers: $found" >&2
+    exit 1
+
+# Pushes a packaged chart, again when the registry does not find what it has just taken, and waits for it.
+push-chart package chart:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for _ in $(seq 5); do
+      if said=$(helm push "{{ package }}" "oci://$(dirname "{{ chart }}")" 2>&1); then
+        exec {{ just_executable() }} served "{{ chart }}" "$(sed -n 's/^Digest: //p' <<<"$said")"
+      fi
+      echo "$said" >&2
+      grep -qE 'sha256:[0-9a-f]{64}: not found' <<<"$said" || exit 1
+      sleep 5
+    done
+    echo "the registry never found {{ chart }}, pushed five times" >&2
+    exit 1
 
 # Main's build, under its commit.
 publish build_number:
@@ -469,8 +510,8 @@ promote tag chart_version: release-test (release-images tag) (web-check REGISTRY
       {{ just_executable() }} release-verify "$image"
     done
     helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
-    helm push "dist/vauban-{{ chart_version }}.tgz" "oci://{{ REGISTRY }}/charts"
     chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
+    {{ just_executable() }} push-chart "dist/vauban-{{ chart_version }}.tgz" "$chart"
     {{ just_executable() }} sign "$chart" "file:/source/dist/vauban-{{ chart_version }}.tgz"
     {{ just_executable() }} attest-provenance "$chart"
     {{ just_executable() }} release-verify "$chart"

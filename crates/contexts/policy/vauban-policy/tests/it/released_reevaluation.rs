@@ -15,6 +15,8 @@ use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
+use crate::judged_later::JudgedLater;
+
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
 const PUSHED_AT: OffsetDateTime = datetime!(2026-11-01 12:00 UTC);
 const AUTHORITY: Uuid = Uuid::from_u128(7);
@@ -159,6 +161,7 @@ async fn a_released_artefact_compliant_before_and_refused_now_became_non_complia
     reevaluate_released(
         &Judge::judging(&artefact, refused(&artefact)),
         &kept,
+        &JudgedLater::default(),
         std::slice::from_ref(&artefact),
         NOW,
     )
@@ -181,6 +184,7 @@ async fn the_set_names_the_advisory_set_the_refusal_and_the_authority() {
     reevaluate_released(
         &Judge::judging(&artefact, verdict),
         &kept,
+        &JudgedLater::default(),
         std::slice::from_ref(&artefact),
         NOW,
     )
@@ -207,6 +211,7 @@ async fn an_artefact_refused_before_did_not_become_non_compliant() {
     reevaluate_released(
         &Judge::judging(&artefact, refused(&artefact)),
         &kept,
+        &JudgedLater::default(),
         std::slice::from_ref(&artefact),
         NOW,
     )
@@ -224,6 +229,7 @@ async fn an_artefact_with_no_earlier_verdict_is_not_said_to_have_become_non_comp
     reevaluate_released(
         &Judge::judging(&artefact, refused(&artefact)),
         &kept,
+        &JudgedLater::default(),
         std::slice::from_ref(&artefact),
         NOW,
     )
@@ -244,9 +250,15 @@ async fn an_artefact_compliant_now_did_not_become_non_compliant() {
         },
     );
 
-    reevaluate_released(&judge, &kept, std::slice::from_ref(&artefact), NOW)
-        .await
-        .expect("every input is readable");
+    reevaluate_released(
+        &judge,
+        &kept,
+        &JudgedLater::default(),
+        std::slice::from_ref(&artefact),
+        NOW,
+    )
+    .await
+    .expect("every input is readable");
 
     assert!(kept.became().is_empty());
 }
@@ -263,9 +275,15 @@ async fn an_artefact_that_cannot_be_judged_now_did_not_become_non_compliant() {
         },
     );
 
-    reevaluate_released(&judge, &kept, std::slice::from_ref(&artefact), NOW)
-        .await
-        .expect("every input is readable");
+    reevaluate_released(
+        &judge,
+        &kept,
+        &JudgedLater::default(),
+        std::slice::from_ref(&artefact),
+        NOW,
+    )
+    .await
+    .expect("every input is readable");
 
     assert!(kept.became().is_empty());
 }
@@ -283,6 +301,7 @@ async fn judges_each_artefact_under_its_repository_authority_and_push_time() {
     reevaluate_released(
         &judge,
         &Kept::default(),
+        &JudgedLater::default(),
         std::slice::from_ref(&artefact),
         NOW,
     )
@@ -301,15 +320,23 @@ async fn judges_each_artefact_under_its_repository_authority_and_push_time() {
 }
 
 #[tokio::test]
-async fn an_artefact_whose_inputs_cannot_be_read_is_counted_as_unjudged_and_the_rest_go_on() {
+async fn an_artefact_whose_inputs_cannot_be_read_is_left_for_later_and_the_rest_go_on() {
     let unreadable = released("a");
     let artefact = released("b");
     let kept = Kept::before(&artefact, false);
     let judge = Judge::judging(&artefact, refused(&artefact));
 
-    let rejudged = reevaluate_released(&judge, &kept, &[unreadable, artefact.clone()], NOW)
-        .await
-        .expect("the record is readable");
+    let later = JudgedLater::default();
+
+    let rejudged = reevaluate_released(
+        &judge,
+        &kept,
+        &later,
+        &[unreadable.clone(), artefact.clone()],
+        NOW,
+    )
+    .await
+    .expect("the record is readable");
 
     assert_eq!(
         (rejudged, kept.became()),
@@ -321,4 +348,5 @@ async fn an_artefact_whose_inputs_cannot_be_read_is_counted_as_unjudged_and_the_
             vec![artefact.digest.to_string()]
         )
     );
+    assert_eq!(later.artefacts(), [unreadable.digest.to_string()]);
 }
