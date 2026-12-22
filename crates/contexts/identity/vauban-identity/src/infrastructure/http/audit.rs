@@ -88,6 +88,18 @@ pub struct AuditRecordView {
     pub waiver: Option<uuid::Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision_reference: Option<String>,
+    /// The package the event is about, as its ecosystem names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "@acme/left-pad")]
+    pub package: Option<String>,
+    /// The tag the event is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "latest")]
+    pub tag: Option<String>,
+    /// The version of the package the event is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "1.0.0")]
+    pub version: Option<String>,
 }
 
 /// A reference, and the name it carries now; no name when nothing is named by it any more.
@@ -256,6 +268,9 @@ fn record_view(named: NamedRecord) -> AuditRecordView {
         principal: kept.principal.map(|id| reference(id, named.principal)),
         waiver: kept.waiver,
         decision_reference: kept.decision_reference,
+        package: kept.package,
+        tag: kept.tag,
+        version: kept.version,
     }
 }
 
@@ -318,7 +333,7 @@ where
 }
 
 const CSV_COLUMNS: &str = "recorded_at,actor,token,authority,action,event,outcome,repository,\
-                           artefact,principal,waiver,decision_reference,delegation\r\n";
+                           artefact,principal,waiver,decision_reference,delegation,package,tag,version\r\n";
 
 /// A field as CSV carries it: quoted when it holds a separator, a quote or a line break.
 fn csv_field(value: &str) -> String {
@@ -359,6 +374,9 @@ fn csv_row(record: AuditRecordView) -> String {
             .map(shown)
             .collect::<Vec<_>>()
             .join(" "),
+        record.package.unwrap_or_default(),
+        record.tag.unwrap_or_default(),
+        record.version.unwrap_or_default(),
     ];
     let mut row = fields
         .iter()

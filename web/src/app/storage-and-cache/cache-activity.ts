@@ -23,11 +23,16 @@ export class CacheActivity {
   readonly signals = signal<CacheSignalsView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
 
-  readonly isOffered = computed(() => !!this.home.affordances().cacheSignals);
+  readonly isOffered = computed(
+    () => !!this.home.affordances().cacheSignals || this.home.isUnreadable(),
+  );
 
   async load(): Promise<void> {
     const offered = this.home.affordances().cacheSignals;
     if (!offered) {
+      if (this.home.isUnreadable()) {
+        this.refusal.set(UNAVAILABLE);
+      }
       return;
     }
     try {

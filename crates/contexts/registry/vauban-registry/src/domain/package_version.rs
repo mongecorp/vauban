@@ -29,6 +29,8 @@ pub struct HeldVersion {
     pub metadata: Value,
     pub published_by: PrincipalId,
     pub tags: Vec<String>,
+    /// When its upstream says it was published; none for one published here, now.
+    pub published_at: Option<OffsetDateTime>,
 }
 
 /// What a repository keeps of a version it holds.
@@ -39,4 +41,30 @@ pub struct KeptVersion {
     pub integrity: String,
     pub metadata: Value,
     pub published_at: OffsetDateTime,
+    /// The message the version is deprecated with; none while it is not.
+    pub deprecated: Option<String>,
+}
+
+/// A version a repository lists: one it holds, or one its upstream lists that it does not hold
+/// yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedVersion {
+    pub version: String,
+    pub integrity: String,
+    pub metadata: Value,
+    pub published_at: OffsetDateTime,
+    /// The message the version is deprecated with; none while it is not.
+    pub deprecated: Option<String>,
+}
+
+impl From<KeptVersion> for ListedVersion {
+    fn from(kept: KeptVersion) -> Self {
+        Self {
+            version: kept.version,
+            integrity: kept.integrity,
+            metadata: kept.metadata,
+            published_at: kept.published_at,
+            deprecated: kept.deprecated,
+        }
+    }
 }

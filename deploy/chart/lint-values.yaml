@@ -45,6 +45,8 @@ registry:
       name: vauban-s3
   upstreamCredentialsSecret:
     name: vauban-upstream
+  npmUpstreamCredentialsSecret:
+    name: vauban-npm-upstream
   cacheMemorySize: 67108864
   cacheDiskSize: 1073741824
 

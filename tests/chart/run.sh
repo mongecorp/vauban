@@ -35,6 +35,24 @@ refuses() {
   echo "ok   $description"
 }
 
+# Across every pod the chart renders, the distinct answers to `query`, comma-separated.
+expect_of_every_pod() {
+  local description=$1 query=$2 expected=$3 rendered actual pods
+  shift 3
+  if ! rendered=$(render "$@" 2>&1); then
+    echo "FAIL $description: the chart did not render: $rendered"; failures=$((failures + 1)); return
+  fi
+  actual=$(for pods in 'select(.kind == "Deployment") | .spec.template.spec' \
+      'select(.kind == "Job") | .spec.template.spec' \
+      'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'; do
+    yq -r "$pods | $query" <<<"$rendered"
+  done | grep -vxE -- '---|' | LC_ALL=C sort -u | paste -sd, -)
+  if [[ $actual != "$expected" ]]; then
+    echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1)); return
+  fi
+  echo "ok   $description"
+}
+
 serve='select(.kind == "Deployment" and .metadata.name == "vauban-serve") | .spec.template.spec'
 maintain='select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'
 env() { echo "$1 | .containers[0].env[] | select(.name == \"$2\")"; }
@@ -87,7 +105,8 @@ expect "the node reserves the cache's disk before scheduling serve" \
 expect "the kubelet never evicts serve for a full cache" \
   "$serve | .containers[0].resources.limits[\"ephemeral-storage\"]" 1207959552
 expect "serve claims no cache volume without a disk cache" \
-  "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name=
+  "$serve | .volumes" null --set registry.cacheDiskSize=0 --set registry.upstreamCredentialsSecret.name= \
+  --set registry.npmUpstreamCredentialsSecret.name=
 
 expect "serve outlasts a large layer over a slow client" "$serve | .terminationGracePeriodSeconds" 1800
 
@@ -279,6 +298,14 @@ expect "serve mounts it read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
 expect "serve signs in to no upstream unless a Secret is named" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "serve sends npm upstreams the tokens of the .npmrc from a Secret" \
+  "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/npm-upstream/.npmrc
+expect "serve mounts that .npmrc's Secret" \
+  "$serve | .volumes[] | select(.name == \"npm-upstream-credentials\") | .secret.secretName" vauban-npm-upstream
+expect "serve mounts the .npmrc read-only" \
+  "$serve | .containers[0].volumeMounts[] | select(.name == \"npm-upstream-credentials\") | .readOnly" true
+expect "serve sends no npm upstream a token unless a Secret is named" \
+  "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .name" "" --set registry.npmUpstreamCredentialsSecret.name=
 expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \
   "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .value" 3600
 expect "maintain keeps its own grace unless one is set" \
@@ -287,5 +314,12 @@ expect "maintain drops audit partitions past the retention the operator sets" \
   "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .value" 24
 expect "maintain keeps the whole audit record unless a retention is set" \
   "$(env "$maintain" VAUBAN_AUDIT_RETENTION_MONTHS) | .name" "" --set maintain.auditRetentionMonths=
+
+through_vauban=(--set image.registry=vauban.example/ghcr --set 'imagePullSecrets[0].name=vauban-pull')
+expect_of_every_pod "every pod pulls Vauban's images through the registry the chart names" \
+  '.containers[].image' "vauban.example/ghcr/vauban-web:${version},vauban.example/ghcr/vauban:${version}" \
+  "${through_vauban[@]}"
+expect_of_every_pod "every pod presents the pull secret the chart names" \
+  '.imagePullSecrets[0].name' vauban-pull "${through_vauban[@]}"
 
 exit $((failures > 0))

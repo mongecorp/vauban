@@ -16,7 +16,7 @@ pub use artefact_holdings::{
     ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
-pub use artefact_placements::{ArtefactPlacements, Placement, PlacementsError};
+pub use artefact_placements::{ArtefactPlacements, HeldPackage, Placement, PlacementsError};
 pub use artefact_tags::ArtefactTags;
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
@@ -33,6 +33,17 @@ pub const ENFORCEMENT_ENABLED: &str = "repository.enforcement_enabled";
 pub struct EnforcementEnabled {
     pub repository: String,
 }
+
+/// The manifest media types the registry pulls through and promotes: OCI's and Docker's.
+pub const OCI_MANIFEST_TYPES: [&str; 4] = [
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+];
+
+/// The media type an npm version's tarball is ingested as: npm registers none of its own.
+pub const NPM_TARBALL: &str = "application/vnd.vauban.npm.tarball+gzip";
 
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";

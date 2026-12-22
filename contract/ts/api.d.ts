@@ -1487,14 +1487,14 @@ export interface components {
             waivers?: components["schemas"]["Affordance"] | null;
         };
         ArtefactPlacementLinks: {
-            /** @description The released repositories the caller may promote it into from here. */
-            promotionTargets: components["schemas"]["Affordance"];
+            promotionTargets?: components["schemas"]["Affordance"] | null;
         };
         /** @description Where the artefact is held. */
         ArtefactPlacementView: {
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
             links: components["schemas"]["ArtefactPlacementLinks"];
+            package?: components["schemas"]["HeldPackageView"] | null;
             /** @example 2026-12-01T09:00:00Z */
             pushedAt: string;
             /** @example released/app */
@@ -1556,11 +1556,26 @@ export interface components {
             id: string;
             /** @example permitted */
             outcome: string;
+            /**
+             * @description The package the event is about, as its ecosystem names it.
+             * @example @acme/left-pad
+             */
+            package?: string | null;
             principal?: components["schemas"]["AuditRecordReference"] | null;
             /** @description RFC 3339. */
             recordedAt: string;
             repository?: components["schemas"]["AuditRecordReference"] | null;
+            /**
+             * @description The tag the event is about.
+             * @example latest
+             */
+            tag?: string | null;
             token?: components["schemas"]["AuditRecordReference"] | null;
+            /**
+             * @description The version of the package the event is about.
+             * @example 1.0.0
+             */
+            version?: string | null;
             /** Format: uuid */
             waiver?: string | null;
         };
@@ -1702,10 +1717,12 @@ export interface components {
             waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /**
-         * @description Whether the refusal still stands, or the artefact's verdict has since changed.
+         * @description Whether the refusal still stands, refused alike under its current verdict, or the outcome has
+         *     since changed.
          *     `unknown`: no verdict is cached for the artefact now.
          */
         DenialStandingView: {
+            current: components["schemas"]["DenialCurrentVerdictView"];
             /** @enum {string} */
             state: "stands";
         } | {
@@ -1944,6 +1961,13 @@ export interface components {
             /** @example 0.1.0 */
             version: string;
         };
+        /** @description A package's version, as its ecosystem names it. */
+        HeldPackageView: {
+            /** @example left-pad */
+            name: string;
+            /** @example 1.0.0 */
+            version: string;
+        };
         HoldingView: {
             /** @example releases/api */
             name: string;
@@ -2045,6 +2069,7 @@ export interface components {
             links: components["schemas"]["ListedArtefactLinks"];
             /** @example application/vnd.oci.image.manifest.v1+json */
             mediaType: string;
+            package?: components["schemas"]["HeldPackageView"] | null;
             /** @example 2026-12-01T09:00:00Z */
             pushedAt: string;
             /** @example released/app */
@@ -3206,11 +3231,11 @@ export interface operations {
     list_artefacts: {
         parameters: {
             query?: {
-                /** @description Part of a repository's name, a tag or a digest, in any case. */
+                /** @description Part of a repository's name, a tag, a digest or a package's `name@version`, in any case. */
                 q?: string;
                 /** @description A repository's whole name. */
                 repository?: string;
-                /** @description `oci`. */
+                /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /**
                  * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
