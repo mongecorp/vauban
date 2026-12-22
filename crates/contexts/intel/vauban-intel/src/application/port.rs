@@ -12,7 +12,6 @@ use vauban_storage::contract::Digest;
 
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
-/// Where advisories are kept, one advisory set after another: each sync commits one.
 /// What a feed lists, as kept: a complete sync names every advisory the feed still lists.
 pub trait FeedListings: Send + Sync {
     /// How many advisories `feed` listed when last read whole, still matched.
@@ -35,6 +34,7 @@ pub trait FeedListings: Send + Sync {
     ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
 }
 
+/// Where advisories are kept, one advisory set after another: each sync commits one.
 pub trait AdvisorySets: Send + Sync {
     /// The last committed advisory set: 0 before the first.
     fn current(&self) -> impl Future<Output = Result<i64, AdvisorySetsError>> + Send;
