@@ -12,7 +12,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, IdentityError, PrincipalId, Resource, Sessions,
+    Decision, Decision as Authorised, IdentityError, PrincipalId, Resource, Sessions,
 };
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, TrustPolicies, TrustPoliciesError,
@@ -94,12 +94,12 @@ impl Authorisation for Grants {
         actor: PrincipalId,
         action: Action,
         resource: Resource,
-    ) -> Result<Decision, AuthorisationError> {
+    ) -> Result<Authorised, AuthorisationError> {
         assert_eq!(resource, Resource::repository(acme_app()));
         Ok(if self.0.contains(&action) {
-            Decision::permitted(actor, action, resource)
+            Authorised::permitted(actor, action, resource)
         } else {
-            Decision::denied(actor, action, resource)
+            Authorised::denied(actor, action, resource)
         })
     }
 }
