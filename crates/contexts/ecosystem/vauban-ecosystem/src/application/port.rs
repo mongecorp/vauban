@@ -184,9 +184,13 @@ pub enum NpmTarball {
     Refused { rule: String, denial: String },
     /// Not decided by policy yet, as it is still evaluating the version; asked again after
     /// `retry_after`.
-    BeingEvaluated { retry_after: Duration },
+    BeingEvaluated { retry_after: Option<Duration> },
+    /// Never to be decided until an operator acts: reading the version's composition failed.
+    CompositionGivenUp,
+    /// The same, matching the version against the advisories having failed.
+    MatchingGivenUp,
     /// Not decided by policy yet, as it cannot be asked; asked again after `retry_after`.
-    PolicyUnavailable { retry_after: Duration },
+    PolicyUnavailable { retry_after: Option<Duration> },
     /// Alike for a repository the caller may not read and a version it does not hold.
     NotKept,
 }

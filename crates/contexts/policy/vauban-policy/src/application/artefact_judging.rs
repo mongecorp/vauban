@@ -2,8 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::contract::{ArtefactCompositions, AwaitedCompositions};
-use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
+use vauban_composition::contract::{
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
+};
+use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -81,10 +83,12 @@ where
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        self.cache
-            .keep(&verdict, valid_until)
-            .await
-            .map_err(failed)?;
+        if !verdict.is_provisional() {
+            self.cache
+                .keep(&verdict, valid_until)
+                .await
+                .map_err(failed)?;
+        }
         Ok(verdict)
     }
 
@@ -97,6 +101,16 @@ where
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> Result<Reached, JudgingError> {
+        let composition = match self.evaluated(digest).await? {
+            Ok(composition) => composition,
+            Err(reason) => {
+                return Ok(Reached {
+                    verdict: Verdict::Unevaluable { key, reason },
+                    valid_until: None,
+                    findings: Vec::new(),
+                });
+            }
+        };
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
         let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
         let key = VerdictKey {
@@ -105,22 +119,17 @@ where
             ..key
         };
         let inherited = policy.for_repository(repository);
-        let Some(facts) = self
+        let facts = self
             .facts(
-                &inherited, waivers, repository, authority, digest, pushed_at,
+                &inherited,
+                composition,
+                waivers,
+                repository,
+                authority,
+                digest,
+                pushed_at,
             )
-            .await?
-        else {
-            let unknown = Verdict::Unevaluable {
-                key,
-                reason: self.why_uncomposed(digest).await?,
-            };
-            return Ok(Reached {
-                verdict: unknown,
-                valid_until: None,
-                findings: Vec::new(),
-            });
-        };
+            .await?;
         Ok(Reached {
             verdict: inherited.judge(key, &facts, now),
             valid_until: facts.waived_until(now),
@@ -128,28 +137,45 @@ where
         })
     }
 
-    /// Why an artefact has no composition: not recorded yet, or never to be, as an image index's.
-    async fn why_uncomposed(&self, digest: &Digest) -> Result<UnevaluableReason, JudgingError> {
-        if self.awaited.is_awaited(digest).await.map_err(failed)? {
-            return Ok(UnevaluableReason::CompositionNotRecorded);
-        }
-        Ok(UnevaluableReason::CompositionUnknown)
+    /// The composition of an artefact also matched against the advisories, or what it still lacks.
+    async fn evaluated(
+        &self,
+        digest: &Digest,
+    ) -> Result<Result<CompositionQuality, UnevaluableReason>, JudgingError> {
+        let artefact = digest.to_string();
+        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
+            let uncomposed = self.awaited.why_uncomposed(digest).await.map_err(failed)?;
+            return Ok(Err(match uncomposed {
+                Uncomposed::Awaited => UnevaluableReason::CompositionNotRecorded,
+                Uncomposed::GivenUp => UnevaluableReason::CompositionGivenUp,
+                Uncomposed::Never => UnevaluableReason::CompositionUnknown,
+            }));
+        };
+        Ok(
+            match self.findings.matching_of(&artefact).await.map_err(failed)? {
+                Matching::Settled => Ok(composition),
+                Matching::Awaited => Err(UnevaluableReason::FindingsNotMatched),
+                Matching::GivenUp => Err(UnevaluableReason::MatchingGivenUp),
+            },
+        )
     }
 
-    /// What judging `inherited` reads of an artefact; none before composition records it.
+    /// What judging `inherited` reads of an artefact composed and matched.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one input of the judgement"
+    )]
     async fn facts(
         &self,
         inherited: &Policy,
+        composition: CompositionQuality,
         waivers: Vec<Waiver>,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
-    ) -> Result<Option<ArtefactFacts>, JudgingError> {
+    ) -> Result<ArtefactFacts, JudgingError> {
         let artefact = digest.to_string();
-        let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
-            return Ok(None);
-        };
         let occurrences = if inherited.judges_licences() {
             self.compositions
                 .occurrences(&artefact)
@@ -159,7 +185,7 @@ where
             Vec::new()
         };
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
-        Ok(Some(ArtefactFacts {
+        Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
             waivers,
@@ -183,7 +209,7 @@ where
                 .map_err(failed)?
                 .unwrap_or(OffsetDateTime::UNIX_EPOCH),
             artefact,
-        }))
+        })
     }
 }
 
@@ -477,6 +503,9 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     match reason {
         UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
         UnevaluableReason::CompositionNotRecorded => Unevaluable::CompositionNotRecorded,
+        UnevaluableReason::FindingsNotMatched => Unevaluable::FindingsNotMatched,
+        UnevaluableReason::CompositionGivenUp => Unevaluable::CompositionGivenUp,
+        UnevaluableReason::MatchingGivenUp => Unevaluable::MatchingGivenUp,
         UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,
         UnevaluableReason::ProvenanceUnverifiable => Unevaluable::ProvenanceUnverifiable,
         UnevaluableReason::PolicyInputsUnavailable => Unevaluable::PolicyInputsUnavailable,

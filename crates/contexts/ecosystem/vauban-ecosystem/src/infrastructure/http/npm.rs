@@ -389,6 +389,14 @@ async fn download(
             "the version is being evaluated by policy; retry shortly",
             retry_after,
         ),
+        Ok(NpmTarball::CompositionGivenUp) => undecided(
+            "the version could not be evaluated: reading its composition failed; an operator has to act before it can be installed",
+            None,
+        ),
+        Ok(NpmTarball::MatchingGivenUp) => undecided(
+            "the version could not be evaluated: matching it against the advisories failed; an operator has to act before it can be installed",
+            None,
+        ),
         Ok(NpmTarball::PolicyUnavailable { retry_after }) => {
             undecided("policy cannot be asked right now; retry later", retry_after)
         }
@@ -555,12 +563,14 @@ fn unauthorized() -> Response {
 }
 
 /// Unavailable until policy decides, asked again after `retry_after`.
-fn undecided(message: &str, retry_after: Duration) -> Response {
+fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
     let mut response = error(StatusCode::SERVICE_UNAVAILABLE, message);
-    response.headers_mut().insert(
-        header::RETRY_AFTER,
-        header::HeaderValue::from(retry_after.as_secs()),
-    );
+    if let Some(retry_after) = retry_after {
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            header::HeaderValue::from(retry_after.as_secs()),
+        );
+    }
     response
 }
 

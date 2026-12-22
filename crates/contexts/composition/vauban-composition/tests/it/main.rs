@@ -6,6 +6,7 @@ mod complete_compositions;
 mod composition_limits;
 mod compositions_read_together;
 mod extraction;
+mod given_up_compositions;
 mod golden_corpus;
 mod language_manifests;
 mod layer_traversal;

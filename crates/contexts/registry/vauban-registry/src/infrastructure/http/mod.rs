@@ -10,6 +10,7 @@ mod promotions;
 mod referrers;
 mod remote;
 mod repositories;
+mod room;
 mod route;
 mod tags;
 

@@ -124,7 +124,8 @@ pub struct PromotionPreviewView {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<ForeseenRefusalView>,
     /// Why it would be refused when it cannot be judged yet: `composition-unknown`,
-    /// `composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or
+    /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+    /// `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
     /// `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
@@ -173,6 +174,9 @@ fn reason(unevaluable: Unevaluable) -> &'static str {
     match unevaluable {
         Unevaluable::CompositionUnknown => "composition-unknown",
         Unevaluable::CompositionNotRecorded => "composition-not-recorded",
+        Unevaluable::FindingsNotMatched => "findings-not-matched",
+        Unevaluable::CompositionGivenUp => "composition-given-up",
+        Unevaluable::MatchingGivenUp => "matching-given-up",
         Unevaluable::CompositionPartial => "composition-partial",
         Unevaluable::ProvenanceUnverifiable => "provenance-unverifiable",
         Unevaluable::PolicyInputsUnavailable => "policy-inputs-unavailable",

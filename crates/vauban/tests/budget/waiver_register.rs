@@ -131,6 +131,13 @@ impl ArtefactFindings for Unfound {
     ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
         unreachable!("a page of artefacts is not judged here")
     }
+
+    async fn matching_of(
+        &self,
+        _: &str,
+    ) -> Result<vauban_intel::contract::Matching, FindingsUnavailable> {
+        Ok(vauban_intel::contract::Matching::Settled)
+    }
 }
 
 /// Every advisory id names its own record and nothing else.

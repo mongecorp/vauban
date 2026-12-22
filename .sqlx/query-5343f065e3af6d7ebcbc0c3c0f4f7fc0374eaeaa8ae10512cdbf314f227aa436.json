@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE package_version SET ingested_again_at = now()\n             FROM repository, artefact\n             WHERE repository.id = package_version.repository_id AND repository.name = $1\n               AND artefact.id = package_version.artefact_id AND artefact.digest = $2\n               AND package_version.ingested_again_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5343f065e3af6d7ebcbc0c3c0f4f7fc0374eaeaa8ae10512cdbf314f227aa436"
+}
