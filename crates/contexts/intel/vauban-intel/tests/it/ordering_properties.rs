@@ -74,7 +74,8 @@ proptest! {
 }
 
 /// Every version a number and at most one qualifier spell, each qualifier after each separator,
-/// with or without a digit: the shapes published versions take.
+/// with or without a digit: the shapes published versions take. A number after a hyphen alone
+/// (`0-1`) is left out, as Maven orders it in a cycle with a zero release.
 fn published_maven_versions() -> Vec<String> {
     let numbers = [
         "0", "1", "2", "10", "1.0", "1.1", "1.10", "2.0", "1.0.0", "1.0.1", "1.1.0", "1.0.0.0",
