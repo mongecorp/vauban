@@ -1,6 +1,8 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use vauban_provenance::contract::SignatureShortfall;
+
 use super::Severity;
 
 /// A refusal's permanent address, minted by Vauban and never borrowed from a decision.
@@ -40,6 +42,8 @@ pub struct Denial {
     pub severity: Option<Severity>,
     /// The version that fixes the finding behind it, as known when it was judged.
     pub fixed_version: Option<String>,
+    /// Why no signature of the artefact was trusted, for a refusal requiring one.
+    pub signature: Option<SignatureShortfall>,
 }
 
 /// What a refusal was judged on: an artefact, for a repository, against one advisory set.
@@ -64,6 +68,7 @@ impl Denial {
             judged: None,
             severity: None,
             fixed_version: None,
+            signature: None,
         }
     }
 

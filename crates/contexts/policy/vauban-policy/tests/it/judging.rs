@@ -765,3 +765,82 @@ fn signed_by_a_trusted_signer() -> SignatureStanding {
         issuer: "https://token.actions.githubusercontent.com".to_owned(),
     }
 }
+
+fn signature_shortfall(verdict: Verdict) -> Option<SignatureShortfall> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.signature,
+        _ => None,
+    }
+}
+
+#[test]
+fn an_unsigned_artefact_is_refused_as_unsigned() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        signature_shortfall(verdict),
+        Some(SignatureShortfall::Unsigned)
+    );
+}
+
+#[test]
+fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_as_such() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        signature_shortfall(verdict),
+        Some(SignatureShortfall::SignedByUntrusted)
+    );
+}
+
+#[test]
+fn an_artefact_held_where_only_keys_are_trusted_is_refused_as_not_verified_by_key() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::KeysNotVerified),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        signature_shortfall(verdict),
+        Some(SignatureShortfall::KeysNotVerified)
+    );
+}
+
+#[test]
+fn an_artefact_signed_by_a_signer_its_repository_trusts_passes_a_rule_requiring_a_signature() {
+    let verdict = only(Rule::SignatureRequired).judge(key(), &clean_facts(), NOW);
+
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_refusal_by_another_rule_names_no_signature_shortfall() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        provenance: None,
+        ..clean_facts()
+    };
+    let rule = Rule::ProvenanceRequired {
+        builder: None,
+        source: None,
+    };
+
+    let verdict = only(rule).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        (refusing_rule(verdict.clone()), signature_shortfall(verdict)),
+        (Some("the-rule".to_owned()), None)
+    );
+}

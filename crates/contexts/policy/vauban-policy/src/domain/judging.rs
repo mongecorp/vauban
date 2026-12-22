@@ -1,7 +1,7 @@
 use spdx::Expression;
 use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
-use vauban_provenance::contract::SignatureStanding;
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use super::{
     ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, Rule,
@@ -43,6 +43,7 @@ impl Policy {
 enum Cause<'a> {
     Finding(&'a Finding),
     Occurrence(&'a Occurrence),
+    Signature(SignatureShortfall),
     Artefact,
 }
 
@@ -60,6 +61,10 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
         Cause::Occurrence(occurrence) => Denial {
             component: Some(occurrence.component.purl.clone()),
             path: Some(occurrence.path.clone()),
+            ..denial
+        },
+        Cause::Signature(shortfall) => Denial {
+            signature: Some(shortfall),
             ..denial
         },
         Cause::Artefact => denial,
@@ -88,6 +93,10 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .iter()
             .find(|occurrence| readable(&occurrence.component.licence).is_none())
             .map(Cause::Occurrence),
+        Rule::SignatureRequired => match facts.signature {
+            SignatureStanding::Trusted { .. } => None,
+            SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(shortfall)),
+        },
         rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
     }
 }
@@ -99,7 +108,6 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             CompositionQuality::Partial { .. } => *refuses_partial,
             CompositionQuality::Unknown { .. } => true,
         },
-        Rule::SignatureRequired => !matches!(facts.signature, SignatureStanding::Trusted { .. }),
         Rule::ProvenanceRequired { builder, source } => match &facts.provenance {
             None => true,
             Some(provenance) => {
@@ -117,7 +125,8 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))
         }
-        Rule::SeverityThreshold { .. }
+        Rule::SignatureRequired
+        | Rule::SeverityThreshold { .. }
         | Rule::ScoreThreshold { .. }
         | Rule::FixAvailable { .. }
         | Rule::LicenceAllow { .. }
