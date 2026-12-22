@@ -684,8 +684,8 @@ async fn planned_for_its_parameters(
 }
 
 /// The advisories passing `filter`, and the holdings any of them reaches, each once. Every advisory
-/// found in a released holding reaches it, so reading only those reaching one counts the released
-/// holdings.
+/// found in a released holding reaches it, so only a severity or a fix has the advisories of a
+/// holding looked up.
 async fn counted(
     connection: &mut PgConnection,
     scope: &RegisterScope,
@@ -711,8 +711,9 @@ async fn counted(
               AND EXISTS (
                   SELECT 1 FROM exposed_advisory AS exposed
                    WHERE exposed.digest = held.digest
-                     AND (exposed.feed, exposed.advisory_id) IN (
-                         SELECT feed, advisory_id FROM passing))"#,
+                     AND (($2 IS NULL AND $3 IS NULL)
+                       OR (exposed.feed, exposed.advisory_id) IN (
+                          SELECT feed, advisory_id FROM passing)))"#,
         authorities_of(scope),
         filter.severity.as_deref(),
         filter.is_fix_available,
