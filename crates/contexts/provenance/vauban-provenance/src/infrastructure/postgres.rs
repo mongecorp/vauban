@@ -154,7 +154,7 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
     sqlx::query!(
         "INSERT INTO provenance_recorded (artefact_digest, revision)
          VALUES ($1, nextval('provenance_revision'))
-         ON CONFLICT (artefact_digest) DO UPDATE SET revision = EXCLUDED.revision",
+         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')",
         digest,
     )
     .execute(&mut *transaction)
