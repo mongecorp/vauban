@@ -129,6 +129,7 @@ use vauban_provenance::infrastructure::{
     PostgresTrustPolicies, StoredAttestations,
 };
 use vauban_public_origin::PublicOrigin;
+use vauban_registry::application::ingest_uncomposed_images;
 use vauban_registry::application::port::{
     DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, Repositories,
     RepositoriesError,
@@ -137,8 +138,8 @@ use vauban_registry::application::{
     FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
     PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
     ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
-    expire_idle_uploads, ingest_uncomposed_images, ingest_uncomposed_package_versions,
-    keep_flushing, publish_what_versions_are_held_as, retire_undeclared_repositories,
+    expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
+    publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
