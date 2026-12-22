@@ -229,7 +229,12 @@ enum Cmd {
         listen: SocketAddr,
         /// How long a connection may go without progress, receiving a request or sending an
         /// answer, before it is closed.
-        #[arg(long, env = "VAUBAN_STALLED_CONNECTION_SECONDS", default_value_t = DEFAULT_STALL_LIMIT.as_secs())]
+        #[arg(
+            long,
+            env = "VAUBAN_STALLED_CONNECTION_SECONDS",
+            default_value_t = DEFAULT_STALL_LIMIT.as_secs(),
+            value_parser = clap::value_parser!(u64).range(1..)
+        )]
         stalled_connection_seconds: u64,
         #[command(flatten)]
         registry: Box<RegistrySettings>,

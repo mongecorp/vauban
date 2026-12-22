@@ -139,3 +139,21 @@ fn serve_stops_without_waiting_on_a_connection_that_no_longer_moves() {
 
     assert!(has_exited_within(&mut serve, WELL_PAST_THE_LIMIT));
 }
+
+#[test]
+fn serve_refuses_a_stalled_connection_limit_of_zero() {
+    let started = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .args(["serve", "--listen", "127.0.0.1:0"])
+        .env_remove("DATABASE_URL")
+        .env("VAUBAN_STALLED_CONNECTION_SECONDS", "0")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .expect("the vauban binary cargo built for this test runs");
+
+    assert!(
+        !started.status.success()
+            && String::from_utf8_lossy(&started.stderr).contains("--stalled-connection-seconds"),
+        "{started:?}"
+    );
+}
