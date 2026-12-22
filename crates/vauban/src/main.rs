@@ -329,6 +329,10 @@ enum Cmd {
             value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
         )]
         database_storage_bytes: Option<NonZeroU64>,
+        /// Seconds the run may be kept waiting in all by transactions open on the tables it alters, a
+        /// database backup's for instance, before it fails.
+        #[arg(long, env = "VAUBAN_MIGRATION_PATIENCE_SECONDS", default_value_t = 40)]
+        patience_seconds: u64,
     },
     /// Write the OpenAPI document to stdout.
     DumpOpenapi,
@@ -857,7 +861,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             database_url,
             store,
             database_storage_bytes,
-        } => migrate(&database_url, store, database_storage_bytes).await,
+            patience_seconds,
+        } => {
+            let patience = Duration::from_secs(patience_seconds);
+            migrate(&database_url, store, database_storage_bytes, patience).await
+        }
         Cmd::DumpOpenapi => dump_openapi(),
     }
 }
@@ -2717,6 +2725,7 @@ async fn migrate(
     database_url: &str,
     store: StoreSettings,
     database_storage_bytes: Option<NonZeroU64>,
+    patience: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -2747,9 +2756,10 @@ async fn migrate(
     }
     let before = migration_timings::applied_versions(&mut connection).await?;
     let started = Instant::now();
-    sqlx::migrate!("../../migrations")
-        .run(&mut *connection)
-        .await?;
+    let migrations = sqlx::migrate!("../../migrations");
+    migration_runs::migrate(&mut connection, &migrations, &before, patience)
+        .await
+        .map_err(|error| error.to_string())?;
     let applied = migration_timings::applied_since(&mut connection, &before).await?;
     for line in migration_timings::report(&applied, started.elapsed()) {
         println!("{line}");

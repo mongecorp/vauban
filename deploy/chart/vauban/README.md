@@ -108,6 +108,11 @@ every migration is forward-only and leaves the schema usable by the release befo
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
 one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
 
+Upgrade while no database backup is running. A migration that alters a table waits for the
+transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
+default five minutes. The migrate Job's log then names the migration: it changed nothing, so upgrade
+again once the backup ends.
+
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over
 the index left unfinished. Its log names it: as `vauban_migration`, clear it, then upgrade again. The
