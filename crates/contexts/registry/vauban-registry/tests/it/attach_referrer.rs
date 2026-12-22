@@ -116,3 +116,27 @@ async fn a_subject_the_repository_does_not_hold_is_refused() {
         .await;
     assert!(matches!(refused, Err(AttachError::SubjectNotHeld(_))));
 }
+
+#[tokio::test]
+async fn a_subject_deleted_from_its_repository_is_refused_as_no_longer_held() {
+    let registry = Registry::start().await;
+    let (_, subject) = registry.pushed_manifest("v1").await;
+    registry.deleted_manifest(&subject).await;
+    let refused = registry
+        .attachment()
+        .attach(&document(&registry.name, &subject))
+        .await;
+    assert!(matches!(refused, Err(AttachError::SubjectNotHeld(_))));
+}
+
+#[tokio::test]
+async fn a_held_subject_whose_manifest_the_store_lost_is_refused_as_incomplete() {
+    let registry = Registry::start().await;
+    let (_, subject) = registry.pushed_manifest("v1").await;
+    registry.lost_blob(&subject).await;
+    let refused = registry
+        .attachment()
+        .attach(&document(&registry.name, &subject))
+        .await;
+    assert!(matches!(refused, Err(AttachError::SubjectIncomplete(_))));
+}

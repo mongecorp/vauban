@@ -1,6 +1,7 @@
-//! From a recorded composition to its canonical SBOM, attached to the artefact as a referrer.
+//! From a recorded composition to its canonical SBOM, attached to the artefact as a referrer
+//! while its repository holds it.
 
-use vauban_registry::contract::{AttachReferrer, ReferrerDocument};
+use vauban_registry::contract::{AttachError, AttachReferrer, ReferrerDocument};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{AttachSbom, SbomFailure};
@@ -43,8 +44,10 @@ impl<C: ArtefactCompositions, A: AttachReferrer> AttachSbom for SbomAttachment<C
             media_type: Sbom::MEDIA_TYPE.to_owned(),
             content: sbom.as_bytes().to_vec(),
         };
-        self.attachment.attach(&document).await?;
-        Ok(())
+        match self.attachment.attach(&document).await {
+            Err(AttachError::SubjectNotHeld(_)) => Ok(()),
+            attached => attached.map(|_| ()).map_err(SbomFailure::from),
+        }
     }
 }
 

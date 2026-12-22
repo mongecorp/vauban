@@ -5,30 +5,13 @@ use std::sync::Arc;
 use vauban_composition::application::port::GivenUpCompositions;
 use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::{StoredAwaitedCompositions, StoredImageManifests};
-use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL, PlacementsError};
+use vauban_registry::contract::{MAVEN_JAR, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 use crate::support::{
-    IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM, image_manifest,
+    Held, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM, image_manifest,
     manifest_with_config,
 };
-
-/// Holds every artefact as one media type, as none, or cannot be read.
-enum Held {
-    As(&'static str),
-    Nowhere,
-    Unreadable,
-}
-
-impl HeldMediaTypes for Held {
-    async fn media_types_of(&self, _: &Digest) -> Result<Vec<String>, PlacementsError> {
-        match self {
-            Held::As(media_type) => Ok(vec![(*media_type).to_owned()]),
-            Held::Nowhere => Ok(Vec::new()),
-            Held::Unreadable => Err(PlacementsError("down".into())),
-        }
-    }
-}
 
 /// Whether composing every artefact was given up on.
 struct GivenUp(bool);
