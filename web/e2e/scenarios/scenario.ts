@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, Page, test as base } from '@playwright/test';
@@ -121,12 +121,14 @@ export function applyDeclaration(declaration: string): void {
   ]);
 }
 
-/** Publishes `record` on the scenarios' advisory feed, then syncs the feed as maintain's schedule does. */
+/**
+ * Publishes `record` on the scenarios' advisory feed, beside every record published before it, then
+ * syncs the feed as maintain's schedule does.
+ */
 export function syncAdvisory(record: { id: string }): void {
   const feed = join(process.env['VAUBAN_SCENARIOS_MIRROR'] ?? '', 'scenarios');
   const file = join(mkdtempSync(join(tmpdir(), 'scenarios-advisory-')), `${record.id}.json`);
   writeFileSync(file, JSON.stringify(record));
-  rmSync(join(feed, 'all.zip'), { force: true });
   execFileSync('zip', ['-qj', join(feed, 'all.zip'), file]);
   execFileSync('docker', [
     'exec',

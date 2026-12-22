@@ -9,6 +9,7 @@ use time::macros::datetime;
 use uuid::Uuid;
 use vauban_intel::application::port::AdvisorySets;
 use vauban_intel::application::sync_advisories;
+use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 
@@ -61,7 +62,15 @@ async fn advisories_kept(pool: &PgPool, feed: &str) -> i64 {
 
 async fn import(pool: &PgPool, root: &Path, feed: &str) -> i64 {
     let sets = PostgresAdvisorySets::new(pool.clone());
-    let report = sync_advisories(&sets, &MirrorBundle::new(root), &[feed.to_owned()], NOW).await;
+    let report = sync_advisories(
+        &sets,
+        &sets,
+        &MirrorBundle::new(root),
+        &[feed.to_owned()],
+        UnlistingLimit::default(),
+        NOW,
+    )
+    .await;
     report.expect("the bundle imports").advisory_set
 }
 
@@ -108,8 +117,10 @@ async fn a_record_that_is_not_osv_is_counted_rather_than_kept() {
     let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
+        &sets,
         &MirrorBundle::new(&root),
         std::slice::from_ref(&feed),
+        UnlistingLimit::default(),
         NOW,
     )
     .await
@@ -126,6 +137,14 @@ async fn a_feed_missing_from_the_bundle_fails_the_sync() {
     let pool = pool().await;
     let root = bundle_with(&new_feed(), &[("A.json", osv("OSV-A"))]);
     let sets = PostgresAdvisorySets::new(pool);
-    let report = sync_advisories(&sets, &MirrorBundle::new(&root), &[new_feed()], NOW).await;
+    let report = sync_advisories(
+        &sets,
+        &sets,
+        &MirrorBundle::new(&root),
+        &[new_feed()],
+        UnlistingLimit::default(),
+        NOW,
+    )
+    .await;
     assert!(report.is_err());
 }

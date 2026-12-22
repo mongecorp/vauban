@@ -51,6 +51,8 @@ spec:
                 - name: VAUBAN_ADVISORY_SOURCE
                   value: {{ . | quote }}
                 {{- end }}
+                - name: VAUBAN_ADVISORY_UNLISTED_PERCENT
+                  value: {{ .Values.maintain.advisories.unlistedPercent | quote }}
                 {{- with .Values.maintain.gcGraceSeconds }}
                 - name: VAUBAN_GC_GRACE_SECONDS
                   value: {{ . | quote }}

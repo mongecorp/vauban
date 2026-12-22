@@ -46,6 +46,11 @@ impl UpperBound {
 pub struct InvalidAdvisory(pub String);
 
 #[derive(Deserialize)]
+struct ListedRecord {
+    id: String,
+}
+
+#[derive(Deserialize)]
 struct OsvRecord {
     id: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -93,6 +98,13 @@ struct OsvEvent {
 }
 
 impl Advisory {
+    /// The id an OSV record names, even one that cannot be read as an advisory.
+    pub fn listed_id(document: &[u8]) -> Option<String> {
+        serde_json::from_slice::<ListedRecord>(document)
+            .ok()
+            .map(|record| record.id)
+    }
+
     pub fn from_osv(document: &[u8]) -> Result<Self, InvalidAdvisory> {
         let record: OsvRecord =
             serde_json::from_slice(document).map_err(|error| InvalidAdvisory(error.to_string()))?;
