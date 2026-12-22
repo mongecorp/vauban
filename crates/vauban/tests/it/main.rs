@@ -42,6 +42,7 @@ mod termination;
 mod unaccounted;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
+mod unlisted_advisories;
 mod verdicts_after_a_sync;
 mod verdicts_by_provenance;
 mod verdicts_judged_again;

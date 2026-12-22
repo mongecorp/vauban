@@ -72,6 +72,7 @@ use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
     REPOSITORY_EXPOSURE_PAGE,
 };
+use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::{ComponentsExtractedHandler, INTEL};
 use vauban_intel::infrastructure::exposure_events::{
@@ -544,6 +545,10 @@ struct AdvisorySettings {
     /// them; unset, the bundle already there is imported.
     #[arg(long, env = "VAUBAN_ADVISORY_SOURCE")]
     advisory_source: Option<String>,
+    /// The share of a feed's advisories, in percent, one complete sync may find it no longer lists,
+    /// never fewer than ten, so 0 does not turn it off; a sync finding more drops none, and says so.
+    #[arg(long, env = "VAUBAN_ADVISORY_UNLISTED_PERCENT", default_value_t = 10, value_parser = clap::value_parser!(u8).range(0..=100))]
+    advisory_unlisted_percent: u8,
 }
 
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
@@ -2623,8 +2628,10 @@ async fn sync_advisory_feeds(
     let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
+        &sets,
         &MirrorBundle::new(mirror),
         &settings.advisory_feeds,
+        UnlistingLimit::new(settings.advisory_unlisted_percent),
         OffsetDateTime::now_utc(),
     )
     .await?;

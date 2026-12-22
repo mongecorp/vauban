@@ -5,6 +5,7 @@ mod draft_preview;
 mod findings_register;
 mod matching;
 mod npm_remote;
+mod page_judging;
 mod pull_enforcement;
 mod round_trips;
 mod waiver_register;
