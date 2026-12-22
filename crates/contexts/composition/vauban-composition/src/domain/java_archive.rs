@@ -111,10 +111,7 @@ fn read_archive(
         };
         if name == jar_manifest::PATH {
             let limit = limits.entry_bytes.min(LARGEST_MANIFEST);
-            let Inflated::Read(inflated) = inflate(&mut entry, limit, budget)? else {
-                return Err(Crossed::ManifestBytes);
-            };
-            manifest = Some(inflated);
+            manifest = Some(inflate(&mut entry, limit, budget)?);
             continue;
         }
         let is_pom_properties =
@@ -144,12 +141,21 @@ fn read_archive(
     if is_identified || is_unreadable {
         return Ok(());
     }
-    if let Some(manifest) = manifest
-        && let Some(package) =
-            jar_manifest::coordinates(&manifest).map_err(|_| Crossed::ManifestLine)?
-    {
-        reading.packages.push((path.to_owned(), package));
-        return Ok(());
+    match manifest {
+        Some(Inflated::Read(manifest)) => {
+            if let Some(package) =
+                jar_manifest::coordinates(&manifest).map_err(|_| Crossed::ManifestLine)?
+            {
+                reading.packages.push((path.to_owned(), package));
+                return Ok(());
+            }
+        }
+        Some(Inflated::PastTheEntryLimit) => return Err(Crossed::ManifestBytes),
+        Some(Inflated::Unreadable) => {
+            reading.push_unreadable(path, Inflated::Unreadable.reason().to_owned());
+            return Ok(());
+        }
+        None => {}
     }
     reading.push_unreadable(
         path,
@@ -312,6 +318,20 @@ mod tests {
             reasons(&reading),
             vec![("app.jar", "a manifest is larger than is read")]
         );
+    }
+
+    #[test]
+    fn identifies_a_jar_by_its_pom_properties_whatever_the_size_of_its_manifest() {
+        let manifest = vec![b'a'; jar_manifest::LARGEST_MANIFEST as usize + 1];
+        let shop = pom_properties("shop");
+        let jar = archive(&[
+            (jar_manifest::PATH, &manifest),
+            ("META-INF/maven/com.acme/shop/pom.properties", &shop),
+        ]);
+
+        let reading = read("app.jar", &jar, ArchiveLimits::within(8 << 20));
+
+        assert_eq!((reading.packages.len(), reasons(&reading)), (1, Vec::new()));
     }
 
     #[test]
