@@ -407,6 +407,10 @@ offers no switch for it, and left out, it stays as it is and the screen decides)
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
 
+An upstream is declared as a host and a path, without credentials: those go only in the file
+`VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
+a name or a password in an upstream is refused, and none of it is applied.
+
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A
 repository kept as one kind and declared as another (local, remote, virtual) fails the apply with
@@ -415,6 +419,11 @@ an error naming it, since changing kind would touch what it holds.
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
 alone. Declaring it again returns it to service. Both are audited.
+
+Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
+the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
+attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
+one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

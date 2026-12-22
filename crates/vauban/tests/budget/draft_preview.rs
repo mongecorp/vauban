@@ -22,9 +22,11 @@ use vauban_policy::application::{
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresWaivers,
+    PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresVersionsInForce,
+    PostgresWaivers,
 };
 use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
+use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_registry::contract::HoldingCursor;
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
 
@@ -161,9 +163,9 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
             keys: CurrentVerdictKeys::new(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
+                PostgresProvenance::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
-                PostgresPolicies::new(pool.clone()),
-                PostgresWaivers::new(pool.clone()),
+                PostgresVersionsInForce::new(pool.clone()),
             ),
             cache: PostgresVerdictCache::new(pool.clone()),
             compositions: PostgresCompositionRecords::new(pool.clone()),
