@@ -77,13 +77,14 @@ impl MavenFiles for PostgresMavenFiles {
         &self,
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
+        digest: &Digest,
     ) -> Result<(), MavenFilesError> {
         sqlx::query!(
             "WITH withdrawn AS (
-               DELETE FROM maven_file f USING repository r
+               DELETE FROM maven_file f USING repository r, artefact held
                WHERE r.id = f.repository_id AND r.name = $1 AND f.group_id = $2
                  AND f.artifact_id = $3 AND f.version = $4 AND f.classifier = $5
-                 AND f.extension = $6
+                 AND f.extension = $6 AND held.id = f.artefact_id AND held.digest = $7
                RETURNING f.artefact_id
              )
              UPDATE blob SET reference_count = reference_count - 1,
@@ -97,6 +98,7 @@ impl MavenFiles for PostgresMavenFiles {
             coordinates.version,
             classifier(coordinates),
             coordinates.extension,
+            digest.to_string(),
         )
         .execute(&self.pool)
         .await

@@ -156,8 +156,11 @@ where
         if !may_withdraw {
             return Err(ChecksumRefused::Mismatch);
         }
+        let digest: Digest = format!("sha256:{}", kept.checksums.sha256)
+            .parse()
+            .map_err(|error| ChecksumRefused::Refused(unavailable(error)))?;
         self.files
-            .withdraw(repository, coordinates)
+            .withdraw(repository, coordinates, &digest)
             .await
             .map_err(|error| ChecksumRefused::Refused(unavailable(error)))?;
         Err(ChecksumRefused::Withdrawn)
