@@ -59,6 +59,10 @@
     - button "Invite"
     - list:
       - listitem: No invitation is pending.
+  - region "Password resets":
+    - heading "Password resets" [level=2]
+    - list:
+      - listitem: No reset link is waiting.
   - region "Sign-up":
     - heading "Sign-up" [level=2]
     - paragraph: Sign-up is closed.
@@ -74,4 +78,5 @@
     - list:
       - listitem:
         - text: operator person
+        - button "Issue a password reset link for operator": Issue a password reset link
         - button "Reset second factors of operator": Reset second factors

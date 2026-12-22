@@ -151,6 +151,28 @@ describe('LoginForm', () => {
     expect(links.filter((link) => !link.href || link.href === here)).toEqual([]);
   });
 
+  async function homeOffering(affordances: object) {
+    const loading = TestBed.inject(ApiHome).load();
+    TestBed.inject(HttpTestingController).expectOne('/api').flush({ affordances });
+    await loading;
+  }
+
+  const FORGOT = 'Forgot your password? Ask an install administrator for a reset link.';
+
+  it('tells a person who forgot their password whom to ask, where reset links are offered', async () => {
+    await homeOffering({ passwordResetUses: { method: 'POST', href: '/api/password-reset-uses' } });
+    const fixture = await openedWith({ signIn: SIGN_IN });
+
+    expect(element(fixture).textContent?.replace(/\s+/g, ' ')).toContain(FORGOT);
+  });
+
+  it('says nothing of reset links where none is offered', async () => {
+    await homeOffering({});
+    const fixture = await openedWith({ signIn: SIGN_IN });
+
+    expect(element(fixture).textContent?.replace(/\s+/g, ' ')).not.toContain(FORGOT);
+  });
+
   it('offers the identity provider when the signed-out view does', async () => {
     const fixture = await openedWith({ signIn: SIGN_IN, signInWithProvider: WITH_PROVIDER });
 

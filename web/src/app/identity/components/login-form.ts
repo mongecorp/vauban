@@ -104,6 +104,13 @@ import { SecondStepForm } from './second-step-form';
               </button>
             </hlm-field>
           }
+          @if (signIn.isResetOffered()) {
+            <hlm-field>
+              <p hlmFieldDescription class="text-center" i18n>
+                Forgot your password? Ask an install administrator for a reset link.
+              </p>
+            </hlm-field>
+          }
           @if (signIn.isSignUpOffered()) {
             <hlm-field>
               <p hlmFieldDescription class="text-center" i18n>

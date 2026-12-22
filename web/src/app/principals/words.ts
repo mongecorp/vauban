@@ -57,3 +57,20 @@ export function invitationLinkSaid(name: string): string {
 export function invitationLinkLeavingQuestion(name: string): string {
   return $localize`:@@leave.invitation-link:Leave? The invitation link for ${name}:name: is shown only here, and leaving loses it.`;
 }
+
+export function issueResetLinkSaid(name: string): string {
+  return $localize`:@@password-reset.issue:Issue a password reset link for ${name}:name:`;
+}
+
+export function withdrawResetLinkSaid(name: string): string {
+  return $localize`:@@password-reset.withdraw:Withdraw the reset link for ${name}:name:`;
+}
+
+export function resetLinkSaid(name: string): string {
+  return $localize`:@@password-reset.link:the reset link for ${name}:name:`;
+}
+
+/** What leaving asks while the reset link for `name` is shown once. */
+export function resetLinkLeavingQuestion(name: string): string {
+  return $localize`:@@leave.reset-link:Leave? The reset link for ${name}:name: is shown only here, and leaving loses it.`;
+}

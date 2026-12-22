@@ -246,6 +246,58 @@ async fn offers_no_factor_reset_for_a_service_account() {
 }
 
 #[tokio::test]
+async fn offers_to_issue_a_reset_link_for_a_person_who_signs_in_with_a_password() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let cookie = install.administrator_named(&format!("{prefix}a")).await;
+
+    let page = install.page_after(&cookie, &prefix).await;
+
+    assert_eq!(
+        page.body["principals"][0]["affordances"]["issueResetLink"],
+        json!({ "method": "POST", "href": "/api/password-resets" })
+    );
+}
+
+#[tokio::test]
+async fn offers_no_reset_link_for_a_service_account() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let cookie = install.administrator_named(&format!("{prefix}b")).await;
+    install.service_account(&format!("{prefix}a")).await;
+
+    let page = install.page_after(&cookie, &prefix).await;
+
+    assert_eq!(
+        page.body["principals"][0]["affordances"].get("issueResetLink"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn offers_no_reset_link_for_a_person_who_signs_in_through_a_provider() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let name = format!("{prefix}a");
+    let cookie = install.administrator_named(&name).await;
+    sqlx::query(
+        "INSERT INTO provider_identity (principal_id, issuer, subject)
+         SELECT id, 'https://provider.example', $1 FROM principal WHERE name = $1",
+    )
+    .bind(&name)
+    .execute(&install.pool)
+    .await
+    .unwrap();
+
+    let page = install.page_after(&cookie, &prefix).await;
+
+    assert_eq!(
+        page.body["principals"][0]["affordances"].get("issueResetLink"),
+        None
+    );
+}
+
+#[tokio::test]
 async fn leaves_out_a_person_invited_and_not_yet_joined() {
     let install = install().await;
     let prefix = a_prefix();

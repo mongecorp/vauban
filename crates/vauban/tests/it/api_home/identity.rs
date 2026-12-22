@@ -11,6 +11,7 @@ fn the_home_offers_a_signed_out_visitor_nothing_to_administer() {
     for administered in [
         "audit",
         "invitations",
+        "passwordResets",
         "principals",
         "secondFactorPolicy",
         "serviceAccounts",

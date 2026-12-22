@@ -93,3 +93,49 @@ test('leaving while an invitation link is on screen asks first, and staying keep
   await expect(page).toHaveURL(/\/supply\/settings\/principals$/);
   await expect(issued).toBeVisible();
 });
+
+test('a person handed a reset link sets a new password and is signed out everywhere else', async ({
+  page,
+  browser,
+}) => {
+  const name = `a-reset-${Date.now()}`;
+  const confirmedIfAsked = async (shown: ReturnType<typeof page.getByText>) => {
+    const proof = page.getByRole('dialog');
+    await expect(shown.or(proof)).toBeVisible();
+    if (await proof.isVisible()) {
+      await proof.getByLabel('Your password (required)').fill(PASSWORD);
+      await proof.getByRole('button', { name: 'Confirm' }).click();
+    }
+  };
+  await page.goto('/supply/settings/principals');
+  await page.getByLabel('Name of the person to invite').fill(name);
+  await page.getByRole('button', { name: 'Invite', exact: true }).click();
+  await confirmedIfAsked(page.getByText(`The link for ${name} — shown once, here, now`));
+  const invitation = await page.getByText(/http:\/\/localhost:4200\/join#/).textContent();
+  const person = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const signedIn = await person.newPage();
+  await signedIn.goto(invitation!.trim());
+  await signedIn.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
+  await signedIn.getByRole('button', { name: 'Join' }).click();
+  await expect(signedIn).toHaveURL(/\/supply$/);
+
+  await page.goto('/supply/settings/principals');
+  await page.getByRole('button', { name: `Issue a password reset link for ${name}` }).click();
+  await confirmedIfAsked(page.getByText(`The reset link for ${name} — shown once, here, now`));
+  const link = await page.getByText(/http:\/\/localhost:4200\/reset#/).textContent();
+  await page.mouse.move(0, 0);
+  expect(await accessibilityViolations(page), 'AXE violations on Principals').toEqual([]);
+
+  const resetting = await (
+    await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  ).newPage();
+  await resetting.goto(link!.trim());
+  await expect(resetting.getByRole('heading', { level: 1 })).toHaveText('Choose a new password');
+  await resetting.getByLabel('New password (required)').fill('amber lantern hums softly tonight');
+  await resetting.getByRole('button', { name: 'Set the new password' }).click();
+  await expect(resetting.getByRole('heading', { level: 1 })).toHaveText('Your password is set');
+
+  await signedIn.reload();
+  await expect(signedIn).toHaveURL(/\/login/);
+  await person.close();
+});

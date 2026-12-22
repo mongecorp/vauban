@@ -119,7 +119,13 @@ impl PrincipalDirectory for PostgresPrincipals {
         limit: usize,
     ) -> Result<Vec<ListedPrincipal>, IdentityStoreError> {
         let rows = sqlx::query!(
-            r#"SELECT name, kind = 'service' AS "is_service_account!"
+            r#"SELECT name, kind = 'service' AS "is_service_account!",
+                    kind = 'person'
+                      AND EXISTS (SELECT 1 FROM password_credential
+                                  WHERE password_credential.principal_id = principal.id)
+                      AND NOT EXISTS (SELECT 1 FROM provider_identity
+                                      WHERE provider_identity.principal_id = principal.id)
+                      AS "signs_in_with_a_password!"
              FROM principal
              WHERE state = 'active' AND ($1::text IS NULL OR name COLLATE "C" > $1)
              ORDER BY name COLLATE "C"
@@ -138,6 +144,7 @@ impl PrincipalDirectory for PostgresPrincipals {
                 Ok(ListedPrincipal {
                     name,
                     is_service_account: row.is_service_account,
+                    signs_in_with_a_password: row.signs_in_with_a_password,
                 })
             })
             .collect()

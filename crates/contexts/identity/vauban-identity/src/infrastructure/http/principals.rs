@@ -53,6 +53,9 @@ pub struct PrincipalAffordances {
     /// Removes a person's second factors and recovery codes; a service account has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reset_factors: Option<Affordance>,
+    /// Issues a reset link for a person who signs in here with a password, sent with their name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_reset_link: Option<Affordance>,
 }
 
 /// The install's principals, a page at a time; only an install administrator may list them.
@@ -125,6 +128,11 @@ fn principal_view(principal: ListedPrincipal) -> PrincipalView {
             "person"
         },
         name,
-        affordances: PrincipalAffordances { reset_factors },
+        affordances: PrincipalAffordances {
+            reset_factors,
+            issue_reset_link: principal
+                .signs_in_with_a_password
+                .then(|| Affordance::post(super::password_resets::PASSWORD_RESETS)),
+        },
     }
 }
