@@ -126,7 +126,7 @@ use vauban_provenance::infrastructure::http::{
 };
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
-    PostgresTrustPolicies, StoredAttestations,
+    PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
@@ -1022,6 +1022,7 @@ async fn work(
             ProvenanceRecordingHandler::new(
                 StoredAttestations::new(custody.clone()),
                 PostgresProvenance::new(pool.clone()),
+                SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
             ),
         )
         .subscribe(

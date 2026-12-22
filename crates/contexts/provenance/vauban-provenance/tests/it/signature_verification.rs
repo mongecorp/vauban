@@ -222,7 +222,7 @@ async fn refuses_a_log_entry_whose_integration_time_the_log_did_not_sign() {
 }
 
 #[tokio::test]
-async fn refuses_a_log_entry_without_the_log_s_signed_timestamp() {
+async fn refuses_a_log_entry_without_the_log_s_signed_timestamp_as_untimed() {
     let bundle = edited(|bundle| {
         let entry = &mut bundle["verificationMaterial"]["tlogEntries"][0];
         entry
@@ -236,7 +236,7 @@ async fn refuses_a_log_entry_without_the_log_s_signed_timestamp() {
 
     assert_eq!(
         verdict,
-        SignatureVerdict::Refused(SignatureRefusal::NotInTheLog)
+        SignatureVerdict::Refused(SignatureRefusal::UntimedEntry)
     );
 }
 
@@ -271,4 +271,68 @@ async fn refuses_a_bundle_larger_than_any_signature_needs() {
         verdict,
         SignatureVerdict::Refused(SignatureRefusal::NotABundle(_))
     ));
+}
+
+/// Sigstore's trusted root with `edit` applied.
+fn root_edited(edit: impl FnOnce(&mut serde_json::Value)) -> TrustRoot {
+    let mut root: serde_json::Value =
+        serde_json::from_slice(TRUSTED_ROOT).expect("the trusted root is JSON");
+    edit(&mut root);
+    TrustRoot::from_json(&serde_json::to_vec(&root).expect("JSON serialises"))
+        .expect("the edited root is still usable")
+}
+
+const NO_KNOWN_LOG: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+#[tokio::test]
+async fn refuses_a_signature_logged_by_a_log_the_root_does_not_know_as_such() {
+    let bundle = forged(&["logId", "keyId"], serde_json::json!(NO_KNOWN_LOG));
+
+    let verdict =
+        verify_signature(&bundle, &image(SIGNED_IMAGE), &[cosign_release()], &root()).await;
+
+    assert_eq!(
+        verdict,
+        SignatureVerdict::Refused(SignatureRefusal::UnknownLog)
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_certificate_timestamped_by_a_log_the_root_does_not_know_as_such() {
+    let root = root_edited(|root| {
+        let another_log_key = root["tlogs"][0]["publicKey"].clone();
+        for log in root["ctlogs"]
+            .as_array_mut()
+            .expect("the root lists its CT logs")
+        {
+            log["publicKey"] = another_log_key.clone();
+        }
+    });
+
+    let verdict = verify_signature(BUNDLE, &image(SIGNED_IMAGE), &[cosign_release()], &root).await;
+
+    assert_eq!(
+        verdict,
+        SignatureVerdict::Refused(SignatureRefusal::UnknownLog)
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_certificate_from_an_authority_the_root_does_not_know_as_such() {
+    let impostor = STANDARD.encode(IMPOSTOR_CERTIFICATE);
+    let root = root_edited(|root| {
+        for authority in root["certificateAuthorities"]
+            .as_array_mut()
+            .expect("the root lists its authorities")
+        {
+            authority["certChain"]["certificates"] = serde_json::json!([{"rawBytes": impostor}]);
+        }
+    });
+
+    let verdict = verify_signature(BUNDLE, &image(SIGNED_IMAGE), &[cosign_release()], &root).await;
+
+    assert_eq!(
+        verdict,
+        SignatureVerdict::Refused(SignatureRefusal::UnknownAuthority)
+    );
 }

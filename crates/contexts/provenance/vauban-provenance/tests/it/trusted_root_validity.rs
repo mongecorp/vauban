@@ -4,8 +4,9 @@
 //! The fixture was certified, and its certificate logged, at 14:54:59.489 on 2026-12-03 and
 //! recorded in the transparency log at 14:54:59.
 
+use vauban_provenance::application::port::SignatureChecks;
 use vauban_provenance::domain::{SignatureRefusal, SignatureVerdict, Signer};
-use vauban_provenance::infrastructure::{TrustRoot, verify_signature};
+use vauban_provenance::infrastructure::{SigstoreSignatures, TrustRoot, verify_signature};
 
 const BUNDLE: &[u8] = include_bytes!("../signatures/cosign-keyless.sigstore.json");
 const TRUSTED_ROOT: &[u8] = include_bytes!("../signatures/trusted_root.json");
@@ -43,6 +44,18 @@ async fn verdict_when(entry: &str, bound: &str, instant: &str) -> SignatureVerdi
     let root = TrustRoot::from_json(&json).expect("the root parses");
     let image = SIGNED_IMAGE.parse().expect("a digest");
     verify_signature(BUNDLE, &image, &[signer()], &root).await
+}
+
+/// Whether the fixture is kept as verified when the root's `entry` starts or ends at `instant`.
+async fn is_kept_as_verified_when(entry: &str, bound: &str, instant: &str) -> bool {
+    let json = edited(|root| {
+        let validity = root.pointer_mut(entry).expect("the root holds the entry");
+        validity[bound] = serde_json::json!(instant);
+    });
+    let checks = SigstoreSignatures::new(TrustRoot::from_json(&json).expect("the root parses"));
+    let image = SIGNED_IMAGE.parse().expect("a digest");
+    let check = checks.checked(BUNDLE, &image).await.expect("a signature");
+    check.outcome.is_ok()
 }
 
 /// Why a root is unusable once `edit` is made to it.
@@ -184,4 +197,24 @@ fn refuses_a_root_holding_a_log_key_it_cannot_use() {
         reason.is_some_and(|reason| reason.contains("https://ctfe.sigstore.dev/test")),
         "the reason names the log"
     );
+}
+
+#[tokio::test]
+async fn keeps_a_signature_recorded_after_its_log_was_retired_as_refused() {
+    assert!(!is_kept_as_verified_when(LOG, "end", JUST_BEFORE).await);
+}
+
+#[tokio::test]
+async fn keeps_a_signature_certified_after_its_certificate_log_was_retired_as_refused() {
+    assert!(!is_kept_as_verified_when(CERTIFICATE_LOG, "end", AS_IT_WAS_RECORDED).await);
+}
+
+#[tokio::test]
+async fn keeps_a_signature_made_after_its_authority_was_retired_as_refused() {
+    assert!(!is_kept_as_verified_when(AUTHORITY, "end", JUST_BEFORE).await);
+}
+
+#[tokio::test]
+async fn keeps_a_signature_made_while_its_log_and_authority_were_in_force_as_verified() {
+    assert!(is_kept_as_verified_when(AUTHORITY, "end", AS_IT_WAS_RECORDED).await);
 }
