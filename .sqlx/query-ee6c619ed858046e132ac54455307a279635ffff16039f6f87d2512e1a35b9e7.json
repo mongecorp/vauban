@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_packument p SET refreshing_since = NULL\n               FROM repository r\n              WHERE r.id = p.repository_id AND r.name = $1 AND p.package = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee6c619ed858046e132ac54455307a279635ffff16039f6f87d2512e1a35b9e7"
+}

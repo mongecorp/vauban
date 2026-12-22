@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO package_version_divergence\n                    (repository_id, package, version, upstream_integrity)\n             SELECT id, $2, $3, $4 FROM repository WHERE name = $1\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4208c0fcc9e0c5581f9d739013637486b133ad6664a0a001526d93add488728b"
+}

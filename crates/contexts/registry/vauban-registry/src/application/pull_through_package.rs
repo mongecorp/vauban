@@ -1,6 +1,8 @@
 //! What a remote npm repository reads from its upstream, and keeps: a package's document, and
 //! each tarball asked for, checked against the integrity its upstream lists.
 
+use std::time::Duration;
+
 use time::OffsetDateTime;
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::BlobStore;
@@ -10,12 +12,20 @@ use super::port::{
     Repositories, UpstreamPackuments,
 };
 use super::publish_package_version::digest_of;
-use crate::domain::{HeldVersion, IntegrityRefused, Repository, UpstreamOutcome};
+use crate::domain::{
+    HeldVersion, IntegrityRefused, Repository, RepositoryName, UpstreamOutcome, UpstreamPackument,
+};
+
+/// How long a worker holds a claim on a refresh before another may take it over; longer than any
+/// read of an upstream lasts.
+const REFRESH_LEASE: Duration = Duration::from_secs(5 * 60);
 
 /// The upstream a remote repository pulls through from, and the documents it keeps from it.
 pub struct PackagePullThrough<U, K> {
     pub upstream: U,
     pub packuments: K,
+    /// How long a kept document answers before a worker is asked to read it again.
+    pub refresh_after: Duration,
 }
 
 /// What pulling a version through comes to.
@@ -40,15 +50,11 @@ fn kept(error: impl std::error::Error + Send + Sync + 'static) -> PullThroughFai
     PullThroughFailed::Kept(Box::new(error))
 }
 
-/// Whether a kept document still answers for its package without asking its upstream again.
-fn is_fresh(_: &KeptPackument) -> bool {
-    true
-}
-
 impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
     /// The upstream document of `package` the remote `repository` answers from: the one kept,
-    /// else the one its upstream serves, kept; none for a repository that is not a remote or a
-    /// package its upstream does not know.
+    /// a worker asked to read it again once it is older than the interval, else the one its
+    /// upstream serves, kept; none for a repository that is not a remote or a package its
+    /// upstream does not know.
     pub async fn packument(
         &self,
         repositories: &impl Repositories,
@@ -59,9 +65,11 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
             return Ok(None);
         };
         let name = repository.name();
-        let kept_packument = self.packuments.kept(name, package).await.map_err(kept)?;
-        if let Some(fresh) = kept_packument.filter(is_fresh) {
-            return Ok(Some(fresh));
+        if let Some(kept_packument) = self.packuments.kept(name, package).await.map_err(kept)? {
+            if kept_packument.fetched_at < OffsetDateTime::now_utc() - self.refresh_after {
+                self.ask_refresh(repository, package).await;
+            }
+            return Ok(Some(kept_packument));
         }
         let read = self.upstream.packument(upstream, package).await;
         record(repositories, repository, read.is_ok()).await;
@@ -118,6 +126,96 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         match versions.hold(&held).await {
             Ok(()) | Err(PackageVersionsError::VersionTaken) => Ok(PulledThrough::Held),
             Err(other) => Err(kept(other)),
+        }
+    }
+}
+
+impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
+    /// Reads `package`'s upstream document again for the remote `repository`, unless it is no
+    /// longer stale or another worker is reading it: kept only if no newer one was kept since,
+    /// and any held version its upstream now lists another integrity for recorded. Nothing is
+    /// removed when its upstream no longer knows the package, and a failure leaves the kept
+    /// document answering until the next interval.
+    pub async fn refresh(
+        &self,
+        repositories: &impl Repositories,
+        versions: &impl PackageVersions,
+        repository: &Repository,
+        package: &str,
+    ) -> Result<(), PullThroughFailed> {
+        let Some(upstream) = repository.upstream() else {
+            return Ok(());
+        };
+        let name = repository.name();
+        let claimed = self
+            .packuments
+            .claim_refresh(name, package, self.refresh_after, REFRESH_LEASE)
+            .await
+            .map_err(kept)?;
+        let Some(claimed) = claimed else {
+            return Ok(());
+        };
+        let read = self.upstream.packument(upstream, package).await;
+        record(repositories, repository, read.is_ok()).await;
+        let packument = match read {
+            Ok(Some(packument)) => packument,
+            Ok(None) => return self.released(name, package).await,
+            Err(error) => {
+                tracing::warn!(%error, repository = %name, package, "a remote's upstream document could not be read again");
+                return self.released(name, package).await;
+            }
+        };
+        self.packuments
+            .refreshed(name, package, &packument, claimed)
+            .await
+            .map_err(kept)?;
+        self.record_divergences(versions, name, package, &packument)
+            .await
+    }
+
+    async fn released(
+        &self,
+        name: &RepositoryName,
+        package: &str,
+    ) -> Result<(), PullThroughFailed> {
+        self.packuments
+            .release_refresh(name, package)
+            .await
+            .map_err(kept)
+    }
+
+    /// Records each held version `packument` lists with a sha512 other than the one held.
+    async fn record_divergences(
+        &self,
+        versions: &impl PackageVersions,
+        name: &RepositoryName,
+        package: &str,
+        packument: &UpstreamPackument,
+    ) -> Result<(), PullThroughFailed> {
+        for held in versions.of(name, package).await.map_err(kept)? {
+            let listed = packument
+                .version(&held.version)
+                .and_then(|listed| listed.integrity.sha512());
+            let Some(listed) = listed.filter(|listed| *listed != held.integrity) else {
+                continue;
+            };
+            tracing::warn!(repository = %name, package, version = %held.version, "an upstream lists another integrity for a version held");
+            self.packuments
+                .record_divergence(name, package, &held.version, &listed)
+                .await
+                .map_err(kept)?;
+        }
+        Ok(())
+    }
+
+    /// Asks a worker to read `package`'s document again; failing to ask never fails the read.
+    async fn ask_refresh(&self, repository: &Repository, package: &str) {
+        let asked = self
+            .packuments
+            .ask_refresh(repository.name(), package, self.refresh_after)
+            .await;
+        if let Err(error) = asked {
+            tracing::warn!(%error, "a refresh of a remote's upstream document could not be asked");
         }
     }
 }

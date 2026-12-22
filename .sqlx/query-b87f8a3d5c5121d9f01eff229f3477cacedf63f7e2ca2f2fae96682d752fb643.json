@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_packument p SET refresh_asked_at = now()\n               FROM repository r\n              WHERE r.id = p.repository_id AND r.name = $1 AND p.package = $2\n                AND p.fetched_at < now() - make_interval(secs => $3)\n                AND (p.refresh_asked_at IS NULL OR p.refresh_asked_at < now() - make_interval(secs => $3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b87f8a3d5c5121d9f01eff229f3477cacedf63f7e2ca2f2fae96682d752fb643"
+}

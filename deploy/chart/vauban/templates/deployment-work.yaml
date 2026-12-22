@@ -35,6 +35,12 @@ spec:
                   key: {{ $.Values.serve.databaseSecret.key }}
             {{- include "vauban.durableStoreEnv" $ | nindent 12 }}
             {{- include "vauban.auditDatabaseEnv" $ | nindent 12 }}
+            - name: VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS
+              value: {{ $.Values.registry.npmPackumentRefreshSeconds | int64 | quote }}
+            {{- if $.Values.registry.npmUpstreamCredentialsSecret.name }}
+            - name: VAUBAN_NPM_UPSTREAM_CREDENTIALS
+              value: /var/run/vauban/npm-upstream/.npmrc
+            {{- end }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
           ports:
             - name: metrics
@@ -47,5 +53,18 @@ spec:
             {{- include "vauban.containerSecurityContext" $ | nindent 12 }}
           resources:
             {{- toYaml $.Values.work.resources | nindent 12 }}
+          {{- with $.Values.registry.npmUpstreamCredentialsSecret.name }}
+          volumeMounts:
+            - name: npm-upstream-credentials
+              mountPath: /var/run/vauban/npm-upstream
+              readOnly: true
+      volumes:
+        - name: npm-upstream-credentials
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: {{ $.Values.registry.npmUpstreamCredentialsSecret.key }}
+                path: .npmrc
+          {{- end }}
 {{- end }}
 {{- end }}

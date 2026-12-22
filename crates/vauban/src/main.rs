@@ -123,6 +123,7 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
+    UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -137,6 +138,7 @@ use vauban_registry::infrastructure::postgres::{
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
+use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
 use vauban_storage::application::port::CacheSignalLog;
 use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::domain::collect_garbage;
@@ -157,6 +159,7 @@ const COMPOSITION: &str = "composition";
 const INTEL: &str = "intel";
 const POLICY: &str = "policy";
 const PROVENANCE: &str = "provenance";
+const REGISTRY: &str = "registry";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
 /// what serve reads the outbox age of.
@@ -197,6 +200,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
+        (REGISTRY, vec![UPSTREAM_PACKUMENT_STALE.to_owned()]),
     ]
 }
 /// How often `work` reads the outbox backlog it exports.
@@ -236,6 +240,8 @@ enum Cmd {
         /// read it.
         #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
         audit_database_url: String,
+        #[command(flatten)]
+        npm_upstream: NpmUpstreamSettings,
     },
     /// CronJob: feed sync, garbage collection, retention.
     Maintain {
@@ -280,6 +286,41 @@ enum Cmd {
     DumpOpenapi,
 }
 
+/// How remote npm repositories read their upstreams: `serve` on a first read, `work` again once
+/// stale.
+#[derive(clap::Args)]
+struct NpmUpstreamSettings {
+    /// An `.npmrc` with the tokens remote npm repositories send their upstreams.
+    #[arg(long, env = "VAUBAN_NPM_UPSTREAM_CREDENTIALS")]
+    npm_upstream_credentials: Option<PathBuf>,
+    /// Seconds a remote npm repository answers from a package's kept upstream document before a
+    /// worker reads it again.
+    #[arg(
+        long,
+        env = "VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS",
+        default_value_t = 600
+    )]
+    npm_packument_refresh_seconds: u64,
+}
+
+impl NpmUpstreamSettings {
+    fn pull_through(
+        &self,
+        pool: &PgPool,
+    ) -> Result<PackagePullThrough<HttpPackageUpstream, PostgresUpstreamPackuments>, std::io::Error>
+    {
+        let upstream = match &self.npm_upstream_credentials {
+            Some(path) => HttpPackageUpstream::with_npmrc(&std::fs::read_to_string(path)?),
+            None => HttpPackageUpstream::new(),
+        };
+        Ok(PackagePullThrough {
+            upstream,
+            packuments: PostgresUpstreamPackuments::new(pool.clone()),
+            refresh_after: Duration::from_secs(self.npm_packument_refresh_seconds),
+        })
+    }
+}
+
 /// The OCI registry at `/v2`, off unless enabled: every request is decided as the principal its
 /// bearer token names, and `/v2/token` issues those tokens.
 #[derive(clap::Args)]
@@ -306,9 +347,8 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
-    /// An `.npmrc` with the tokens remote npm repositories send their upstreams.
-    #[arg(long, env = "VAUBAN_NPM_UPSTREAM_CREDENTIALS")]
-    npm_upstream_credentials: Option<PathBuf>,
+    #[command(flatten)]
+    npm_upstream: NpmUpstreamSettings,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -623,7 +663,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             durable,
             extraction,
             audit_database_url,
-        } => work(listen, durable, extraction, &audit_database_url).await,
+            npm_upstream,
+        } => {
+            work(
+                listen,
+                durable,
+                extraction,
+                &audit_database_url,
+                &npm_upstream,
+            )
+            .await
+        }
         Cmd::Maintain {
             durable,
             audit,
@@ -795,6 +845,7 @@ async fn work(
     durable: DurableSettings,
     extraction: ExtractionSettings,
     audit_database_url: &str,
+    npm_upstream: &NpmUpstreamSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(audit_database_url).await?);
@@ -834,6 +885,15 @@ async fn work(
             HOLDINGS_CHANGED,
             INTEL,
             HoldingsChangedHandler::new(exposure_refresh(pool.clone())),
+        )
+        .subscribe(
+            UPSTREAM_PACKUMENT_STALE,
+            REGISTRY,
+            UpstreamPackumentStaleHandler::new(
+                PostgresRepositories::new(pool.clone()),
+                PostgresPackageVersions::new(pool.clone()),
+                npm_upstream.pull_through(&pool)?,
+            ),
         )
         .subscribe(
             REPOSITORY_HOLDINGS_CHANGED,
@@ -1099,14 +1159,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
-    let npm_upstream = match &settings.npm_upstream_credentials {
-        Some(path) => HttpPackageUpstream::with_npmrc(&std::fs::read_to_string(path)?),
-        None => HttpPackageUpstream::new(),
-    };
-    let npm_pull_through = || PackagePullThrough {
-        upstream: npm_upstream.clone(),
-        packuments: PostgresUpstreamPackuments::new(pool.clone()),
-    };
+    let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
             CurrentVerdictKeys::new(
@@ -1141,7 +1194,7 @@ async fn oci_registry(
                 repositories: PostgresRepositories::new(pool.clone()),
                 access: reading_access,
                 versions: PostgresPackageVersions::new(pool.clone()),
-                pull_through: npm_pull_through(),
+                pull_through: npm_pull_through()?,
             },
             download: PackageDownload {
                 repositories: PostgresRepositories::new(pool.clone()),
@@ -1149,7 +1202,7 @@ async fn oci_registry(
                 versions: PostgresPackageVersions::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
-                pull_through: npm_pull_through(),
+                pull_through: npm_pull_through()?,
             },
             tagging: PackageTagging {
                 repositories: PostgresRepositories::new(pool.clone()),

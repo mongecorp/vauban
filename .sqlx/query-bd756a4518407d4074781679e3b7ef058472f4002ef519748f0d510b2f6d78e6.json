@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upstream_packument p\n                SET document = $3, fetched_at = now(), refreshing_since = NULL\n               FROM repository r\n              WHERE r.id = p.repository_id AND r.name = $1 AND p.package = $2\n                AND p.fetched_at = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd756a4518407d4074781679e3b7ef058472f4002ef519748f0d510b2f6d78e6"
+}

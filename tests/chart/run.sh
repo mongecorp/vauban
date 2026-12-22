@@ -304,6 +304,14 @@ expect "serve mounts that .npmrc's Secret" \
   "$serve | .volumes[] | select(.name == \"npm-upstream-credentials\") | .secret.secretName" vauban-npm-upstream
 expect "serve mounts the .npmrc read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"npm-upstream-credentials\") | .readOnly" true
+expect "work sends npm upstreams the tokens of the same .npmrc" \
+  "$(env "$work" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/npm-upstream/.npmrc
+expect "work mounts that .npmrc's Secret read-only" \
+  "$work | .containers[0].volumeMounts[] | select(.name == \"npm-upstream-credentials\") | .readOnly" true
+expect "serve answers a kept npm package document until the interval the chart sets" \
+  "$(env "$serve" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
+expect "work reads a kept npm package document again after that interval" \
+  "$(env "$work" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
 expect "serve sends no npm upstream a token unless a Secret is named" \
   "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .name" "" --set registry.npmUpstreamCredentialsSecret.name=
 expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \

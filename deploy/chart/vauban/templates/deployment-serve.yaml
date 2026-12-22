@@ -91,6 +91,8 @@ spec:
             - name: VAUBAN_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/upstream/config.json
             {{- end }}
+            - name: VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS
+              value: {{ .npmPackumentRefreshSeconds | int64 | quote }}
             {{- if .npmUpstreamCredentialsSecret.name }}
             - name: VAUBAN_NPM_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/npm-upstream/.npmrc
