@@ -55,7 +55,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `enforcement` · `airgap-test` | the OCI suite; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing and installing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
@@ -435,6 +435,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 ├─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 ├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
+├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing and installing unmodified
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
@@ -487,6 +488,7 @@ otherwise decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
+| `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, or install it back, with its own commands and configuration |
 | `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
 
 AXE covers the colour half of WCAG AA as well as focus order, labels and roles, so `e2e` is the

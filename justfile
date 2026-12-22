@@ -285,6 +285,10 @@ golden-corpus corpus=(cache_directory() / "vauban-golden-corpus"):
 conformance:
     ./tests/conformance/run.sh
 
+# npm, pnpm and yarn, classic and berry, publish to Vauban and install from it, unmodified.
+npm-clients:
+    ./tests/npm-clients/run.sh
+
 # A refused pull reads as DENIED to docker and crane, an outage as a served pull.
 enforcement:
     CRANE_IMAGE={{ CRANE_IMAGE }} ./tests/enforcement/run.sh
@@ -485,7 +489,7 @@ ci-static: (disk "before ci-static") lint shell-check workflow-check secret-chec
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test screen-reader && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance npm-clients enforcement airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
