@@ -23,7 +23,7 @@ COPY .sqlx/ .sqlx/
 RUN cargo build --release --locked --bin vauban
 
 # ── the image ───────────────────────────────────────────────────────────────────────────────
-FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
+FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
       org.opencontainers.image.licenses="EUPL-1.2"
