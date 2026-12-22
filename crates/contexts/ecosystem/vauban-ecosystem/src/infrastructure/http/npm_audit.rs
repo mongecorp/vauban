@@ -13,7 +13,7 @@ use vauban_intel_contract::{AskedPackage, PackageAdvisory};
 
 use super::npm::{error, unavailable};
 use crate::application::port::NpmAdvisories;
-use crate::domain::vulnerable_versions;
+use crate::domain::{audit_severity, vulnerable_versions};
 
 /// The largest audit read, once inflated.
 pub const MAX_AUDIT_BYTES: usize = 4 * 1024 * 1024;
@@ -123,8 +123,8 @@ fn advisory(advisory: &PackageAdvisory) -> Option<Value> {
     if let Some(url) = &advisory.url {
         listed["url"] = json!(url);
     }
-    if let Some(severity) = &advisory.severity {
-        listed["severity"] = json!(severity.to_lowercase());
+    if let Some(severity) = advisory.severity.as_deref().and_then(audit_severity) {
+        listed["severity"] = json!(severity);
     }
     Some(listed)
 }

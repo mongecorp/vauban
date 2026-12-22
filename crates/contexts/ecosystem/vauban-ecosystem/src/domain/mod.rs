@@ -1,3 +1,4 @@
+mod audit_severity;
 mod deprecation;
 mod integrity;
 mod package_name;
@@ -7,6 +8,7 @@ mod tag_name;
 mod tarball;
 mod vulnerable_versions;
 
+pub use audit_severity::audit_severity;
 pub use deprecation::{Deprecation, InvalidDeprecation};
 pub use integrity::{Integrity, InvalidIntegrity};
 pub use package_name::{InvalidPackageName, PackageName};

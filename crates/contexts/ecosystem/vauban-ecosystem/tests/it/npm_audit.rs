@@ -143,6 +143,18 @@ async fn states_no_severity_its_feed_does_not() {
 }
 
 #[tokio::test]
+async fn ranks_a_medium_severity_moderate_as_npm_does() {
+    let advisories = filed(
+        "left-pad",
+        vec![advisory("GHSA-pad", Some("MEDIUM"), vec![below("1.3.0")])],
+    );
+
+    let answer = audit(advisories, json!({ "left-pad": ["1.2.0"] })).await;
+
+    assert_eq!(answer.body["left-pad"][0]["severity"], "moderate");
+}
+
+#[tokio::test]
 async fn leaves_out_an_advisory_whose_range_npm_cannot_read() {
     let advisories = filed(
         "left-pad",
