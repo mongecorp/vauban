@@ -29,6 +29,7 @@ export class PageFocus {
       return;
     }
     heading.tabIndex = -1;
+    heading.blur();
     heading.focus();
   }
 }

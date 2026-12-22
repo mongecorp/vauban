@@ -17,6 +17,13 @@ class Artefacts {}
 @Component({ template: `<h1>An artefact</h1>` })
 class Artefact {}
 
+@Component({
+  imports: [RouterLink],
+  template: `<h1>A repository</h1>
+    <a routerLink="/repositories/team-web">Another repository</a>`,
+})
+class Repository {}
+
 describe('PageFocus', () => {
   let harness: RouterTestingHarness;
 
@@ -27,6 +34,7 @@ describe('PageFocus', () => {
         provideRouter([
           { path: 'artefacts', component: Artefacts },
           { path: 'artefact', component: Artefact },
+          { path: 'repositories/:name', component: Repository },
         ]),
       ],
     });
@@ -87,5 +95,18 @@ describe('PageFocus', () => {
 
     expect(document.activeElement).toBe(heading());
     expect(TestBed.inject(Router).url).toBe('/artefacts');
+  });
+
+  it('announces again a page that shares its component with the one before it', async () => {
+    await harness.navigateByUrl('/repositories/team-app');
+    await followed('Another repository');
+    let announced = 0;
+    heading()!.addEventListener('focus', () => announced++);
+
+    TestBed.inject(Location).back();
+    await new Promise((resolve) => setTimeout(resolve));
+    await harness.fixture.whenStable();
+
+    expect(announced).toBe(1);
   });
 });
