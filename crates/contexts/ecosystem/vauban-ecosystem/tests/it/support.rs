@@ -9,10 +9,10 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployments, MavenDownloads,
-    MavenDownloadsUnavailable, MavenFileDownload, MavenRepository, NpmAdvisories, NpmPackages,
-    NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, NpmTarball,
-    PublishRefused, TagRefused,
+    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployed, MavenDeployments,
+    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepository, NpmAdvisories,
+    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
+    NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{
     ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
@@ -397,17 +397,19 @@ impl MavenDeployments for Deployments {
         _: &MavenRepository,
         file: &MavenPath,
         mut body: impl tokio::io::AsyncRead + Unpin + Send,
-    ) -> Result<(), MavenDeployRefused> {
+    ) -> Result<MavenDeployed, MavenDeployRefused> {
         let mut bytes = Vec::new();
         tokio::io::AsyncReadExt::read_to_end(&mut body, &mut bytes)
             .await
             .expect("the body reads");
         self.answer()?;
-        self.deployed
-            .lock()
-            .expect("the deployed")
-            .push((file.clone(), bytes));
-        Ok(())
+        let mut deployed = self.deployed.lock().expect("the deployed");
+        let file = (file.clone(), bytes);
+        if deployed.contains(&file) {
+            return Ok(MavenDeployed::AlreadyHeld);
+        }
+        deployed.push(file);
+        Ok(MavenDeployed::Created)
     }
 
     async fn verify(

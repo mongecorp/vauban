@@ -22,7 +22,7 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    ChecksumRefused, DeployRefused, Downloaded, FetchedImages, IdleSweep, ListedImages,
+    ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
     MavenDeployment, MavenDownload, MavenDownloaded, PackageDeprecation, PackageDownload,
     PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
     PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, WITHDRAWAL_WINDOW,
@@ -1699,7 +1699,7 @@ impl Registry {
         coordinates: MavenCoordinates,
         bytes: &[u8],
         largest: u64,
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         let caller = self.deployer(bearer).await;
         self.maven(largest, WITHDRAWAL_WINDOW)
             .deploy(&caller, &self.repository(), coordinates, bytes)
@@ -1712,7 +1712,7 @@ impl Registry {
         bearer: Option<&str>,
         coordinates: MavenCoordinates,
         bytes: &[u8],
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         self.deployed_at_most(bearer, coordinates, bytes, u64::MAX)
             .await
     }
@@ -1812,6 +1812,18 @@ impl Registry {
             .checksum(&caller, &self.repository(), coordinates, algorithm)
             .await
             .expect("the Maven files answer")
+    }
+
+    /// When the Maven file `coordinates` names was deployed into this registry's repository.
+    pub async fn deployed_at(
+        &self,
+        coordinates: &MavenCoordinates,
+    ) -> Option<time::OffsetDateTime> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
+            .map(|kept| kept.deployed_at)
     }
 
     /// Withdraws the Maven file `coordinates` names as holding the bytes digested as `digest`.

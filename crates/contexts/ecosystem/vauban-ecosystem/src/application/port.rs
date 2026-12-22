@@ -51,7 +51,7 @@ pub trait MavenDeployments: Send + Sync {
         repository: &MavenRepository,
         file: &MavenPath,
         body: impl AsyncRead + Unpin + Send,
-    ) -> impl Future<Output = Result<(), MavenDeployRefused>> + Send;
+    ) -> impl Future<Output = Result<MavenDeployed, MavenDeployRefused>> + Send;
 
     /// Checks the checksum `stated` by `algorithm` for `file`, withdrawing the file when it does
     /// not match; none when the body states no checksum of that algorithm.
@@ -70,6 +70,14 @@ pub trait MavenDeployments: Send + Sync {
         caller: &Caller,
         repository: &MavenRepository,
     ) -> impl Future<Output = Result<(), MavenDeployRefused>> + Send;
+}
+
+/// What a deploy the repository took comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MavenDeployed {
+    Created,
+    /// The same bytes were already held under the file's coordinates.
+    AlreadyHeld,
 }
 
 #[derive(Debug, thiserror::Error)]

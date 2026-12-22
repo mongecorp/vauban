@@ -52,6 +52,16 @@ async fn deploys_a_file_with_the_bytes_it_was_sent() {
 }
 
 #[tokio::test]
+async fn answers_the_same_bytes_deployed_again_as_already_held() {
+    let deployments = Deployments::default();
+    put(deployments.clone(), JAR, Some(TOKEN), "a jar's bytes").await;
+
+    let answer = put(deployments, JAR, Some(TOKEN), "a jar's bytes").await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn checks_a_checksum_beside_a_file_as_its_body_states_it() {
     let deployments = Deployments::default();
 
