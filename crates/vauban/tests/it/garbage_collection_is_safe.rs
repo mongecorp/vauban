@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use std::time::SystemTime;
 
+use crate::registry_references::RegistryReferences;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -18,8 +19,10 @@ use vauban_identity_contract::{Action, Caller};
 use vauban_registry::application::declare_repositories;
 use vauban_registry::application::port::{Access, Asking, RepositoryAccess};
 use vauban_registry::domain::Repository;
-use vauban_registry::infrastructure::http::{Oci, UpstreamDownloads, router};
-use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::http::{Oci, router};
+use vauban_registry::infrastructure::postgres::{
+    PostgresManifests, PostgresReferencedBlobs, PostgresRepositories,
+};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::application::port::{BlobLedger, BlobLedgerError};
 use vauban_storage::contract::{BlobStore, Digest};
@@ -93,6 +96,14 @@ impl BlobLedger for SlowLedger {
     async fn forget(&self, digest: &Digest) -> Result<(), BlobLedgerError> {
         self.0.forget(digest).await
     }
+
+    async fn claimed_yet_counted(&self) -> Result<Vec<Digest>, BlobLedgerError> {
+        self.0.claimed_yet_counted().await
+    }
+
+    async fn release(&self, digest: &Digest) -> Result<(), BlobLedgerError> {
+        self.0.release(digest).await
+    }
 }
 
 /// A small deterministic generator, so a failing interleaving can be replayed by its seed.
@@ -126,7 +137,7 @@ impl World {
             repositories,
             PostgresManifests::new(pool.clone()),
             store.clone(),
-            UpstreamDownloads::new(HttpUpstream::new(), 1),
+            vauban_registry::infrastructure::http::UpstreamDownloads::new(HttpUpstream::new(), 1),
             Unaccounted,
             OpenAccess,
         );
@@ -144,6 +155,10 @@ impl World {
             layers,
             pushed: Mutex::default(),
         }
+    }
+
+    fn references(&self) -> RegistryReferences {
+        RegistryReferences(PostgresReferencedBlobs::new(self.pool.clone()))
     }
 
     async fn put_blob(&self, digest: &str, content: &[u8]) -> bool {
@@ -247,7 +262,7 @@ async fn collecting_while_pushes_and_deletes_race_never_loses_a_reachable_blob()
         let (world, ledger, is_done) = (world.clone(), ledger.clone(), is_done.clone());
         tokio::spawn(async move {
             while !is_done.load(Ordering::SeqCst) {
-                collect_garbage(&*ledger, &*world.store, Duration::ZERO).await;
+                collect_garbage(&*ledger, &world.references(), &*world.store, Duration::ZERO).await;
             }
         })
     };
@@ -256,7 +271,7 @@ async fn collecting_while_pushes_and_deletes_race_never_loses_a_reachable_blob()
     }
     is_done.store(true, Ordering::SeqCst);
     collector.await.expect("the collector finishes");
-    collect_garbage(&*ledger, &*world.store, Duration::ZERO).await;
+    collect_garbage(&*ledger, &world.references(), &*world.store, Duration::ZERO).await;
 
     let pushed = world.pushed.lock().await.clone();
     assert!(!pushed.is_empty(), "the race pushed something");
