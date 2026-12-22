@@ -1,41 +1,47 @@
 use std::sync::Arc;
 
 use vauban_identity_contract::Caller;
-use vauban_policy_contract::{Enforcement, PullDecision, Refusal};
+use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
 use vauban_storage::contract::{Blob, BlobStore};
 
-use super::port::{PackageVersions, Repositories, RepositoryAccess};
-use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
-use crate::domain::RepositoryName;
+use super::port::{
+    PackageUpstream, PackageVersions, Repositories, RepositoryAccess, UpstreamPackuments,
+};
+use super::read_package_versions::{PackageReadingUnavailable, answering, readable, unavailable};
+use super::{PackagePullThrough, PulledThrough};
+use crate::domain::{KeptVersion, Repository, RepositoryKind, RepositoryName};
 
 /// Downloads the tarballs the repositories hold, as far as a caller may read them and policy
 /// lets them pass.
-pub struct PackageDownload<R, G, V, S, E> {
+pub struct PackageDownload<R, G, V, S, E, U, K> {
     pub repositories: R,
     pub access: G,
     pub versions: V,
     pub store: Arc<S>,
     pub enforcement: E,
+    pub pull_through: PackagePullThrough<U, K>,
 }
 
 /// What a download of a version's tarball comes to.
 pub enum Downloaded {
     Served(Blob),
     Refused(Box<Refusal>),
-    /// Policy has not decided it yet, judging it or unable to be asked; a retry may pass.
-    Undecided,
+    /// Policy has not decided it yet; a retry may pass.
+    Undecided(Undecided),
     /// Alike for a repository nobody declared, one the caller may not read and a version it
     /// does not hold.
     NotKept,
 }
 
-impl<R, G, V, S, E> PackageDownload<R, G, V, S, E>
+impl<R, G, V, S, E, U, K> PackageDownload<R, G, V, S, E, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
     V: PackageVersions,
     S: BlobStore,
     E: Enforcement,
+    U: PackageUpstream,
+    K: UpstreamPackuments,
 {
     /// The tarball of `package` at `version` in `repository`; asked of policy only where the
     /// repository enforces it, and served unevaluated as a pull is.
@@ -50,35 +56,17 @@ where
         else {
             return Ok(Downloaded::NotKept);
         };
-        let Some(version) = self
-            .versions
-            .kept(repository, package, version)
-            .await
-            .map_err(unavailable)?
+        let Some((holder, version)) = self.held_through(caller, &kept, package, version).await?
         else {
             return Ok(Downloaded::NotKept);
         };
-        if kept.is_enforcement_enabled() {
-            let decision = self
-                .enforcement
-                .on_pull(
-                    &repository.to_string(),
-                    kept.authority().as_uuid(),
-                    &version.tarball,
-                    &version.published_at,
-                )
-                .await;
-            match decision {
-                PullDecision::Serve => {}
-                PullDecision::Refuse(refusal) => return Ok(Downloaded::Refused(Box::new(refusal))),
-                PullDecision::ServeUnevaluated => {
-                    tracing::warn!(%repository, digest = %version.tarball, "download served unevaluated");
-                }
-                PullDecision::RefuseUnjudged | PullDecision::RefuseUnavailable => {
-                    tracing::warn!(%repository, digest = %version.tarball, "download refused while policy decides it");
-                    return Ok(Downloaded::Undecided);
-                }
-            }
+        if let Some(stopped) = self.judged(&kept, &version).await {
+            return Ok(stopped);
+        }
+        if holder.name() != kept.name()
+            && let Some(stopped) = self.judged(&holder, &version).await
+        {
+            return Ok(stopped);
         }
         let blob = self
             .store
@@ -86,5 +74,107 @@ where
             .await
             .map_err(unavailable)?;
         Ok(blob.map_or(Downloaded::NotKept, Downloaded::Served))
+    }
+
+    /// `version` of `package` as `repository` holds it; a remote's pulled through on its first
+    /// download.
+    async fn held(
+        &self,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+    ) -> Result<Option<KeptVersion>, PackageReadingUnavailable> {
+        let name = repository.name();
+        let held = self
+            .versions
+            .kept(name, package, version)
+            .await
+            .map_err(unavailable)?;
+        if held.is_some() || repository.upstream().is_none() {
+            return Ok(held);
+        }
+        let pulled = self
+            .pull_through
+            .hold(
+                &self.repositories,
+                &self.versions,
+                self.store.as_ref(),
+                repository,
+                package,
+                version,
+            )
+            .await?;
+        if pulled == PulledThrough::Unlisted {
+            return Ok(None);
+        }
+        self.versions
+            .kept(name, package, version)
+            .await
+            .map_err(unavailable)
+    }
+
+    /// The member that holds `version` of `package` for `repository`, and that version: the
+    /// repository itself unless it is virtual, else the first of its members answering for the
+    /// package that holds or lists it.
+    async fn held_through(
+        &self,
+        caller: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+    ) -> Result<Option<(Repository, KeptVersion)>, PackageReadingUnavailable> {
+        if repository.kind() != RepositoryKind::Virtual {
+            let held = self.held(repository, package, version).await?;
+            return Ok(held.map(|held| (repository.clone(), held)));
+        }
+        let members = answering(
+            &self.repositories,
+            &self.access,
+            &self.versions,
+            caller,
+            repository,
+            package,
+        )
+        .await?;
+        for member in members {
+            if let Some(held) = self.held(&member, package, version).await? {
+                return Ok(Some((member, held)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// What policy stops a download of `version` from `repository` with, where the repository
+    /// enforces it; none where the tarball may be served.
+    async fn judged(&self, repository: &Repository, version: &KeptVersion) -> Option<Downloaded> {
+        if !repository.is_enforcement_enabled() {
+            return None;
+        }
+        let name = repository.name();
+        let decision = self
+            .enforcement
+            .on_pull(
+                &name.to_string(),
+                repository.authority().as_uuid(),
+                &version.tarball,
+                &version.published_at,
+            )
+            .await;
+        if let Some(undecided) = decision.undecided() {
+            if undecided == Undecided::PolicyUnavailable {
+                tracing::warn!(repository = %name, digest = %version.tarball, "download refused as policy cannot be asked");
+            }
+            return Some(Downloaded::Undecided(undecided));
+        }
+        match decision {
+            PullDecision::Refuse(refusal) => Some(Downloaded::Refused(Box::new(refusal))),
+            PullDecision::ServeUnevaluated => {
+                tracing::warn!(repository = %name, digest = %version.tarball, "download served unevaluated");
+                None
+            }
+            PullDecision::Serve
+            | PullDecision::RefuseUnjudged
+            | PullDecision::RefuseUnavailable => None,
+        }
     }
 }

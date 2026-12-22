@@ -34,7 +34,12 @@ async fn recorded(records: &PostgresCompositionRecords, quality: CompositionQual
         occurrences: Vec::new(),
     };
     records
-        .record("team/app", &artefact, &composition)
+        .record(
+            "team/app",
+            crate::support::IMAGE_MANIFEST,
+            &artefact,
+            &composition,
+        )
         .await
         .expect("the composition is recorded");
     artefact.to_string()

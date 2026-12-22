@@ -1,0 +1,250 @@
+//! A SLSA v1 provenance pushed as a referrer of an image is kept as what it claims about that
+//! image — its builder and its source — moving the revision of the image's provenance.
+
+use crate::support::MemoryStore;
+
+use std::sync::Arc;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use vauban_outbox::Handler;
+use vauban_provenance::contract::ProvenanceClaims;
+use vauban_provenance::infrastructure::{
+    ArtefactIngestedHandler, PostgresProvenance, StoredAttestations,
+};
+use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
+use vauban_storage::contract::Digest;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
+const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
+const BUILDER: &str = "https://github.com/actions/runner/github-hosted";
+const SOURCE: &str = "git+https://example.org/app@refs/heads/main";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+/// An image and the provenance attested for it, in one store.
+struct Attested {
+    store: Arc<MemoryStore>,
+    image: Digest,
+    attestation: Digest,
+}
+
+fn provenance_bundle(image: &Digest) -> Vec<u8> {
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "name": "app", "digest": { "sha256": image.to_string().trim_start_matches("sha256:") } }],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {
+            "buildDefinition": { "buildType": "https://example.org/build/v1",
+                                 "resolvedDependencies": [{ "uri": SOURCE }] },
+            "runDetails": { "builder": { "id": BUILDER } }
+        }
+    });
+    serde_json::to_vec(&json!({
+        "mediaType": BUNDLE,
+        "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": STANDARD.encode(serde_json::to_vec(&statement).expect("a statement")),
+            "signatures": []
+        }
+    }))
+    .expect("a bundle")
+}
+
+fn manifest(
+    artifact_type: Option<&str>,
+    layer: (&str, &Digest),
+    subject: Option<&Digest>,
+) -> Vec<u8> {
+    let mut manifest = json!({
+        "schemaVersion": 2,
+        "mediaType": IMAGE_MANIFEST,
+        "config": { "mediaType": "application/vnd.oci.empty.v1+json",
+                    "digest": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                    "size": 2 },
+        "layers": [{ "mediaType": layer.0, "digest": layer.1.to_string(), "size": 1 }],
+    });
+    if let Some(artifact_type) = artifact_type {
+        manifest["artifactType"] = Value::from(artifact_type);
+    }
+    if let Some(subject) = subject {
+        manifest["subject"] =
+            json!({ "mediaType": IMAGE_MANIFEST, "digest": subject.to_string(), "size": 1 });
+    }
+    serde_json::to_vec(&manifest).expect("a JSON manifest")
+}
+
+fn attested() -> Attested {
+    attested_by(provenance_bundle)
+}
+
+fn attested_by(bundle_about: fn(&Digest) -> Vec<u8>) -> Attested {
+    let store = MemoryStore::default();
+    let layer = store.hold(b"a layer".to_vec());
+    let image = store.hold(manifest(
+        None,
+        ("application/vnd.oci.image.layer.v1.tar", &layer),
+        None,
+    ));
+    let bundle = store.hold(bundle_about(&image));
+    let attestation = store.hold(manifest(Some(BUNDLE), (BUNDLE, &bundle), Some(&image)));
+    Attested {
+        store: Arc::new(store),
+        image,
+        attestation,
+    }
+}
+
+async fn deliver(attested: &Attested, pool: &PgPool, digest: &Digest) {
+    deliver_as(attested, pool, digest, IMAGE_MANIFEST).await;
+}
+
+async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_type: &str) {
+    let ingested = serde_json::to_value(ArtefactIngested {
+        repository: "library/app".to_owned(),
+        digest: digest.to_string(),
+        media_type: media_type.to_owned(),
+        pushed_by: None,
+    })
+    .expect("a serialisable event");
+    ArtefactIngestedHandler::new(
+        StoredAttestations::new(attested.store.clone()),
+        PostgresProvenance::new(pool.clone()),
+    )
+    .handle(&ingested)
+    .await
+    .expect("the delivery is handled");
+}
+
+fn provenance(pool: &PgPool) -> PostgresProvenance {
+    PostgresProvenance::new(pool.clone())
+}
+
+async fn revision(pool: &PgPool, image: &Digest) -> i64 {
+    provenance(pool)
+        .revision(&image.to_string())
+        .await
+        .expect("the read model is readable")
+}
+
+#[tokio::test]
+async fn a_pushed_provenance_is_kept_as_the_builder_and_the_source_its_image_claims() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    let claims = provenance(&pool)
+        .claimed(&attested.image.to_string())
+        .await
+        .expect("the read model is readable");
+    assert_eq!(
+        claims
+            .iter()
+            .map(|claim| (claim.builder.as_str(), claim.source.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(BUILDER, SOURCE)]
+    );
+}
+
+#[tokio::test]
+async fn a_kept_provenance_names_the_attestation_it_was_read_from() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    let claims = provenance(&pool)
+        .claimed(&attested.image.to_string())
+        .await
+        .expect("the read model is readable");
+    assert_eq!(
+        claims[0].attestation_digest,
+        attested.attestation.to_string()
+    );
+}
+
+#[tokio::test]
+async fn keeping_a_provenance_moves_the_image_s_revision() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert!(revision(&pool, &attested.image).await > 0);
+}
+
+#[tokio::test]
+async fn an_image_with_no_provenance_has_no_revision() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.image).await;
+
+    assert_eq!(revision(&pool, &attested.image).await, 0);
+}
+
+fn provenance_bundle_padded_past_the_bound(image: &Digest) -> Vec<u8> {
+    let mut bundle = provenance_bundle(image);
+    bundle.resize(
+        StoredAttestations::<MemoryStore>::BUNDLE_SIZE_BOUND + 1,
+        b' ',
+    );
+    bundle
+}
+
+#[tokio::test]
+async fn a_bundle_larger_than_any_sigstore_bundle_is_kept_unread() {
+    let pool = pool().await;
+    let attested = attested_by(provenance_bundle_padded_past_the_bound);
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(revision(&pool, &attested.image).await, 0);
+}
+
+#[tokio::test]
+async fn a_replayed_provenance_changes_nothing() {
+    let pool = pool().await;
+    let attested = attested();
+    deliver(&attested, &pool, &attested.attestation).await;
+    let kept = (
+        provenance(&pool)
+            .claimed(&attested.image.to_string())
+            .await
+            .expect("the read model is readable"),
+        revision(&pool, &attested.image).await,
+    );
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(
+        (
+            provenance(&pool)
+                .claimed(&attested.image.to_string())
+                .await
+                .expect("the read model is readable"),
+            revision(&pool, &attested.image).await,
+        ),
+        kept
+    );
+}
+
+#[tokio::test]
+async fn an_npm_tarball_ingested_keeps_no_provenance() {
+    let pool = pool().await;
+    let attested = attested();
+    let tarball = attested.store.hold(b"not a manifest at all".to_vec());
+
+    deliver_as(&attested, &pool, &tarball, NPM_TARBALL).await;
+
+    assert_eq!(revision(&pool, &tarball).await, 0);
+}

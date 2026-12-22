@@ -7,11 +7,8 @@ use tokio::io::AsyncReadExt;
 use vauban_storage::contract::{BlobStore, Digest};
 
 use crate::application::port::{ImageManifests, ManifestError, SuppliedDocument};
+use crate::domain::IMAGE_MANIFESTS;
 
-const IMAGE_MANIFESTS: [&str; 2] = [
-    "application/vnd.oci.image.manifest.v1+json",
-    "application/vnd.docker.distribution.manifest.v2+json",
-];
 const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "application/spdx+json"];
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",

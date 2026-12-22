@@ -42,6 +42,9 @@ fn deleted(artefact: Digest) -> AuditEvent {
         principal: None,
         waiver: None,
         token: None,
+        package: None,
+        tag: None,
+        version: None,
     }
 }
 
@@ -135,6 +138,9 @@ async fn records_the_token_an_action_was_taken_through() {
             &decision,
             AuditEvent {
                 token: Some(token),
+                package: None,
+                tag: None,
+                version: None,
                 ..deleted(digest())
             },
         )
@@ -236,6 +242,9 @@ async fn a_waiver_event_records_the_waiver_it_is_about() {
                 principal: None,
                 waiver: Some(waiver),
                 token: None,
+                package: None,
+                tag: None,
+                version: None,
             },
         )
         .await

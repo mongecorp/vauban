@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::future::Future;
 use time::OffsetDateTime;
-pub use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
+pub use vauban_composition_contract::{
+    ReadModelError, RecordedCompositions, UndeterminedCompositions,
+};
 
 use super::{Component, CompositionQuality, Occurrence};
 

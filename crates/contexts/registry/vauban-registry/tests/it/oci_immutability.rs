@@ -52,7 +52,8 @@ async fn records_a_refused_tag_move_in_the_audit_trail() {
         registry.accounted(),
         [Accounted::TagMoveRefused {
             repository: registry.name.clone(),
-            digest
+            digest,
+            tag: "1.0".to_owned(),
         }]
     );
 }
