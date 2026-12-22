@@ -5907,6 +5907,7 @@ name = "vauban"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "clap",
  "flate2",
  "futures-util",
@@ -6029,6 +6030,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "flate2",
+ "futures-util",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -6255,6 +6257,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "md-5",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

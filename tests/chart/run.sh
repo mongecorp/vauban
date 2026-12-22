@@ -35,6 +35,29 @@ refuses() {
   echo "ok   $description"
 }
 
+# Whether these settings change what `query` answers.
+is_changed() {
+  local query=$1 before after
+  shift
+  before=$(render | yq "$query") && after=$(render "$@" | yq "$query") || exit 1
+  [[ -n $before ]] || { echo "nothing answers '$query'" >&2; exit 1; }
+  [[ $before != "$after" ]]
+}
+
+changes() {
+  local description=$1
+  shift
+  if is_changed "$@"; then echo "ok   $description"; return; fi
+  echo "FAIL $description: nothing changed"; failures=$((failures + 1))
+}
+
+leaves() {
+  local description=$1
+  shift
+  if ! is_changed "$@"; then echo "ok   $description"; return; fi
+  echo "FAIL $description: it changed"; failures=$((failures + 1))
+}
+
 # Across every pod the chart renders, the distinct answers to `query`, comma-separated.
 expect_of_every_pod() {
   local description=$1 query=$2 expected=$3 rendered actual pods
@@ -292,8 +315,26 @@ expect "a Job applies the declaration after every install and upgrade" \
 expect "a failed declaration Job is kept, so its log can be read" \
   "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation,hook-succeeded
 expect "the Job applies the declaration and nothing else" "$declare | .containers[0].args[1]" --apply-declaration
-expect "the Job is given the declared repositories, comma-separated" \
-  "$(env "$declare" VAUBAN_REPOSITORIES) | .value" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+declared_list='select(.kind == "ConfigMap" and .metadata.name == "vauban-repositories")'
+listed="$declared_list | .data.repositories"
+expect "the declared repositories are kept in a ConfigMap, comma-separated" \
+  "$listed" "releases;immutable;read=ci;write=ci,dockerhub=registry-1.docker.io;anonymous-read"
+expect "the ConfigMap is no hook, so a tool that syncs from Git compares it" \
+  "$declared_list | .metadata.annotations" null
+expect "the Job reads the repositories from it" \
+  "$(env "$declare" VAUBAN_REPOSITORIES) | .valueFrom.configMapKeyRef | .name + \"/\" + .key" vauban-repositories/repositories
+expect "the list keeps a virtual repository's members and a quote as they were declared" \
+  "$listed" 'docker=[team+hub],odd"name'"'"'s;read=a+b' \
+  --set-json 'registry.repositories=["docker=[team+hub]","odd\"name'"'"'s;read=a+b"]'
+many=$(seq -f '"team/application-%g;enforce;read=ci+developers;write=ci"' -s, 1 1500)
+expect "the list is whole however many repositories it holds" \
+  "$listed" "$(tr -d '"' <<<"$many")" --set-json "registry.repositories=[$many]"
+expect "no list is kept while nothing is declared" "$declared_list | .metadata.name" "" --set-json 'registry.repositories=[]'
+expect "no list is kept while the registry is off" "$declared_list | .metadata.name" "" --set registry.enabled=false
+only_the_list=(--set-json 'registry.repositories=["another"]')
+changes "a change of the list alone is one a tool that syncs from Git compares" \
+  'select(.metadata.annotations["helm.sh/hook"] == null)' "${only_the_list[@]}"
+leaves "a change of the list alone restarts no pod" 'select(.kind == "Deployment")' "${only_the_list[@]}"
 expect "the Job declares as the application role" "$(env "$declare" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
 expect "the Job audits as the audit writer" \
   "$(env "$declare" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
@@ -309,6 +350,8 @@ expect "serve mounts it read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
 expect "serve signs in to no upstream unless a Secret is named" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "serve downloads as many layers at once as the operator sets" \
+  "$(env "$serve" VAUBAN_UPSTREAM_DOWNLOADS) | .value" 3 --set registry.upstreamDownloads=3
 expect "serve sends npm upstreams the tokens of the .npmrc from a Secret" \
   "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/npm-upstream/.npmrc
 expect "serve mounts that .npmrc's Secret" \

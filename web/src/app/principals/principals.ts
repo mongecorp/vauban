@@ -6,6 +6,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
@@ -21,12 +22,16 @@ import {
   declineSaid,
   invitationLinkLeavingQuestion,
   invitationLinkSaid,
+  issueResetLinkSaid,
   policyChangeSaid,
   policySaid,
   principalKindSaid,
   resetFactorsSaid,
+  resetLinkLeavingQuestion,
+  resetLinkSaid,
   signUpSaid,
   signUpSwitchSaid,
+  withdrawResetLinkSaid,
   withdrawSaid,
 } from './words';
 
@@ -36,6 +41,7 @@ type Problem = components['schemas']['Problem'];
 @Component({
   selector: 'vb-principals',
   imports: [
+    DatePipe,
     FreshProofDialog,
     HlmButtonImports,
     HlmInputImports,
@@ -106,6 +112,63 @@ type Problem = components['schemas']['Problem'];
               </li>
             } @empty {
               <li class="text-muted-foreground p-3 text-sm" i18n>No invitation is pending.</li>
+            }
+          </ul>
+        </section>
+      }
+      @if (install.resetLinks(); as resetLinks) {
+        <section aria-labelledby="password-resets" class="flex flex-col gap-3">
+          <h2
+            id="password-resets"
+            class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
+          >
+            Password resets
+          </h2>
+          @if (install.issuedReset(); as issued) {
+            <div
+              class="flex flex-col gap-2 rounded-md border p-4"
+              [vbKeepsSecret]="leavingQuestion()"
+            >
+              <p class="font-medium" i18n>
+                The reset link for {{ issued.name }} — shown once, here, now
+              </p>
+              <vb-snippet
+                [text]="issued.link ?? issued.secret"
+                [names]="said.resetLink(issued.name)"
+              />
+              <p class="text-muted-foreground text-sm" i18n>
+                It works once, until
+                {{ issued.expiresAt * 1000 | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC. Hand it to
+                {{ issued.name }} yourself: Vauban sends no mail. Using it signs
+                {{ issued.name }} out everywhere else; their second factors stay.
+              </p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Their API tokens keep working. Revoke them if the account may have been misused.
+              </p>
+            </div>
+          }
+          @if (resetRefusal(); as refusal) {
+            <vb-refusal [problem]="refusal" />
+          }
+          <ul class="divide-y rounded-md border">
+            @for (link of resetLinks.resetLinks; track link.name) {
+              <li class="flex items-center justify-between gap-3 p-3 text-sm">
+                <span>{{ link.name }}</span>
+                <button
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  [attr.aria-label]="said.withdrawResetLink(link.name)"
+                  (click)="settle(resetRefusal, install.withdrawResetLink(link))"
+                  i18n
+                >
+                  Withdraw
+                </button>
+              </li>
+            } @empty {
+              <li class="text-muted-foreground p-3 text-sm" i18n>No reset link is waiting.</li>
             }
           </ul>
         </section>
@@ -210,6 +273,19 @@ type Problem = components['schemas']['Problem'];
                     {{ said.principalKind(principal.kind) }}
                   </span>
                 </span>
+                @if (principal.affordances.issueResetLink) {
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    [attr.aria-label]="said.issueResetLink(principal.name)"
+                    (click)="settle(resetRefusal, install.issueResetLink(principal))"
+                    i18n
+                  >
+                    Issue a password reset link
+                  </button>
+                }
                 @if (principal.affordances.resetFactors) {
                   <button
                     hlmBtn
@@ -247,8 +323,12 @@ type Problem = components['schemas']['Problem'];
 export class Principals implements OnInit, ShowsASecret {
   protected readonly install = inject(InstallPrincipals);
 
-  /** What leaving asks while an invitation link is on screen. */
+  /** What leaving asks while an invitation or a reset link is on screen. */
   readonly leavingQuestion = computed(() => {
+    const reset = this.install.issuedReset();
+    if (reset) {
+      return resetLinkLeavingQuestion(reset.name);
+    }
     const issued = this.install.issued();
     return issued ? invitationLinkLeavingQuestion(issued.name) : undefined;
   });
@@ -264,9 +344,13 @@ export class Principals implements OnInit, ShowsASecret {
     decline: declineSaid,
     resetFactors: resetFactorsSaid,
     invitationLink: invitationLinkSaid,
+    issueResetLink: issueResetLinkSaid,
+    withdrawResetLink: withdrawResetLinkSaid,
+    resetLink: resetLinkSaid,
   };
 
   protected readonly inviteRefusal = signal<Problem | undefined>(undefined);
+  protected readonly resetRefusal = signal<Problem | undefined>(undefined);
   protected readonly signUpRefusal = signal<Problem | undefined>(undefined);
   protected readonly policyRefusal = signal<Problem | undefined>(undefined);
   protected readonly principalRefusal = signal<Problem | undefined>(undefined);

@@ -197,7 +197,7 @@ async fn recorded_holding_left_pad(pool: &PgPool, version: &str) -> Digest {
         }],
     };
     PostgresCompositionRecords::new(pool.clone())
-        .record(REPOSITORY, IMAGE_MANIFESTS[0], &digest, &composition)
+        .record(REPOSITORY, IMAGE_MANIFESTS[0], &digest, &composition, None)
         .await
         .expect("the composition is recorded");
     digest

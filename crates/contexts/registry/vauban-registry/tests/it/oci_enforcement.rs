@@ -326,6 +326,53 @@ async fn an_image_kept_below_a_remote_before_it_enforced_is_judged_once_it_does(
     );
 }
 
+/// Serves everything but one artefact, of which it decides this.
+struct DecidingOfOne(String, PullDecision);
+
+impl Enforcement for DecidingOfOne {
+    async fn on_pull(&self, _: &str, _: Uuid, digest: &Digest, _: &impl PushTime) -> PullDecision {
+        match digest.to_string() == self.0 {
+            true => self.1.clone(),
+            false => PullDecision::Serve,
+        }
+    }
+}
+
+/// What a platform first asked for after its index answers, through a remote whose policy decides
+/// this of it.
+async fn platform_asked_for_after_its_index(decision: PullDecision) -> StatusCode {
+    let origin = Registry::start().await;
+    let (manifest, platform) = origin.pushed_manifest("amd64").await;
+    let index = oci::image_index(&[(&manifest, &platform)]);
+    let uri = format!("/v2/{}/manifests/latest", origin.name);
+    let headers = [("content-type", oci::OCI_INDEX)];
+    origin.send(Method::PUT, &uri, &headers, index).await;
+    let served = origin.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&origin.name)).await;
+    let mirror = mirror
+        .enforced_by(DecidingOfOne(platform.clone(), decision))
+        .await;
+    assert_eq!(mirror.manifest("latest").await.status, StatusCode::OK);
+
+    mirror.manifest(&platform).await.status
+}
+
+#[tokio::test]
+async fn a_platform_asked_for_after_its_index_is_answered_as_its_own_verdict_allows() {
+    assert_eq!(
+        (
+            platform_asked_for_after_its_index(refused()).await,
+            platform_asked_for_after_its_index(PullDecision::RefuseUnjudged).await,
+            platform_asked_for_after_its_index(PullDecision::Serve).await,
+        ),
+        (
+            StatusCode::FORBIDDEN,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::OK
+        )
+    );
+}
+
 async fn blob_read(registry: &Registry, digest: &str) -> oci::Response {
     let uri = format!("/v2/{}/blobs/{digest}", registry.name);
     registry.send(Method::GET, &uri, &[], Vec::new()).await

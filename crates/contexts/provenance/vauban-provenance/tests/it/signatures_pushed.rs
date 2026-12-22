@@ -78,6 +78,7 @@ async fn deliver(signed: &Signed, pool: &PgPool) {
         digest: signed.signature.to_string(),
         media_type: IMAGE_MANIFEST.to_owned(),
         pushed_by: None,
+        held_as: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(

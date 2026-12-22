@@ -8,9 +8,10 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PromotedImage, PushedManifest, Referrer,
-    Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable,
-    Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile, KeptVersion,
+    MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository, RepositoryId,
+    RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream, UpstreamOutcome,
+    UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -443,6 +444,8 @@ pub enum NotFetched {
     NoUpstream,
     #[error("the upstream did not give the manifest")]
     NotGiven,
+    #[error("too many manifests are waiting to be fetched")]
+    TooManyWaiting,
 }
 
 /// What an artefact's promotion is decided by.
@@ -501,6 +504,13 @@ pub trait Manifests: Send + Sync {
     /// Whether `repository` holds `digest`: as a manifest, as a blob one of its manifests
     /// references, or as a blob uploaded or mounted into it.
     fn holds(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Whether an index `repository` holds lists `digest`, held or not.
+    fn lists(
         &self,
         repository: &RepositoryName,
         digest: &Digest,
@@ -620,6 +630,29 @@ pub enum ManifestsError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// The image manifests held that composition may not have read yet.
+pub trait UncomposedManifests: Send + Sync {
+    /// The image manifests pushed before `pushed_before` and never examined, as their push
+    /// ingested them, oldest first: at most `limit` of them.
+    fn images_never_examined(
+        &self,
+        pushed_before: OffsetDateTime,
+        limit: u64,
+    ) -> impl Future<Output = Result<Vec<ArtefactIngested>, ManifestsError>> + Send;
+
+    /// Notes the image manifests examined and found composed, so none is examined again.
+    fn examined(
+        &self,
+        composed: &[ArtefactIngested],
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Ingests a held image manifest again, as its push did, once however often it is asked.
+    fn ingest_again(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+}
+
 /// Where the package versions a repository holds are kept, each with its tarball counted.
 pub trait PackageVersions: Send + Sync {
     /// Holds `version`, its artefact and a reference on its tarball, all of them or none; a version
@@ -678,6 +711,13 @@ pub trait PackageVersions: Send + Sync {
         skipped: u64,
         limit: u64,
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
+
+    /// Publishes the package each of the next `limit` held versions not yet published so is held
+    /// as, marking each in the same transaction; how many it published.
+    fn publish_held_as(
+        &self,
+        limit: u64,
+    ) -> impl Future<Output = Result<u64, PackageVersionsError>> + Send;
 
     /// Ingests a held version's tarball again, as holding it did, once however often it is asked.
     fn ingest_again(
@@ -824,3 +864,47 @@ pub struct KeptPackument {
 #[derive(Debug, thiserror::Error)]
 #[error("the upstream documents cannot be read: {0}")]
 pub struct UpstreamPackumentsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Where the Maven files a repository holds are kept, each with its blob counted.
+pub trait MavenFiles: Send + Sync {
+    /// The file `coordinates` names in `repository`; none when it holds none.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> impl Future<Output = Result<Option<KeptMavenFile>, MavenFilesError>> + Send;
+
+    /// Holds `file`, its artefact and a reference on its blob, all of them or none; a file
+    /// already held is refused, whatever its bytes; a classifier-less jar is ingested.
+    fn hold(
+        &self,
+        file: &HeldMavenFile,
+    ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
+
+    /// Holds the file `coordinates` names no more, and its reference on its blob, when it still
+    /// holds the bytes digested as `digest`; otherwise changes nothing.
+    fn withdraw(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
+
+    /// Bytes `repository` holds against its quota.
+    fn usage(
+        &self,
+        repository: &RepositoryName,
+    ) -> impl Future<Output = Result<u64, MavenFilesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum MavenFilesError {
+    #[error("the file is already held")]
+    Taken,
+    #[error("the file would take its repository past its quota")]
+    QuotaExceeded,
+    #[error("the blob {0} is not held")]
+    BlobNotHeld(Digest),
+    #[error("the Maven files are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
