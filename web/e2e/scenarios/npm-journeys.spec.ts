@@ -638,3 +638,26 @@ test('through a virtual repository, a package only upstream holds is pulled thro
     'upstream',
   );
 });
+
+test('a published version is listed and titled by its package and version, with no promotion', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+
+  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+
+  const listed = page.getByRole('row').filter({ hasText: `${name}@1.0.0` });
+  await expect(listed).toContainText(`npm · in ${REPOSITORY}`);
+  await expect(listed).toContainText('latest');
+  await expectAccessible(page, 'Artefacts, an npm version');
+
+  await listed.getByRole('link', { name: `${name}@1.0.0` }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: `${name}@1.0.0` })).toBeVisible();
+  await expect(page.getByText('npm package tarball')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Promotion' })).toHaveCount(0);
+  await expectAccessible(page, 'Artefact, an npm version');
+});
