@@ -10,6 +10,11 @@ fn version() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Versions as Maven spells them: over any string, Maven's own order is not transitive.
+fn maven_version() -> impl Strategy<Value = String> {
+    "[0-9]{1,3}(\\.[0-9]{1,3}){0,3}([-.]?(alpha|beta|milestone|rc|cr|m|a|b|sp|snapshot|ga|final|release|jre|[a-z])[0-9]{0,2}){0,2}(-[0-9]{1,2})?"
+}
+
 fn is_antisymmetric(ecosystem: PackageEcosystem, left: &str, right: &str) -> bool {
     ecosystem.compare_versions(left, right) == ecosystem.compare_versions(right, left).reverse()
 }
@@ -62,7 +67,7 @@ proptest! {
     }
 
     #[test]
-    fn maven_ordering_is_total(versions in vec(version(), 2..16)) {
+    fn maven_ordering_is_total(versions in vec(maven_version(), 2..16)) {
         prop_assert!(is_totally_ordered_once_sorted(Maven, versions));
     }
 

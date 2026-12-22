@@ -92,3 +92,15 @@ fn maven_reads_a_release_qualifier_inside_a_version_as_the_release() {
         Ordering::Greater
     );
 }
+
+#[test]
+fn maven_orders_strings_no_version_spells_in_a_cycle_as_comparable_version_does() {
+    assert_eq!(
+        [
+            PackageEcosystem::Maven.compare_versions("", "0:0"),
+            PackageEcosystem::Maven.compare_versions("0:0", "-0m0"),
+            PackageEcosystem::Maven.compare_versions("-0m0", ""),
+        ],
+        [Ordering::Less, Ordering::Less, Ordering::Less]
+    );
+}
