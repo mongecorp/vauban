@@ -405,14 +405,26 @@ pub trait AffectedAccess: Send + Sync {
 
 /// The findings register: each advisory found in at least one artefact, the most widespread first.
 pub trait FindingsRegister: Send + Sync {
-    /// Up to `limit` advisories reaching a holding in `scope` after `after`, by released holdings
-    /// reached, most first, then by holdings reached, most first, then by feed and advisory.
+    /// Up to `limit` advisories reaching a holding in `scope` and passing `filter` after `after`,
+    /// by released holdings reached, most first, then by holdings reached, most first, then by feed
+    /// and advisory.
     fn page(
         &self,
         scope: &RegisterScope,
+        filter: &RegisterFilter,
         after: Option<&RegisterCursor>,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<FoundAdvisory>, FindingsUnavailable>> + Send;
+
+    /// Each severity a finding of the install states, by name.
+    fn severities(&self) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+
+    /// What the register of `scope` passing `filter` counts, across every page.
+    fn total(
+        &self,
+        scope: &RegisterScope,
+        filter: &RegisterFilter,
+    ) -> impl Future<Output = Result<RegisterTotal, FindingsUnavailable>> + Send;
 
     /// Each component of each artefact the advisory affects.
     fn affected(
@@ -429,6 +441,26 @@ pub enum RegisterScope {
     Install,
     /// The holdings under these declared repositories, by authority.
     Authorities(Vec<uuid::Uuid>),
+}
+
+/// Which advisories of the register are read; the default reads every one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RegisterFilter {
+    /// Only the advisories a feed states this severity of.
+    pub severity: Option<String>,
+    /// Only the advisories a fix is published for, or only those none is published for.
+    pub is_fix_available: Option<bool>,
+    /// Only the advisories reaching a released holding.
+    pub is_released_only: bool,
+}
+
+/// Across every page of the filtered register.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RegisterTotal {
+    pub advisories: u64,
+    /// The holdings any of its advisories reaches, each once; only the released when the filter
+    /// reads only the advisories reaching one.
+    pub holdings: u64,
 }
 
 /// An advisory reaching at least one holding.

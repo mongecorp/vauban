@@ -10,7 +10,7 @@ use uuid::Uuid;
 use vauban_intel::application::ExposureRefresh;
 use vauban_intel::application::port::{
     AffectedComponent, Findings, FindingsRegister, FoundAdvisory, RefreshExposure, RegisterCursor,
-    RegisterScope,
+    RegisterFilter, RegisterScope, RegisterTotal,
 };
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
@@ -129,7 +129,7 @@ async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether
     .await;
 
     let page = PostgresFindings::new(pool.clone())
-        .page(&under(authority), None, 50)
+        .page(&under(authority), &RegisterFilter::default(), None, 50)
         .await
         .unwrap();
 
@@ -174,7 +174,7 @@ async fn reads_the_advisory_reaching_most_released_holdings_first() {
     .await;
 
     let page = PostgresFindings::new(pool.clone())
-        .page(&under(authority), None, 50)
+        .page(&under(authority), &RegisterFilter::default(), None, 50)
         .await
         .unwrap();
 
@@ -216,7 +216,12 @@ async fn reads_on_after_the_advisory_a_page_ended_on() {
     };
 
     let page = PostgresFindings::new(pool.clone())
-        .page(&under(authority), Some(&ended_on), 1)
+        .page(
+            &under(authority),
+            &RegisterFilter::default(),
+            Some(&ended_on),
+            1,
+        )
         .await
         .unwrap();
 
@@ -247,7 +252,7 @@ async fn counts_only_the_holdings_under_the_authorities_asked_for() {
     .await;
 
     let page = PostgresFindings::new(pool.clone())
-        .page(&under(asked), None, 50)
+        .page(&under(asked), &RegisterFilter::default(), None, 50)
         .await
         .unwrap();
 
@@ -277,7 +282,12 @@ async fn counts_the_holdings_under_every_authority_across_the_install() {
     .await;
 
     let page = PostgresFindings::new(pool.clone())
-        .page(&RegisterScope::Install, Some(&before(&feed, 1, 2)), 1)
+        .page(
+            &RegisterScope::Install,
+            &RegisterFilter::default(),
+            Some(&before(&feed, 1, 2)),
+            1,
+        )
         .await
         .unwrap();
 
@@ -333,5 +343,312 @@ async fn reads_each_component_of_each_artefact_an_advisory_affects() {
                 component: "left-pad".to_owned()
             },
         ]
+    );
+}
+
+fn stated(severity: Option<&str>, finding: Finding) -> Finding {
+    Finding {
+        severity: severity.map(str::to_owned),
+        ..finding
+    }
+}
+
+fn fixed(finding: Finding) -> Finding {
+    Finding {
+        fixed_version: Some("1.0.1".to_owned()),
+        ..finding
+    }
+}
+
+/// The advisories read under `authority` through `filter`.
+async fn read_under(pool: &PgPool, authority: Uuid, filter: &RegisterFilter) -> Vec<String> {
+    PostgresFindings::new(pool.clone())
+        .page(&under(authority), filter, None, 50)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|found| found.advisory)
+        .collect()
+}
+
+async fn counted_under(pool: &PgPool, authority: Uuid, filter: &RegisterFilter) -> RegisterTotal {
+    PostgresFindings::new(pool.clone())
+        .total(&under(authority), filter)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_of_the_severity_asked_for() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, high, critical, app, authority) = (
+        unique("feed"),
+        unique("GHSA"),
+        unique("GHSA"),
+        unique_digest(),
+        Uuid::now_v7(),
+    );
+    let found = [
+        stated(Some("HIGH"), finding(&app, &feed, &high, "left-pad")),
+        stated(
+            Some("CRITICAL"),
+            finding(&app, &feed, &critical, "right-pad"),
+        ),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &found,
+        vec![holding(&app, "team/app", authority, false)],
+    )
+    .await;
+
+    let read = read_under(
+        &pool,
+        authority,
+        &RegisterFilter {
+            severity: Some("CRITICAL".to_owned()),
+            ..RegisterFilter::default()
+        },
+    )
+    .await;
+
+    assert_eq!(read, [critical]);
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_a_fix_is_published_for_when_asked() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, fixable, unfixed, app, authority) = (
+        unique("feed"),
+        unique("GHSA"),
+        unique("GHSA"),
+        unique_digest(),
+        Uuid::now_v7(),
+    );
+    let found = [
+        fixed(finding(&app, &feed, &fixable, "left-pad")),
+        finding(&app, &feed, &unfixed, "right-pad"),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &found,
+        vec![holding(&app, "team/app", authority, false)],
+    )
+    .await;
+
+    let read = read_under(
+        &pool,
+        authority,
+        &RegisterFilter {
+            is_fix_available: Some(true),
+            ..RegisterFilter::default()
+        },
+    )
+    .await;
+
+    assert_eq!(read, [fixable]);
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_no_fix_is_published_for_when_asked() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, fixable, unfixed, app, authority) = (
+        unique("feed"),
+        unique("GHSA"),
+        unique("GHSA"),
+        unique_digest(),
+        Uuid::now_v7(),
+    );
+    let found = [
+        fixed(finding(&app, &feed, &fixable, "left-pad")),
+        finding(&app, &feed, &unfixed, "right-pad"),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &found,
+        vec![holding(&app, "team/app", authority, false)],
+    )
+    .await;
+
+    let read = read_under(
+        &pool,
+        authority,
+        &RegisterFilter {
+            is_fix_available: Some(false),
+            ..RegisterFilter::default()
+        },
+    )
+    .await;
+
+    assert_eq!(read, [unfixed]);
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_reaching_a_released_holding_when_asked() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, in_released, in_held, released_app, held_app, authority) = (
+        unique("feed"),
+        unique("GHSA"),
+        unique("GHSA"),
+        unique_digest(),
+        unique_digest(),
+        Uuid::now_v7(),
+    );
+    held_with(
+        &pool,
+        &released_app,
+        &[finding(&released_app, &feed, &in_released, "left-pad")],
+        vec![holding(&released_app, "released/app", authority, true)],
+    )
+    .await;
+    held_with(
+        &pool,
+        &held_app,
+        &[finding(&held_app, &feed, &in_held, "left-pad")],
+        vec![holding(&held_app, "team/app", authority, false)],
+    )
+    .await;
+
+    let read = read_under(
+        &pool,
+        authority,
+        &RegisterFilter {
+            is_released_only: true,
+            ..RegisterFilter::default()
+        },
+    )
+    .await;
+
+    assert_eq!(read, [in_released]);
+}
+
+#[tokio::test]
+async fn counts_every_advisory_passing_the_filter() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, app, authority) = (unique("feed"), unique_digest(), Uuid::now_v7());
+    let found = [
+        finding(&app, &feed, &unique("GHSA"), "left-pad"),
+        finding(&app, &feed, &unique("GHSA"), "right-pad"),
+        stated(Some("LOW"), finding(&app, &feed, &unique("GHSA"), "up-pad")),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &found,
+        vec![holding(&app, "team/app", authority, false)],
+    )
+    .await;
+
+    let total = counted_under(
+        &pool,
+        authority,
+        &RegisterFilter {
+            severity: Some("HIGH".to_owned()),
+            ..RegisterFilter::default()
+        },
+    )
+    .await;
+
+    assert_eq!(total.advisories, 2);
+}
+
+#[tokio::test]
+async fn counts_each_holding_an_advisory_reaches_once_however_many_reach_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, app, authority) = (unique("feed"), unique_digest(), Uuid::now_v7());
+    let found = [
+        finding(&app, &feed, &unique("GHSA"), "left-pad"),
+        finding(&app, &feed, &unique("GHSA"), "right-pad"),
+    ];
+    let held = vec![
+        holding(&app, "team/app", authority, false),
+        holding(&app, "released/app", authority, true),
+    ];
+    held_with(&pool, &app, &found, held).await;
+
+    let total = counted_under(&pool, authority, &RegisterFilter::default()).await;
+
+    assert_eq!(total.holdings, 2);
+}
+
+#[tokio::test]
+async fn counts_only_the_released_holdings_when_reading_advisories_reaching_one() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, app, authority) = (unique("feed"), unique_digest(), Uuid::now_v7());
+    let held = vec![
+        holding(&app, "team/app", authority, false),
+        holding(&app, "released/app", authority, true),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &[finding(&app, &feed, &unique("GHSA"), "left-pad")],
+        held,
+    )
+    .await;
+
+    let total = counted_under(
+        &pool,
+        authority,
+        &RegisterFilter {
+            is_released_only: true,
+            ..RegisterFilter::default()
+        },
+    )
+    .await;
+
+    assert_eq!(total.holdings, 1);
+}
+
+#[tokio::test]
+async fn offers_each_severity_a_finding_states_once_and_by_name() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, app, authority) = (unique("feed"), unique_digest(), Uuid::now_v7());
+    let (first, second) = (unique("SEVERITY-A"), unique("SEVERITY-B"));
+    let found = [
+        stated(
+            Some(&second),
+            finding(&app, &feed, &unique("GHSA"), "left-pad"),
+        ),
+        stated(
+            Some(&first),
+            finding(&app, &feed, &unique("GHSA"), "right-pad"),
+        ),
+        stated(
+            Some(&first),
+            finding(&app, &feed, &unique("GHSA"), "up-pad"),
+        ),
+        stated(None, finding(&app, &feed, &unique("GHSA"), "down-pad")),
+    ];
+    held_with(
+        &pool,
+        &app,
+        &found,
+        vec![holding(&app, "team/app", authority, false)],
+    )
+    .await;
+
+    let severities = PostgresFindings::new(pool.clone())
+        .severities()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        severities
+            .into_iter()
+            .filter(|severity| [&first, &second].contains(&severity))
+            .collect::<Vec<_>>(),
+        [first.clone(), second.clone()]
     );
 }

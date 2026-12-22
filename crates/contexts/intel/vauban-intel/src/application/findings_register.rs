@@ -13,7 +13,7 @@ use vauban_identity_contract::Caller;
 
 use super::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor, RegisterScope,
+    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
 use crate::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 
@@ -48,6 +48,8 @@ pub struct RegisterPage {
     /// When the least recently refreshed feed was last refreshed; none before the first sync.
     pub refreshed_at: Option<OffsetDateTime>,
     pub advisories: Vec<RegisteredAdvisory>,
+    /// Each severity a finding of the install states, whatever the filter.
+    pub severities: Vec<String>,
     /// Read across the install, the caller administering it.
     pub is_install_wide: bool,
     /// Where the next page starts; none after the last.
@@ -63,20 +65,21 @@ pub async fn findings_register(
     waivers: &impl WaiversInForce,
     advisory_sets: &impl CurrentAdvisorySet,
     caller: &Caller,
+    filter: &RegisterFilter,
     after: Option<&RegisterCursor>,
     limit: usize,
     now: OffsetDateTime,
 ) -> Result<RegisterPage, FindingsRegisterError> {
-    let scope = if access.may_read(caller).await? {
-        RegisterScope::Install
-    } else {
-        RegisterScope::Authorities(authorities.readable(caller).await?)
-    };
+    let scope = scope_of(access, authorities, caller).await?;
     let advisory_set = advisory_sets.version().await?;
     let refreshed_at = advisory_sets.refreshed_at().await?;
-    let found = match &scope {
-        RegisterScope::Authorities(readable) if readable.is_empty() => Vec::new(),
-        scope => register.page(scope, after, limit).await?,
+    let (found, severities) = if reaches_nothing(&scope) {
+        (Vec::new(), Vec::new())
+    } else {
+        (
+            register.page(&scope, filter, after, limit).await?,
+            register.severities().await?,
+        )
     };
     let next = (found.len() == limit)
         .then(|| found.last().map(RegisterCursor::from))
@@ -89,9 +92,41 @@ pub async fn findings_register(
         advisory_set,
         refreshed_at,
         advisories,
+        severities,
         is_install_wide: matches!(scope, RegisterScope::Install),
         next,
     })
+}
+
+/// What the register the caller may read counts across every page, through `filter`.
+pub async fn register_total(
+    access: &impl FindingsAccess,
+    authorities: &impl ReadableAuthorities,
+    register: &impl FindingsRegister,
+    caller: &Caller,
+    filter: &RegisterFilter,
+) -> Result<RegisterTotal, FindingsRegisterError> {
+    let scope = scope_of(access, authorities, caller).await?;
+    if reaches_nothing(&scope) {
+        return Ok(RegisterTotal::default());
+    }
+    Ok(register.total(&scope, filter).await?)
+}
+
+async fn scope_of(
+    access: &impl FindingsAccess,
+    authorities: &impl ReadableAuthorities,
+    caller: &Caller,
+) -> Result<RegisterScope, FindingsRegisterError> {
+    Ok(if access.may_read(caller).await? {
+        RegisterScope::Install
+    } else {
+        RegisterScope::Authorities(authorities.readable(caller).await?)
+    })
+}
+
+fn reaches_nothing(scope: &RegisterScope) -> bool {
+    matches!(scope, RegisterScope::Authorities(readable) if readable.is_empty())
 }
 
 async fn registered(

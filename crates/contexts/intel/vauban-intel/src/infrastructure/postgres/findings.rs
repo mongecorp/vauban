@@ -8,7 +8,7 @@ use super::PostgresAdvisoryResolution;
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, AffectedComponent, ArtefactFound, Findings,
     FindingsByAdvisory, FindingsRegister, FoundAdvisory, MatchingError, RegisterCursor,
-    RegisterScope,
+    RegisterFilter, RegisterScope, RegisterTotal,
 };
 use crate::contract::{
     AdvisoryRecords, ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged,
@@ -395,18 +395,17 @@ impl FindingsRegister for PostgresFindings {
     async fn page(
         &self,
         scope: &RegisterScope,
+        filter: &RegisterFilter,
         after: Option<&RegisterCursor>,
         limit: usize,
     ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
-        let mut transaction = self.pool.begin().await.map_err(findings_unavailable)?;
-        sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
-            .execute(&mut *transaction)
-            .await
-            .map_err(findings_unavailable)?;
+        let mut transaction = planned_for_its_parameters(&self.pool).await?;
         let reached = match scope {
-            RegisterScope::Install => reached_in_install(&mut transaction, after, limit).await?,
+            RegisterScope::Install => {
+                reached_in_install(&mut transaction, filter, after, limit).await?
+            }
             RegisterScope::Authorities(authorities) => {
-                reached_under(&mut transaction, authorities, after, limit).await?
+                reached_under(&mut transaction, authorities, filter, after, limit).await?
             }
         };
         let mut found = Vec::with_capacity(reached.len());
@@ -415,6 +414,37 @@ impl FindingsRegister for PostgresFindings {
         }
         transaction.commit().await.map_err(findings_unavailable)?;
         Ok(found)
+    }
+
+    async fn severities(&self) -> Result<Vec<String>, FindingsUnavailable> {
+        sqlx::query_scalar!(
+            r#"WITH RECURSIVE stated AS (
+                   (SELECT severity FROM finding WHERE severity IS NOT NULL
+                     ORDER BY severity LIMIT 1)
+                   UNION ALL
+                   SELECT (SELECT severity FROM finding WHERE severity > stated.severity
+                            ORDER BY severity LIMIT 1)
+                     FROM stated WHERE stated.severity IS NOT NULL)
+               SELECT severity AS "severity!" FROM stated WHERE severity IS NOT NULL"#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(findings_unavailable)
+    }
+
+    async fn total(
+        &self,
+        scope: &RegisterScope,
+        filter: &RegisterFilter,
+    ) -> Result<RegisterTotal, FindingsUnavailable> {
+        let mut transaction = planned_for_its_parameters(&self.pool).await?;
+        let advisories = advisories_passing(&mut transaction, scope, filter).await?;
+        let holdings = holdings_reached(&mut transaction, scope, filter).await?;
+        transaction.commit().await.map_err(findings_unavailable)?;
+        Ok(RegisterTotal {
+            advisories: u64::try_from(advisories).unwrap_or(0),
+            holdings: u64::try_from(holdings).unwrap_or(0),
+        })
     }
 
     async fn affected(
@@ -533,6 +563,7 @@ fn cursor_columns(after: Option<&RegisterCursor>) -> (Option<i64>, Option<i64>, 
 
 async fn reached_in_install(
     connection: &mut PgConnection,
+    filter: &RegisterFilter,
     after: Option<&RegisterCursor>,
     limit: usize,
 ) -> Result<Vec<Reached>, FindingsUnavailable> {
@@ -540,10 +571,19 @@ async fn reached_in_install(
     sqlx::query_as!(
         Reached,
         r#"SELECT feed, advisory_id, affected, released
-             FROM advisory_exposure_total
-            WHERE $1::bigint IS NULL
+             FROM advisory_exposure_total AS reached
+            WHERE ($1::bigint IS NULL
                OR (released, affected) < ($1, $2)
-               OR ((released, affected) = ($1, $2) AND (feed, advisory_id) > ($3, $4))
+               OR ((released, affected) = ($1, $2) AND (feed, advisory_id) > ($3, $4)))
+              AND ($6::text IS NULL OR EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id
+                     AND severity = $6))
+              AND ($7::boolean IS NULL OR $7 = EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id
+                     AND fixed_version IS NOT NULL))
+              AND (NOT $8::boolean OR released > 0)
             ORDER BY released DESC, affected DESC, feed, advisory_id
             LIMIT $5"#,
         released,
@@ -551,6 +591,9 @@ async fn reached_in_install(
         feed,
         advisory,
         i64::try_from(limit).unwrap_or(i64::MAX),
+        filter.severity.as_deref(),
+        filter.is_fix_available,
+        filter.is_released_only,
     )
     .fetch_all(connection)
     .await
@@ -560,6 +603,7 @@ async fn reached_in_install(
 async fn reached_under(
     connection: &mut PgConnection,
     authorities: &[uuid::Uuid],
+    filter: &RegisterFilter,
     after: Option<&RegisterCursor>,
     limit: usize,
 ) -> Result<Vec<Reached>, FindingsUnavailable> {
@@ -572,9 +616,18 @@ async fn reached_under(
                      FROM advisory_exposure
                     WHERE authority = ANY($1)
                     GROUP BY feed, advisory_id) AS reached
-            WHERE $2::bigint IS NULL
+            WHERE ($2::bigint IS NULL
                OR (released, affected) < ($2, $3)
-               OR ((released, affected) = ($2, $3) AND (feed, advisory_id) > ($4, $5))
+               OR ((released, affected) = ($2, $3) AND (feed, advisory_id) > ($4, $5)))
+              AND ($7::text IS NULL OR EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id
+                     AND severity = $7))
+              AND ($8::boolean IS NULL OR $8 = EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id
+                     AND fixed_version IS NOT NULL))
+              AND (NOT $9::boolean OR released > 0)
             ORDER BY released DESC, affected DESC, feed, advisory_id
             LIMIT $6"#,
         authorities,
@@ -583,8 +636,98 @@ async fn reached_under(
         feed,
         advisory,
         i64::try_from(limit).unwrap_or(i64::MAX),
+        filter.severity.as_deref(),
+        filter.is_fix_available,
+        filter.is_released_only,
     )
     .fetch_all(connection)
+    .await
+    .map_err(findings_unavailable)
+}
+
+/// The authorities a scope is confined to; none when it is the install.
+fn authorities_of(scope: &RegisterScope) -> Option<&[uuid::Uuid]> {
+    match scope {
+        RegisterScope::Install => None,
+        RegisterScope::Authorities(authorities) => Some(authorities),
+    }
+}
+
+/// A transaction whose every statement is planned for the parameters it is given, and run without
+/// compiling it, which takes longer than reading a page.
+async fn planned_for_its_parameters(
+    pool: &PgPool,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, FindingsUnavailable> {
+    let mut transaction = pool.begin().await.map_err(findings_unavailable)?;
+    sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+        .execute(&mut *transaction)
+        .await
+        .map_err(findings_unavailable)?;
+    sqlx::query!("SET LOCAL jit = off")
+        .execute(&mut *transaction)
+        .await
+        .map_err(findings_unavailable)?;
+    Ok(transaction)
+}
+
+async fn advisories_passing(
+    connection: &mut PgConnection,
+    scope: &RegisterScope,
+    filter: &RegisterFilter,
+) -> Result<i64, FindingsUnavailable> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "advisories!"
+             FROM (SELECT feed, advisory_id, released FROM advisory_exposure_total
+                    WHERE $1::uuid[] IS NULL
+                    UNION ALL
+                   SELECT feed, advisory_id, sum(released)::bigint FROM advisory_exposure
+                    WHERE authority = ANY($1) GROUP BY feed, advisory_id) AS reached
+            WHERE ($2::text IS NULL OR EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id
+                     AND severity = $2))
+              AND ($3::boolean IS NULL OR $3 = EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id
+                     AND fixed_version IS NOT NULL))
+              AND (NOT $4::boolean OR released > 0)"#,
+        authorities_of(scope),
+        filter.severity.as_deref(),
+        filter.is_fix_available,
+        filter.is_released_only,
+    )
+    .fetch_one(connection)
+    .await
+    .map_err(findings_unavailable)
+}
+
+/// The holdings an advisory passing `filter` reaches, each once. Every advisory found in a released
+/// holding reaches it, so reading only those reaching one counts the released holdings.
+async fn holdings_reached(
+    connection: &mut PgConnection,
+    scope: &RegisterScope,
+    filter: &RegisterFilter,
+) -> Result<i64, FindingsUnavailable> {
+    sqlx::query_scalar!(
+        r#"WITH fixed AS MATERIALIZED (
+               SELECT DISTINCT feed, advisory_id FROM finding
+                WHERE $3::boolean IS NOT NULL AND fixed_version IS NOT NULL)
+           SELECT coalesce(sum(CASE WHEN $4::boolean THEN held.released_holdings
+                                    ELSE held.holdings END), 0)::bigint AS "holdings!"
+             FROM held_digest AS held
+            WHERE ($1::uuid[] IS NULL OR held.authority = ANY($1))
+              AND EXISTS (
+                  SELECT 1 FROM finding
+                   WHERE finding.artefact_digest = held.digest
+                     AND ($2::text IS NULL OR finding.severity = $2)
+                     AND ($3 IS NULL OR $3 = ((finding.feed, finding.advisory_id) IN (
+                         SELECT feed, advisory_id FROM fixed))))"#,
+        authorities_of(scope),
+        filter.severity.as_deref(),
+        filter.is_fix_available,
+        filter.is_released_only,
+    )
+    .fetch_one(connection)
     .await
     .map_err(findings_unavailable)
 }

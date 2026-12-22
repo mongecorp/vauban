@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE stated AS (\n                   (SELECT severity FROM finding WHERE severity IS NOT NULL\n                     ORDER BY severity LIMIT 1)\n                   UNION ALL\n                   SELECT (SELECT severity FROM finding WHERE severity > stated.severity\n                            ORDER BY severity LIMIT 1)\n                     FROM stated WHERE stated.severity IS NOT NULL)\n               SELECT severity AS \"severity!\" FROM stated WHERE severity IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "severity!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d1ca3dc624d3ccce6c4a12e7199e18164a7437544fa0787039b62867d4afb5eb"
+}

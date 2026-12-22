@@ -87,6 +87,10 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
             "ALTER TABLE finding_next ADD CONSTRAINT finding_next_pkey
                  PRIMARY KEY (artefact_digest, component_purl, path, feed, advisory_id);
              CREATE INDEX finding_next_feed_advisory_id_idx ON finding_next (feed, advisory_id);
+             CREATE INDEX finding_next_stated_severity ON finding_next (severity, feed, advisory_id)
+                 WHERE severity IS NOT NULL;
+             CREATE INDEX finding_next_fixed ON finding_next (feed, advisory_id)
+                 WHERE fixed_version IS NOT NULL;
              DROP TABLE IF EXISTS advisory_summary_next;
              CREATE TABLE advisory_summary_next
                  (LIKE advisory_summary INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
@@ -108,6 +112,8 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
              ALTER TABLE finding_next RENAME TO finding;
              ALTER TABLE finding RENAME CONSTRAINT finding_next_pkey TO finding_pkey;
              ALTER INDEX finding_next_feed_advisory_id_idx RENAME TO finding_advisory;
+             ALTER INDEX finding_next_stated_severity RENAME TO finding_stated_severity;
+             ALTER INDEX finding_next_fixed RENAME TO finding_fixed;
              GRANT SELECT, INSERT, DELETE ON finding TO vauban_app;
              LOCK TABLE advisory_summary IN ACCESS EXCLUSIVE MODE;
              DROP TABLE advisory_summary;

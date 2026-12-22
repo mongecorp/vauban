@@ -11,7 +11,7 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::application::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor, RegisterScope,
+    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 use vauban_intel::infrastructure::http::{FindingsRegisterApi, findings_register_router};
@@ -38,20 +38,46 @@ fn found(advisory: &str, severity: Option<&str>) -> FoundAdvisory {
 /// The advisories found, in register order, each affecting `left-pad` in the one artefact.
 struct Found(Vec<FoundAdvisory>);
 
+fn is_passing(found: &FoundAdvisory, filter: &RegisterFilter) -> bool {
+    (filter.severity.is_none() || filter.severity == found.severity)
+        && filter
+            .is_fix_available
+            .is_none_or(|is_available| is_available == found.is_fix_available)
+        && (!filter.is_released_only || found.released > 0)
+}
+
 impl FindingsRegister for Found {
     async fn page(
         &self,
         _: &RegisterScope,
+        filter: &RegisterFilter,
         after: Option<&RegisterCursor>,
         limit: usize,
     ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
         Ok(self
             .0
             .iter()
+            .filter(|found| is_passing(found, filter))
             .filter(|found| after.is_none_or(|after| found.advisory > after.advisory))
             .take(limit)
             .cloned()
             .collect())
+    }
+
+    async fn severities(&self) -> Result<Vec<String>, FindingsUnavailable> {
+        Ok(vec!["CRITICAL".to_owned(), "HIGH".to_owned()])
+    }
+
+    async fn total(
+        &self,
+        _: &RegisterScope,
+        filter: &RegisterFilter,
+    ) -> Result<RegisterTotal, FindingsUnavailable> {
+        let passing = self.0.iter().filter(|found| is_passing(found, filter));
+        Ok(RegisterTotal {
+            advisories: passing.count() as u64,
+            holdings: 4,
+        })
     }
 
     async fn affected(
@@ -198,6 +224,8 @@ async fn answers_each_advisory_with_the_holdings_it_reaches_the_released_and_the
         json!({
             "advisorySet": 12,
             "refreshedAt": "2026-12-10T11:46:00Z",
+            "total": { "method": "GET", "href": "/api/findings/total" },
+            "severities": ["CRITICAL", "HIGH"],
             "advisories": [{
                 "advisory": "GHSA-7fh5-64p2-3v2j",
                 "feed": "GHSA",
@@ -288,4 +316,103 @@ async fn offers_no_one_else_what_each_advisory_affects() {
     let (_, body) = get(a_page_and_one(), false, "/api/findings", Some(SESSION)).await;
 
     assert_eq!(body["advisories"][0]["links"], json!({}));
+}
+
+fn listed(body: &Value) -> Vec<&str> {
+    body["advisories"]
+        .as_array()
+        .expect("a list of advisories")
+        .iter()
+        .filter_map(|registered| registered["advisory"].as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_of_the_severity_asked_for() {
+    let register = vec![
+        found("GHSA-0001", Some("HIGH")),
+        found("GHSA-0002", Some("CRITICAL")),
+    ];
+
+    let body = read(register, "/api/findings?severity=CRITICAL").await;
+
+    assert_eq!(listed(&body), ["GHSA-0002"]);
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_with_or_without_a_fix_as_asked() {
+    let register = vec![
+        found("GHSA-0001", Some("HIGH")),
+        FoundAdvisory {
+            is_fix_available: false,
+            ..found("GHSA-0002", Some("HIGH"))
+        },
+    ];
+
+    let body = read(register, "/api/findings?fixAvailable=false").await;
+
+    assert_eq!(listed(&body), ["GHSA-0002"]);
+}
+
+#[tokio::test]
+async fn reads_only_the_advisories_reaching_a_released_holding_when_asked() {
+    let register = vec![
+        found("GHSA-0001", Some("HIGH")),
+        FoundAdvisory {
+            released: 0,
+            ..found("GHSA-0002", Some("HIGH"))
+        },
+    ];
+
+    let body = read(register, "/api/findings?releasedOnly=true").await;
+
+    assert_eq!(listed(&body), ["GHSA-0001"]);
+}
+
+#[tokio::test]
+async fn offers_what_the_register_counts_through_the_filters_asked_for() {
+    let register = vec![
+        found("GHSA-0001", Some("HIGH")),
+        found("GHSA-0002", Some("CRITICAL")),
+    ];
+    let page = read(register.clone(), "/api/findings?severity=CRITICAL").await;
+    let offered = page["total"]["href"].as_str().expect("a total");
+
+    let total = read(register, offered).await;
+
+    assert_eq!(total, json!({ "advisories": 1, "holdings": 4 }));
+}
+
+#[tokio::test]
+async fn asks_for_a_session_to_count_the_register() {
+    let (status, body) = get(a_page_and_one(), true, "/api/findings/total", None).await;
+
+    assert_eq!(
+        (status, body["type"].clone()),
+        (
+            StatusCode::UNAUTHORIZED,
+            json!("urn:vauban:problem:session-required")
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_next_page_keeps_the_filters_asked_for() {
+    let register = (0..51)
+        .map(|n| found(&format!("GHSA-{n:04}"), Some("VERY HIGH")))
+        .collect();
+
+    let body = read(
+        register,
+        "/api/findings?severity=VERY%20HIGH&fixAvailable=true&releasedOnly=true",
+    )
+    .await;
+
+    let next = body["next"]["href"].as_str().expect("a next page");
+    assert!(
+        next.starts_with(
+            "/api/findings?severity=VERY%20HIGH&fixAvailable=true&releasedOnly=true&after="
+        ),
+        "{next}"
+    );
 }

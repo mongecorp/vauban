@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH fixed AS MATERIALIZED (\n               SELECT DISTINCT feed, advisory_id FROM finding\n                WHERE $3::boolean IS NOT NULL AND fixed_version IS NOT NULL)\n           SELECT coalesce(sum(CASE WHEN $4::boolean THEN held.released_holdings\n                                    ELSE held.holdings END), 0)::bigint AS \"holdings!\"\n             FROM held_digest AS held\n            WHERE ($1::uuid[] IS NULL OR held.authority = ANY($1))\n              AND EXISTS (\n                  SELECT 1 FROM finding\n                   WHERE finding.artefact_digest = held.digest\n                     AND ($2::text IS NULL OR finding.severity = $2)\n                     AND ($3 IS NULL OR $3 = ((finding.feed, finding.advisory_id) IN (\n                         SELECT feed, advisory_id FROM fixed))))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holdings!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a3aad95efc723f6f9f3ef4d5ac3d8b051deb6df45b00b5058fb9fc47f8fe9b16"
+}

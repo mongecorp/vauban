@@ -338,21 +338,28 @@ async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     recorded(&app, &unique("pkg")).await;
-    let indexes = || async {
-        sqlx::query_scalar::<_, String>(
-            "SELECT indexdef FROM pg_indexes
-             WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
-        )
-        .fetch_all(&app)
-        .await
-        .expect("the catalogue is readable")
-    };
-    let before = indexes().await;
     requested(&migration).await;
 
     rebuilt(&app, &migration).await;
 
-    assert_eq!(indexes().await, before);
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, schemaname || '.', '') FROM pg_indexes
+         WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
+    )
+    .fetch_all(&app)
+    .await
+    .expect("the catalogue is readable");
+    assert_eq!(
+        indexes,
+        [
+            "CREATE UNIQUE INDEX advisory_summary_pkey ON advisory_summary USING btree (feed, advisory_id)",
+            "CREATE INDEX advisory_summary_widest ON advisory_summary USING btree (affected DESC, feed, advisory_id)",
+            "CREATE INDEX finding_advisory ON finding USING btree (feed, advisory_id)",
+            "CREATE INDEX finding_fixed ON finding USING btree (feed, advisory_id) WHERE (fixed_version IS NOT NULL)",
+            "CREATE UNIQUE INDEX finding_pkey ON finding USING btree (artefact_digest, component_purl, path, feed, advisory_id)",
+            "CREATE INDEX finding_stated_severity ON finding USING btree (severity, feed, advisory_id) WHERE (severity IS NOT NULL)",
+        ]
+    );
 }
 
 /// Composition's record of one artefact, read by matching at ingest.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT feed, advisory_id, affected, released\n             FROM advisory_exposure_total\n            WHERE $1::bigint IS NULL\n               OR (released, affected) < ($1, $2)\n               OR ((released, affected) = ($1, $2) AND (feed, advisory_id) > ($3, $4))\n            ORDER BY released DESC, affected DESC, feed, advisory_id\n            LIMIT $5",
+  "query": "SELECT feed, advisory_id, affected, released\n             FROM advisory_exposure_total AS reached\n            WHERE ($1::bigint IS NULL\n               OR (released, affected) < ($1, $2)\n               OR ((released, affected) = ($1, $2) AND (feed, advisory_id) > ($3, $4)))\n              AND ($6::text IS NULL OR EXISTS (\n                  SELECT 1 FROM finding\n                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id\n                     AND severity = $6))\n              AND ($7::boolean IS NULL OR $7 = EXISTS (\n                  SELECT 1 FROM finding\n                   WHERE feed = reached.feed AND advisory_id = reached.advisory_id\n                     AND fixed_version IS NOT NULL))\n              AND (NOT $8::boolean OR released > 0)\n            ORDER BY released DESC, affected DESC, feed, advisory_id\n            LIMIT $5",
   "describe": {
     "columns": [
       {
@@ -54,7 +54,10 @@
         "Int8",
         "Text",
         "Text",
-        "Int8"
+        "Int8",
+        "Text",
+        "Bool",
+        "Bool"
       ]
     },
     "nullable": [
@@ -64,5 +67,5 @@
       false
     ]
   },
-  "hash": "af9080d4db7b5c182235db6e97a59ffdc92314aa62c9ac2ea2c33d1a1e775f59"
+  "hash": "db0613cd6891163ba56ff362a4c9a83b20b95432f1e4f677cc1de48a247c82ce"
 }

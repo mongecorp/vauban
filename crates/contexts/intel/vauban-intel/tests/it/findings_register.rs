@@ -8,11 +8,11 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
-use vauban_intel::application::findings_register;
 use vauban_intel::application::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
-    RegisterCursor, RegisterScope,
+    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
+use vauban_intel::application::{findings_register, register_total};
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{
@@ -70,11 +70,27 @@ impl FindingsRegister for Found {
     async fn page(
         &self,
         scope: &RegisterScope,
+        _: &RegisterFilter,
         _: Option<&RegisterCursor>,
         limit: usize,
     ) -> Result<Vec<FoundAdvisory>, FindingsUnavailable> {
         self.scopes.lock().unwrap().push(scope.clone());
         Ok(self.advisories.iter().take(limit).cloned().collect())
+    }
+
+    async fn severities(&self) -> Result<Vec<String>, FindingsUnavailable> {
+        Ok(Vec::new())
+    }
+
+    async fn total(
+        &self,
+        _: &RegisterScope,
+        _: &RegisterFilter,
+    ) -> Result<RegisterTotal, FindingsUnavailable> {
+        Ok(RegisterTotal {
+            advisories: self.advisories.len() as u64,
+            holdings: 1,
+        })
     }
 
     async fn affected(
@@ -172,6 +188,7 @@ async fn page(
         &waived,
         &Sets,
         &someone(),
+        &RegisterFilter::default(),
         None,
         limit,
         NOW,
@@ -320,4 +337,25 @@ async fn names_the_advisory_set_a_page_is_judged_against() {
         (page.advisory_set, page.refreshed_at),
         (ADVISORY_SET, Some(REFRESHED_AT))
     );
+}
+
+#[tokio::test]
+async fn whoever_may_read_no_repository_reads_a_register_counting_nothing() {
+    let found = Found {
+        advisories: vec![found(ADVISORY, 1)],
+        ..Found::default()
+    };
+    let (access, readable) = reading(&[]);
+
+    let total = register_total(
+        &access,
+        &readable,
+        &found,
+        &someone(),
+        &RegisterFilter::default(),
+    )
+    .await
+    .expect("the register is counted");
+
+    assert_eq!(total, RegisterTotal::default());
 }
