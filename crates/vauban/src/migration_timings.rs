@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use sqlx::PgPool;
+use sqlx::PgConnection;
 
 pub struct AppliedMigration {
     pub version: i64,
@@ -11,22 +11,22 @@ pub struct AppliedMigration {
 }
 
 /// The versions the database already holds, none before its first migration.
-pub async fn applied_versions(pool: &PgPool) -> Result<Vec<i64>, sqlx::Error> {
+pub async fn applied_versions(connection: &mut PgConnection) -> Result<Vec<i64>, sqlx::Error> {
     let is_migrated: bool =
         sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
-            .fetch_one(pool)
+            .fetch_one(&mut *connection)
             .await?;
     if !is_migrated {
         return Ok(Vec::new());
     }
     sqlx::query_scalar("SELECT version FROM _sqlx_migrations")
-        .fetch_all(pool)
+        .fetch_all(connection)
         .await
 }
 
 /// The migrations applied since `before`, with the time sqlx recorded for each.
 pub async fn applied_since(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     before: &[i64],
 ) -> Result<Vec<AppliedMigration>, sqlx::Error> {
     let rows: Vec<(i64, String, i64)> = sqlx::query_as(
@@ -34,7 +34,7 @@ pub async fn applied_since(
          WHERE NOT version = ANY($1) ORDER BY version",
     )
     .bind(before)
-    .fetch_all(pool)
+    .fetch_all(connection)
     .await?;
     Ok(rows
         .into_iter()
