@@ -58,6 +58,23 @@ pub struct TagSignature {
     pub payload: Vec<u8>,
 }
 
+/// Reads a signature back from the document it was kept from.
+pub trait KeptDocuments: Send + Sync {
+    fn bundle(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<u8>, AttestationError>> + Send;
+
+    /// The signature `signature` over `image` that `manifest`, pushed under the image's tag,
+    /// carries; none when it does not carry it.
+    fn signature_under_tag(
+        &self,
+        image: &Digest,
+        signature: &Digest,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<TagSignature>, AttestationError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AttestationError {
     #[error("the manifest {0} is not in the durable store")]
@@ -80,6 +97,9 @@ pub struct SignatureCheck {
 
 /// Checks a signature bundle over an artefact against the trusted root alone, whoever signed.
 pub trait SignatureChecks: Send + Sync {
+    /// The digest of the trusted root signatures are checked against.
+    fn trusted_root(&self) -> &str;
+
     /// Who signed `subject`, or why the signature does not hold; none when the bundle is no
     /// signature at all. A verified signer is not yet trusted: that is policy's to decide.
     fn checked(
@@ -124,6 +144,44 @@ pub trait SignatureRecords: Send + Sync {
         bundle: &Digest,
         check: &SignatureCheck,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// A signature kept as refused, the artefact it is over and the document it was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedSignature {
+    pub subject: Digest,
+    pub signature: Digest,
+    /// Its bundle, or the manifest pushed under its image's tag when it rests on the log's promise.
+    pub document: Digest,
+    pub assurance: Assurance,
+}
+
+/// Where the signatures an earlier trusted root refused are read, and judged again.
+pub trait RefusedSignatures: Send + Sync {
+    /// Up to `limit` signatures, those after `after`, that a root other than `trusted_root`
+    /// refused because it did not know their log or their authority.
+    fn refused_as_unknown(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedSignature>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<RefusedSignature>, RecordsError>> + Send;
+
+    /// Replaces what `refused` came to, moving the artefact's revision when that is not the same
+    /// refusal; whether it moved. One no longer refused as unknown is left alone.
+    fn judge_again(
+        &self,
+        refused: &RefusedSignature,
+        check: &SignatureCheck,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CheckedAgainError {
+    #[error(transparent)]
+    Document(#[from] AttestationError),
+    #[error(transparent)]
+    Records(#[from] RecordsError),
 }
 
 #[derive(Debug, thiserror::Error)]
