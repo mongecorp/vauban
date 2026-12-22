@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE upload_session SET touched_at = now() WHERE upload_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "480f06d6b5512138ec9ff4a3f158c838178d72bff2d4c2e704ab44b8a1d1382c"
+}

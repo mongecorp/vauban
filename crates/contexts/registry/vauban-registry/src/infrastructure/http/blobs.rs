@@ -105,7 +105,13 @@ pub(super) async fn append<
     };
     let (content, crossing) = within(content(body), room);
     match oci.store.append(upload, offset, content).await {
-        Ok(received) => Ok(accepted(name, upload, received)),
+        Ok(received) => {
+            oci.manifests
+                .touch_upload(upload)
+                .await
+                .map_err(manifests_unavailable)?;
+            Ok(accepted(name, upload, received))
+        }
         Err(UploadError::OutOfOrder { expected }) => Ok(not_satisfiable(name, upload, expected)),
         Err(error) => Err(past_the_quota(crossing.is_crossed(), error)),
     }
