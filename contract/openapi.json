@@ -3108,6 +3108,211 @@
         }
       }
     },
+    "/api/repository-trust/{name}": {
+      "get": {
+        "tags": [
+          "repository trust"
+        ],
+        "operationId": "read_repository_trust",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whom the repository trusts to sign; its version is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryTrustView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read goes by this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The trust policy cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "repository trust"
+        ],
+        "operationId": "declare_repository_trust",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The ETag of the trust policy the declaration was read over",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareTrust"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The declaration is in force; the ETag is its version"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read goes by this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The trust policy changed since it was read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The declaration is larger than any trust policy"
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The declaration names something a trust policy does not, or is not a trust policy Vauban can keep",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "The request names no version the declaration was read over",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The trust policy cannot be declared for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/second-factor-policy": {
       "get": {
         "tags": [
@@ -8115,6 +8320,44 @@
           }
         }
       },
+      "DeclareTrust": {
+        "type": "object",
+        "description": "Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public\nkeys. Either may be left out, and nothing else may be named.",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclaredSigner"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeclaredSigner": {
+        "type": "object",
+        "description": "A signer to trust: nothing but an identity and the issuer that vouches for it.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        },
+        "additionalProperties": false
+      },
       "DegradedLayer": {
         "type": "string",
         "description": "The layer of the platform a breaching signal measures.",
@@ -10851,6 +11094,65 @@
           }
         }
       },
+      "RepositoryTrustLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "declare": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Declaring another trust policy over the version read: offered to who may set the\nrepository's policy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "RepositoryTrustView": {
+        "type": "object",
+        "description": "Whom a repository trusts to sign. Its version is also the answer's `ETag`, which a declaration\nnames in `If-Match`; a repository that declared none is at version 0 and trusts nobody.",
+        "required": [
+          "repository",
+          "version",
+          "signers",
+          "keys",
+          "links"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PEM public keys, kept as declared; none yet trusts a signature."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryTrustLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "acme/app"
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrustedSignerView"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "RepositoryVerdictView": {
         "type": "object",
         "description": "The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is\nserved, never refused, for it.",
@@ -11875,6 +12177,24 @@
           }
         }
       },
+      "TrustedSignerView": {
+        "type": "object",
+        "description": "A signer trusted: the identity its keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        }
+      },
       "TypedRecoveryCode": {
         "type": "object",
         "required": [
@@ -12400,6 +12720,10 @@
     {
       "name": "policy",
       "description": "The policy in force, read and replaced over the version read."
+    },
+    {
+      "name": "repository trust",
+      "description": "Whom a repository trusts to sign, read and declared over the version read."
     },
     {
       "name": "advisory-feeds",
