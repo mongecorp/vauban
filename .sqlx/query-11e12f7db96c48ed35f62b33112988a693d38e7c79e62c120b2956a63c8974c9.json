@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH unlisted AS (\n               UPDATE advisory\n                  SET unlisted_in_set = $1, changed_in_set = $1, changed_at = clock_timestamp()\n                WHERE feed = $2 AND unlisted_in_set IS NULL\n                  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS listing (id)\n                                   WHERE listing.id = advisory.id)\n               RETURNING feed, id\n             )\n             DELETE FROM advisory_range\n              USING unlisted\n              WHERE advisory_range.feed = unlisted.feed AND advisory_range.advisory_id = unlisted.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11e12f7db96c48ed35f62b33112988a693d38e7c79e62c120b2956a63c8974c9"
+}

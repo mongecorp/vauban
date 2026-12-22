@@ -499,14 +499,36 @@ impl ArtefactFindings for PostgresFindings {
     }
 
     async fn matching_of(&self, digest: &str) -> Result<Matching, FindingsUnavailable> {
-        let settlement = vauban_outbox::settlement(&self.pool, COMPONENTS_EXTRACTED, INTEL, digest)
+        vauban_outbox::settlement(&self.pool, COMPONENTS_EXTRACTED, INTEL, digest)
             .await
-            .map_err(|error| FindingsUnavailable(Box::new(error)))?;
-        Ok(match settlement {
-            Settlement::Settled => Matching::Settled,
-            Settlement::Awaited => Matching::Awaited,
-            Settlement::GivenUp => Matching::GivenUp,
-        })
+            .map(matching)
+            .map_err(|error| FindingsUnavailable(Box::new(error)))
+    }
+
+    async fn matching_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Matching>, FindingsUnavailable> {
+        let unsettled =
+            vauban_outbox::unsettled_among(&self.pool, COMPONENTS_EXTRACTED, INTEL, digests)
+                .await
+                .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(digests
+            .iter()
+            .map(|digest| {
+                let settlement = unsettled.get(digest).copied();
+                let settlement = settlement.unwrap_or(Settlement::Settled);
+                (digest.clone(), matching(settlement))
+            })
+            .collect())
+    }
+}
+
+fn matching(settlement: Settlement) -> Matching {
+    match settlement {
+        Settlement::Settled => Matching::Settled,
+        Settlement::Awaited => Matching::Awaited,
+        Settlement::GivenUp => Matching::GivenUp,
     }
 }
 

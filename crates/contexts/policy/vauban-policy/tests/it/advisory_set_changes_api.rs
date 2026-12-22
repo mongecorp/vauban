@@ -16,7 +16,7 @@ use vauban_policy::application::port::{
     BecameNonCompliant, DenialAccess, DenialAccessError, Denials, DenialsError, Reevaluations,
     ReevaluationsError,
 };
-use vauban_policy::domain::Denial;
+use vauban_policy::domain::{Denial, VerdictKey};
 use vauban_policy::infrastructure::http::{AdvisorySetChangesApi, advisory_set_changes_router};
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -55,16 +55,17 @@ impl AdvisorySetChanges for Changes {
 struct Became(Denial);
 
 impl Reevaluations for Became {
-    async fn was_non_compliant_before(
+    async fn were_non_compliant_before(
         &self,
-        _: &str,
-        _: &str,
-        _: i64,
-    ) -> Result<Option<bool>, ReevaluationsError> {
+        _: &[VerdictKey],
+    ) -> Result<Vec<Option<bool>>, ReevaluationsError> {
         unreachable!("the read lists the set, it does not judge")
     }
 
-    async fn became_non_compliant(&self, _: &BecameNonCompliant) -> Result<(), ReevaluationsError> {
+    async fn became_non_compliant(
+        &self,
+        _: &[BecameNonCompliant],
+    ) -> Result<(), ReevaluationsError> {
         unreachable!("the read lists the set, it does not keep it")
     }
 
@@ -253,16 +254,17 @@ async fn an_advisory_set_never_committed_is_not_found() {
 struct Unreadable;
 
 impl Reevaluations for Unreadable {
-    async fn was_non_compliant_before(
+    async fn were_non_compliant_before(
         &self,
-        _: &str,
-        _: &str,
-        _: i64,
-    ) -> Result<Option<bool>, ReevaluationsError> {
+        _: &[VerdictKey],
+    ) -> Result<Vec<Option<bool>>, ReevaluationsError> {
         unreachable!("the read lists the set, it does not judge")
     }
 
-    async fn became_non_compliant(&self, _: &BecameNonCompliant) -> Result<(), ReevaluationsError> {
+    async fn became_non_compliant(
+        &self,
+        _: &[BecameNonCompliant],
+    ) -> Result<(), ReevaluationsError> {
         unreachable!("the read lists the set, it does not keep it")
     }
 

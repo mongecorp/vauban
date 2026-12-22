@@ -400,6 +400,9 @@ declare one only then. A repository is declared as its name, then what it is, th
 | `nginx=registry-1.docker.io/library/nginx` | remote: pulls through one image, or everything below a path |
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
+A virtual npm repository answers for a package from its local members alone once any of them
+holds it, whoever asks: a caller who may read none of those local members finds no such package.
+
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
 (whether pulls are refused by policy, applied with the list and audited; declared, the screen
@@ -407,6 +410,10 @@ offers no switch for it, and left out, it stays as it is and the screen decides)
 `keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
+
+Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
+Its layers may be shared with other images, so they're served to anyone who may read a repository
+holding them: through a virtual repository, a member they may read.
 
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
