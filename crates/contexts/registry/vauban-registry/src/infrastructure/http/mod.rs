@@ -11,6 +11,7 @@ mod promotion_preview;
 mod promotions;
 mod referrers;
 mod remote;
+mod remote_fetches;
 mod repositories;
 mod room;
 mod route;
@@ -49,6 +50,8 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_public_origin::PublicOrigin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
+
+pub use self::remote_fetches::RemoteFetches;
 
 use self::error::OciError;
 use self::remote::PullThrough;

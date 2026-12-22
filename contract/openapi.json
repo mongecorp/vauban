@@ -2506,7 +2506,7 @@
             }
           },
           "503": {
-            "description": "Policy or access could not be asked, so nothing is promoted",
+            "description": "Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9388,6 +9388,13 @@
                 "type": "null"
               }
             ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListedImageView"
+            },
+            "description": "Every image it lists that its repository does not hold."
           },
           "refusal": {
             "oneOf": [

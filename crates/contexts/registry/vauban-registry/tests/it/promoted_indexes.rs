@@ -431,13 +431,14 @@ async fn is_refused_naming_an_image_deleted_since_from_the_repository_it_leaves(
 
     let response = promoting.promoted(&index).await;
 
+    assert_eq!(told(&response).1, json!("lists-what-is-not-held"));
     assert_eq!(
-        told(&response),
-        (
-            StatusCode::FORBIDDEN,
-            json!("lists-what-is-not-held"),
-            named(&amd64, "linux/amd64")
-        )
+        response.json()["detail"],
+        "An image it lists is not held by the repository it comes from, so it is not promoted."
+    );
+    assert_eq!(
+        response.json()["missing"],
+        json!([named(&amd64, "linux/amd64")])
     );
 }
 

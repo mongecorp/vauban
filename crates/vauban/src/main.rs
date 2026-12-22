@@ -122,10 +122,10 @@ use vauban_registry::application::port::{
     DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
 };
 use vauban_registry::application::{
-    ListedImages, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
-    PackageReading, PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements,
-    ReferrerAttachment, apply_retention, declare_repositories, ingest_uncomposed_package_versions,
-    keep_flushing, retire_undeclared_repositories,
+    FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
+    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
+    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -136,7 +136,8 @@ use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
+    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, repositories_openapi,
+    repositories_router,
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -1195,6 +1196,10 @@ async fn observed_samples(
     Ok(samples)
 }
 
+/// How long a promotion waits for the images its source does not hold: less than any client or
+/// proxy waits for an answer.
+const PROMOTION_PATIENCE: Duration = Duration::from_secs(20);
+
 async fn oci_registry(
     settings: RegistrySettings,
     proxies: TrustedProxies,
@@ -1333,9 +1338,18 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
-            images: ListedImages {
-                manifests: PostgresManifests::new(pool.clone()),
-                documents: manifests.clone(),
+            images: FetchedImages {
+                listed: ListedImages {
+                    manifests: PostgresManifests::new(pool.clone()),
+                    documents: manifests.clone(),
+                },
+                missing: RemoteFetches::new(
+                    PostgresRepositories::new(pool.clone()),
+                    PostgresManifests::new(pool.clone()),
+                    cache.clone(),
+                    upstream.clone(),
+                ),
+                patience: PROMOTION_PATIENCE,
             },
             trail: trail(),
             access: promotion_access,

@@ -35,6 +35,7 @@ mod package_download;
 mod package_publication;
 mod package_reading;
 mod package_tagging;
+mod promoted_from_a_remote;
 mod promoted_indexes;
 mod promotion;
 mod promotion_preview_api;

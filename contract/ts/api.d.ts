@@ -2427,6 +2427,8 @@ export interface components {
             /** @example team/app */
             from: string;
             image?: components["schemas"]["ListedImageView"] | null;
+            /** @description Every image it lists that its repository does not hold. */
+            missing?: components["schemas"]["ListedImageView"][];
             refusal?: components["schemas"]["ForeseenRefusalView"] | null;
             /** @example releases/app */
             to: string;
@@ -5024,7 +5026,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Policy or access could not be asked, so nothing is promoted */
+            /** @description Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted */
             503: {
                 headers: {
                     [name: string]: unknown;

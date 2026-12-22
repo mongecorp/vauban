@@ -49,7 +49,7 @@ where
     Asked: Future<Output = PromotionDecision>,
 {
     let images = match images.images_of(source, digest).await {
-        Err(PromotedImagesError::Unjudgeable(why)) => return Ok(Decided::Unjudgeable(why)),
+        Err(PromotedImagesError::Unjudgeable(why)) => return Ok(Decided::Unjudgeable(*why)),
         images => images?,
     };
     let mut decided = Decided::Promotable;
@@ -64,6 +64,7 @@ where
                     decided = Decided::Unjudgeable(Unjudgeable {
                         reason: UnjudgeableReason::Unevaluable(why),
                         listed: image.listed,
+                        missing: Vec::new(),
                     });
                 }
             }
@@ -132,6 +133,7 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
         index: &Digest,
     ) -> Result<Listing, PromotedImagesError> {
         let mut listing = Listing::default();
+        let mut missing = Vec::new();
         let mut listed_so_far = 0;
         let mut indexes = vec![(index.clone(), 1)];
         while let Some((index, depth)) = indexes.pop() {
@@ -143,8 +145,8 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
             for entry in manifests {
                 let listed = entry.listed()?;
                 let Some(kept) = self.kept(source, &listed.digest).await? else {
-                    let reason = UnjudgeableReason::ListsWhatIsNotHeld;
-                    return Err(unjudgeable(reason, Some(listed)));
+                    missing.push(listed);
+                    continue;
                 };
                 if is_index(&kept) {
                     if depth == DEEPEST_INDEX {
@@ -173,6 +175,13 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
                     return Err(unjudgeable(reason, Some(listed)));
                 }
             }
+        }
+        if !missing.is_empty() {
+            return Err(PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {
+                reason: UnjudgeableReason::ListsWhatIsNotHeld,
+                listed: None,
+                missing,
+            })));
         }
         Ok(listing)
     }
@@ -309,7 +318,11 @@ fn is_index(kept: &KeptManifest) -> bool {
 }
 
 fn unjudgeable(reason: UnjudgeableReason, listed: Option<ListedManifest>) -> PromotedImagesError {
-    PromotedImagesError::Unjudgeable(Unjudgeable { reason, listed })
+    PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {
+        reason,
+        listed,
+        missing: Vec::new(),
+    }))
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> PromotedImagesError {

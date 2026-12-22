@@ -22,10 +22,10 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
-    PackagePullThrough, PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused,
-    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
-    keep_flushing,
+    Downloaded, FetchedImages, ListedImages, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
+    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
+    declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
@@ -33,7 +33,9 @@ use vauban_registry::domain::{
     RepositoryId, RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
-use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
+use vauban_registry::infrastructure::http::{
+    Oci, Promotions, RemoteFetches, promotions_router, router,
+};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
@@ -76,6 +78,55 @@ impl Served {
 
     pub fn stop(self) {
         self.task.abort();
+    }
+}
+
+/// Requests an upstream answers, or holds back when told to.
+#[derive(Clone)]
+pub struct HeldBack {
+    released: std::sync::Arc<tokio::sync::watch::Sender<bool>>,
+    asked: std::sync::Arc<tokio::sync::watch::Sender<usize>>,
+}
+
+impl Default for HeldBack {
+    fn default() -> Self {
+        Self {
+            released: tokio::sync::watch::Sender::new(true).into(),
+            asked: tokio::sync::watch::Sender::new(0).into(),
+        }
+    }
+}
+
+impl HeldBack {
+    async fn wait(&self) {
+        self.asked.send_modify(|asked| *asked += 1);
+        let mut released = self.released.subscribe();
+        let _ = released.wait_for(|is_released| *is_released).await;
+    }
+
+    /// Holds back every request from now on, counting them.
+    pub fn hold(&self) {
+        self.asked.send_replace(0);
+        self.released.send_replace(false);
+    }
+
+    pub fn release(&self) {
+        self.released.send_replace(true);
+    }
+
+    /// Completes once a request is held back.
+    pub async fn holds_one(&self) {
+        let mut asked = self.asked.subscribe();
+        let held = asked.wait_for(|asked| *asked > 0);
+        tokio::time::timeout(std::time::Duration::from_secs(5), held)
+            .await
+            .expect("a request is held back")
+            .expect("the upstream goes on counting");
+    }
+
+    /// How many requests came since they are held back.
+    pub fn asked(&self) -> usize {
+        *self.asked.borrow()
     }
 }
 
@@ -1066,13 +1117,31 @@ impl Registry {
 
     /// The same registry, answering promotions as `gate` decides.
     pub fn promoting<G: PromotionGate + 'static>(self, gate: G) -> Self {
+        self.promoting_within(gate, std::time::Duration::from_secs(20))
+    }
+
+    /// The same, a promotion waiting `patience` at most for what its source does not hold.
+    pub fn promoting_within<G: PromotionGate + 'static>(
+        self,
+        gate: G,
+        patience: std::time::Duration,
+    ) -> Self {
         let router = self.router.clone().merge(promotions_router(
             Promotions {
                 repositories: PostgresRepositories::new(self.pool.clone()),
                 manifests: PostgresManifests::new(self.pool.clone()),
-                images: ListedImages {
-                    manifests: PostgresManifests::new(self.pool.clone()),
-                    documents: StoredJsonDocuments(self.store.clone()),
+                images: FetchedImages {
+                    listed: ListedImages {
+                        manifests: PostgresManifests::new(self.pool.clone()),
+                        documents: StoredJsonDocuments(self.store.clone()),
+                    },
+                    missing: RemoteFetches::new(
+                        PostgresRepositories::new(self.pool.clone()),
+                        PostgresManifests::new(self.pool.clone()),
+                        self.store.clone(),
+                        HttpUpstream::new(),
+                    ),
+                    patience,
                 },
                 trail: self.trail.clone(),
                 access: self.access.clone(),
@@ -1814,6 +1883,25 @@ impl Registry {
     /// Serves this registry on a local port, as an upstream.
     pub async fn serve(&self) -> Served {
         serve(self.router.clone()).await
+    }
+
+    /// Serves this registry, able to hold back whoever asks for the manifest under `digest`.
+    pub async fn serve_holding_back(&self, digest: &str) -> (Served, HeldBack) {
+        let held = HeldBack::default();
+        let (holding, path) = (held.clone(), format!("/manifests/{digest}"));
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let holding = holding.clone();
+                let is_held = request.uri().path().ends_with(&path);
+                async move {
+                    if is_held {
+                        holding.wait().await;
+                    }
+                    next.run(request).await
+                }
+            },
+        );
+        (serve(self.router.clone().layer(gate)).await, held)
     }
 
     /// Serves this registry behind a Docker-style token service that wants `user` and `password`.

@@ -20,7 +20,7 @@ use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRe
 
 use super::listed_image::{ListedImageView, reason_said};
 use super::repositories::caller;
-use crate::domain::{ListedManifest, Unjudgeable};
+use crate::domain::{ListedManifest, Unjudgeable, UnjudgeableReason};
 
 pub const PROMOTIONS: &str = "/api/promotions";
 
@@ -133,6 +133,9 @@ pub struct PromotionUnevaluableProblem {
     /// itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     image: Option<ListedImageView>,
+    /// Every image it lists that its repository does not hold.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing: Vec<ListedImageView>,
 }
 
 #[utoipa::path(
@@ -148,7 +151,7 @@ pub struct PromotionUnevaluableProblem {
         (status = 403, description = "Policy refused the artefact for its target", body = PromotionRefusedProblem, content_type = "application/problem+json"),
         (status = 404, description = "No artefact the caller may promote is known there", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "Policy or access could not be asked, so nothing is promoted", body = Problem, content_type = "application/problem+json")
+        (status = 503, description = "Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted", body = Problem, content_type = "application/problem+json")
     )
 )]
 pub async fn promote<R, M, I, T, A, G, S>(
@@ -256,16 +259,57 @@ fn refused(refusal: Refusal, listed: Option<ListedManifest>) -> Response {
     problem_response(status, body)
 }
 
+/// Seconds after which a promotion is worth asking again while an image is being fetched.
+const FETCHED_SHORTLY: &str = "10";
+
 fn unjudgeable(why: Unjudgeable) -> Response {
-    let status = StatusCode::FORBIDDEN;
+    let is_being_fetched = why.reason == UnjudgeableReason::BeingFetched;
+    let is_one = why.missing.len() == 1;
+    let (status, kind) = match is_being_fetched {
+        true => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "urn:vauban:problem:promotion-fetching",
+        ),
+        false => (
+            StatusCode::FORBIDDEN,
+            "urn:vauban:problem:promotion-unevaluable",
+        ),
+    };
+    let detail = match (why.reason, is_one) {
+        (UnjudgeableReason::BeingFetched, true) => {
+            "An image it lists is still being fetched from its upstream, so it is not promoted yet. Try again in a moment."
+        }
+        (UnjudgeableReason::BeingFetched, false) => {
+            "Images it lists are still being fetched from its upstream, so it is not promoted yet. Try again in a moment."
+        }
+        (UnjudgeableReason::CouldNotBeFetched, true) => {
+            "An image it lists could not be fetched from its upstream, so it is not promoted."
+        }
+        (UnjudgeableReason::CouldNotBeFetched, false) => {
+            "Images it lists could not be fetched from its upstream, so it is not promoted."
+        }
+        (UnjudgeableReason::ListsWhatIsNotHeld, true) => {
+            "An image it lists is not held by the repository it comes from, so it is not promoted."
+        }
+        (UnjudgeableReason::ListsWhatIsNotHeld, false) => {
+            "Images it lists are not held by the repository it comes from, so it is not promoted."
+        }
+        _ => "The artefact cannot be judged yet, so it is not promoted.",
+    };
     let body = PromotionUnevaluableProblem {
-        kind: "urn:vauban:problem:promotion-unevaluable",
-        detail: "The artefact cannot be judged yet, so it is not promoted.",
+        kind,
+        detail,
         status: status.as_u16(),
         reason: reason_said(why.reason),
         image: why.listed.map(Into::into),
+        missing: why.missing.into_iter().map(Into::into).collect(),
     };
-    problem_response(status, body)
+    let mut response = problem_response(status, body);
+    if is_being_fetched {
+        let shortly = header::HeaderValue::from_static(FETCHED_SHORTLY);
+        response.headers_mut().insert(header::RETRY_AFTER, shortly);
+    }
+    response
 }
 
 fn failed(error: PromotionError) -> Response {
