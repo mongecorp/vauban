@@ -9,11 +9,24 @@ use tokio_util::io::StreamReader;
 use vauban_storage::contract::{Blob, Digest};
 
 use crate::contract::OCI_MANIFEST_TYPES;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+
+use reqwest::Url;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::redirect::{Action, Attempt, Policy};
+
+use super::public_address::is_public;
 use crate::domain::Upstream;
+
+const MOST_REDIRECTS: usize = 10;
 
 #[derive(Clone)]
 pub struct HttpUpstream {
+    /// Asks the upstream itself, following a redirect only within its origin.
     client: reqwest::Client,
+    /// Follows a redirect to another origin, only to a public address.
+    elsewhere: reqwest::Client,
     /// User and password per registry host, from a Docker `config.json`.
     credentials: HashMap<String, (String, String)>,
 }
@@ -34,6 +47,8 @@ pub enum UpstreamError {
     RateLimited { retry_after: Option<String> },
     #[error("the upstream names a token realm over plain HTTP")]
     InsecureRealm,
+    #[error("the upstream redirects to an address that is not public")]
+    RedirectRefused,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +59,12 @@ impl Default for HttpUpstream {
     fn default() -> Self {
         Self {
             client: vauban_tls::http_client()
+                .redirect(Policy::custom(within_the_origin))
+                .build()
+                .expect("a client over Vauban's TLS builds"),
+            elsewhere: vauban_tls::http_client()
+                .dns_resolver(Arc::new(PublicAddresses))
+                .redirect(Policy::custom(to_public_addresses))
                 .build()
                 .expect("a client over Vauban's TLS builds"),
             credentials: HashMap::new(),
@@ -90,7 +111,7 @@ impl HttpUpstream {
         };
         let first = request(None).send().await?;
         if first.status() != reqwest::StatusCode::UNAUTHORIZED {
-            return Ok(first);
+            return self.followed(first, &method, accept).await;
         }
         let challenge = first
             .headers()
@@ -100,7 +121,34 @@ impl HttpUpstream {
         let Some(authorization) = self.answer(url, challenge.as_deref()).await? else {
             return Ok(first);
         };
-        Ok(request(Some(&authorization)).send().await?)
+        let answered = request(Some(&authorization)).send().await?;
+        self.followed(answered, &method, accept).await
+    }
+
+    /// The response a redirect to another origin leads to, asked only at a public address;
+    /// any other response as it is.
+    async fn followed(
+        &self,
+        response: reqwest::Response,
+        method: &reqwest::Method,
+        accept: Option<&str>,
+    ) -> Result<reqwest::Response, UpstreamError> {
+        let Some(location) = elsewhere(&response) else {
+            return Ok(response);
+        };
+        let upstream = response.url().clone();
+        if !may_follow(&location) {
+            tracing::warn!(%upstream, %location, "an upstream redirect to a non-public address is not followed");
+            return Err(UpstreamError::RedirectRefused);
+        }
+        let mut request = self.elsewhere.request(method.clone(), location.clone());
+        if let Some(accept) = accept {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+        request.send().await.map_err(|error| {
+            tracing::warn!(%upstream, %location, %error, "an upstream redirect is not followed");
+            UpstreamError::Unreachable(error)
+        })
     }
 
     /// The `Authorization` that answers a `WWW-Authenticate` challenge, if one can be given.
@@ -357,5 +405,75 @@ mod tests {
                 .credentials_for("https://nexus.corp:8443/v2/")
                 .is_some()
         );
+    }
+}
+
+/// Follows a redirect only within the origin it was asked of.
+fn within_the_origin(attempt: Attempt) -> Action {
+    let is_same_origin = attempt
+        .previous()
+        .last()
+        .is_some_and(|asked| asked.origin() == attempt.url().origin());
+    if is_same_origin && attempt.previous().len() <= MOST_REDIRECTS {
+        attempt.follow()
+    } else {
+        attempt.stop()
+    }
+}
+
+/// Follows a redirect from another origin on only to a name or a public address.
+fn to_public_addresses(attempt: Attempt) -> Action {
+    if may_follow(attempt.url()) && attempt.previous().len() <= MOST_REDIRECTS {
+        attempt.follow()
+    } else {
+        attempt.stop()
+    }
+}
+
+/// Where a redirect to another origin than the one asked leads; none for any other response.
+fn elsewhere(response: &reqwest::Response) -> Option<Url> {
+    if !response.status().is_redirection() {
+        return None;
+    }
+    let location = response.headers().get(reqwest::header::LOCATION)?;
+    let location = response.url().join(location.to_str().ok()?).ok()?;
+    (location.origin() != response.url().origin()).then_some(location)
+}
+
+/// A name, resolved to public addresses only when it is asked, or a public address.
+fn may_follow(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    match host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+    {
+        Ok(address) => is_public(address),
+        Err(_) => true,
+    }
+}
+
+/// Resolves a name to its public addresses only; none of them is an error.
+struct PublicAddresses;
+
+#[derive(Debug, thiserror::Error)]
+#[error("`{0}` resolves to no public address")]
+struct NoPublicAddress(String);
+
+impl Resolve for PublicAddresses {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let host = name.as_str().to_owned();
+            let public: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|address| is_public(address.ip()))
+                .collect();
+            if public.is_empty() {
+                return Err(Box::new(NoPublicAddress(host)) as _);
+            }
+            Ok(Box::new(public.into_iter()) as Addrs)
+        })
     }
 }

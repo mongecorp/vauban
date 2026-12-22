@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
+import type { components } from '@contract';
 import { pulledManifest } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import {
@@ -146,10 +147,14 @@ function project(): string {
   return directory;
 }
 
-/** Publishes on the scenarios' feed an advisory affecting every version of the npm package `name` before 1.0.1. */
-function advisedAgainst(name: string): void {
+/**
+ * Publishes on the scenarios' feed an advisory affecting every version of the npm package `name`
+ * before 1.0.1, and names it.
+ */
+function advisedAgainst(name: string): string {
+  const id = `SCENARIOS-NPM-${Date.now()}`;
   syncAdvisory({
-    id: `SCENARIOS-NPM-${Date.now()}`,
+    id,
     modified: new Date().toISOString(),
     summary: `A flaw in ${name} that 1.0.1 fixes.`,
     affected: [
@@ -159,6 +164,7 @@ function advisedAgainst(name: string): void {
       },
     ],
   });
+  return id;
 }
 
 async function inForce(page: Page): Promise<{ etag: string; text: string }> {
@@ -550,7 +556,7 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
     .digest('hex')}`;
 
   await whileCriticalIsRefused(page, async () => {
-    advisedAgainst(name);
+    const advisory = advisedAgainst(name);
     const refused = await refusedInstall(npm, `${name}@1.0.0`);
     const verdict = await page.request.get(
       `/api/verdict?repository=${encodeURIComponent(ENFORCED)}&reference=${encodeURIComponent(digest)}`,
@@ -558,6 +564,9 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
     await page.goto(refused.out.match(/\/supply\/denials\/[\w-]+/)?.[0] ?? '');
 
     expect(verdict.status(), await verdict.text()).toBe(200);
+    const judged = (await verdict.json()) as components['schemas']['RepositoryVerdictView'];
+    expect(judged.verdict).toBe('non-compliant');
+    expect(judged.findings.map((finding) => finding.advisory)).toContain(advisory);
     await expect(page.getByText('This refusal still stands.')).toBeVisible();
     await expectAccessible(page, 'Denial, npm install refused');
   });
