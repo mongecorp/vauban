@@ -9,6 +9,7 @@ mod rejudging_pages;
 mod released_judging_pages;
 mod unevaluated_pulls;
 mod verdict_cache;
+mod versions_in_force;
 mod waivers;
 
 pub use denials::PostgresDenials;
@@ -20,4 +21,5 @@ pub use rejudging_pages::PostgresRejudgingPages;
 pub use released_judging_pages::PostgresReleasedJudgingPages;
 pub use unevaluated_pulls::PostgresUnevaluatedPulls;
 pub use verdict_cache::PostgresVerdictCache;
+pub use versions_in_force::PostgresVersionsInForce;
 pub use waivers::PostgresWaivers;

@@ -6,10 +6,11 @@ use time::OffsetDateTime;
 use vauban_policy_contract::{PromotionDecision, Refusal};
 use vauban_storage::contract::Digest;
 
-use super::port::{JsonDocuments, Manifests, PromotedImages, PromotedImagesError};
+use super::port::{DeclaredType, JsonDocuments, Manifests, PromotedImages, PromotedImagesError};
 use crate::domain::{
-    DEEPEST_INDEX, KeptManifest, LARGEST_MANIFEST, ListedManifest, MOST_LISTED_MANIFESTS, Platform,
-    PromotedImage, RepositoryName, Unjudgeable, UnjudgeableReason,
+    DEEPEST_INDEX, KeptManifest, LARGEST_ATTESTATION, LARGEST_MANIFEST, ListedManifest,
+    MOST_ATTESTATION_READ, MOST_LISTED_MANIFESTS, Platform, PromotedImage, RepositoryName,
+    Unjudgeable, UnjudgeableReason,
 };
 
 const INDEXES: [&str; 2] = [
@@ -25,9 +26,6 @@ const STATEMENTS: [&str; 2] = [
     "https://in-toto.io/Statement/v0.1",
     "https://in-toto.io/Statement/v1",
 ];
-
-/// The longest attestation read to tell that it is one.
-const LARGEST_STATEMENT: usize = 16 * 1024 * 1024;
 
 /// What policy decides of a promotion, and the listed image behind a refusal, if one is.
 pub(super) enum Decided {
@@ -49,7 +47,7 @@ where
     Asked: Future<Output = PromotionDecision>,
 {
     let images = match images.images_of(source, digest).await {
-        Err(PromotedImagesError::Unjudgeable(why)) => return Ok(Decided::Unjudgeable(why)),
+        Err(PromotedImagesError::Unjudgeable(why)) => return Ok(Decided::Unjudgeable(*why)),
         images => images?,
     };
     let mut decided = Decided::Promotable;
@@ -64,6 +62,7 @@ where
                     decided = Decided::Unjudgeable(Unjudgeable {
                         reason: UnjudgeableReason::Unevaluable(why),
                         listed: image.listed,
+                        missing: Vec::new(),
                     });
                 }
             }
@@ -132,8 +131,14 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
         index: &Digest,
     ) -> Result<Listing, PromotedImagesError> {
         let mut listing = Listing::default();
+        let mut missing = Vec::new();
         let mut listed_so_far = 0;
-        let mut indexes = vec![(index.clone(), 1)];
+        let mut left_to_read = MOST_ATTESTATION_READ;
+        let index = ListedManifest {
+            digest: index.clone(),
+            platform: None,
+        };
+        let mut indexes = vec![(index, 1)];
         while let Some((index, depth)) = indexes.pop() {
             let IndexDocument { manifests } = self.document(&index).await?;
             listed_so_far += manifests.len();
@@ -143,22 +148,20 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
             for entry in manifests {
                 let listed = entry.listed()?;
                 let Some(kept) = self.kept(source, &listed.digest).await? else {
-                    let reason = UnjudgeableReason::ListsWhatIsNotHeld;
-                    return Err(unjudgeable(reason, Some(listed)));
+                    missing.push(listed);
+                    continue;
                 };
                 if is_index(&kept) {
                     if depth == DEEPEST_INDEX {
                         return Err(unjudgeable(UnjudgeableReason::NestsTooDeep, None));
                     }
-                    indexes.push((listed.digest, depth + 1));
+                    indexes.push((listed, depth + 1));
                     continue;
                 }
-                let manifest: ManifestDocument = self.document(&listed.digest).await?;
+                let manifest: ManifestDocument = self.document(&listed).await?;
                 if manifest.declares_an_attestation() {
-                    if !self.holds_statements(&manifest).await? {
-                        let reason = UnjudgeableReason::ListsWhatIsNoImage;
-                        return Err(unjudgeable(reason, Some(listed)));
-                    }
+                    self.holds_statements(&manifest, &listed, &mut left_to_read)
+                        .await?;
                     let attested = manifest.subject.map(|subject| subject.digest);
                     let attested = attested.or_else(|| entry.attested());
                     listing.attestations.push((attested, listed));
@@ -173,6 +176,13 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
                     return Err(unjudgeable(reason, Some(listed)));
                 }
             }
+        }
+        if !missing.is_empty() {
+            return Err(PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {
+                reason: UnjudgeableReason::ListsWhatIsNotHeld,
+                listed: None,
+                missing,
+            })));
         }
         Ok(listing)
     }
@@ -190,31 +200,54 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
 
     async fn document<T: DeserializeOwned>(
         &self,
-        digest: &Digest,
+        listed: &ListedManifest,
     ) -> Result<T, PromotedImagesError> {
-        let read = self.documents.read(digest, LARGEST_MANIFEST).await;
-        let bytes = read.map_err(unavailable)?.unwrap_or_default();
+        let read = self.documents.read(&listed.digest, LARGEST_MANIFEST).await;
+        let bytes = read
+            .map_err(unavailable)?
+            .ok_or_else(|| too_large(listed))?;
         serde_json::from_slice(&bytes).map_err(unavailable)
     }
 
-    /// Whether every layer is an in-toto statement by its bytes, whatever it declares: a client may
-    /// go by them too.
+    /// Refuses a manifest any layer of which is not an in-toto statement by its bytes, whatever it
+    /// declares: a client may go by them too. What it reads is taken off `left_to_read`.
     async fn holds_statements(
         &self,
         manifest: &ManifestDocument,
-    ) -> Result<bool, PromotedImagesError> {
+        listed: &ListedManifest,
+        left_to_read: &mut u64,
+    ) -> Result<(), PromotedImagesError> {
         for layer in &manifest.layers {
             let digest = layer.digest.parse().map_err(unavailable)?;
-            let read = self.documents.read(&digest, LARGEST_STATEMENT).await;
-            let is_statement = read
-                .map_err(unavailable)?
-                .is_some_and(|bytes| is_statement(&bytes));
-            if !is_statement {
-                return Ok(false);
+            let at_most = LARGEST_ATTESTATION.min(*left_to_read);
+            let read = self
+                .documents
+                .declared_type(&digest, at_most)
+                .await
+                .map_err(unavailable)?;
+            *left_to_read -= read.length;
+            match read.declared {
+                DeclaredType::Of(kind) if STATEMENTS.contains(&kind.as_str()) => {}
+                DeclaredType::TooLarge if at_most < LARGEST_ATTESTATION => {
+                    return Err(unjudgeable(UnjudgeableReason::AttestationsTooLarge, None));
+                }
+                DeclaredType::TooLarge => {
+                    let reason = UnjudgeableReason::AttestationTooLarge;
+                    return Err(unjudgeable(reason, Some(listed.clone())));
+                }
+                DeclaredType::Of(_) | DeclaredType::None => {
+                    let reason = UnjudgeableReason::ListsWhatIsNoImage;
+                    return Err(unjudgeable(reason, Some(listed.clone())));
+                }
             }
         }
-        Ok(true)
+        Ok(())
     }
+}
+
+fn too_large(listed: &ListedManifest) -> PromotedImagesError {
+    let reason = UnjudgeableReason::ListsWhatIsTooLarge;
+    unjudgeable(reason, Some(listed.clone()))
 }
 
 #[derive(Deserialize)]
@@ -273,12 +306,6 @@ struct Content {
 }
 
 #[derive(Deserialize)]
-struct Statement {
-    #[serde(rename = "_type")]
-    kind: String,
-}
-
-#[derive(Deserialize)]
 struct Subject {
     digest: String,
 }
@@ -296,20 +323,16 @@ impl ManifestDocument {
     }
 }
 
-/// Whether `bytes` are a JSON object typed as an in-toto statement, and nothing else.
-fn is_statement(bytes: &[u8]) -> bool {
-    let is_object = bytes.trim_ascii_start().starts_with(b"{");
-    is_object
-        && serde_json::from_slice::<Statement>(bytes)
-            .is_ok_and(|statement| STATEMENTS.contains(&statement.kind.as_str()))
-}
-
 fn is_index(kept: &KeptManifest) -> bool {
     INDEXES.contains(&kept.media_type.as_str())
 }
 
 fn unjudgeable(reason: UnjudgeableReason, listed: Option<ListedManifest>) -> PromotedImagesError {
-    PromotedImagesError::Unjudgeable(Unjudgeable { reason, listed })
+    PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {
+        reason,
+        listed,
+        missing: Vec::new(),
+    }))
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> PromotedImagesError {

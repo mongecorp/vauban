@@ -1,3 +1,7 @@
+mod provenance_changed;
+
+pub use provenance_changed::{PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions};
+
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +15,16 @@ pub struct ClaimedProvenance {
     pub source: String,
 }
 
+/// The SLSA levels a verification summary attached to an artefact claims for it, as it spells
+/// them: nothing here says the claim was verified.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimedLevels {
+    pub attestation_digest: String,
+    /// Who issued the summary.
+    pub verifier: String,
+    pub levels: Vec<String>,
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("the provenance read model is unavailable: {0}")]
 pub struct ReadModelError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
@@ -22,6 +36,12 @@ pub trait ProvenanceClaims: Send + Sync {
         &self,
         digest: &str,
     ) -> impl Future<Output = Result<Vec<ClaimedProvenance>, ReadModelError>> + Send;
+
+    /// By attestation digest.
+    fn claimed_levels(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Vec<ClaimedLevels>, ReadModelError>> + Send;
 
     /// Moved each time a claim is kept for the artefact; 0 while none is.
     fn revision(&self, digest: &str) -> impl Future<Output = Result<i64, ReadModelError>> + Send;

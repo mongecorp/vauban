@@ -722,23 +722,111 @@ describe('Artefact', () => {
     );
   });
 
+  it('names by its digest what a multi-arch image lists that is too large to be read', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'lists-what-is-too-large',
+      image: {
+        platform: 'unknown/unknown',
+        digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0',
+      },
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists something too large to be read. It is sha256:4f2a91c4e7b1.',
+    );
+  });
+
+  it('names by its digest an attestation too large to be read, and says how large one may be', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'attestation-too-large',
+      image: {
+        platform: 'unknown/unknown',
+        digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0',
+      },
+      readAtMost: 256 * 1024 ** 2,
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists an attestation too large to be read. It is sha256:4f2a91c4e7b1; one attestation may be at most 256 MiB.',
+    );
+  });
+
+  it('says how large attestations too large to be read together may be', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'attestations-too-large',
+      readAtMost: 1024 ** 3,
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: its attestations are too large to be read together. Together they may be at most 1 GiB.',
+    );
+  });
+
   it('names by its digest an image listed without a platform, whole in its title', async () => {
     const fixture = await previewed({
       decision: 'refused',
       from: 'team/app',
       to: 'releases/app',
-      unevaluable: 'lists-what-is-not-held',
+      unevaluable: 'composition-not-recorded',
       image: { digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0' },
     });
 
     expect(section(fixture, 'promotion')).toContain(
-      'would be refused: it lists an image that team/app does not hold. It concerns the image sha256:4f2a91c4e7b1 it lists.',
+      'would be refused: its composition is not recorded yet. It concerns the image sha256:4f2a91c4e7b1 it lists.',
     );
     expect(
       document.querySelector(
         '[title="sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0"]',
       ),
     ).not.toBeNull();
+  });
+
+  it('says every image a promotion would be refused for as its repository does not hold it', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'lists-what-is-not-held',
+      missing: [
+        {
+          digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0',
+          platform: 'linux/arm64',
+        },
+        { digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0' },
+      ],
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists images that team/app does not hold. Missing: linux/arm64, sha256:4f2a91c4e7b1.',
+    );
+  });
+
+  it('says the one image a promotion would be refused for as its repository does not hold it', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'lists-what-is-not-held',
+      missing: [
+        {
+          digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0',
+          platform: 'linux/arm64',
+        },
+      ],
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists an image that team/app does not hold. Missing: linux/arm64.',
+    );
   });
 
   it('offers no promotion while the server offers none', async () => {
@@ -880,6 +968,73 @@ describe('Artefact', () => {
 
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(
       'It concerns its linux/arm64 image.',
+    );
+  });
+
+  it('says which images are still being fetched when a promotion has to wait for them', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-fetching',
+        detail: 'Images it lists are being fetched from the upstream, so it is not promoted yet.',
+        status: 503,
+        reason: 'being-fetched',
+        missing: [{ digest: 'sha256:0d5f', platform: 'linux/arm64' }],
+      },
+      { status: 503, statusText: 'Service Unavailable' },
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Missing: linux/arm64.',
+    );
+  });
+
+  it('names an attestation too large for a promotion, and says how large one may be', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-unevaluable',
+        detail: 'An attestation it lists is too large to be read, so it is not promoted.',
+        status: 403,
+        reason: 'attestation-too-large',
+        image: {
+          digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0',
+          platform: 'unknown/unknown',
+        },
+        readAtMost: 256 * 1024 ** 2,
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'It is sha256:4f2a91c4e7b1; one attestation may be at most 256 MiB.',
+    );
+  });
+
+  it('says how large attestations too large together for a promotion may be', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-unevaluable',
+        detail: 'Its attestations are too large to be read together, so it is not promoted.',
+        status: 403,
+        reason: 'attestations-too-large',
+        readAtMost: 1024 ** 3,
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Together they may be at most 1 GiB.',
     );
   });
 

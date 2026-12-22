@@ -9,6 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["server-graceful", "service", "tokio"] }
+socket2 = "0.6"
+tower-service = "0.3"
 url = "2"
 axum  = { workspace = true }
 clap  = { version = "4", features = ["derive", "env"] }
@@ -38,6 +42,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 flate2 = "1"
+futures-util = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 rustls = "0.23"
 serde_json.workspace = true

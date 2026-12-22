@@ -5,9 +5,10 @@ use std::sync::Mutex;
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_composition::contract::{
-    ArtefactOccurrence, Component, Licence, Occurrence, PackageName, PackageOccurrences,
-    ReadModelError,
+use vauban_composition::application::port::CompositionRecords;
+use vauban_composition::contract::{CompositionQuality, Licence};
+use vauban_composition::domain::{
+    Component, Composition, IMAGE_MANIFESTS, Occurrence, PackageType,
 };
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::application::port::{
@@ -21,9 +22,8 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_policy::application::CurrentVerdictKeys;
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
 use vauban_policy::domain::{Verdict, VerdictKey};
-use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
-};
+use vauban_policy::infrastructure::postgres::{PostgresVerdictCache, PostgresVersionsInForce};
+use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
@@ -33,18 +33,18 @@ const REPOSITORY: &str = "paged/app";
 type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
+    PostgresProvenance,
     PostgresAdvisorySets,
-    PostgresPolicies,
-    PostgresWaivers,
+    PostgresVersionsInForce,
 >;
 
 fn keys(pool: &PgPool) -> Keys {
     CurrentVerdictKeys::new(
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
+        PostgresProvenance::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
-        PostgresPolicies::new(pool.clone()),
-        PostgresWaivers::new(pool.clone()),
+        PostgresVersionsInForce::new(pool.clone()),
     )
 }
 
@@ -61,28 +61,29 @@ async fn an_artefact(pool: &PgPool) -> Digest {
     digest.parse().expect("a digest")
 }
 
-/// Composition's record of the corpus: the one artefact, holding `left-pad` at 1.0.0.
-struct HoldingLeftPad(Digest);
-
-impl PackageOccurrences for HoldingLeftPad {
-    async fn named(&self, _: &[PackageName]) -> Result<Vec<ArtefactOccurrence>, ReadModelError> {
-        Ok(vec![ArtefactOccurrence {
-            artefact_digest: self.0.to_string(),
-            occurrence: Occurrence {
-                component: Component {
-                    purl: "pkg:npm/left-pad@1.0.0".to_owned(),
-                    purl_type: "npm".to_owned(),
-                    namespace: None,
-                    name: "left-pad".to_owned(),
-                    version: "1.0.0".to_owned(),
-                    licence: Licence::Undetermined,
-                    source: None,
-                },
-                path: "/app/node_modules/left-pad/package.json".to_owned(),
-                layer: self.0.to_string(),
+/// Records `artefact`'s composition as holding `left-pad` at 1.0.0.
+async fn holding_left_pad(pool: &PgPool, artefact: &Digest) {
+    let composition = Composition {
+        quality: CompositionQuality::Complete,
+        occurrences: vec![Occurrence {
+            component: Component {
+                package_type: PackageType::Npm,
+                namespace: None,
+                name: "left-pad".to_owned(),
+                version: "1.0.0".to_owned(),
+                architecture: None,
+                distro: None,
+                licence: Licence::Undetermined,
+                source: None,
             },
-        }])
-    }
+            path: "/app/node_modules/left-pad/package.json".to_owned(),
+            layer: artefact.clone(),
+        }],
+    };
+    PostgresCompositionRecords::new(pool.clone())
+        .record(REPOSITORY, IMAGE_MANIFESTS[0], artefact, &composition)
+        .await
+        .expect("the composition is recorded");
 }
 
 /// `id` on `left-pad`, affecting every version before 1.0.1, rated `severity`.
@@ -155,6 +156,7 @@ async fn a_verdict_judged_between_two_pages_is_not_served_once_the_set_is_matche
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     let artefact = an_artefact(&pool).await;
+    holding_left_pad(&pool, &artefact).await;
     let sets = PostgresAdvisorySets::new(pool.clone());
     let set = sets.open().await.expect("a set opens");
     sets.record(
@@ -175,7 +177,7 @@ async fn a_verdict_judged_between_two_pages_is_not_served_once_the_set_is_matche
 
     rematch_advisories(
         &deltas,
-        &HoldingLeftPad(artefact.clone()),
+        &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
         1,

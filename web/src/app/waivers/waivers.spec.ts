@@ -400,6 +400,28 @@ describe('Waivers', () => {
     );
   });
 
+  it('shows a refused review in place, naming the record to waive instead', async () => {
+    const fixture = await opened();
+    described(fixture);
+
+    control('Review')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: CONSEQUENCE.href }).flush(
+      {
+        type: 'urn:vauban:problem:waiver-advisory-shared',
+        detail:
+          'CVE-2026-9999 is kept under DSA-5800-1, which also stands for CVE-2026-5678. Waive DSA-5800-1 to accept them all.',
+        status: 422,
+      },
+      UNPROCESSABLE,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'Waive DSA-5800-1 to accept them all.',
+    );
+  });
+
   it('revokes a waiver as offered', async () => {
     const fixture = await opened();
 
