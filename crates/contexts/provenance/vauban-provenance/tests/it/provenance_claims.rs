@@ -129,10 +129,7 @@ fn reads_nothing_from_an_attestation_of_another_kind() {
 
     let read = ProvenanceClaim::read(&sbom, &subject());
 
-    assert!(matches!(
-        read,
-        Err(UnreadableProvenance::NotSlsaProvenance(_))
-    ));
+    assert!(matches!(read, Err(UnreadableProvenance::OfAnotherKind(..))));
 }
 
 #[test]
