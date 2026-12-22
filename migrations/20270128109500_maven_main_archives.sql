@@ -8,6 +8,10 @@ ALTER TABLE maven_file ADD COLUMN held_artefact_id uuid
         CASE WHEN classifier = '' AND extension IN ('jar', 'war', 'ear', 'aar') THEN artefact_id END
     ) STORED;
 
+-- When `maintain` announced a main archive held before composition read it, once.
+ALTER TABLE maven_file ADD COLUMN ingested_again_at timestamptz;
+GRANT UPDATE (ingested_again_at) ON maven_file TO vauban_app;
+
 CREATE INDEX maven_file_held_artefact ON maven_file (held_artefact_id)
     WHERE held_artefact_id IS NOT NULL;
 CREATE INDEX maven_file_held_in_repository ON maven_file (repository_id, held_artefact_id);

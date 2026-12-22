@@ -929,6 +929,21 @@ pub trait MavenFiles: Send + Sync {
         &self,
         repository: &RepositoryName,
     ) -> impl Future<Output = Result<u64, MavenFilesError>> + Send;
+
+    /// Up to `limit` main archives deployed before `deployed_before` never ingested again, past
+    /// the first `skipped`, oldest first, each as its ingestion announces it.
+    fn main_archives_never_ingested_again(
+        &self,
+        deployed_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> impl Future<Output = Result<Vec<ArtefactIngested>, MavenFilesError>> + Send;
+
+    /// Announces `ingested` again, once: nothing when its main archive was ingested again already.
+    fn ingest_again(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
