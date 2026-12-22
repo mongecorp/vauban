@@ -6,8 +6,7 @@ ALTER TABLE maven_file ADD COLUMN held_artefact_id uuid
 
 CREATE INDEX maven_file_held_artefact ON maven_file (held_artefact_id)
     WHERE held_artefact_id IS NOT NULL;
-CREATE INDEX maven_file_held_in_repository ON maven_file (repository_id, held_artefact_id)
-    WHERE held_artefact_id IS NOT NULL;
+CREATE INDEX maven_file_held_in_repository ON maven_file (repository_id, held_artefact_id);
 
 -- What each repository holds: its manifests, its package versions and its Maven releases, received
 -- at a time. A Maven file that is no main jar holds nothing: its row's artefact is null.
