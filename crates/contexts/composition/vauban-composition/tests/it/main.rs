@@ -13,6 +13,7 @@ mod layer_traversal;
 mod licences;
 mod lineage;
 mod lineage_api;
+mod maven_supplied_sboms;
 mod package_occurrences;
 mod purl;
 mod reconciliation;

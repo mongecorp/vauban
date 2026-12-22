@@ -3,14 +3,15 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_registry::contract::HeldMediaTypes;
 use vauban_registry::contract::{
-    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, MAVEN_JAR, NPM_TARBALL,
+    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, MAVEN_JAR, MavenSbomSupplied,
+    NPM_TARBALL,
 };
 use vauban_storage::contract::Digest;
 
 use super::{Component, Occurrence, Package, PackageType, SuppliedClaims};
 use crate::application::port::{
     ComposeArtefact, CompositionFailure, CompositionRecords, ExtractComposition, ImageManifests,
-    SuppliedDocument,
+    ManifestError, SuppliedDocument,
 };
 use crate::contract::Licence;
 
@@ -61,6 +62,18 @@ where
         }
         Ok(())
     }
+
+    async fn supply(&self, supplied: &MavenSbomSupplied) -> Result<(), CompositionFailure> {
+        let subject: Digest = supplied.subject.parse()?;
+        let sbom: Digest = supplied.sbom.parse()?;
+        let document = match self.manifests.supplied_document(&sbom).await {
+            Ok(Some(content)) => SuppliedDocument { subject, content },
+            Ok(None) | Err(ManifestError::Missing(_)) => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        self.record_supplied(Some(&supplied.supplied_by), &sbom, document)
+            .await
+    }
 }
 
 impl<M, E, R, H> Composer<M, E, R, H>
@@ -88,7 +101,9 @@ where
             .supplied_sbom(digest, &ingested.media_type)
             .await?;
         if let Some(document) = supplied {
-            return self.record_supplied(ingested, digest, document).await;
+            return self
+                .record_supplied(ingested.pushed_by.as_deref(), digest, document)
+                .await;
         }
         if self.records.is_recorded(digest).await? {
             if let Some(held_as) = &held_as {
@@ -125,12 +140,12 @@ impl<M, E, R: CompositionRecords, H> Composer<M, E, R, H> {
     /// that cannot be read claims nothing.
     async fn record_supplied(
         &self,
-        ingested: &ArtefactIngested,
+        supplied_by: Option<&str>,
         sbom: &Digest,
         document: SuppliedDocument,
     ) -> Result<(), CompositionFailure> {
         let vauban = PrincipalId::SYSTEM.as_uuid().to_string();
-        let Some(supplier) = ingested.pushed_by.as_deref().filter(|by| *by != vauban) else {
+        let Some(supplier) = supplied_by.filter(|by| *by != vauban) else {
             return Ok(());
         };
         let Ok(claims) = SuppliedClaims::read(&document.content) else {

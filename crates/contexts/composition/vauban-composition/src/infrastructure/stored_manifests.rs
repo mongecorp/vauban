@@ -13,6 +13,8 @@ const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "applicatio
 /// The most of a config read to tell whether it describes a root filesystem; past it, it is taken
 /// for an image's.
 const LARGEST_CONFIG_READ: u64 = 4 * 1024 * 1024;
+/// The most of an SBOM deployed on its own that is read; past it, it claims nothing.
+const LARGEST_SUPPLIED_DOCUMENT_READ: u64 = 64 * 1024 * 1024;
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -117,6 +119,11 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
                 .map_err(|error| unreadable(digest, error))?,
             content: self.read(&document).await?,
         }))
+    }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Option<Vec<u8>>, ManifestError> {
+        self.read_at_most(digest, LARGEST_SUPPLIED_DOCUMENT_READ)
+            .await
     }
 }
 
