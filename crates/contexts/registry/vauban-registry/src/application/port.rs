@@ -3,8 +3,8 @@ use std::future::Future;
 
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_identity_contract::{Action, Caller};
-use vauban_storage::contract::Digest;
+use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
@@ -425,6 +425,28 @@ pub trait Manifests: Send + Sync {
         repository: &RepositoryName,
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that `principal` started `upload` in `repository`.
+    fn begin_upload(
+        &self,
+        upload: UploadId,
+        repository: &RepositoryName,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Whether `principal` started `upload` in `repository`.
+    fn is_upload_of(
+        &self,
+        upload: UploadId,
+        repository: &RepositoryName,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Forgets who started `upload`, once it is finished or cancelled.
+    fn end_upload(
+        &self,
+        upload: UploadId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
     /// Records that a blob was uploaded or mounted into `repository`.
     fn hold(

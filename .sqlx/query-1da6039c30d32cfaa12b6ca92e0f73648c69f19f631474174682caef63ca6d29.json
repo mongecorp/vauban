@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upload_session (upload_id, repository_id, principal_id)\n             SELECT $1, id, $3 FROM repository WHERE name = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1da6039c30d32cfaa12b6ca92e0f73648c69f19f631474174682caef63ca6d29"
+}
