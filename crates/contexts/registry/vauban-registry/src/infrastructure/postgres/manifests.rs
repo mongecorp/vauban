@@ -14,6 +14,7 @@ use crate::domain::{
     HeldManifest, KeptManifest, PushedManifest, Referrer, RepositoryName, TagMove, TagName,
 };
 
+#[derive(Clone)]
 pub struct PostgresManifests {
     pool: PgPool,
 }
@@ -194,6 +195,31 @@ impl Manifests for PostgresManifests {
         .fetch_one(&self.pool)
         .await
         .map_err(unavailable)
+    }
+
+    async fn touch_upload(&self, upload: UploadId) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "UPDATE upload_session SET touched_at = now() WHERE upload_id = $1",
+            upload.as_uuid()
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn idle_uploads(&self, idle: Duration) -> Result<Vec<UploadId>, ManifestsError> {
+        let idle_seconds = i64::try_from(idle.as_secs()).unwrap_or(i64::MAX);
+        let idle = sqlx::query_scalar!(
+            "SELECT upload_id FROM upload_session
+              WHERE touched_at < now() - make_interval(secs => $1::bigint)
+              ORDER BY touched_at",
+            idle_seconds
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(idle.into_iter().map(UploadId::from_uuid).collect())
     }
 
     async fn end_upload(&self, upload: UploadId) -> Result<(), ManifestsError> {

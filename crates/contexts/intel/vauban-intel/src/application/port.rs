@@ -171,6 +171,14 @@ pub trait FindingsByAdvisory: Send + Sync {
         advisories: &[AdvisoryReference],
         findings: &[Finding],
     ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
+
+    /// Replaces every finding of `advisories` with one per occurrence of each `affected` component
+    /// version, all at once, and answers the artefacts whose findings changed.
+    fn replace_affected(
+        &self,
+        advisories: &[AdvisoryReference],
+        affected: &[AffectedVersion],
+    ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
 }
 
 /// What advisories file their ranges under: an ecosystem and a package in it.
@@ -285,6 +293,10 @@ pub trait Exposures: Send + Sync {
     /// Counts again what every advisory reaches from what each artefact last counted toward it,
     /// in place of what was kept: what a rebuild ends on, and what repairs any drift.
     fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    /// Counts everything again when a release that kept no severity or fix has changed what is
+    /// counted since, and says whether it did: of any number asking at once, one does.
+    fn recount_drifted(&self) -> impl Future<Output = Result<bool, ExposureError>> + Send;
 }
 
 impl<E: Exposures> Exposures for &E {
@@ -298,6 +310,10 @@ impl<E: Exposures> Exposures for &E {
 
     fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send {
         (**self).recount()
+    }
+
+    fn recount_drifted(&self) -> impl Future<Output = Result<bool, ExposureError>> + Send {
+        (**self).recount_drifted()
     }
 }
 
@@ -468,6 +484,7 @@ pub struct FoundAdvisory {
     pub advisory: String,
     /// As the feed states it; none when it states none.
     pub severity: Option<String>,
+    /// A fix is published for a component of an artefact in scope.
     pub is_fix_available: bool,
     /// The holdings of an artefact it is found in.
     pub affected: u64,

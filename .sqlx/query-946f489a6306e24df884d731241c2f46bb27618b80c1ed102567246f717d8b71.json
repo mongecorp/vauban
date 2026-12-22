@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exposed_advisory AS exposed\n            SET (severity, is_fixed) =\n                (SELECT max(severity), coalesce(bool_or(fixed_version IS NOT NULL), false)\n                   FROM finding\n                  WHERE artefact_digest = exposed.digest AND feed = exposed.feed\n                    AND advisory_id = exposed.advisory_id)\n          WHERE is_fixed IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "946f489a6306e24df884d731241c2f46bb27618b80c1ed102567246f717d8b71"
+}

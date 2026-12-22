@@ -5,10 +5,10 @@ use vauban_identity_contract::{
     Outcome, PrincipalId, Resource,
 };
 
-use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable};
+use vauban_intel::contract::{AdvisoryRecords, FindingsUnavailable, NamedRecord};
 
 use super::port::{LapseWaivers, WaiverRegister, Waivers, WaiversError};
-use crate::domain::{InvalidWaiver, Waiver, WaiverRequest};
+use crate::domain::{InvalidWaiver, NamedAdvisory, Waiver, WaiverRequest, named_whole};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WaiverError {
@@ -39,6 +39,7 @@ pub async fn grant_waiver(
 ) -> Result<Uuid, WaiverError> {
     let decision = decide(authorisation, audit, actor, request.authority).await?;
     let records = advisories.named(&request.advisory).await?;
+    named_whole(&request.advisory, &named_advisories(&records))?;
     let records = records.into_iter().map(|record| record.id).collect();
     let waiver = Waiver::grant(request, now)?.naming(records)?;
     waivers.keep(&waiver, actor).await?;
@@ -149,4 +150,15 @@ async fn record(
         version: None,
     };
     audit.record(decision, event).await
+}
+
+/// The records an advisory id names, as the domain reads them.
+pub(super) fn named_advisories(records: &[NamedRecord]) -> Vec<NamedAdvisory> {
+    records
+        .iter()
+        .map(|record| NamedAdvisory {
+            record: record.id.clone(),
+            aliases: record.aliases.clone(),
+        })
+        .collect()
 }
