@@ -185,7 +185,6 @@ where
         self.writable(caller, repository).await.map(|_| ())
     }
 
-    /// The bytes `repository` has room for, once the caller may write it.
     async fn kept(
         &self,
         repository: &RepositoryName,
@@ -214,6 +213,7 @@ where
         again(Some(kept), &checksums)
     }
 
+    /// The bytes `repository` has room for, once the caller may write it.
     async fn writable(
         &self,
         caller: &Caller,
