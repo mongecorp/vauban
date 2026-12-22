@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT upload_id FROM upload_session\n              WHERE touched_at < now() - make_interval(secs => $1::bigint)\n              ORDER BY touched_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "upload_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "upload_session",
+            "name": "upload_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c2282f574160a488396bbaea32aa1a3a85f0c9ec107864c1214ea91ace6b41ef"
+}
