@@ -117,7 +117,7 @@ use vauban_provenance::infrastructure::{
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    DeclarationTurns, ManifestDocumentError, ManifestDocuments, Repositories, RepositoriesError,
+    DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
 };
 use vauban_registry::application::{
     ListedImages, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
@@ -130,7 +130,7 @@ use vauban_registry::contract::{
     UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
-use vauban_registry::infrastructure::StoredManifestDocuments;
+use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
@@ -661,13 +661,17 @@ impl ImageManifests for InstalledManifests {
     }
 }
 
-impl ManifestDocuments for InstalledManifests {
-    async fn read(&self, digest: &Digest) -> Result<Vec<u8>, ManifestDocumentError> {
+impl JsonDocuments for InstalledManifests {
+    async fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, JsonDocumentError> {
         let store = self
             .0
             .clone()
-            .map_err(|missing| ManifestDocumentError(missing.to_string().into()))?;
-        StoredManifestDocuments(store).read(digest).await
+            .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
+        StoredJsonDocuments(store).read(digest, at_most).await
     }
 }
 

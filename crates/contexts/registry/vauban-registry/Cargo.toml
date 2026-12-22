@@ -38,5 +38,6 @@ vauban-public-origin.workspace = true
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }
 serde_json.workspace = true
+tar = "0.4"
 tokio = { workspace = true }
 tower = { version = "0.5.2", features = ["util"] }

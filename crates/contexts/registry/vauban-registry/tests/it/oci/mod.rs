@@ -32,7 +32,7 @@ use vauban_registry::domain::{
     HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
     RepositoryId, RepositoryName, Upstream,
 };
-use vauban_registry::infrastructure::StoredManifestDocuments;
+use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -1072,7 +1072,7 @@ impl Registry {
                 manifests: PostgresManifests::new(self.pool.clone()),
                 images: ListedImages {
                     manifests: PostgresManifests::new(self.pool.clone()),
-                    documents: StoredManifestDocuments(self.store.clone()),
+                    documents: StoredJsonDocuments(self.store.clone()),
                 },
                 trail: self.trail.clone(),
                 access: self.access.clone(),
@@ -1344,11 +1344,17 @@ impl Registry {
 
     /// A blob pushed into this registry's repository in one request, as a client uploads it.
     pub async fn uploaded_blob(&self, size: usize) -> (String, Vec<u8>) {
-        let (digest, content) = blob(size);
+        let (_, content) = blob(size);
+        (self.uploaded_blob_of(&content).await, content)
+    }
+
+    /// The same, of this content; answers its digest.
+    pub async fn uploaded_blob_of(&self, content: &[u8]) -> String {
+        let digest = blob_digest(content);
         let uri = format!("/v2/{}/blobs/uploads/?digest={digest}", self.name);
-        let response = self.send(Method::POST, &uri, &[], content.clone()).await;
+        let response = self.send(Method::POST, &uri, &[], content.to_vec()).await;
         assert_eq!(response.status, StatusCode::CREATED);
-        (digest, content)
+        digest
     }
 
     /// How many times the outbox says the holdings of `digest` changed.
