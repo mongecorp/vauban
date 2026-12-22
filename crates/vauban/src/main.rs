@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
+use maven_repositories::RegistryMavenRepositories;
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -23,6 +24,7 @@ use vauban_composition::infrastructure::{
     PostgresCompositionRecords, PostgresLineage, StoredAwaitedCompositions, StoredImageManifests,
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
+use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
 use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -213,6 +215,7 @@ const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
 mod frame;
 mod home;
+mod maven_repositories;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
@@ -1187,6 +1190,17 @@ async fn oci_registry(
         tokens.clone(),
         DEFAULT_LIFETIME,
     );
+    let maven = maven::router(Maven::new(
+        SecretBearerIdentity::new(
+            TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+            tokens.clone(),
+            DEFAULT_LIFETIME,
+        ),
+        RegistryMavenRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+    ));
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1310,6 +1324,10 @@ async fn oci_registry(
         vauban_api::ProtocolRoutes {
             prefix: npm::PREFIX,
             router: npm,
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: maven::PREFIX,
+            router: maven,
         },
     ])?
     .merge(token_endpoint)

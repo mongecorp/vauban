@@ -1,3 +1,4 @@
+mod maven;
 mod npm;
 mod npm_deprecate;
 mod npm_dist_tags;

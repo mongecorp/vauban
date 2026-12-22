@@ -14,6 +14,33 @@ pub struct NpmRepository {
     pub name: String,
 }
 
+/// A declared Maven repository, by the name its requests address it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MavenRepository {
+    pub name: String,
+}
+
+/// The declared Maven repositories, and whether a caller may read each.
+pub trait MavenRepositories: Send + Sync {
+    /// None alike for a repository nobody declared and one of another ecosystem.
+    fn find(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<FoundMavenRepository>, MavenRepositoriesUnavailable>> + Send;
+}
+
+/// A declared Maven repository, as the caller asking for it may use it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FoundMavenRepository {
+    Readable(MavenRepository),
+    Unreadable,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the Maven repositories are unavailable: {0}")]
+pub struct MavenRepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The declared npm repositories a caller may read.
 pub trait NpmRepositories: Send + Sync {
     /// None alike for a repository nobody declared, one the caller may not read and one of
