@@ -6,3 +6,4 @@ mod repository_trust_api;
 mod signature_verification;
 mod support;
 mod trust_policies;
+mod trusted_root_validity;

@@ -13,7 +13,7 @@ axum.workspace = true
 base64 = "0.22"
 serde.workspace = true
 serde_json.workspace = true
-sigstore = { version = "0.15.1", default-features = false, features = ["verify", "sigstore-trust-root", "rustls-tls"] }
+sigstore = { version = "0.15.1", default-features = false, features = ["verify", "rustls-tls"] }
 serde_json_canonicalizer = "0.4"
 sigstore_protobuf_specs = "0.5"
 sqlx.workspace = true
@@ -26,7 +26,7 @@ vauban-identity-contract.workspace = true
 vauban-outbox.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
-x509-cert = { version = "0.3", default-features = false, features = ["std"] }
+x509-cert = { version = "0.3", default-features = false, features = ["sct", "std"] }
 
 [dev-dependencies]
 tower = { version = "0.5.2", features = ["util"] }

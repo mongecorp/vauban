@@ -50,11 +50,15 @@ fn built_by_github_actions() -> Value {
 
 /// A sigstore bundle as cosign attests: the statement in a DSSE envelope.
 fn bundle(statement: &Value) -> Vec<u8> {
+    bundle_of(&statement.to_string())
+}
+
+fn bundle_of(statement: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
         "dsseEnvelope": {
             "payloadType": "application/vnd.in-toto+json",
-            "payload": STANDARD.encode(serde_json::to_vec(statement).expect("a statement")),
+            "payload": STANDARD.encode(statement),
             "signatures": []
         }
     }))
@@ -135,6 +139,55 @@ fn reads_nothing_from_an_attestation_of_another_kind() {
 #[test]
 fn reads_nothing_from_a_document_that_is_no_attestation() {
     let read = ProvenanceClaim::read(b"{\"bomFormat\":\"CycloneDX\"}", &subject());
+
+    assert!(matches!(
+        read,
+        Err(UnreadableProvenance::NotAnAttestation(_))
+    ));
+}
+
+#[test]
+fn reads_no_builder_from_a_statement_that_names_its_builder_twice() {
+    let twice = statement(
+        "https://slsa.dev/provenance/v1",
+        &[SUBJECT],
+        built_elsewhere(),
+    )
+    .to_string()
+    .replace(
+        r#""builder":"#,
+        r#""builder":{"id":"https://example.org/another"},"builder":"#,
+    );
+
+    let read = ProvenanceClaim::read(&bundle_of(&twice), &subject());
+
+    assert!(matches!(
+        read,
+        Err(UnreadableProvenance::NotAnAttestation(_))
+    ));
+}
+
+#[test]
+fn reads_nothing_from_a_bundle_that_carries_its_payload_twice() {
+    let twice = String::from_utf8(provenance(&[SUBJECT], built_elsewhere()))
+        .expect("JSON is text")
+        .replace(r#""payload":"#, r#""payload":"e30=","payload":"#);
+
+    let read = ProvenanceClaim::read(twice.as_bytes(), &subject());
+
+    assert!(matches!(
+        read,
+        Err(UnreadableProvenance::NotAnAttestation(_))
+    ));
+}
+
+#[test]
+fn reads_nothing_from_a_bundle_whose_payload_is_not_declared_an_in_toto_statement() {
+    let undeclared = String::from_utf8(provenance(&[SUBJECT], built_elsewhere()))
+        .expect("JSON is text")
+        .replace("application/vnd.in-toto+json", "text/plain");
+
+    let read = ProvenanceClaim::read(undeclared.as_bytes(), &subject());
 
     assert!(matches!(
         read,
