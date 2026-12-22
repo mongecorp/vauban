@@ -224,6 +224,34 @@ async fn a_deployed_jar_composition_cannot_read_is_refused_naming_the_rule_that_
 }
 
 #[tokio::test]
+async fn the_pom_and_a_classified_jar_of_a_refused_release_are_refused_with_it() {
+    let pool = pool().await;
+    let bytes = format!("not a jar {}", Uuid::now_v7()).into_bytes();
+    let (_serve, address, jar, bearer) = deployed(&pool, &bytes).await;
+    let release = jar.trim_end_matches("app-1.0.jar").to_owned();
+    for file in ["app-1.0.pom", "app-1.0-sources.jar"] {
+        let deploy = exchange(
+            &address,
+            "PUT",
+            &format!("{release}{file}"),
+            &bearer,
+            file.as_bytes(),
+        );
+        assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
+    }
+    let _work = working();
+    recorded(&pool, &digest_of(&bytes)).await;
+
+    let downloads = ["app-1.0.pom", "app-1.0-sources.jar"]
+        .map(|file| exchange(&address, "GET", &format!("{release}{file}"), &bearer, b""));
+
+    for download in downloads {
+        assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+        assert!(download.contains("rule `known-composition`"), "{download}");
+    }
+}
+
+#[tokio::test]
 async fn a_deployed_jar_that_names_its_coordinates_is_served_once_composed() {
     let pool = pool().await;
     let bytes = identified_jar();
