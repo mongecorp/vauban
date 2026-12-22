@@ -362,9 +362,54 @@ async fn a_jar_larger_than_the_limit_is_named_in_a_partial_composition() {
         composition.quality,
         partial(
             "app.jar",
-            "a file larger than the package database size limit is not read"
+            "a jar larger than the Java archive size limit is not read"
         )
     );
+}
+
+#[tokio::test]
+async fn the_rest_of_an_image_is_read_past_a_jar_larger_than_the_limit() {
+    let large = jar_stored_uncompressed(&jar(&[]));
+    let limits = TraversalLimits {
+        package_database_bytes: 1 << 20,
+        ..TraversalLimits::default()
+    };
+    let layers = [layer(&[
+        Entry::File("app.jar", &large),
+        Entry::File(DPKG_STATUS, ONE_PACKAGE),
+    ])];
+
+    let composition = composition_of(&layers, limits).await;
+
+    assert_eq!(found(&composition).len(), 1);
+}
+
+#[tokio::test]
+async fn the_next_image_is_composed_after_one_whose_jar_is_larger_than_the_limit() {
+    let large = jar_stored_uncompressed(&jar(&[]));
+    let limits = TraversalLimits {
+        package_database_bytes: 1 << 20,
+        ..TraversalLimits::default()
+    };
+    let (store, digests) = MemoryStore::of(&[
+        layer(&[Entry::File("app.jar", &large)]),
+        layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)]),
+    ]);
+    let extractor = Extractor::new(
+        StoredLayerTraversal::new(Arc::new(store), limits),
+        TemporaryRpmSqlite::default(),
+    );
+    extractor
+        .extract(&digests[..1])
+        .await
+        .expect("the first image's layers are in the store");
+
+    let next = extractor
+        .extract(&digests[1..])
+        .await
+        .expect("the next image's layers are in the store");
+
+    assert_eq!(next.quality, CompositionQuality::Complete);
 }
 
 /// Pads a jar past a size without making it compressible.
