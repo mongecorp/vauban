@@ -20,7 +20,7 @@ mod upstream_packument;
 
 pub use kept_manifest::KeptManifest;
 pub use maven_file::{
-    FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
+    ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
 };
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
 pub use promoted_image::{

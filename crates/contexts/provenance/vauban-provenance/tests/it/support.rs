@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use tokio::io::{AsyncRead, AsyncReadExt};
+use vauban_registry::contract::{HeldMediaTypes, PlacementsError};
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, Digest, Stored};
 
 #[derive(Default)]
@@ -74,5 +75,22 @@ impl BlobStore for MemoryStore {
             .expect("an unpoisoned store")
             .remove(digest);
         Ok(())
+    }
+}
+
+/// Holds every artefact in some repository, or none in any.
+pub enum Held {
+    Somewhere,
+    Nowhere,
+}
+
+impl HeldMediaTypes for Held {
+    async fn media_types_of(&self, _: &Digest) -> Result<Vec<String>, PlacementsError> {
+        match self {
+            Held::Somewhere => Ok(vec![
+                "application/vnd.oci.image.manifest.v1+json".to_owned(),
+            ]),
+            Held::Nowhere => Ok(Vec::new()),
+        }
     }
 }
