@@ -8,7 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 CRANE_IMAGE="$(just image crane)"
-PORT="${VAUBAN_ACCEPTANCE_PORT:-18083}"
+PSQL_IMAGE="$(just image postgres-floor)"
+PORT="${VAUBAN_ACCEPTANCE_PORT:-18084}"
 PRINCIPAL="acceptance-$(date +%s)"
 STAMP="$(date +%s)"
 STAGING="acceptance/staging-${STAMP}"
@@ -48,6 +49,20 @@ restore() {
 trap restore EXIT
 
 fail() { echo "acceptance: $*" >&2; exit 1; }
+
+# psql from the image of the PostgreSQL this build supports, so the runner needs no client.
+psql_as() {
+  docker run --rm --network host -i "${PSQL_IMAGE}" psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
+}
+
+# Waits until work has delivered everything due, so the store's count holds still.
+until_work_has_caught_up() {
+  for _ in $(seq 120); do
+    [[ "$(psql_as "${DATABASE_URL}" -c "SELECT count(*) FROM outbox WHERE available_at <= now()")" == 0 ]] && return
+    sleep 0.5
+  done
+  fail "work did not deliver what was due within a minute"
+}
 
 # Every object the store has handed out so far, as the store itself counts them.
 objects_read() {
@@ -104,6 +119,7 @@ done
 RELEASED_IMAGE="127.0.0.1:${PORT}/${RELEASED}:v1"
 docker_as_principal pull -q "${RELEASED_IMAGE}" >/dev/null || fail "docker did not pull the released image"
 
+until_work_has_caught_up
 read_before="$(objects_read)"
 [[ "${read_before}" -gt 0 ]] || fail "the store counted no object read, not even the pull's: is ${GARAGE_METRICS} its metrics?"
 
@@ -133,6 +149,7 @@ status="$(promoted "${NEXT}")"
   || { cat "${WORK}/promoted" >&2; fail "the flipped image's promotion answered ${status}"; }
 
 echo "→ without one object read from the store since the advisory"
+until_work_has_caught_up
 read_after="$(objects_read)"
 [[ "${read_after}" == "${read_before}" ]] \
   || fail "the store handed out $((read_after - read_before)) objects while the verdict flipped"
