@@ -1,6 +1,7 @@
 //! A Java archive's Maven coordinates, from each `pom.properties` it carries, and those of the
 //! jars nested inside it, one level down as Spring Boot packs them. Entries inflate within the
-//! size limit: the archive comes from an attacker-controlled layer.
+//! size limit, and the archive within its entry count and inflated budget: it comes from an
+//! attacker-controlled layer.
 
 use std::io::{Cursor, Read};
 
@@ -9,34 +10,85 @@ use crate::contract::Licence;
 
 const NESTED_DEPTH: usize = 1;
 const NESTED_SEPARATOR: &str = "!/";
+/// The most entries an archive is read with: fat jars reach tens of thousands.
+const MOST_ENTRIES: usize = 100_000;
+/// How many times an entry's limit an archive's reading inflates in all, nested archives included.
+const INFLATED_BUDGET_FACTOR: u64 = 4;
 
-pub fn read(path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
+/// How far an archive is read: what one entry, and all of them together, may inflate to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveLimits {
+    pub entry_bytes: u64,
+    pub entries: usize,
+    pub inflated_bytes: u64,
+}
+
+impl ArchiveLimits {
+    /// The limits of an archive whose entries each inflate to at most `entry_bytes`.
+    pub fn within(entry_bytes: u64) -> Self {
+        Self {
+            entry_bytes,
+            entries: MOST_ENTRIES,
+            inflated_bytes: entry_bytes.saturating_mul(INFLATED_BUDGET_FACTOR),
+        }
+    }
+}
+
+pub fn read(path: &str, contents: &[u8], limits: ArchiveLimits) -> Reading {
     let mut reading = Reading::default();
-    read_archive(path, contents, inflated_limit, 0, &mut reading);
-    reading
+    let mut budget = limits.inflated_bytes;
+    match read_archive(path, contents, &limits, 0, &mut budget, &mut reading) {
+        Ok(()) => reading,
+        Err(crossed) => Reading::unreadable(path, crossed.reason()),
+    }
+}
+
+/// A bound that leaves the whole archive unread.
+enum Crossed {
+    Entries,
+    InflatedBytes,
+}
+
+impl Crossed {
+    fn reason(&self) -> &'static str {
+        match self {
+            Self::Entries => "an archive holds more entries than are read",
+            Self::InflatedBytes => "an archive inflates past what its reading may inflate",
+        }
+    }
+}
+
+/// An entry as inflated within the limits.
+enum Inflated {
+    Read(Vec<u8>),
+    PastTheEntryLimit,
 }
 
 fn read_archive(
     path: &str,
     contents: &[u8],
-    inflated_limit: u64,
+    limits: &ArchiveLimits,
     depth: usize,
+    budget: &mut u64,
     reading: &mut Reading,
-) {
+) -> Result<(), Crossed> {
     let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(contents)) else {
         reading.push_unreadable(path, "not a readable jar".to_owned());
-        return;
+        return Ok(());
     };
+    if archive.len() > limits.entries {
+        return Err(Crossed::Entries);
+    }
     let mut is_identified = false;
     let mut is_unreadable = false;
     for index in 0..archive.len() {
         let Ok(mut entry) = archive.by_index(index) else {
             reading.push_unreadable(path, "not a readable jar".to_owned());
-            return;
+            return Ok(());
         };
         let Ok(name) = entry.name().map(|name| name.into_owned()) else {
             reading.push_unreadable(path, "not a readable jar".to_owned());
-            return;
+            return Ok(());
         };
         let is_pom_properties =
             name.starts_with("META-INF/maven/") && name.ends_with("/pom.properties");
@@ -44,7 +96,7 @@ fn read_archive(
         if !is_pom_properties && !is_nested_jar {
             continue;
         }
-        let Some(inflated) = inflate(&mut entry, inflated_limit) else {
+        let Inflated::Read(inflated) = inflate(&mut entry, limits.entry_bytes, budget)? else {
             reading.push_unreadable(
                 path,
                 "an entry inflates past the package database size limit".to_owned(),
@@ -54,7 +106,7 @@ fn read_archive(
         };
         if is_nested_jar {
             let nested = format!("{path}{NESTED_SEPARATOR}{name}");
-            read_archive(&nested, &inflated, inflated_limit, depth + 1, reading);
+            read_archive(&nested, &inflated, limits, depth + 1, budget, reading)?;
             continue;
         }
         if let Some(package) = coordinates(&inflated) {
@@ -68,16 +120,30 @@ fn read_archive(
             "a jar without Maven coordinates is not identified".to_owned(),
         );
     }
+    Ok(())
 }
 
-/// The entry's bytes, or `None` once it would inflate past the limit.
-fn inflate(entry: &mut impl Read, inflated_limit: u64) -> Option<Vec<u8>> {
+/// The entry's bytes, spent from `budget`; past the entry's limit, none; past the budget, the
+/// whole archive is left unread.
+fn inflate(entry: &mut impl Read, entry_bytes: u64, budget: &mut u64) -> Result<Inflated, Crossed> {
+    let limit = entry_bytes.min(*budget);
     let mut inflated = Vec::new();
-    entry
-        .take(inflated_limit.saturating_add(1))
+    if entry
+        .take(limit.saturating_add(1))
         .read_to_end(&mut inflated)
-        .ok()?;
-    (inflated.len() as u64 <= inflated_limit).then_some(inflated)
+        .is_err()
+    {
+        return Ok(Inflated::PastTheEntryLimit);
+    }
+    let size = inflated.len() as u64;
+    if size > limit {
+        return match limit < entry_bytes {
+            true => Err(Crossed::InflatedBytes),
+            false => Ok(Inflated::PastTheEntryLimit),
+        };
+    }
+    *budget -= size;
+    Ok(Inflated::Read(inflated))
 }
 
 fn coordinates(properties: &[u8]) -> Option<Package> {
@@ -97,4 +163,125 @@ fn coordinates(properties: &[u8]) -> Option<Package> {
         licence: Licence::Undetermined,
         source: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, contents) in entries {
+            writer
+                .start_file(*name, options)
+                .expect("starting a zip entry");
+            writer.write_all(contents).expect("writing to memory");
+        }
+        writer.finish().expect("finishing the archive").into_inner()
+    }
+
+    fn pom_properties(artifact: &str) -> Vec<u8> {
+        format!("groupId=com.acme\nartifactId={artifact}\nversion=1.0\n").into_bytes()
+    }
+
+    fn library(artifact: &str) -> Vec<u8> {
+        let path = format!("META-INF/maven/com.acme/{artifact}/pom.properties");
+        archive(&[(&path, &pom_properties(artifact))])
+    }
+
+    fn reasons(reading: &Reading) -> Vec<(&str, &str)> {
+        reading
+            .unreadable
+            .iter()
+            .map(|reason| (reason.path.as_str(), reason.detail.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn reads_an_archive_of_as_many_entries_as_are_read() {
+        let shop = pom_properties("shop");
+        let jar = archive(&[
+            ("META-INF/maven/com.acme/shop/pom.properties", &shop),
+            ("com/acme/Shop.class", b"class"),
+        ]);
+        let limits = ArchiveLimits {
+            entries: 2,
+            ..ArchiveLimits::within(1 << 20)
+        };
+
+        let reading = read("app.jar", &jar, limits);
+
+        assert_eq!(reading.packages.len(), 1);
+    }
+
+    #[test]
+    fn reads_nothing_of_an_archive_of_more_entries_than_are_read() {
+        let shop = pom_properties("shop");
+        let jar = archive(&[
+            ("META-INF/maven/com.acme/shop/pom.properties", &shop),
+            ("com/acme/Shop.class", b"class"),
+            ("com/acme/Cart.class", b"class"),
+        ]);
+        let limits = ArchiveLimits {
+            entries: 2,
+            ..ArchiveLimits::within(1 << 20)
+        };
+
+        let reading = read("app.jar", &jar, limits);
+
+        assert_eq!(
+            (reading.packages.len(), reasons(&reading)),
+            (
+                0,
+                vec![("app.jar", "an archive holds more entries than are read")]
+            )
+        );
+    }
+
+    #[test]
+    fn reads_nothing_of_an_archive_whose_nested_archives_inflate_past_its_budget() {
+        let (cart, shop) = (library("cart"), library("shop"));
+        let fat = archive(&[
+            ("BOOT-INF/lib/cart.jar", &cart),
+            ("BOOT-INF/lib/shop.jar", &shop),
+        ]);
+        let limits = ArchiveLimits {
+            inflated_bytes: (cart.len() + shop.len() - 1) as u64,
+            ..ArchiveLimits::within(1 << 20)
+        };
+
+        let reading = read("app.jar", &fat, limits);
+
+        assert_eq!(
+            (reading.packages.len(), reasons(&reading)),
+            (
+                0,
+                vec![(
+                    "app.jar",
+                    "an archive inflates past what its reading may inflate"
+                )]
+            )
+        );
+    }
+
+    #[test]
+    fn reads_an_archive_whose_nested_archives_inflate_within_its_budget() {
+        let (cart, shop) = (library("cart"), library("shop"));
+        let fat = archive(&[
+            ("BOOT-INF/lib/cart.jar", &cart),
+            ("BOOT-INF/lib/shop.jar", &shop),
+        ]);
+        let limits = ArchiveLimits {
+            inflated_bytes: 2 * (cart.len() + shop.len()) as u64,
+            ..ArchiveLimits::within(1 << 20)
+        };
+
+        let reading = read("app.jar", &fat, limits);
+
+        assert_eq!(reading.packages.len(), 2);
+    }
 }
