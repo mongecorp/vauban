@@ -15,8 +15,11 @@ pub struct PushedManifest {
     pub tag: Option<TagName>,
     /// The digest this manifest refers to, and how it is listed among that subject's referrers.
     pub subject: Option<(Digest, Referrer)>,
-    /// The blobs and manifests it points at, each counted once while it is kept.
+    /// The blobs and manifests it points at and its repository holds, each counted once while it
+    /// is kept.
     pub references: Vec<Digest>,
+    /// The manifests it lists as an index, held or not.
+    pub lists: Vec<Digest>,
     /// Whose push it is: the principal a request acted as, or Vauban itself pulling through.
     pub pushed_by: PrincipalId,
 }

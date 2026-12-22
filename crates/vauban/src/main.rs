@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -32,8 +32,9 @@ use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
     close_ended_pending_sessions, close_ended_provider_sign_ins, close_ended_sessions,
-    declare_repository_grants, forget_expired_invitations, forget_expired_sign_up_requests,
-    forget_quiet_attempts, require_second_factors_from_install, reseal_totp_secrets,
+    declare_repository_grants, forget_expired_invitations, forget_expired_reset_links,
+    forget_expired_sign_up_requests, forget_quiet_attempts, require_second_factors_from_install,
+    reseal_totp_secrets,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
@@ -45,18 +46,18 @@ use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
     self as session, AuditApi, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK,
-    PasskeySignInApi, PrincipalsApi, ProviderSignInApi, RecoveryApi, RegistryTokenApi,
-    SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionCaller,
-    SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
+    PasskeySignInApi, PasswordResetsApi, PrincipalsApi, ProviderSignInApi, RecoveryApi,
+    RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi,
+    SessionCaller, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresAuditNames, PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies,
-    PostgresPasskeys, PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
-    PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
-    PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
-    PostgresTokens, PostgresTotpFactors,
+    PostgresPasskeys, PostgresPasswordResets, PostgresPendingSessions, PostgresPrincipals,
+    PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes,
+    PostgresSecondFactorPolicy, PostgresSecondFactorReset, PostgresSessions,
+    PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
     InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
@@ -142,25 +143,26 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
-    UPSTREAM_PACKUMENT_STALE,
+    ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, repositories_openapi,
-    repositories_router,
+    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, UpstreamDownloads,
+    repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresPlacements, PostgresPullLog, PostgresReferencedBlobs, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
-use vauban_storage::application::port::CacheSignalLog;
+use vauban_storage::application::port::{BlobReferences, BlobReferencesError, CacheSignalLog};
 use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
@@ -384,6 +386,10 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// How many layers this process downloads at once from one upstream registry; each other one may
+    /// add a download.
+    #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
+    upstream_downloads: NonZeroUsize,
     #[command(flatten)]
     npm_upstream: NpmUpstreamSettings,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
@@ -831,6 +837,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
+            raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
             collected.and(synced)
@@ -1344,6 +1351,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
+    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
@@ -1425,7 +1433,7 @@ async fn oci_registry(
                     PostgresRepositories::new(pool.clone()),
                     PostgresManifests::new(pool.clone()),
                     cache.clone(),
-                    upstream.clone(),
+                    downloads.clone(),
                 ),
                 patience: PROMOTION_PATIENCE,
             },
@@ -1450,7 +1458,7 @@ async fn oci_registry(
             bypasses: statistics.bypasses,
         }
     });
-    let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
+    let oci = Oci::new(repositories, manifests, cache, downloads, trail, access)
         .recording_pulls_in(pulled)
         .reached_through(origin);
     let oci = match public_url {
@@ -1898,6 +1906,21 @@ async fn web_session(
         Some(public_url) => invitations.linking_at(public_url),
         None => invitations,
     };
+    let password_resets = PasswordResetsApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPasswordResets::new(pool.clone()),
+        passwords.clone(),
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        settings.trusted_proxies.clone(),
+    )
+    .checking_breaches(corpus());
+    let password_resets = match settings.public_url.as_deref() {
+        Some(public_url) => password_resets.linking_at(public_url),
+        None => password_resets,
+    };
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -1913,6 +1936,7 @@ async fn web_session(
         .merge(session::tokens_router(tokens))
         .merge(session::session_proof_router(session_proof))
         .merge(session::invitations_router(invitations))
+        .merge(session::password_resets_router(password_resets))
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))
         .merge(session::enrolment_router(enrolment))
@@ -2280,6 +2304,29 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
+/// The registry's references, as collection asks for them before it deletes.
+struct RegistryReferences(PostgresReferencedBlobs);
+
+impl BlobReferences for RegistryReferences {
+    async fn holders(&self, digest: &Digest) -> Result<Vec<String>, BlobReferencesError> {
+        let holders = self.0.holders(digest).await;
+        holders.map_err(|error| BlobReferencesError(Box::new(error)))
+    }
+}
+
+/// Raises the blob counts lower than what references them, before collection goes by them.
+async fn raise_low_blob_counts(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let references = PostgresReferencedBlobs::new(durable.pool().await?);
+    let raised = references.raise_low_counts().await?;
+    println!("vauban maintain: corrected {} blob counts", raised.len());
+    for digest in raised {
+        println!("vauban maintain: {digest} was counted lower than it is referenced");
+    }
+    Ok(())
+}
+
 /// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
 /// the CronJob's failure pages.
 async fn maintain(
@@ -2296,8 +2343,9 @@ async fn maintain(
     for (upload, reason) in &sweep.failures {
         eprintln!("vauban maintain: could not cancel the idle upload {upload}: {reason}");
     }
-    let ledger = PostgresBlobLedger::new(pool);
-    let collection = collect_garbage(&ledger, &store, grace).await;
+    let ledger = PostgresBlobLedger::new(pool.clone());
+    let references = RegistryReferences(PostgresReferencedBlobs::new(pool));
+    let collection = collect_garbage(&ledger, &references, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
         collection.collected.len()
@@ -2448,12 +2496,13 @@ async fn tidy_sign_in(
         close_ended_provider_sign_ins(&PostgresProviderSignIns::new(pool.clone())).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
     let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
+    let unused = forget_expired_reset_links(&PostgresPasswordResets::new(pool.clone())).await?;
     let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
         "vauban maintain: closed {closed} ended sessions, {unfinished} unfinished sign-ins and \
          {unanswered} unanswered passkey ceremonies and {unreturned} provider sign-ins never \
-         returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
-         unreviewed sign-up requests"
+         returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations, \
+         {unused} expired reset links and {unreviewed} unreviewed sign-up requests"
     );
     Ok(())
 }

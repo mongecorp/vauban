@@ -6,7 +6,13 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use vauban_policy_contract::PromotionDecision;
-use vauban_registry::application::port::Manifests;
+use vauban_registry::application::port::{
+    Manifests, MissingManifests, NotFetched, PromotedImages, PromotedImagesError,
+};
+use vauban_registry::application::{FetchedImages, ListedImages};
+use vauban_registry::domain::{RepositoryName, UnjudgeableReason};
+use vauban_registry::infrastructure::http::{FETCHED_AT_ONCE, MOST_WAITING};
+use vauban_storage::contract::Digest;
 
 use crate::oci::{self, AskedGate, HeldBack, OCI_INDEX, Registry, Response, Served};
 
@@ -26,8 +32,8 @@ struct Mirrored {
 }
 
 impl Mirrored {
-    /// Pulled whole, then left without the images at `lost`.
-    async fn holding_all_but(lost: &[usize], patience: Duration) -> Self {
+    /// Pulled with all it lists but the images at `unasked`.
+    async fn holding_all_but(unasked: &[usize], patience: Duration) -> Self {
         let origin = Registry::start().await;
         let (one, two) = (
             origin.pushed_manifest("one").await,
@@ -50,8 +56,10 @@ impl Mirrored {
         let pulled = mirror.manifest(&index_digest).await;
         assert_eq!(pulled.status, StatusCode::OK);
         let images = [one.1, two.1];
-        for image in lost {
-            mirror.deleted_manifest(&images[*image]).await;
+        for (place, image) in images.iter().enumerate() {
+            if !unasked.contains(&place) {
+                assert_eq!(mirror.manifest(image).await.status, StatusCode::OK);
+            }
         }
         Self {
             origin,
@@ -118,6 +126,31 @@ async fn fetches_the_image_not_held_and_judges_it_like_any_other() {
             .is_held_in(&mirrored.target, &mirrored.images[1])
             .await
     );
+}
+
+#[tokio::test]
+async fn fetches_the_images_of_an_index_it_lists_too() {
+    let mirrored = Mirrored::holding_all_but(&[0, 1], PATIENCE).await;
+    let origin = &mirrored.origin;
+    let inner = origin.manifest(&mirrored.index).await.body;
+    let outer = oci::image_index(&[(&inner, &mirrored.index)]);
+    let uri = format!("/v2/{}/manifests/nested", origin.name);
+    origin
+        .send(Method::PUT, &uri, &[("content-type", OCI_INDEX)], outer)
+        .await;
+    mirrored.mirror.deleted_manifest(&mirrored.index).await;
+    let pulled = mirrored.mirror.manifest("nested").await;
+    let outer = oci::blob_digest(&pulled.body);
+
+    let response = mirrored
+        .mirror
+        .promote(&mirrored.target, &outer, "1.4.2", None)
+        .await;
+
+    assert_eq!(response.status, StatusCode::CREATED);
+    for digest in mirrored.images.iter().chain([&mirrored.index, &outer]) {
+        assert!(mirrored.is_held_in(&mirrored.target, digest).await);
+    }
 }
 
 #[tokio::test]
@@ -224,5 +257,81 @@ async fn goes_on_fetching_for_a_client_that_left_so_a_retry_is_promoted() {
     assert_eq!(
         (retried.status, mirrored.held_back.asked()),
         (StatusCode::CREATED, 1)
+    );
+}
+
+#[tokio::test]
+async fn turns_away_a_fetch_past_those_that_may_wait_but_not_one_under_way() {
+    let upstream = oci::upstream_that_never_answers().await;
+    let mirror = Registry::mirroring(&upstream.repository_url("app")).await;
+    let fetches = mirror.fetches();
+    let repository = mirror.repository();
+    let digests: Vec<Digest> = (0..=FETCHED_AT_ONCE + MOST_WAITING)
+        .map(|place| oci::blob_digest(place.to_string().as_bytes()))
+        .map(|digest| digest.parse().expect("a digest"))
+        .collect();
+    let (last, allowed) = digests.split_last().expect("digests");
+    let _under_way: Vec<_> = allowed
+        .iter()
+        .map(|digest| fetches.fetch(&repository, digest))
+        .collect();
+
+    let one_more = fetches.fetch(&repository, last);
+    let one_more = tokio::time::timeout(Duration::from_secs(5), one_more).await;
+    let again = fetches.fetch(&repository, &allowed[0]);
+    let joined = tokio::time::timeout(Duration::from_millis(200), again).await;
+
+    assert_eq!(one_more, Ok(Err(NotFetched::TooManyWaiting)));
+    assert!(joined.is_err(), "it goes on waiting: {joined:?}");
+}
+
+/// Fetches nothing: each manifest fails for the reason at its place.
+struct Failing(std::sync::Mutex<Vec<NotFetched>>);
+
+impl MissingManifests for Failing {
+    fn fetch(
+        &self,
+        _: &RepositoryName,
+        _: &Digest,
+    ) -> impl Future<Output = Result<(), NotFetched>> + Send + 'static {
+        let why = self.0.lock().expect("the reasons").remove(0);
+        std::future::ready(Err(why))
+    }
+}
+
+/// Why the promotion is refused, and how many images are named, when both fail for these reasons.
+async fn refused_as(failures: [NotFetched; 2]) -> (UnjudgeableReason, usize) {
+    let mirrored = Mirrored::holding_all_but(&[0, 1], PATIENCE).await;
+    let images = FetchedImages {
+        listed: ListedImages {
+            manifests: mirrored.mirror.manifests(),
+            documents: mirrored.mirror.documents(),
+        },
+        missing: Failing(std::sync::Mutex::new(failures.to_vec())),
+        patience: PATIENCE,
+    };
+    let index = mirrored.index.parse().expect("a digest");
+    match images
+        .images_of(&mirrored.mirror.repository(), &index)
+        .await
+    {
+        Err(PromotedImagesError::Unjudgeable(why)) => (why.reason, why.missing.len()),
+        other => panic!("nothing was fetched: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn is_to_be_tried_again_when_too_much_waits_unless_trying_again_changes_nothing() {
+    use NotFetched::{NotGiven, TooManyWaiting};
+
+    assert_eq!(
+        (
+            refused_as([TooManyWaiting, TooManyWaiting]).await,
+            refused_as([TooManyWaiting, NotGiven]).await
+        ),
+        (
+            (UnjudgeableReason::TooManyFetchesWaiting, 2),
+            (UnjudgeableReason::CouldNotBeFetched, 1)
+        )
     );
 }
