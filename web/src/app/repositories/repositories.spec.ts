@@ -13,6 +13,7 @@ const RELEASED = {
   ecosystem: 'oci',
   isEnforcementEnabled: true,
   resolutionOrder: [],
+  withheldMembers: 0,
   links: { self: { method: 'GET', href: '/api/repositories/released/app' } },
 };
 
@@ -22,6 +23,7 @@ const DOCKER_HUB = {
   ecosystem: 'oci',
   isEnforcementEnabled: false,
   resolutionOrder: [],
+  withheldMembers: 0,
   links: { self: { method: 'GET', href: '/api/repositories/docker-hub' } },
 };
 
@@ -31,6 +33,7 @@ const NPM_RELEASED = {
   ecosystem: 'npm',
   isEnforcementEnabled: false,
   resolutionOrder: [],
+  withheldMembers: 0,
   links: { self: { method: 'GET', href: '/api/repositories/npm-released' } },
 };
 
@@ -206,6 +209,36 @@ describe('Repositories', () => {
       ['npm', 'Resolves through npm-internal, npm-released, then npmjs'],
       ['npm-one', 'Resolves through npm-released'],
       ['npm-two', 'Resolves through npm-released, then npmjs'],
+    ]);
+  });
+
+  it('says apart from the resolution how many members of a virtual repository are left unnamed', async () => {
+    await served({ repositories: LIST });
+    const virtual = (name: string, resolutionOrder: string[], withheldMembers: number) => ({
+      ...NPM_RELEASED,
+      name,
+      kind: 'virtual',
+      resolutionOrder,
+      withheldMembers,
+    });
+
+    const fixture = await opened({
+      repositories: [
+        virtual('npm', ['npm-released', 'npmjs'], 1),
+        virtual('npm-one', ['npm-released'], 2),
+        virtual('npm-none', [], 2),
+        virtual('npm-single', [], 1),
+      ],
+    });
+
+    expect(saidUnder(fixture)).toEqual([
+      [
+        'npm',
+        'Resolves through npm-released, then npmjs. 1 member is not named: you may not read it.',
+      ],
+      ['npm-one', 'Resolves through npm-released. 2 members are not named: you may not read them.'],
+      ['npm-none', '2 members are not named: you may not read them.'],
+      ['npm-single', '1 member is not named: you may not read it.'],
     ]);
   });
 
