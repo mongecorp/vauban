@@ -1294,6 +1294,33 @@
         "operationId": "read_findings_register",
         "parameters": [
           {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -1316,6 +1343,85 @@
           },
           "400": {
             "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/findings/total": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_total",
+        "parameters": [
+          {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the register the caller may read counts across every page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsTotalView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8665,7 +8771,9 @@
         "description": "A page of the register, and how to read the next.",
         "required": [
           "advisorySet",
-          "advisories"
+          "advisories",
+          "severities",
+          "total"
         ],
         "properties": {
           "advisories": {
@@ -8697,6 +8805,44 @@
             ],
             "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
             "example": "2026-12-10T11:46:00Z"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The severities the register may be read by: those the feeds state of its advisories.",
+            "example": [
+              "CRITICAL",
+              "HIGH"
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the register counts across every page, through the same filters."
+          }
+        }
+      },
+      "FindingsTotalView": {
+        "type": "object",
+        "description": "What the register counts across every page.",
+        "required": [
+          "advisories",
+          "holdings"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "integer",
+            "format": "int64",
+            "example": 128,
+            "minimum": 0
+          },
+          "holdings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings any of them reaches, each once; only the released when `releasedOnly`.",
+            "example": 412,
+            "minimum": 0
           }
         }
       },
@@ -10712,7 +10858,7 @@
           },
           "isFixAvailable": {
             "type": "boolean",
-            "description": "A version that fixes it is published."
+            "description": "A version that fixes it is published for a component the caller may read of."
           },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"

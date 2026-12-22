@@ -20,11 +20,14 @@ use vauban_registry::contract::{ArtefactHoldings, ReadableAuthorities};
 
 use super::advisory_feeds::{caller, instant, problem};
 use super::affected::AFFECTED;
-use crate::application::port::{FindingsAccess, FindingsRegister, RegisterCursor};
-use crate::application::{RegisterPage, findings_register};
+use crate::application::port::{
+    FindingsAccess, FindingsRegister, RegisterCursor, RegisterFilter, RegisterTotal,
+};
+use crate::application::{RegisterPage, findings_register, register_total};
 use crate::contract::CurrentAdvisorySet;
 
 pub const FINDINGS_REGISTER: &str = "/api/findings";
+pub const FINDINGS_TOTAL: &str = "/api/findings/total";
 
 /// What the register is read from, and who is calling.
 pub struct FindingsRegisterApi<A, U, R, H, W, V, S> {
@@ -68,6 +71,30 @@ pub struct RegisterQuery {
     after: Option<String>,
 }
 
+/// Which advisories of the register are read; every one when none is named.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterQuery {
+    /// Only the advisories a feed states this severity of, one of the page's `severities`.
+    severity: Option<String>,
+    /// Only the advisories a fix is published for in what the caller may read, or only those none
+    /// is published for there.
+    fix_available: Option<bool>,
+    /// Only the advisories reaching a released holding.
+    released_only: Option<bool>,
+}
+
+impl FilterQuery {
+    fn filter(self) -> RegisterFilter {
+        RegisterFilter {
+            severity: self.severity,
+            is_fix_available: self.fix_available,
+            is_released_only: self.released_only.unwrap_or(false),
+        }
+    }
+}
+
 /// A page of the register, and how to read the next.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -80,8 +107,23 @@ pub struct FindingsRegisterView {
     #[schema(example = "2026-12-10T11:46:00Z")]
     refreshed_at: Option<String>,
     advisories: Vec<RegisteredAdvisoryView>,
+    /// The severities the register may be read by: those the feeds state of its advisories.
+    #[schema(example = json!(["CRITICAL", "HIGH"]))]
+    severities: Vec<String>,
+    /// What the register counts across every page, through the same filters.
+    total: Affordance,
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<Affordance>,
+}
+
+/// What the register counts across every page.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FindingsTotalView {
+    #[schema(example = 128)]
+    advisories: u64,
+    /// The holdings any of them reaches, each once; only the released when `releasedOnly`.
+    #[schema(example = 412)]
+    holdings: u64,
 }
 
 /// An advisory found in at least one artefact.
@@ -96,7 +138,7 @@ pub struct RegisteredAdvisoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
-    /// A version that fixes it is published.
+    /// A version that fixes it is published for a component the caller may read of.
     is_fix_available: bool,
     /// The holdings of an artefact it is found in.
     #[schema(example = 12)]
@@ -132,7 +174,7 @@ pub struct Affordance {
     path = FINDINGS_REGISTER,
     operation_id = "read_findings_register",
     tag = "findings",
-    params(RegisterQuery),
+    params(FilterQuery, RegisterQuery),
     responses(
         (status = 200, description = "A page of the advisories reaching a holding the caller may read, most released first", body = FindingsRegisterView),
         (status = 400, description = "A page that was not offered", body = super::advisory_feeds::Problem, content_type = "application/problem+json"),
@@ -142,6 +184,7 @@ pub struct Affordance {
 )]
 pub async fn read<A, U, R, H, W, V, S>(
     State(api): Shared<A, U, R, H, W, V, S>,
+    Query(filter): Query<FilterQuery>,
     Query(query): Query<RegisterQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -156,13 +199,7 @@ where
 {
     let caller = match caller(&api.sessions, &headers).await {
         Ok(Some(caller)) => caller,
-        Ok(None) => {
-            return problem(
-                StatusCode::UNAUTHORIZED,
-                "urn:vauban:problem:session-required",
-                "Sign in to read the findings.",
-            );
-        }
+        Ok(None) => return session_required(),
         Err(()) => return unavailable(),
     };
     let after = match query.after.as_deref().map(cursor_from) {
@@ -170,6 +207,7 @@ where
         Some(Some(after)) => Some(after),
         Some(None) => return unknown_page(),
     };
+    let filter = filter.filter();
     let page = findings_register(
         &api.access,
         &api.authorities,
@@ -178,13 +216,63 @@ where
         &api.waivers,
         &api.advisory_sets,
         &caller,
+        &filter,
         after.as_ref(),
         PAGE,
         OffsetDateTime::now_utc(),
     )
     .await;
     match page {
-        Ok(page) => Json(view_of(page)).into_response(),
+        Ok(page) => Json(view_of(page, &filter)).into_response(),
+        Err(_) => unavailable(),
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = FINDINGS_TOTAL,
+    operation_id = "read_findings_total",
+    tag = "findings",
+    params(FilterQuery),
+    responses(
+        (status = 200, description = "What the register the caller may read counts across every page", body = FindingsTotalView),
+        (status = 401, description = "No session", body = super::advisory_feeds::Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The register cannot be read for now", body = super::advisory_feeds::Problem, content_type = "application/problem+json")
+    )
+)]
+pub async fn total<A, U, R, H, W, V, S>(
+    State(api): Shared<A, U, R, H, W, V, S>,
+    Query(filter): Query<FilterQuery>,
+    headers: HeaderMap,
+) -> Response
+where
+    A: FindingsAccess,
+    U: ReadableAuthorities,
+    R: FindingsRegister,
+    S: Sessions,
+{
+    let caller = match caller(&api.sessions, &headers).await {
+        Ok(Some(caller)) => caller,
+        Ok(None) => return session_required(),
+        Err(()) => return unavailable(),
+    };
+    let total = register_total(
+        &api.access,
+        &api.authorities,
+        &api.register,
+        &caller,
+        &filter.filter(),
+    )
+    .await;
+    match total {
+        Ok(RegisterTotal {
+            advisories,
+            holdings,
+        }) => Json(FindingsTotalView {
+            advisories,
+            holdings,
+        })
+        .into_response(),
         Err(_) => unavailable(),
     }
 }
@@ -192,7 +280,7 @@ where
 /// The advisories a page holds.
 const PAGE: usize = 50;
 
-fn view_of(page: RegisterPage) -> FindingsRegisterView {
+fn view_of(page: RegisterPage, filter: &RegisterFilter) -> FindingsRegisterView {
     let is_install_wide = page.is_install_wide;
     FindingsRegisterView {
         advisory_set: page.advisory_set,
@@ -216,11 +304,53 @@ fn view_of(page: RegisterPage) -> FindingsRegisterView {
                 waived: registered.waived,
             })
             .collect(),
+        severities: page.severities,
+        total: Affordance {
+            method: "GET",
+            href: address(FINDINGS_TOTAL, filter, None),
+        },
         next: page.next.map(|after| Affordance {
             method: "GET",
-            href: format!("{FINDINGS_REGISTER}?after={}", cursor_of(&after)),
+            href: address(FINDINGS_REGISTER, filter, Some(&after)),
         }),
     }
+}
+
+/// `path` with the same filters, reading after `after`.
+fn address(path: &str, filter: &RegisterFilter, after: Option<&RegisterCursor>) -> String {
+    let parameters: Vec<String> = [
+        filter
+            .severity
+            .as_deref()
+            .map(|severity| format!("severity={}", encoded(severity))),
+        filter
+            .is_fix_available
+            .map(|is_available| format!("fixAvailable={is_available}")),
+        filter
+            .is_released_only
+            .then(|| "releasedOnly=true".to_owned()),
+        after.map(|after| format!("after={}", cursor_of(after))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if parameters.is_empty() {
+        return path.to_owned();
+    }
+    format!("{path}?{}", parameters.join("&"))
+}
+
+/// Percent-encodes all but the characters a query value may carry bare.
+fn encoded(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' => {
+                (byte as char).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect()
 }
 
 fn cursor_of(after: &RegisterCursor) -> String {
@@ -243,6 +373,14 @@ fn cursor_from(text: &str) -> Option<RegisterCursor> {
         feed,
         advisory,
     })
+}
+
+fn session_required() -> Response {
+    problem(
+        StatusCode::UNAUTHORIZED,
+        "urn:vauban:problem:session-required",
+        "Sign in to read the findings.",
+    )
 }
 
 fn unknown_page() -> Response {
@@ -275,5 +413,6 @@ where
 {
     Router::new()
         .route(FINDINGS_REGISTER, get(read::<A, U, R, H, W, V, S>))
+        .route(FINDINGS_TOTAL, get(total::<A, U, R, H, W, V, S>))
         .with_state(Arc::new(api))
 }
