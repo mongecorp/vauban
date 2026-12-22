@@ -123,6 +123,8 @@ RELEASED_IMAGE="127.0.0.1:${PORT}/${RELEASED}:v1"
 docker_as_principal pull -q "${RELEASED_IMAGE}" >/dev/null || fail "docker did not pull the released image"
 
 until_composed "${digest}"
+# From here only serve and maintain act: the flip is theirs, and nothing else reads the store.
+kill "${WORK_PID}"; wait "${WORK_PID}" 2>/dev/null || true
 read_before="$(objects_read)"
 [[ "${read_before}" -gt 0 ]] || fail "the store counted no object read, not even the pull's: is ${GARAGE_METRICS} its metrics?"
 
@@ -152,7 +154,6 @@ status="$(promoted "${NEXT}")"
   || { cat "${WORK}/promoted" >&2; fail "the flipped image's promotion answered ${status}"; }
 
 echo "→ without one object read from the store since the advisory"
-until_composed "${digest}"
 read_after="$(objects_read)"
 [[ "${read_after}" == "${read_before}" ]] \
   || fail "the store handed out $((read_after - read_before)) objects while the verdict flipped"
