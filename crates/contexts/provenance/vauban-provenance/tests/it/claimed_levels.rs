@@ -30,8 +30,15 @@ fn summary(about: &str, predicate_type: &str, predicate: Value) -> Vec<u8> {
         "predicateType": predicate_type,
         "predicate": predicate
     });
+    bundle(&statement.to_string())
+}
+
+fn bundle(statement: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({
-        "dsseEnvelope": { "payload": STANDARD.encode(statement.to_string()) }
+        "dsseEnvelope": {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": STANDARD.encode(statement)
+        }
     }))
     .expect("a bundle")
 }
@@ -115,4 +122,21 @@ fn infers_no_level_from_a_provenance() {
     );
 
     assert!(LevelsClaim::read(&bundle, &subject()).is_err());
+}
+
+#[test]
+fn reads_no_level_from_a_summary_that_states_its_result_twice() {
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "digest": { "sha256": SUBJECT.trim_start_matches("sha256:") } }],
+        "predicateType": "https://slsa.dev/verification_summary/v1",
+        "predicate": passed(json!(["SLSA_BUILD_LEVEL_3"]))
+    })
+    .to_string()
+    .replace(
+        r#""verificationResult""#,
+        r#""verificationResult":"FAILED","verificationResult""#,
+    );
+
+    assert!(LevelsClaim::read(&bundle(&statement), &subject()).is_err());
 }

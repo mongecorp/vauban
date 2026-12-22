@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -141,25 +141,26 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
-    UPSTREAM_PACKUMENT_STALE,
+    ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, repositories_openapi,
-    repositories_router,
+    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, UpstreamDownloads,
+    repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresPlacements, PostgresPullLog, PostgresReferencedBlobs, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
-use vauban_storage::application::port::CacheSignalLog;
+use vauban_storage::application::port::{BlobReferences, BlobReferencesError, CacheSignalLog};
 use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
@@ -383,6 +384,9 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// How many layers this process downloads at once from the upstreams of remote repositories.
+    #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
+    upstream_downloads: NonZeroUsize,
     #[command(flatten)]
     npm_upstream: NpmUpstreamSettings,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
@@ -826,6 +830,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
+            raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
             collected.and(synced)
@@ -1342,6 +1347,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
+    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
@@ -1423,7 +1429,7 @@ async fn oci_registry(
                     PostgresRepositories::new(pool.clone()),
                     PostgresManifests::new(pool.clone()),
                     cache.clone(),
-                    upstream.clone(),
+                    downloads.clone(),
                 ),
                 patience: PROMOTION_PATIENCE,
             },
@@ -1448,7 +1454,7 @@ async fn oci_registry(
             bypasses: statistics.bypasses,
         }
     });
-    let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
+    let oci = Oci::new(repositories, manifests, cache, downloads, trail, access)
         .recording_pulls_in(pulled)
         .reached_through(origin);
     let oci = match public_url {
@@ -2278,6 +2284,29 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
+/// The registry's references, as collection asks for them before it deletes.
+struct RegistryReferences(PostgresReferencedBlobs);
+
+impl BlobReferences for RegistryReferences {
+    async fn holders(&self, digest: &Digest) -> Result<Vec<String>, BlobReferencesError> {
+        let holders = self.0.holders(digest).await;
+        holders.map_err(|error| BlobReferencesError(Box::new(error)))
+    }
+}
+
+/// Raises the blob counts lower than what references them, before collection goes by them.
+async fn raise_low_blob_counts(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let references = PostgresReferencedBlobs::new(durable.pool().await?);
+    let raised = references.raise_low_counts().await?;
+    println!("vauban maintain: corrected {} blob counts", raised.len());
+    for digest in raised {
+        println!("vauban maintain: {digest} was counted lower than it is referenced");
+    }
+    Ok(())
+}
+
 /// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
 /// the CronJob's failure pages.
 async fn maintain(
@@ -2294,8 +2323,9 @@ async fn maintain(
     for (upload, reason) in &sweep.failures {
         eprintln!("vauban maintain: could not cancel the idle upload {upload}: {reason}");
     }
-    let ledger = PostgresBlobLedger::new(pool);
-    let collection = collect_garbage(&ledger, &store, grace).await;
+    let ledger = PostgresBlobLedger::new(pool.clone());
+    let references = RegistryReferences(PostgresReferencedBlobs::new(pool));
+    let collection = collect_garbage(&ledger, &references, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
         collection.collected.len()
