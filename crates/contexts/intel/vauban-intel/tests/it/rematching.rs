@@ -415,6 +415,37 @@ async fn the_migration_leaves_a_set_a_sync_holds_open_for_the_sync_to_commit() {
 }
 
 #[tokio::test]
+async fn a_set_whose_sync_died_after_the_migration_is_committed_by_the_next_sync() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    kept_withdrawn_with_its_ranges(&pool, &feed, "GHSA-1").await;
+    PostgresAdvisorySets::new(pool.clone())
+        .open()
+        .await
+        .expect("a sync opens a set, then dies");
+    withdrawn_advisories_lose_their_ranges().await;
+
+    committed(&pool, &unique("feed"), &[]).await;
+    rematched(&pool, &corpus).await;
+
+    assert!(findings_of(&pool, &artefact).await.is_empty());
+}
+
+#[tokio::test]
 async fn answers_the_artefacts_whose_findings_changed_under_each_set() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
