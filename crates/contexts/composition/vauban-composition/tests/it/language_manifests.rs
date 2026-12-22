@@ -368,6 +368,26 @@ async fn a_jar_larger_than_the_limit_is_named_in_a_partial_composition() {
 }
 
 #[tokio::test]
+async fn a_jar_inside_a_jar_is_read_under_the_java_archive_limit() {
+    let nested = vec![0u8; (129 << 20) as usize];
+    let library = jar(&[("lib/large.jar", &nested)]);
+    let layers = [layer(&[
+        Entry::File(DPKG_STATUS, ONE_PACKAGE),
+        Entry::File("app.jar", &library),
+    ])];
+
+    let composition = composition_of(&layers, TraversalLimits::default()).await;
+
+    assert_eq!(
+        composition.quality,
+        partial(
+            "app.jar",
+            "an entry inflates past the Java archive size limit"
+        )
+    );
+}
+
+#[tokio::test]
 async fn the_rest_of_an_image_is_read_past_a_jar_larger_than_the_limit() {
     let large = jar_stored_uncompressed(&jar(&[]));
     let limits = TraversalLimits {
@@ -436,7 +456,7 @@ async fn a_jar_entry_that_inflates_past_the_limit_is_named_in_a_partial_composit
         composition.quality,
         partial(
             "app.jar",
-            "an entry inflates past the package database size limit"
+            "an entry inflates past the Java archive size limit"
         )
     );
 }
