@@ -131,13 +131,50 @@ async fn an_advisory_no_longer_listed_is_marked_changed_in_the_set_the_sync_comm
 }
 
 #[tokio::test]
-async fn a_sync_that_could_not_read_a_record_of_the_feed_stops_none_being_matched() {
+async fn a_sync_that_could_not_read_the_id_of_a_record_of_the_feed_stops_none_being_matched() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let pool = pool().await;
     let feed = new_feed();
     synced(&pool, &[(&feed, listing(&["OSV-A", "OSV-B"]))]).await;
     let mut partly_read = listing(&["OSV-A"]);
     partly_read.push(("broken.json".to_owned(), "not an OSV record".to_owned()));
+
+    synced(&pool, &[(&feed, partly_read)]).await;
+
+    assert!(is_matched(&pool, &feed, "OSV-B").await);
+}
+
+/// A record naming `id` whose rest cannot be read as an advisory.
+fn unreadable_but_for_its_id(id: &str) -> (String, String) {
+    (
+        format!("{id}.json"),
+        format!(r#"{{ "id": "{id}", "modified": "not a time" }}"#),
+    )
+}
+
+#[tokio::test]
+async fn a_sync_that_could_read_only_the_id_of_a_record_still_stops_what_the_feed_no_longer_lists()
+{
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = new_feed();
+    synced(&pool, &[(&feed, listing(&["OSV-A", "OSV-B", "OSV-C"]))]).await;
+    let mut partly_read = listing(&["OSV-A"]);
+    partly_read.push(unreadable_but_for_its_id("OSV-B"));
+
+    synced(&pool, &[(&feed, partly_read)]).await;
+
+    assert!(!is_matched(&pool, &feed, "OSV-C").await);
+}
+
+#[tokio::test]
+async fn an_advisory_whose_record_could_be_read_only_for_its_id_stays_matched() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = new_feed();
+    synced(&pool, &[(&feed, listing(&["OSV-A", "OSV-B", "OSV-C"]))]).await;
+    let mut partly_read = listing(&["OSV-A"]);
+    partly_read.push(unreadable_but_for_its_id("OSV-B"));
 
     synced(&pool, &[(&feed, partly_read)]).await;
 

@@ -44,18 +44,25 @@ pub async fn sync_advisories(
     for feed in feeds {
         let mut listing = Vec::new();
         let mut unreadable_in_feed = 0;
+        let mut is_read_whole = true;
         for batch in source.records(feed)? {
-            let (advisories, unreadable): (Vec<_>, Vec<_>) = batch?
-                .iter()
-                .map(|record| Advisory::from_osv(record))
-                .partition(Result::is_ok);
-            unreadable_in_feed += unreadable.len();
-            let advisories: Vec<_> = advisories.into_iter().flatten().collect();
+            let mut advisories = Vec::new();
+            for record in batch? {
+                match Advisory::from_osv(&record) {
+                    Ok(advisory) => advisories.push(advisory),
+                    Err(_) => {
+                        unreadable_in_feed += 1;
+                        let listed = Advisory::listed_id(&record);
+                        is_read_whole &= listed.is_some();
+                        listing.extend(listed);
+                    }
+                }
+            }
             sets.record(set, feed, &advisories).await?;
             listing.extend(advisories.into_iter().map(|advisory| advisory.id));
         }
         rejected += unreadable_in_feed;
-        let is_read_whole = unreadable_in_feed == 0 && !listing.is_empty();
+        let is_read_whole = is_read_whole && !listing.is_empty();
         if is_read_whole {
             refused.extend(unlist(listings, set, feed, &listing, limit).await?);
         }
