@@ -16,6 +16,7 @@ use vauban_identity_contract::Sessions;
 use vauban_policy_contract::{VerdictState, VerdictStates, verdicts_of, waivers_of};
 use vauban_storage::contract::Digest;
 
+use super::ecosystem::EcosystemView;
 use super::repositories::{Affordance, Problem, caller, problem, unavailable};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -236,8 +237,7 @@ pub struct ListedArtefactView {
     digest: String,
     #[schema(example = "released/app")]
     repository: String,
-    #[schema(example = "oci")]
-    ecosystem: &'static str,
+    ecosystem: EcosystemView,
     #[schema(example = "application/vnd.oci.image.manifest.v1+json")]
     media_type: String,
     /// The package version it is held as; absent for an image.
@@ -283,7 +283,7 @@ impl ListedArtefactView {
             },
             digest,
             repository: listed.placement.repository,
-            ecosystem: ecosystem_text(listed.ecosystem),
+            ecosystem: listed.ecosystem.into(),
             media_type: listed.placement.media_type,
             package: listed.placement.package.map(HeldPackageView::from),
             tags: listed.placement.tags,
@@ -296,10 +296,6 @@ impl ListedArtefactView {
                 .expect("a recorded time is RFC 3339"),
         }
     }
-}
-
-fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    ecosystem.as_str()
 }
 
 fn ecosystem_from(text: &str) -> Option<Ecosystem> {

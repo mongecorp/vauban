@@ -15,6 +15,7 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, Sessions};
 use vauban_policy_contract::{POLICY, inherited_rules_of};
 
+use super::ecosystem::EcosystemView;
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
 use crate::application::{RepositorySettings, readable_repositories, readable_repository};
@@ -88,8 +89,7 @@ pub struct RepositorySummaryView {
     name: String,
     #[schema(example = "local")]
     kind: &'static str,
-    #[schema(example = "oci")]
-    ecosystem: &'static str,
+    ecosystem: EcosystemView,
     is_enforcement_enabled: bool,
     /// No longer declared: kept as it was, read-only, until declared again.
     is_retired: bool,
@@ -125,8 +125,7 @@ pub struct RepositoryView {
     name: String,
     #[schema(example = "local")]
     kind: &'static str,
-    #[schema(example = "oci")]
-    ecosystem: &'static str,
+    ecosystem: EcosystemView,
     is_enforcement_enabled: bool,
     /// Whether the repository's configuration says if it enforces policy, which the screen then
     /// cannot switch.
@@ -193,7 +192,7 @@ impl From<UpstreamStanding> for UpstreamStandingView {
 pub struct ListQuery {
     /// `local`, `remote` or `virtual`.
     kind: Option<String>,
-    /// `oci`.
+    /// `oci` or `npm`.
     ecosystem: Option<String>,
     /// `enabled` or `disabled`.
     enforcement: Option<String>,
@@ -248,10 +247,6 @@ fn kind_text(kind: RepositoryKind) -> &'static str {
         RepositoryKind::Remote => "remote",
         RepositoryKind::Virtual => "virtual",
     }
-}
-
-fn ecosystem_text(ecosystem: Ecosystem) -> &'static str {
-    ecosystem.as_str()
 }
 
 fn links(repository: &Repository) -> RepositoryLinks {
@@ -317,7 +312,7 @@ impl From<Repository> for RepositorySummaryView {
             links: links(&repository),
             name: repository.name().to_string(),
             kind: kind_text(repository.kind()),
-            ecosystem: ecosystem_text(repository.ecosystem()),
+            ecosystem: repository.ecosystem().into(),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_retired: repository.is_retired(),
         }
@@ -333,7 +328,7 @@ impl From<RepositorySettings> for RepositoryView {
             links,
             name: repository.name().to_string(),
             kind: kind_text(repository.kind()),
-            ecosystem: ecosystem_text(repository.ecosystem()),
+            ecosystem: repository.ecosystem().into(),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_enforcement_declared: rules.enforcement.is_some(),
             enforcement_switch_needs: settings
@@ -396,7 +391,7 @@ fn filter_invalid() -> Response {
     problem(
         StatusCode::BAD_REQUEST,
         "urn:vauban:problem:repository-filter-invalid",
-        "Filter by kind local, remote or virtual, ecosystem oci or npm, and enforcement enabled or disabled.",
+        "Filter by kind local, remote or virtual, ecosystem oci, npm or maven, and enforcement enabled or disabled.",
     )
 }
 

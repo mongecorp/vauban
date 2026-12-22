@@ -37,7 +37,7 @@ impl OwnDatabase {
         let mut command = Command::new(env!("CARGO_BIN_EXE_vauban"));
         command
             .arg(name)
-            .env("DATABASE_URL", self.url("vauban_app:app_pw"))
+            .env("DATABASE_URL", self.app_url())
             .env(
                 "VAUBAN_MIGRATION_DATABASE_URL",
                 self.url("vauban_migration:migration_pw"),
@@ -49,10 +49,20 @@ impl OwnDatabase {
         command
     }
 
+    /// Runs `statements` on this database as the cluster's superuser.
+    pub async fn as_superuser(&self, statements: &str) {
+        execute(&self.name, statements.to_owned()).await;
+    }
+
     pub async fn pool(&self) -> PgPool {
-        PgPool::connect(&self.url("vauban_app:app_pw"))
+        PgPool::connect(&self.app_url())
             .await
             .expect("the spec's own database")
+    }
+
+    /// The address the application reaches this database at.
+    pub fn app_url(&self) -> String {
+        self.url("vauban_app:app_pw")
     }
 
     fn url(&self, credentials: &str) -> String {

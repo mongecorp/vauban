@@ -2537,7 +2537,7 @@
           {
             "name": "ecosystem",
             "in": "query",
-            "description": "`oci`.",
+            "description": "`oci` or `npm`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -7420,6 +7420,7 @@
           "rule",
           "ruleAuthor",
           "ruleModifiedAt",
+          "waivable",
           "links"
         ],
         "properties": {
@@ -7514,8 +7515,21 @@
                 "type": "null"
               }
             ]
+          },
+          "waivable": {
+            "type": "boolean",
+            "description": "Whether a waiver can clear the refusal: only one naming a finding can."
           }
         }
+      },
+      "EcosystemView": {
+        "type": "string",
+        "description": "The packaging world an artefact or a repository belongs to.",
+        "enum": [
+          "oci",
+          "npm",
+          "maven"
+        ]
       },
       "EnforcementImpactView": {
         "type": "object",
@@ -8422,8 +8436,7 @@
             "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
           },
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "isReleased": {
             "type": "boolean",
@@ -8465,6 +8478,27 @@
             "type": "string",
             "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs\nas they are now, which is never compliant.",
             "example": "pending"
+          }
+        }
+      },
+      "ListedImageView": {
+        "type": "object",
+        "description": "The manifest of a multi-arch image that a refusal is about.",
+        "required": [
+          "digest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:0d5f…"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent when the image names no platform for it.",
+            "example": "linux/arm64/v8"
           }
         }
       },
@@ -8659,7 +8693,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "description": "Null where it cannot be told, such as a feed that never synced or deliveries given up on.",
             "example": 3600,
             "minimum": 0
           },
@@ -8673,6 +8707,7 @@
         "required": [
           "feed",
           "outbox",
+          "parkedDeliveries",
           "unevaluatedPulls",
           "degraded"
         ],
@@ -8689,6 +8724,10 @@
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "parkedDeliveries": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Deliveries of events given up on after failing every retry, which the outbox's age leaves\nout."
           },
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
@@ -9340,6 +9379,17 @@
             "type": "string",
             "example": "team/app"
           },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedImageView",
+                "description": "The image a multi-arch image lists that is behind it; absent when it is the artefact\nitself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "refusal": {
             "oneOf": [
               {
@@ -9360,7 +9410,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
+            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
           }
         }
       },
@@ -9404,6 +9454,17 @@
           },
           "detail": {
             "type": "string"
+          },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedImageView",
+                "description": "The image a multi-arch image lists that is behind it; absent when it is the artefact\nitself."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "links": {
             "$ref": "#/components/schemas/PromotionRefusalLinks"
@@ -9848,8 +9909,7 @@
         ],
         "properties": {
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "isEnforcementEnabled": {
             "type": "boolean"
@@ -9941,8 +10001,7 @@
         ],
         "properties": {
           "ecosystem": {
-            "type": "string",
-            "example": "oci"
+            "$ref": "#/components/schemas/EcosystemView"
           },
           "enforcementSwitchNeeds": {
             "oneOf": [
