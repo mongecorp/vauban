@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT principal.id, principal.name, password_reset.issued_by\n             FROM password_reset JOIN principal ON principal.id = password_reset.principal_id\n             WHERE password_reset.secret_hash = $1 AND password_reset.expires_at > now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "issued_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "password_reset",
+            "name": "issued_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "805e6738f524a42d506d3d4e35c667e024707dd69ebdd7abb59d3f33575223e1"
+}

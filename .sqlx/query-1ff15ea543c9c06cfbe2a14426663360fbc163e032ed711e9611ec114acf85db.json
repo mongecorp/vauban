@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO password_reset (principal_id, secret_hash, issued_by, expires_at)\n             SELECT principal.id, $2, $3, now() + make_interval(secs => $4::bigint)\n             FROM principal\n             JOIN password_credential ON password_credential.principal_id = principal.id\n             WHERE principal.name = $1 AND principal.state = 'active'\n               AND principal.kind = 'person'\n               AND NOT EXISTS (SELECT 1 FROM provider_identity\n                               WHERE provider_identity.principal_id = principal.id)\n             ON CONFLICT (principal_id) DO UPDATE\n             SET secret_hash = EXCLUDED.secret_hash, issued_by = EXCLUDED.issued_by,\n                 expires_at = EXCLUDED.expires_at\n             RETURNING principal_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "password_reset",
+            "name": "principal_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1ff15ea543c9c06cfbe2a14426663360fbc163e032ed711e9611ec114acf85db"
+}
