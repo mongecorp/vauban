@@ -1773,7 +1773,14 @@ export interface components {
             /** @example critical */
             severity?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
+            /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
+            waivable: boolean;
         };
+        /**
+         * @description The packaging world an artefact or a repository belongs to.
+         * @enum {string}
+         */
+        EcosystemView: "oci" | "npm" | "maven";
         /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
          *     and `neither` split `refused`, each refused artefact counted once, in that order.
@@ -2062,8 +2069,7 @@ export interface components {
         ListedArtefactView: {
             /** @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e */
             digest: string;
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
             links: components["schemas"]["ListedArtefactLinks"];
@@ -2081,6 +2087,16 @@ export interface components {
              * @example pending
              */
             verdict: string;
+        };
+        /** @description The manifest of a multi-arch image that a refusal is about. */
+        ListedImageView: {
+            /** @example sha256:0d5f… */
+            digest: string;
+            /**
+             * @description Absent when the image names no platform for it.
+             * @example linux/arm64/v8
+             */
+            platform?: string | null;
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -2159,7 +2175,7 @@ export interface components {
         OverviewDegradation: {
             /**
              * Format: int64
-             * @description Null where it cannot be told, such as a feed that never synced.
+             * @description Null where it cannot be told, such as a feed that never synced or deliveries given up on.
              * @example 3600
              */
             forSeconds?: number | null;
@@ -2170,6 +2186,11 @@ export interface components {
             degraded: components["schemas"]["OverviewDegradation"][];
             feed: components["schemas"]["OverviewSignal"];
             outbox: components["schemas"]["OverviewSignal"];
+            /**
+             * @description Deliveries of events given up on after failing every retry, which the outbox's age leaves
+             *     out.
+             */
+            parkedDeliveries: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
         };
@@ -2405,13 +2426,16 @@ export interface components {
             decision: string;
             /** @example team/app */
             from: string;
+            image?: components["schemas"]["ListedImageView"] | null;
             refusal?: components["schemas"]["ForeseenRefusalView"] | null;
             /** @example releases/app */
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-partial`,
-             *     `provenance-unverifiable` or `policy-inputs-unavailable`.
+             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
+             *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
+             *     `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
              */
             unevaluable?: string | null;
         };
@@ -2427,6 +2451,7 @@ export interface components {
             advisory?: string | null;
             component?: string | null;
             detail: string;
+            image?: components["schemas"]["ListedImageView"] | null;
             links: components["schemas"]["PromotionRefusalLinks"];
             path?: string | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
@@ -2556,8 +2581,7 @@ export interface components {
         };
         /** @description One repository in the list. */
         RepositorySummaryView: {
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             isEnforcementEnabled: boolean;
             /** @description No longer declared: kept as it was, read-only, until declared again. */
             isRetired: boolean;
@@ -2580,22 +2604,22 @@ export interface components {
             /** @example released/app */
             repository: string;
             /**
-             * @description Why it could not be judged, when unevaluable: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-partial`,
-             *     `provenance-unverifiable` or `policy-inputs-unavailable`.
+             * @description Why it could not be judged, when it was not: `composition-unknown`,
+             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
             /**
-             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not
-             *     recorded or not matched.
+             * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
+             *     recorded or not matched, or `given-up` once either failed for good.
              * @example non-compliant
              */
             verdict: string;
         };
         /** @description One repository's settings. */
         RepositoryView: {
-            /** @example oci */
-            ecosystem: string;
+            ecosystem: components["schemas"]["EcosystemView"];
             enforcementSwitchNeeds?: components["schemas"]["MissingPermission"] | null;
             /**
              * @description Whether the repository's configuration says if it enforces policy, which the screen then
@@ -5016,7 +5040,7 @@ export interface operations {
             query?: {
                 /** @description `local`, `remote` or `virtual`. */
                 kind?: string;
-                /** @description `oci`. */
+                /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /** @description `enabled` or `disabled`. */
                 enforcement?: string;

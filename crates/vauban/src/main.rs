@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
+use maven_repositories::RegistryMavenRepositories;
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -19,11 +20,12 @@ use vauban_composition::contract::{
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, AuthorisedReading, CompositionRecordedHandler,
+    ArtefactIngestedHandler, AuthorisedReading, COMPOSITION, CompositionRecordedHandler,
     PostgresCompositionRecords, PostgresLineage, StoredAwaitedCompositions, StoredImageManifests,
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
+use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
 use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -60,8 +62,8 @@ use vauban_identity::infrastructure::registry_token::{
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
-    AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age,
-    rebuild_findings, rematch_advisories, sync_advisories,
+    ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
+    ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
@@ -81,15 +83,16 @@ use vauban_intel::infrastructure::postgres::{
     PostgresExposurePages, PostgresExposures, PostgresFiledAdvisories, PostgresFindings,
     PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
-use vauban_outbox::Worker;
+use vauban_outbox::{Announcements, Worker};
 use vauban_policy::application::port::{
     PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
 };
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement,
-    RebuiltReleasedJudging, ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing,
-    WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers,
+    LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
+    PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
+    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -102,10 +105,11 @@ use vauban_policy::infrastructure::postgres::{
     PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
-    EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler, FindingsChangedHandler,
-    FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified, PolicyPreviewPageHandler,
-    ReleasedJudgingHandler, VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    AnnouncedProgress, AuthorisedDenialAccess, AuthorisedWaiverAccess,
+    CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
+    FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified,
+    PolicyPreviewPageHandler, ReleasedJudgingHandler, VerdictInputsChangedHandler,
+    WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, RELEASED_JUDGING,
@@ -116,18 +120,21 @@ use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
 };
 use vauban_public_origin::PublicOrigin;
-use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
+use vauban_registry::application::port::{
+    DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
+};
 use vauban_registry::application::{
-    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
-    PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
-    apply_retention, declare_repositories, expire_idle_uploads, ingest_uncomposed_package_versions,
-    keep_flushing, retire_undeclared_repositories,
+    ListedImages, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
+    PackageReading, PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements,
+    ReferrerAttachment, apply_retention, declare_repositories, expire_idle_uploads,
+    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
     UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
+use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
@@ -158,7 +165,6 @@ use vauban_telemetry::Sample;
 /// How long a delivery holds its event before another `work` replica may take it.
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
-const COMPOSITION: &str = "composition";
 const POLICY: &str = "policy";
 const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
@@ -214,6 +220,7 @@ const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 mod database_pool;
 mod frame;
 mod home;
+mod maven_repositories;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
@@ -368,6 +375,17 @@ struct RegistrySettings {
     /// being evaluated.
     #[arg(long, env = "VAUBAN_PULL_JUDGING_TIMEOUT_MS", default_value_t = 300)]
     pull_judging_timeout_ms: u64,
+    /// Seconds a pull whose artefact is still being evaluated is held, at most, before it is
+    /// refused as being evaluated.
+    #[arg(
+        long,
+        env = "VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS",
+        default_value_t = 20
+    )]
+    pull_evaluation_timeout_seconds: u64,
+    /// Pulls held at once until their artefact is evaluated; one more is refused at once.
+    #[arg(long, env = "VAUBAN_PULLS_WAITING_AT_ONCE", default_value_t = PULLS_WAITING_AT_ONCE)]
+    pulls_waiting_at_once: usize,
 }
 
 /// The web session at `/api/session`, served when `DATABASE_URL` is set.
@@ -624,18 +642,19 @@ impl DurableSettings {
 
     fn manifests(&self) -> InstalledManifests {
         let store = self.store.clone().store().map(Arc::new);
-        InstalledManifests(store.map(StoredImageManifests::new).map_err(Arc::from))
+        InstalledManifests(store.map_err(Arc::from))
     }
 }
 
 /// The manifests in the durable store; on an install without one, why none can be read.
 #[derive(Clone)]
-struct InstalledManifests(Result<StoredImageManifests<S3BlobStore>, Arc<str>>);
+struct InstalledManifests(Result<Arc<S3BlobStore>, Arc<str>>);
 
 impl InstalledManifests {
-    fn stored(&self) -> Result<&StoredImageManifests<S3BlobStore>, ManifestError> {
+    fn stored(&self) -> Result<StoredImageManifests<S3BlobStore>, ManifestError> {
         self.0
-            .as_ref()
+            .clone()
+            .map(StoredImageManifests::new)
             .map_err(|missing| ManifestError::StoreUnavailable(missing.to_string().into()))
     }
 }
@@ -655,6 +674,20 @@ impl ImageManifests for InstalledManifests {
         media_type: &str,
     ) -> Result<Option<SuppliedDocument>, ManifestError> {
         self.stored()?.supplied_sbom(digest, media_type).await
+    }
+}
+
+impl JsonDocuments for InstalledManifests {
+    async fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, JsonDocumentError> {
+        let store = self
+            .0
+            .clone()
+            .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
+        StoredJsonDocuments(store).read(digest, at_most).await
     }
 }
 
@@ -749,8 +782,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
-            sync_advisory_feeds(&durable, &advisories).await?;
-            maintain(durable, Duration::from_secs(gc_grace_seconds)).await
+            let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
+            let synced = sync_advisory_feeds(&durable, &advisories).await;
+            collected.and(synced)
         }
         Cmd::Migrate {
             database_url,
@@ -785,6 +819,12 @@ async fn serve(
     let pulled = Arc::new(PulledManifests::default());
     let unevaluated = Arc::new(UnevaluatedPulls::default());
     let mut pull_log = None;
+    let announcements = Arc::new(Announcements::default());
+    let announcing_database = registry
+        .durable
+        .database_url
+        .clone()
+        .filter(|_| registry.oci_enabled);
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
         let public_url = identity.public_url.clone();
@@ -809,6 +849,7 @@ async fn serve(
                 proxies,
                 public_url,
                 (pulled.clone(), unevaluated.clone()),
+                announcements.clone(),
                 lifetime,
             )
             .await?;
@@ -827,6 +868,16 @@ async fn serve(
     println!("vauban serve listening on {}", listener.local_addr()?);
 
     let (stop_flushing, flushing_stopped) = tokio::sync::watch::channel(false);
+    if let Some(database_url) = announcing_database {
+        let mut stopped = flushing_stopped.clone();
+        tokio::spawn(async move {
+            announcements
+                .listen_until(&database_url, async {
+                    let _ = stopped.wait_for(|is_stopped| *is_stopped).await;
+                })
+                .await;
+        });
+    }
     let flusher = pull_log.map(|(log, unevaluated_log, (cache_log, observed))| {
         let (pulled, unevaluated) = (pulled.clone(), unevaluated.clone());
         let replica = uuid::Uuid::now_v7();
@@ -1153,6 +1204,7 @@ async fn oci_registry(
     proxies: TrustedProxies,
     public_url: Option<String>,
     (pulled, unevaluated): (Arc<PulledManifests>, Arc<UnevaluatedPulls>),
+    announcements: Arc<Announcements>,
     lifetime: SessionLifetime,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
@@ -1190,6 +1242,17 @@ async fn oci_registry(
         tokens.clone(),
         DEFAULT_LIFETIME,
     );
+    let maven = maven::router(Maven::new(
+        SecretBearerIdentity::new(
+            TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+            tokens.clone(),
+            DEFAULT_LIFETIME,
+        ),
+        RegistryMavenRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+    ));
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1225,8 +1288,13 @@ async fn oci_registry(
             ),
             PostgresVerdictCache::new(pool.clone()),
             Arc::new(artefact_judging(pool.clone(), manifests.clone())),
-            Duration::from_millis(settings.pull_judging_timeout_ms),
+            AnnouncedProgress(announcements),
+            PullLimits {
+                judging: Duration::from_millis(settings.pull_judging_timeout_ms),
+                evaluation: Duration::from_secs(settings.pull_evaluation_timeout_seconds),
+            },
         )
+        .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
     let npm = Npm::new(
@@ -1280,6 +1348,10 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
+            images: ListedImages {
+                manifests: PostgresManifests::new(pool.clone()),
+                documents: manifests.clone(),
+            },
             trail: trail(),
             access: promotion_access,
             gate: NamedRefusals::new(
@@ -1317,6 +1389,10 @@ async fn oci_registry(
             prefix: npm::PREFIX,
             router: npm,
         },
+        vauban_api::ProtocolRoutes {
+            prefix: maven::PREFIX,
+            router: maven,
+        },
     ])?
     .merge(token_endpoint)
     .merge(promotions)
@@ -1341,7 +1417,7 @@ type Judging = ArtefactJudging<
     VerdictKeys,
     PostgresVerdictCache,
     PostgresCompositionRecords,
-    StoredAwaitedCompositions<PostgresPlacements, InstalledManifests>,
+    StoredAwaitedCompositions<PostgresPlacements, InstalledManifests, PostgresCompositionRecords>,
     PostgresFindings,
     PostgresAdvisorySets,
     PostgresPolicies,
@@ -1437,7 +1513,11 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         ),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
-        awaited: StoredAwaitedCompositions::new(PostgresPlacements::new(pool.clone()), manifests),
+        awaited: StoredAwaitedCompositions::new(
+            PostgresPlacements::new(pool.clone()),
+            manifests,
+            PostgresCompositionRecords::new(pool.clone()),
+        ),
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
@@ -1876,6 +1956,7 @@ async fn web_session(
                     ),
                     repositories: PostgresRepositories::new(pool.clone()),
                     promoting: RegistryReading::new(authorisation()),
+                    images: (),
                     preview: (),
                 },
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -1898,6 +1979,7 @@ async fn web_session(
                     ),
                     repositories: PostgresRepositories::new(pool.clone()),
                     promoting: RegistryReading::new(authorisation()),
+                    images: (),
                     preview: (),
                 },
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -1947,6 +2029,10 @@ async fn web_session(
                 ),
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
+                ListedImages {
+                    manifests: PostgresManifests::new(pool.clone()),
+                    documents: manifests.clone(),
+                },
                 NamedRefusals::new(
                     artefact_judging(pool.clone(), manifests.clone()),
                     PostgresAuditNames::new(pool.clone()),
@@ -2093,11 +2179,11 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
 /// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
 /// the CronJob's failure pages.
 async fn maintain(
-    durable: DurableSettings,
+    durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
-    let store = durable.store()?;
+    let store = durable.store.clone().store()?;
     let sweep = expire_idle_uploads(&PostgresManifests::new(pool.clone()), &store).await?;
     println!(
         "vauban maintain: cancelled {} idle uploads",
@@ -2336,6 +2422,7 @@ async fn sync_advisory_feeds(
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
     )
     .await?;
     let mut touched = Vec::new();

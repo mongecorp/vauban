@@ -2,6 +2,7 @@
 //! against the advisories.
 
 use std::io::Write;
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
@@ -10,6 +11,7 @@ use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
 use vauban_composition::contract::{
     AwaitedCompositions, COMPONENTS_EXTRACTED, CompositionQuality, Licence, ReadModelError,
+    Uncomposed,
 };
 use vauban_composition::domain::{
     Component, Composition, IMAGE_MANIFESTS, Occurrence, PackageType,
@@ -20,15 +22,17 @@ use vauban_intel::infrastructure::components_extracted::{ComponentsExtractedHand
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
 };
-use vauban_outbox::Worker;
+use vauban_outbox::{Announcements, Worker};
 use vauban_policy::application::port::Policies;
-use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, PullEnforcement};
+use vauban_policy::application::{
+    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
+};
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
-use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
-use vauban_policy_contract::{Enforcement, PullDecision};
+use vauban_policy::infrastructure::{AnnouncedProgress, NothingVerified};
+use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision};
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
@@ -39,12 +43,35 @@ const REPOSITORY: &str = "team/app";
 struct NoneAwaited;
 
 impl AwaitedCompositions for NoneAwaited {
-    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
-        Ok(false)
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
+        Ok(Uncomposed::Never)
     }
 }
 
-async fn pull(pool: &PgPool, digest: &Digest) -> PullDecision {
+type Keys = CurrentVerdictKeys<
+    PostgresCompositionRecords,
+    PostgresFindings,
+    PostgresAdvisorySets,
+    PostgresPolicies,
+    PostgresWaivers,
+>;
+
+type Judging = ArtefactJudging<
+    Keys,
+    PostgresVerdictCache,
+    PostgresCompositionRecords,
+    NoneAwaited,
+    PostgresFindings,
+    PostgresAdvisorySets,
+    PostgresPolicies,
+    PostgresWaivers,
+    NothingVerified,
+>;
+
+type Gate = PullEnforcement<Keys, PostgresVerdictCache, Arc<Judging>, AnnouncedProgress>;
+
+/// The gate `serve` asks, told of progress by what it hears announced.
+fn gate(pool: &PgPool, announcements: &Arc<Announcements>) -> Gate {
     let keys = || {
         CurrentVerdictKeys::new(
             PostgresCompositionRecords::new(pool.clone()),
@@ -68,10 +95,23 @@ async fn pull(pool: &PgPool, digest: &Digest) -> PullDecision {
     PullEnforcement::new(
         keys(),
         PostgresVerdictCache::new(pool.clone()),
-        std::sync::Arc::new(judging),
-        Duration::from_secs(10),
+        Arc::new(judging),
+        AnnouncedProgress(Arc::clone(announcements)),
+        PullLimits {
+            judging: Duration::from_secs(10),
+            evaluation: Duration::from_secs(20),
+        },
     )
-    .on_pull(
+}
+
+/// What a pull is answered at once.
+async fn pull(pool: &PgPool, digest: &Digest) -> PullDecision {
+    let gate = gate(pool, &Arc::default()).waiting_at_most(0);
+    pulled(&gate, digest).await
+}
+
+async fn pulled(gate: &impl Enforcement, digest: &Digest) -> PullDecision {
+    gate.on_pull(
         REPOSITORY,
         Uuid::from_u128(7),
         digest,
@@ -162,6 +202,22 @@ async fn recorded_holding_left_pad(pool: &PgPool, version: &str) -> Digest {
     digest
 }
 
+/// Parks every delivery owed to matching, or releases them as the README says.
+async fn parked(pool: &PgPool, is_parked: bool) {
+    sqlx::query(
+        "INSERT INTO outbox_delivery (event_id, subscriber, topic, parked_at)
+         SELECT id, $1, topic, CASE WHEN $3 THEN now() END FROM outbox WHERE topic = $2
+         ON CONFLICT (event_id, subscriber) DO UPDATE
+         SET parked_at = EXCLUDED.parked_at, attempts = 0",
+    )
+    .bind(INTEL)
+    .bind(COMPONENTS_EXTRACTED)
+    .bind(is_parked)
+    .execute(pool)
+    .await
+    .expect("the deliveries are kept");
+}
+
 /// Delivers what recording asked of matching, as `work` does.
 async fn matched(pool: &PgPool) {
     let matching = ArtefactMatching {
@@ -216,6 +272,27 @@ async fn a_pull_waits_for_its_artefact_to_be_matched_then_is_served_when_nothing
 }
 
 #[tokio::test]
+async fn a_pull_says_its_matching_was_given_up_on_until_it_is_released_and_succeeds() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let held = recorded_holding_left_pad(&pool, "1.0.1").await;
+    parked(&pool, true).await;
+
+    let given_up = pull(&pool, &held).await;
+    parked(&pool, false).await;
+    matched(&pool).await;
+    let released = pull(&pool, &held).await;
+
+    assert_eq!(
+        (given_up, released),
+        (
+            PullDecision::RefuseGivenUp(EvaluationStep::Matching),
+            PullDecision::Serve
+        )
+    );
+}
+
+#[tokio::test]
 async fn an_artefact_an_install_matched_before_the_upgrade_is_served_as_it_was() {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
@@ -227,4 +304,79 @@ async fn an_artefact_an_install_matched_before_the_upgrade_is_served_as_it_was()
         .expect("its events were settled long ago");
 
     assert_eq!(pull(&pool, &held).await, PullDecision::Serve);
+}
+
+/// Completes once the gate holds as many pulls.
+async fn held(gate: &Gate, pulls: usize) {
+    let holding = async {
+        while !gate
+            .samples()
+            .iter()
+            .any(|sample| sample.name == "vauban_pulls_waiting" && sample.value == pulls as f64)
+        {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), holding)
+        .await
+        .unwrap_or_else(|_| panic!("never {pulls} pulls held"));
+}
+
+/// What as many pulls, held for `digest`, are answered once `work` matches it.
+async fn answered_once_matched(
+    database: &OwnDatabase,
+    pulls: usize,
+    digest: &Digest,
+) -> Vec<PullDecision> {
+    let pool = database.pool().await;
+    let announcements = Arc::new(Announcements::default());
+    let gate = Arc::new(gate(&pool, &announcements).judging_at_most(1));
+    let url = database.app_url();
+    tokio::spawn(async move {
+        announcements
+            .listen_until(&url, std::future::pending())
+            .await
+    });
+    let mut answers = tokio::task::JoinSet::new();
+    for _ in 0..pulls {
+        let (gate, digest) = (Arc::clone(&gate), digest.clone());
+        answers.spawn(async move { pulled(gate.as_ref(), &digest).await });
+    }
+    held(&gate, pulls).await;
+    matched(&pool).await;
+    answers.join_all().await
+}
+
+#[tokio::test]
+async fn a_pull_held_until_its_artefact_is_matched_is_served() {
+    let database = OwnDatabase::migrated().await;
+    let clean = recorded_holding_left_pad(&database.pool().await, "1.0.1").await;
+
+    let answers = answered_once_matched(&database, 1, &clean).await;
+
+    assert_eq!(answers, [PullDecision::Serve]);
+}
+
+#[tokio::test]
+async fn pulls_held_until_one_artefact_is_matched_are_all_refused_by_one_judgement() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    advised_against_left_pad(&database);
+    critical_is_refused(&pool).await;
+    let affected = recorded_holding_left_pad(&pool, "1.0.0").await;
+
+    let answers = answered_once_matched(&database, 5, &affected).await;
+
+    let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM denial WHERE artefact_digest = $1")
+        .bind(affected.to_string())
+        .fetch_one(&pool)
+        .await
+        .expect("denials are kept");
+    assert!(
+        answers
+            .iter()
+            .all(|answer| matches!(answer, PullDecision::Refuse(_))),
+        "{answers:?}"
+    );
+    assert_eq!((answers.len(), minted), (5, 1));
 }

@@ -7,6 +7,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { form, FormField, FormRoot } from '@angular/forms/signals';
+import { ECOSYSTEMS, ecosystemSaid } from '@shared/ecosystem';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -57,7 +58,9 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as con
         <label hlmFieldLabel for="artefacts-ecosystem" i18n>Ecosystem</label>
         <select hlmInput id="artefacts-ecosystem" [formField]="filterForm.ecosystem">
           <option value="" i18n>Any</option>
-          <option value="oci" i18n>OCI</option>
+          @for (ecosystem of ecosystems; track ecosystem) {
+            <option [value]="ecosystem">{{ named(ecosystem) }}</option>
+          }
         </select>
       </hlm-field>
       <hlm-field>
@@ -80,6 +83,8 @@ export class ArtefactFilters {
   private readonly available = inject(AvailableArtefacts);
   private readonly search = viewChild.required<ElementRef<HTMLInputElement>>('search');
 
+  protected readonly ecosystems = ECOSYSTEMS;
+  protected readonly named = ecosystemSaid;
   protected readonly verdicts = VERDICTS;
   private readonly chosen = linkedSignal(() => ({ ...this.available.filters() }));
 

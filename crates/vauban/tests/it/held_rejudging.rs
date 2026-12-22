@@ -104,7 +104,7 @@ async fn held_by_a_repository_of_its_own(
     (repository, digest)
 }
 
-/// `left-pad@1.0.0` published into an npm repository of its own: answers the repository's name and
+/// `left-pad@1.0.0` published into an npm repository of its own and composed: answers the repository's name and
 /// the tarball's digest.
 async fn npm_version_held_by_a_repository_of_its_own(
     pool: &PgPool,
@@ -141,6 +141,14 @@ async fn npm_version_held_by_a_repository_of_its_own(
     .execute(pool)
     .await
     .expect("the version is published");
+    sqlx::query(
+        "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
+         VALUES ($1, 'complete', '[]')",
+    )
+    .bind(&digest)
+    .execute(pool)
+    .await
+    .expect("its composition is recorded");
     (repository, digest)
 }
 

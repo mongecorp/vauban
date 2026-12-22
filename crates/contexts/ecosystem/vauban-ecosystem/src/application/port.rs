@@ -15,6 +15,33 @@ pub struct NpmRepository {
     pub name: String,
 }
 
+/// A declared Maven repository, by the name its requests address it under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MavenRepository {
+    pub name: String,
+}
+
+/// The declared Maven repositories, and whether a caller may read each.
+pub trait MavenRepositories: Send + Sync {
+    /// None alike for a repository nobody declared and one of another ecosystem.
+    fn find(
+        &self,
+        caller: &Caller,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<FoundMavenRepository>, MavenRepositoriesUnavailable>> + Send;
+}
+
+/// A declared Maven repository, as the caller asking for it may use it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FoundMavenRepository {
+    Readable(MavenRepository),
+    Unreadable,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the Maven repositories are unavailable: {0}")]
+pub struct MavenRepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The declared npm repositories, and whether a caller may read each.
 pub trait NpmRepositories: Send + Sync {
     /// None alike for a repository nobody declared and one of another ecosystem.
@@ -157,9 +184,13 @@ pub enum NpmTarball {
     Refused { rule: String, denial: String },
     /// Not decided by policy yet, as it is still evaluating the version; asked again after
     /// `retry_after`.
-    BeingEvaluated { retry_after: Duration },
+    BeingEvaluated { retry_after: Option<Duration> },
+    /// Never to be decided until an operator acts: reading the version's composition failed.
+    CompositionGivenUp,
+    /// The same, matching the version against the advisories having failed.
+    MatchingGivenUp,
     /// Not decided by policy yet, as it cannot be asked; asked again after `retry_after`.
-    PolicyUnavailable { retry_after: Duration },
+    PolicyUnavailable { retry_after: Option<Duration> },
     /// Alike for a repository the caller may not read and a version it does not hold.
     NotKept,
 }
