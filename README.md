@@ -185,7 +185,9 @@ read-only, or from `maintain.advisories.source`, downloaded into scratch space. 
 answered from every feed synced, to anyone who may read an npm repository, so a private feed
 mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
 yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry
-it is set to, so it never reaches Vauban. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+it is set to, so it never reaches Vauban. An advisory its source does not rate is answered as
+`high`, as npm itself would show it, and its title says so; Vauban's own findings keep its severity
+unknown. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
@@ -214,7 +216,11 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
 
+An outbox event is deleted only once every subscriber has settled it: a pull asks the outbox whether an artefact's matching is still owed, so nothing else may purge it.
+
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
+
+`work` delivers outbox events oldest due first, whatever their topic: a re-judging waits behind every event due before it. Each further `work` replica shares that wait out, which is what `VaubanOutboxFallingBehind` and `work.autoscaling` answer.
 
 Every process tells its events on stdout, at the level `RUST_LOG` names, `info` unless set. Named
 a collector in `telemetry.otlp.endpoint`, `serve`, `work`, `maintain` and `migrate` also export

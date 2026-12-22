@@ -27,6 +27,21 @@ pub trait ArtefactFindings: Send + Sync {
         &self,
         digests: &[String],
     ) -> impl Future<Output = Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable>> + Send;
+
+    /// How far matching the artefact's recorded composition is: until it is settled, `of` may not
+    /// answer all its findings. Asked before `of`, no matching in between is missed.
+    fn matching_of(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<Matching, FindingsUnavailable>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matching {
+    Settled,
+    Awaited,
+    /// It failed for good: nothing matches the artefact until an operator acts.
+    GivenUp,
 }
 
 #[derive(Debug, thiserror::Error)]

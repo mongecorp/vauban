@@ -4,6 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use sqlx::{PgConnection, PgPool};
 
+use vauban_composition::contract::COMPONENTS_EXTRACTED;
+use vauban_outbox::Settlement;
+
 use super::PostgresAdvisoryResolution;
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, AffectedComponent, ArtefactFound, Findings,
@@ -12,10 +15,11 @@ use crate::application::port::{
 };
 use crate::contract::{
     AdvisoryRecords, ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged,
-    FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions, NamedRecord,
-    PublishedFinding,
+    FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions, Matching,
+    NamedRecord, PublishedFinding,
 };
 use crate::domain::Finding;
+use crate::infrastructure::components_extracted::INTEL;
 
 pub struct PostgresFindings {
     pool: PgPool,
@@ -378,6 +382,17 @@ impl ArtefactFindings for PostgresFindings {
                 });
         }
         Ok(findings)
+    }
+
+    async fn matching_of(&self, digest: &str) -> Result<Matching, FindingsUnavailable> {
+        let settlement = vauban_outbox::settlement(&self.pool, COMPONENTS_EXTRACTED, INTEL, digest)
+            .await
+            .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(match settlement {
+            Settlement::Settled => Matching::Settled,
+            Settlement::Awaited => Matching::Awaited,
+            Settlement::GivenUp => Matching::GivenUp,
+        })
     }
 }
 

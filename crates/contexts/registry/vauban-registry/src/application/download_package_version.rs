@@ -161,8 +161,14 @@ where
             )
             .await;
         if let Some(undecided) = decision.undecided() {
-            if undecided == Undecided::PolicyUnavailable {
-                tracing::warn!(repository = %name, digest = %version.tarball, "download refused as policy cannot be asked");
+            match undecided {
+                Undecided::BeingEvaluated => {}
+                Undecided::GivenUp(step) => {
+                    tracing::warn!(repository = %name, digest = %version.tarball, ?step, "download refused as evaluating the version was given up on");
+                }
+                Undecided::PolicyUnavailable => {
+                    tracing::warn!(repository = %name, digest = %version.tarball, "download refused as policy cannot be asked");
+                }
             }
             return Some(Downloaded::Undecided(undecided));
         }
@@ -175,6 +181,7 @@ where
             PullDecision::Serve
             | PullDecision::RefuseUnjudged
             | PullDecision::RefuseCompositionNotRecorded
+            | PullDecision::RefuseGivenUp(_)
             | PullDecision::RefuseUnavailable => None,
         }
     }

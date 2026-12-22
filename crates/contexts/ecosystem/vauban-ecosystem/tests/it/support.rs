@@ -109,6 +109,9 @@ pub enum Answering {
     RefusedByPolicy,
     /// Kept, and every tarball still being evaluated by policy, to be asked again in 7 seconds.
     BeingEvaluated,
+    /// Kept, and every tarball's composition or matching given up on.
+    CompositionGivenUp,
+    MatchingGivenUp,
     /// Kept, and policy unable to be asked about any tarball, to be asked again in 31 seconds.
     PolicyUnavailable,
 }
@@ -166,6 +169,8 @@ impl NpmPackages for Packages {
             Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
             Answering::RefusedByPolicy
             | Answering::BeingEvaluated
+            | Answering::CompositionGivenUp
+            | Answering::MatchingGivenUp
             | Answering::PolicyUnavailable => PublishRefused::NotPermitted,
         };
         Err(refusal)
@@ -244,12 +249,14 @@ impl NpmPackages for Packages {
             }
             Answering::BeingEvaluated => {
                 return Ok(NpmTarball::BeingEvaluated {
-                    retry_after: Duration::from_secs(7),
+                    retry_after: Some(Duration::from_secs(7)),
                 });
             }
+            Answering::CompositionGivenUp => return Ok(NpmTarball::CompositionGivenUp),
+            Answering::MatchingGivenUp => return Ok(NpmTarball::MatchingGivenUp),
             Answering::PolicyUnavailable => {
                 return Ok(NpmTarball::PolicyUnavailable {
-                    retry_after: Duration::from_secs(31),
+                    retry_after: Some(Duration::from_secs(31)),
                 });
             }
             _ => {}

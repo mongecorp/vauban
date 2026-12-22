@@ -197,3 +197,11 @@ pub trait RepositoryReading: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("whether the caller may read could not be decided: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Whether nothing will compose an artefact not composed yet, until an operator acts.
+pub trait GivenUpCompositions: Send + Sync {
+    fn is_given_up(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}
