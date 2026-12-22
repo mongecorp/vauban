@@ -269,7 +269,6 @@ fn dist_tags_request(request: &str) -> Option<(PackageName, Option<&str>)> {
     Some((package.parse().ok()?, tag))
 }
 
-/// `npm dist-tag ls`, `add` and `rm`.
 /// The package's dist-tags; none when it has no version the caller may read, as its packument.
 async fn listed_tags(
     packages: &impl NpmPackages,
@@ -288,6 +287,7 @@ async fn listed_tags(
     Ok((!versions.is_empty()).then_some(tags))
 }
 
+/// `npm dist-tag ls`, `add` and `rm`.
 async fn dist_tags(
     packages: &impl NpmPackages,
     asked: TagRequest<'_>,
