@@ -7,10 +7,11 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, ReadModelError,
+    Uncomposed,
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable,
+    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable, Matching,
     PublishedFinding,
 };
 use vauban_policy::application::ArtefactJudging;
@@ -133,10 +134,10 @@ impl ArtefactCompositions for Compositions {
 }
 
 /// Whether composition will record the artefacts it has recorded nothing of, or unreadable.
-struct Awaited(Result<bool, ()>);
+struct Awaited(Result<Uncomposed, ()>);
 
 impl AwaitedCompositions for Awaited {
-    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
         self.0.map_err(|()| ReadModelError("down".into()))
     }
 }
@@ -144,14 +145,14 @@ impl AwaitedCompositions for Awaited {
 /// Matching's findings for the artefact, or unreadable.
 struct Findings {
     found: Result<Vec<PublishedFinding>, ()>,
-    is_awaited: bool,
+    matching: Matching,
 }
 
 impl Findings {
     fn matched(found: Result<Vec<PublishedFinding>, ()>) -> Self {
         Self {
             found,
-            is_awaited: false,
+            matching: Matching::Settled,
         }
     }
 }
@@ -177,8 +178,8 @@ impl ArtefactFindings for Findings {
             .collect())
     }
 
-    async fn is_matching_awaited(&self, _: &str) -> Result<bool, FindingsUnavailable> {
-        Ok(self.is_awaited)
+    async fn matching_of(&self, _: &str) -> Result<Matching, FindingsUnavailable> {
+        Ok(self.matching)
     }
 }
 
@@ -309,7 +310,7 @@ fn judging<'a>(cache: &'a Cache, policy: Policy, findings: Vec<PublishedFinding>
         keys: Keys,
         cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
-        awaited: Awaited(Ok(true)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
         findings: Findings::matched(Ok(findings)),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(policy),
@@ -387,7 +388,7 @@ async fn an_artefact_not_matched_yet_is_unevaluable_whatever_is_found_in_it_so_f
     let judging = Judging {
         findings: Findings {
             found: Ok(vec![critical_finding()]),
-            is_awaited: true,
+            matching: Matching::Awaited,
         },
         ..judging(&cache, above_high(), vec![])
     };
@@ -400,26 +401,83 @@ async fn an_artefact_not_matched_yet_is_unevaluable_whatever_is_found_in_it_so_f
     );
 }
 
+async fn judged_uncomposed(cache: &Cache, uncomposed: Uncomposed) -> Verdict {
+    judged(&Judging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(uncomposed)),
+        ..judging(cache, Policy::default(), vec![])
+    })
+    .await
+}
+
+fn is_nothing_kept(cache: &Cache) -> bool {
+    cache
+        .kept
+        .lock()
+        .expect("the cache is not poisoned")
+        .is_empty()
+}
+
+#[tokio::test]
+async fn an_artefact_nothing_will_compose_is_unevaluable_as_given_up_and_not_kept() {
+    let cache = Cache::default();
+
+    let verdict = judged_uncomposed(&cache, Uncomposed::GivenUp).await;
+
+    assert_eq!(
+        verdict,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::CompositionGivenUp
+        }
+    );
+    assert!(is_nothing_kept(&cache));
+}
+
+#[tokio::test]
+async fn keeps_no_verdict_of_an_artefact_composition_has_not_recorded() {
+    let cache = Cache::default();
+
+    judged_uncomposed(&cache, Uncomposed::Awaited).await;
+
+    assert!(is_nothing_kept(&cache));
+}
+
+#[tokio::test]
+async fn an_artefact_nothing_will_match_is_unevaluable_as_given_up_and_not_kept() {
+    let cache = Cache::default();
+    let judging = Judging {
+        findings: Findings {
+            found: Ok(vec![]),
+            matching: Matching::GivenUp,
+        },
+        ..judging(&cache, above_high(), vec![])
+    };
+
+    assert_eq!(
+        judged(&judging).await,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::MatchingGivenUp
+        }
+    );
+    assert!(is_nothing_kept(&cache));
+}
+
 #[tokio::test]
 async fn keeps_no_verdict_of_an_artefact_not_matched_yet() {
     let cache = Cache::default();
     let judging = Judging {
         findings: Findings {
             found: Ok(vec![]),
-            is_awaited: true,
+            matching: Matching::Awaited,
         },
         ..judging(&cache, above_high(), vec![])
     };
 
     judged(&judging).await;
 
-    assert!(
-        cache
-            .kept
-            .lock()
-            .expect("the cache is not poisoned")
-            .is_empty()
-    );
+    assert!(is_nothing_kept(&cache));
 }
 
 #[tokio::test]
@@ -632,7 +690,7 @@ async fn an_artefact_composition_never_records_is_unevaluable_as_unknown() {
     let cache = Cache::default();
     let judging = Judging {
         compositions: Compositions::of(None),
-        awaited: Awaited(Ok(false)),
+        awaited: Awaited(Ok(Uncomposed::Never)),
         ..judging(&cache, Policy::default(), vec![])
     };
     assert_eq!(
@@ -850,7 +908,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
         keys: Keys,
         cache: &cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
-        awaited: Awaited(Ok(true)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
         findings: Findings::matched(Ok(vec![critical_finding()])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(only(Rule::SignatureRequired)),
@@ -951,7 +1009,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
         keys: Keys,
         cache: &cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
-        awaited: Awaited(Ok(true)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
         findings: Findings::matched(Ok(vec![])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: SavedMeanwhile(above_high()),
@@ -1010,7 +1068,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by(
         keys: Keys,
         cache: &cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
-        awaited: Awaited(Ok(true)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
         findings: Findings::matched(Ok(vec![])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(above_high()),

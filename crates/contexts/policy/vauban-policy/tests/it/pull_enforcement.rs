@@ -10,7 +10,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{JudgingError, PullEnforcement};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime, RefusalKind};
+use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
@@ -567,6 +567,26 @@ async fn refuses_a_pull_as_being_evaluated_while_its_artefact_is_not_matched() {
         pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
         PullDecision::RefuseUnjudged
     );
+}
+
+#[tokio::test]
+async fn a_pull_whose_evaluation_was_given_up_on_is_refused_naming_the_step() {
+    for (reason, step) in [
+        (
+            UnevaluableReason::CompositionGivenUp,
+            EvaluationStep::Composition,
+        ),
+        (UnevaluableReason::MatchingGivenUp, EvaluationStep::Matching),
+    ] {
+        let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+            key: key(),
+            reason,
+        }));
+        assert_eq!(
+            pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+            PullDecision::RefuseGivenUp(step)
+        );
+    }
 }
 
 /// The key before the artefact's composition is recorded, then the key once it is.

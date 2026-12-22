@@ -7,6 +7,9 @@ use vauban_registry::contract::ArtefactIngested;
 
 use crate::application::port::ComposeArtefact;
 
+/// The name composition takes its deliveries under.
+pub const COMPOSITION: &str = "composition";
+
 pub struct ArtefactIngestedHandler<C> {
     composer: C,
 }

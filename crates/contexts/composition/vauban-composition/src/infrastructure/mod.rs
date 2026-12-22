@@ -9,7 +9,7 @@ mod rpm_sqlite;
 mod stored_layers;
 mod stored_manifests;
 
-pub use artefact_ingested::ArtefactIngestedHandler;
+pub use artefact_ingested::{ArtefactIngestedHandler, COMPOSITION};
 pub use authorised_reading::AuthorisedReading;
 pub use awaited_compositions::StoredAwaitedCompositions;
 pub use composition_recorded::CompositionRecordedHandler;

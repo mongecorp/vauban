@@ -132,8 +132,11 @@ impl ArtefactFindings for Unfound {
         unreachable!("a page of artefacts is not judged here")
     }
 
-    async fn is_matching_awaited(&self, _: &str) -> Result<bool, FindingsUnavailable> {
-        Ok(false)
+    async fn matching_of(
+        &self,
+        _: &str,
+    ) -> Result<vauban_intel::contract::Matching, FindingsUnavailable> {
+        Ok(vauban_intel::contract::Matching::Settled)
     }
 }
 

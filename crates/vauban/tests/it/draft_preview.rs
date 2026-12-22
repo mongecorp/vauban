@@ -4,7 +4,7 @@
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::contract::{AwaitedCompositions, ReadModelError};
+use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::{Grants, LocalAuthorisation};
 use vauban_identity::domain::Grant;
@@ -100,11 +100,11 @@ async fn a_repository_holding_mit_artefacts(pool: &PgPool) -> (Uuid, String) {
 struct NoneAwaited;
 
 impl AwaitedCompositions for NoneAwaited {
-    async fn is_awaited(
+    async fn why_uncomposed(
         &self,
         _: &vauban_storage::contract::Digest,
-    ) -> Result<bool, ReadModelError> {
-        Ok(false)
+    ) -> Result<Uncomposed, ReadModelError> {
+        Ok(Uncomposed::Never)
     }
 }
 

@@ -42,13 +42,22 @@ pub trait ArtefactCompositions: Send + Sync {
     ) -> impl Future<Output = Result<HashMap<String, Vec<Occurrence>>, ReadModelError>> + Send;
 }
 
-/// Whether composition will record an artefact it has recorded nothing of: an image or an npm
-/// tarball, and neither an image index nor anything attached to an image.
+/// Why composition has recorded nothing of an artefact, asked of one it has nothing of.
 pub trait AwaitedCompositions: Send + Sync {
-    fn is_awaited(
+    fn why_uncomposed(
         &self,
         digest: &Digest,
-    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+    ) -> impl Future<Output = Result<Uncomposed, ReadModelError>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Uncomposed {
+    /// An image or an npm tarball still to be recorded.
+    Awaited,
+    /// One that nothing will record until an operator acts.
+    GivenUp,
+    /// What composition records nothing of: an image index, or anything attached to an image.
+    Never,
 }
 
 /// The `artefact_facts_version` of many artefacts at once, as verdicts are keyed on it.

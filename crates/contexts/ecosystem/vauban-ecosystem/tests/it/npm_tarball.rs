@@ -161,6 +161,33 @@ async fn answers_a_tarball_being_evaluated_with_when_to_ask_again() {
 }
 
 #[tokio::test]
+async fn answers_a_tarball_that_could_not_be_evaluated_with_no_retry_naming_the_step() {
+    for (answering, failed) in [
+        (
+            Answering::CompositionGivenUp,
+            "reading its composition failed",
+        ),
+        (
+            Answering::MatchingGivenUp,
+            "matching it against the advisories failed",
+        ),
+    ] {
+        let download = download(npm(holding_left_pad(answering)), TARBALL, Some(TOKEN)).await;
+
+        assert_eq!(
+            (download.status, retry_after(&download), error_of(&download)),
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                None,
+                format!(
+                    "the version could not be evaluated: {failed}; an operator has to act before it can be installed"
+                )
+            )
+        );
+    }
+}
+
+#[tokio::test]
 async fn answers_a_tarball_policy_cannot_be_asked_about_with_when_to_ask_again() {
     let download = download(
         npm(holding_left_pad(Answering::PolicyUnavailable)),

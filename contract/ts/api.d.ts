@@ -2410,8 +2410,9 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged yet: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-partial`,
-             *     `provenance-unverifiable` or `policy-inputs-unavailable`.
+             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
         };
@@ -2580,14 +2581,15 @@ export interface components {
             /** @example released/app */
             repository: string;
             /**
-             * @description Why it could not be judged, when unevaluable: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-partial`,
-             *     `provenance-unverifiable` or `policy-inputs-unavailable`.
+             * @description Why it could not be judged, when it was not: `composition-unknown`,
+             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
+             *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
             /**
-             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not
-             *     recorded or not matched.
+             * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
+             *     recorded or not matched, or `given-up` once either failed for good.
              * @example non-compliant
              */
             verdict: string;

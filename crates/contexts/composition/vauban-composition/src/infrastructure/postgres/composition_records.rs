@@ -5,9 +5,11 @@ use std::collections::HashMap;
 
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use vauban_outbox::Settlement;
+use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{CompositionRecords, RecordsError};
+use crate::application::port::{CompositionRecords, GivenUpCompositions, RecordsError};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
@@ -17,6 +19,7 @@ use crate::contract::{
     ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
+use crate::infrastructure::artefact_ingested::COMPOSITION;
 
 pub struct PostgresCompositionRecords {
     pool: PgPool,
@@ -34,6 +37,26 @@ fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> Records
 
 fn unreadable(error: impl std::error::Error + Send + Sync + 'static) -> ReadModelError {
     ReadModelError(Box::new(error))
+}
+
+impl GivenUpCompositions for PostgresCompositionRecords {
+    /// With nothing left to compose it, an artefact still not recorded is given up too: the record
+    /// is read after the outbox, so one composed meanwhile is not mistaken for it.
+    async fn is_given_up(&self, digest: &Digest) -> Result<bool, ReadModelError> {
+        let settlement = vauban_outbox::settlement(
+            &self.pool,
+            ARTEFACT_INGESTED,
+            COMPOSITION,
+            &digest.to_string(),
+        )
+        .await
+        .map_err(unreadable)?;
+        match settlement {
+            Settlement::Awaited => Ok(false),
+            Settlement::GivenUp => Ok(true),
+            Settlement::Settled => Ok(!self.is_recorded(digest).await.map_err(unreadable)?),
+        }
+    }
 }
 
 impl CompositionRecords for PostgresCompositionRecords {

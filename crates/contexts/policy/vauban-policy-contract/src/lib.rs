@@ -14,8 +14,8 @@ mod waivers_in_force;
 pub use addresses::{INHERITED_RULES, POLICY, inherited_rules_of, verdicts_of, waivers_of};
 pub use enforced_repository_judging::{ENFORCED_REPOSITORY_JUDGING, EnforcedRepositoryJudging};
 pub use enforcement::{
-    DenialReference, Enforcement, PromotionDecision, PromotionGate, PromotionPreview, PullDecision,
-    PushTime, Refusal, RefusalKind, Undecided, Unevaluable,
+    DenialReference, Enforcement, EvaluationStep, PromotionDecision, PromotionGate,
+    PromotionPreview, PullDecision, PushTime, Refusal, RefusalKind, Undecided, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
 pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};
