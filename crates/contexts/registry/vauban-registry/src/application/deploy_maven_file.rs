@@ -6,6 +6,7 @@ use std::task::{Context, Poll, ready};
 use md5::Md5;
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256, Sha512};
+use time::OffsetDateTime;
 use tokio::io::{AsyncRead, ReadBuf};
 use vauban_identity_contract::{Action, Caller};
 use vauban_storage::contract::{BlobUploads, Digest};
@@ -18,6 +19,10 @@ use crate::domain::{
 /// The largest Maven file a repository takes, in bytes: distributions and fat jars pass npm's cap.
 pub const LARGEST_MAVEN_FILE: u64 = 2 * 1024 * 1024 * 1024;
 
+/// How long after a deploy its deployer's wrong checksum withdraws the file: Maven sends each
+/// file's checksums right after it.
+pub const WITHDRAWAL_WINDOW: time::Duration = time::Duration::minutes(10);
+
 /// Maven files deployed into the repository that holds them, each by digest.
 pub struct MavenDeployment<R, G, U, F> {
     pub repositories: R,
@@ -26,6 +31,8 @@ pub struct MavenDeployment<R, G, U, F> {
     pub files: F,
     /// The largest file taken, in bytes.
     pub largest: u64,
+    /// How long after a deploy its deployer's wrong checksum withdraws the file.
+    pub withdrawal_window: time::Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -54,8 +61,10 @@ pub enum ChecksumRefused {
     Refused(DeployRefused),
     #[error("no such file is deployed")]
     NotDeployed,
-    #[error("the checksum does not match the file, which is withdrawn")]
+    #[error("the checksum does not match the file")]
     Mismatch,
+    #[error("the checksum does not match the file its deployer just sent, which is withdrawn")]
+    Withdrawn,
 }
 
 impl<R, G, U, F> MavenDeployment<R, G, U, F>
@@ -117,8 +126,8 @@ where
         }
     }
 
-    /// Checks the checksum `stated` for the file `coordinates` names, withdrawing the file when
-    /// it does not match.
+    /// Checks the checksum `stated` for the file `coordinates` names. A wrong one from the file's
+    /// deployer, within the window of its deploy, withdraws the file; any other is only refused.
     pub async fn verify(
         &self,
         caller: &Caller,
@@ -138,14 +147,20 @@ where
         let Some(kept) = kept else {
             return Err(ChecksumRefused::NotDeployed);
         };
-        if stated == Some(kept.by(algorithm)) {
+        if stated == Some(kept.checksums.by(algorithm)) {
             return Ok(());
+        }
+        let is_the_deploy_going = stated.is_some()
+            && kept.deployed_by == caller.principal()
+            && OffsetDateTime::now_utc() - kept.deployed_at <= self.withdrawal_window;
+        if !is_the_deploy_going {
+            return Err(ChecksumRefused::Mismatch);
         }
         self.files
             .withdraw(repository, coordinates)
             .await
             .map_err(|error| ChecksumRefused::Refused(unavailable(error)))?;
-        Err(ChecksumRefused::Mismatch)
+        Err(ChecksumRefused::Withdrawn)
     }
 
     /// Whether `caller` may deploy into `repository`.
@@ -236,18 +251,18 @@ impl<B: AsyncRead + Unpin> AsyncRead for Digesting<B> {
     ) -> Poll<io::Result<()>> {
         let before = buffer.filled().len();
         ready!(Pin::new(&mut self.body).poll_read(context, buffer))?;
+        let this = self.get_mut();
         let read = &buffer.filled()[before..];
-        if self.read + read.len() as u64 > self.limit {
+        if this.read + read.len() as u64 > this.limit {
             buffer.set_filled(before);
-            self.is_crossed = true;
+            this.is_crossed = true;
             return Poll::Ready(Err(io::Error::other("the file passes its limit")));
         }
-        let read = read.to_vec();
-        self.read += read.len() as u64;
-        self.sha1.update(&read);
-        self.md5.update(&read);
-        self.sha256.update(&read);
-        self.sha512.update(&read);
+        this.read += read.len() as u64;
+        this.sha1.update(read);
+        this.md5.update(read);
+        this.sha256.update(read);
+        this.sha512.update(read);
         Poll::Ready(Ok(()))
     }
 }

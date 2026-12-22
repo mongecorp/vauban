@@ -122,8 +122,9 @@ use vauban_registry::application::port::{DeclarationTurns, Repositories, Reposit
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, PackageDeprecation, PackageDownload, PackagePublication,
     PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
-    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
-    ingest_uncomposed_package_versions, keep_flushing, retire_undeclared_repositories,
+    ReadablePlacements, ReferrerAttachment, WITHDRAWAL_WINDOW, apply_retention,
+    declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
+    retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -1250,6 +1251,7 @@ async fn oci_registry(
             uploads: cache.clone(),
             files: PostgresMavenFiles::new(pool.clone()),
             largest: LARGEST_MAVEN_FILE,
+            withdrawal_window: WITHDRAWAL_WINDOW,
         }),
     ));
     let npm = Npm::new(

@@ -18,7 +18,9 @@ mod upstream_outcome;
 mod upstream_packument;
 
 pub use kept_manifest::KeptManifest;
-pub use maven_file::{FileChecksums, HeldMavenFile, MavenChecksum, MavenCoordinates};
+pub use maven_file::{
+    FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
+};
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
 pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
 pub use referrer::Referrer;

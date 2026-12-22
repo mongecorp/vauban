@@ -88,7 +88,7 @@ pub enum MavenDeployRefused {
     TooLarge,
     #[error("no such file is deployed")]
     NotDeployed,
-    #[error("the checksum does not match the file, which is withdrawn")]
+    #[error("the checksum does not match the file")]
     Mismatch,
     #[error("deploying is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),

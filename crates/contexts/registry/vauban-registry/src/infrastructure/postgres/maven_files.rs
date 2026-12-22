@@ -5,7 +5,11 @@ use sqlx::{PgConnection, PgPool};
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{MavenFiles, MavenFilesError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, MAVEN_JAR};
-use crate::domain::{FileChecksums, HeldMavenFile, MavenCoordinates, RepositoryName};
+use vauban_identity_contract::PrincipalId;
+
+use crate::domain::{
+    FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
+};
 
 pub struct PostgresMavenFiles {
     pool: PgPool,
@@ -22,9 +26,9 @@ impl MavenFiles for PostgresMavenFiles {
         &self,
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
-    ) -> Result<Option<FileChecksums>, MavenFilesError> {
+    ) -> Result<Option<KeptMavenFile>, MavenFilesError> {
         let row = sqlx::query!(
-            r#"SELECT f.sha1, f.md5, a.digest AS sha256, f.sha512
+            r#"SELECT f.sha1, f.md5, a.digest AS sha256, f.sha512, f.deployed_by, f.deployed_at
                FROM maven_file f
                JOIN repository r ON r.id = f.repository_id
                JOIN artefact a ON a.id = f.artefact_id
@@ -40,15 +44,19 @@ impl MavenFiles for PostgresMavenFiles {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(row.map(|row| FileChecksums {
-            sha1: row.sha1,
-            md5: row.md5,
-            sha256: row
-                .sha256
-                .strip_prefix("sha256:")
-                .unwrap_or(&row.sha256)
-                .to_owned(),
-            sha512: row.sha512,
+        Ok(row.map(|row| KeptMavenFile {
+            checksums: FileChecksums {
+                sha1: row.sha1,
+                md5: row.md5,
+                sha256: row
+                    .sha256
+                    .strip_prefix("sha256:")
+                    .unwrap_or(&row.sha256)
+                    .to_owned(),
+                sha512: row.sha512,
+            },
+            deployed_by: PrincipalId::from_uuid(row.deployed_by),
+            deployed_at: row.deployed_at,
         }))
     }
 

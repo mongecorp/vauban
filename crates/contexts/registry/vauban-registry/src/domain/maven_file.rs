@@ -44,6 +44,14 @@ impl FileChecksums {
     }
 }
 
+/// A held file: its checksums, who deployed it and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptMavenFile {
+    pub checksums: FileChecksums,
+    pub deployed_by: PrincipalId,
+    pub deployed_at: time::OffsetDateTime,
+}
+
 /// A deployed file to hold: its bytes stored as the blob `digest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldMavenFile {

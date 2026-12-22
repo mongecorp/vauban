@@ -225,7 +225,7 @@ async fn accepts_each_checksum_matching_the_file() {
 }
 
 #[tokio::test]
-async fn refuses_a_checksum_the_file_does_not_match_and_withdraws_the_file() {
+async fn withdraws_a_file_its_deployer_sends_a_wrong_checksum_for_as_the_deploy_goes() {
     let jar_bytes = jar_bytes();
     let registry = maven_registry().await;
     registry.deployed(None, jar(), &jar_bytes).await.unwrap();
@@ -240,10 +240,87 @@ async fn refuses_a_checksum_the_file_does_not_match_and_withdraws_the_file() {
         .await;
 
     assert!(
-        matches!(refused, Err(ChecksumRefused::Mismatch)),
+        matches!(refused, Err(ChecksumRefused::Withdrawn)),
         "{refused:?}"
     );
     assert_eq!(registry.kept_file(&jar()).await, None);
+}
+
+#[tokio::test]
+async fn keeps_a_file_another_writer_sends_a_wrong_checksum_for() {
+    let jar_bytes = jar_bytes();
+    let name = maven_repository();
+    let registry = Registry::guarded(&[format!("{name};ecosystem=maven")], &[]).await;
+    let deployer = registry.holder(&[Action::Write], &[&name]).await;
+    let other = registry.holder(&[Action::Write], &[&name]).await;
+    registry
+        .deployed(Some(&deployer), jar(), &jar_bytes)
+        .await
+        .unwrap();
+
+    let refused = registry
+        .verified(
+            Some(&other),
+            &jar(),
+            MavenChecksum::Sha1,
+            Some(&checksums_of(b"other").sha1),
+        )
+        .await;
+
+    assert!(
+        matches!(refused, Err(ChecksumRefused::Mismatch)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        registry.kept_file(&jar()).await,
+        Some(checksums_of(&jar_bytes))
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_file_its_deployer_sends_a_wrong_checksum_for_once_the_deploy_is_past() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let refused = registry
+        .verified_within(
+            None,
+            &jar(),
+            MavenChecksum::Sha1,
+            Some(&checksums_of(b"other").sha1),
+            time::Duration::ZERO,
+        )
+        .await;
+
+    assert!(
+        matches!(refused, Err(ChecksumRefused::Mismatch)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        registry.kept_file(&jar()).await,
+        Some(checksums_of(&jar_bytes))
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_file_whose_checksum_states_no_digest() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    let refused = registry
+        .verified(None, &jar(), MavenChecksum::Sha1, None)
+        .await;
+
+    assert!(
+        matches!(refused, Err(ChecksumRefused::Mismatch)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        registry.kept_file(&jar()).await,
+        Some(checksums_of(&jar_bytes))
+    );
 }
 
 #[tokio::test]

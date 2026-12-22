@@ -25,7 +25,7 @@ use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Downloaded, MavenDeployment, PackageDeprecation,
     PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
     PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
-    apply_retention, declare_repositories, flush_pulls, keep_flushing,
+    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
@@ -1536,6 +1536,7 @@ impl Registry {
     fn maven(
         &self,
         largest: u64,
+        withdrawal_window: time::Duration,
     ) -> MavenDeployment<PostgresRepositories, DecidedAccess, MemoryStore, PostgresMavenFiles> {
         MavenDeployment {
             repositories: PostgresRepositories::new(self.pool.clone()),
@@ -1543,6 +1544,7 @@ impl Registry {
             uploads: self.store.clone(),
             files: PostgresMavenFiles::new(self.pool.clone()),
             largest,
+            withdrawal_window,
         }
     }
 
@@ -1562,7 +1564,7 @@ impl Registry {
         largest: u64,
     ) -> Result<(), DeployRefused> {
         let caller = self.deployer(bearer).await;
-        self.maven(largest)
+        self.maven(largest, WITHDRAWAL_WINDOW)
             .deploy(&caller, &self.repository(), coordinates, bytes)
             .await
     }
@@ -1586,8 +1588,21 @@ impl Registry {
         algorithm: MavenChecksum,
         stated: Option<&str>,
     ) -> Result<(), ChecksumRefused> {
+        self.verified_within(bearer, coordinates, algorithm, stated, WITHDRAWAL_WINDOW)
+            .await
+    }
+
+    /// The same, a deploy's own checksum taken only within `window` of it.
+    pub async fn verified_within(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        stated: Option<&str>,
+        window: time::Duration,
+    ) -> Result<(), ChecksumRefused> {
         let caller = self.deployer(bearer).await;
-        self.maven(u64::MAX)
+        self.maven(u64::MAX, window)
             .verify(&caller, &self.repository(), coordinates, algorithm, stated)
             .await
     }
@@ -1598,6 +1613,7 @@ impl Registry {
             .kept(&self.repository(), coordinates)
             .await
             .expect("the Maven files are readable")
+            .map(|kept| kept.checksums)
     }
 
     /// The same, as if another publisher held the same version between this publication's first

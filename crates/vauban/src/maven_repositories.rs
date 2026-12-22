@@ -104,7 +104,9 @@ where
             Ok(()) => Ok(()),
             Err(ChecksumRefused::Refused(refusal)) => Err(refused(refusal)),
             Err(ChecksumRefused::NotDeployed) => Err(MavenDeployRefused::NotDeployed),
-            Err(ChecksumRefused::Mismatch) => Err(MavenDeployRefused::Mismatch),
+            Err(ChecksumRefused::Mismatch | ChecksumRefused::Withdrawn) => {
+                Err(MavenDeployRefused::Mismatch)
+            }
         }
     }
 
