@@ -27,6 +27,8 @@ pub enum AttachError {
     NotARepository(String),
     #[error("the repository does not hold {0}")]
     SubjectNotHeld(Digest),
+    #[error("the repository holds {0}, but the store has lost its manifest")]
+    SubjectIncomplete(Digest),
     #[error("the referrer would take its repository past its quota")]
     QuotaExceeded,
     #[error("the registry is unavailable: {0}")]

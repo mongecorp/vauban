@@ -34,9 +34,11 @@ impl<M: Manifests, S: BlobStore> ReferrerAttachment<M, S> {
             .media_type(repository, subject)
             .await
             .map_err(refused)?;
-        let held = self.store.get(subject).await.map_err(unavailable)?;
-        let (Some(media_type), Some(held)) = (media_type, held) else {
+        let Some(media_type) = media_type else {
             return Err(AttachError::SubjectNotHeld(subject.clone()));
+        };
+        let Some(held) = self.store.get(subject).await.map_err(unavailable)? else {
+            return Err(AttachError::SubjectIncomplete(subject.clone()));
         };
         Ok(json!({ "mediaType": media_type, "digest": subject.to_string(), "size": held.size }))
     }
