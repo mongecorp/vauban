@@ -348,12 +348,56 @@ async fn a_virtual_repository_in_the_list_names_its_members_locals_before_remote
         local(3, "released/app"),
     ];
 
-    let (_, listed) = get(kept, &[1], "/api/repositories", Some(SESSION)).await;
+    let (_, listed) = get(kept, &[1, 2, 3], "/api/repositories", Some(SESSION)).await;
 
     assert_eq!(
         listed["repositories"][0]["resolutionOrder"],
         json!(["released/app", "dockerhub"])
     );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_in_the_list_names_only_the_members_its_reader_may_read() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app", "team-b/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+        local(4, "team-b/app"),
+    ];
+
+    let (_, listed) = get(kept, &[1, 2], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(
+        listed["repositories"][0]["resolutionOrder"],
+        json!(["dockerhub"])
+    );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_in_the_list_says_how_many_members_it_leaves_out() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app", "team-b/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+        local(4, "team-b/app"),
+    ];
+
+    let (_, listed) = get(kept, &[1, 2], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(listed["repositories"][0]["withheldMembers"], 2);
+}
+
+#[tokio::test]
+async fn a_virtual_repository_in_the_list_leaves_out_no_member_from_who_may_read_them_all() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+    ];
+
+    let (_, listed) = get(kept, &[1, 2, 3], "/api/repositories", Some(SESSION)).await;
+
+    assert_eq!(listed["repositories"][0]["withheldMembers"], 0);
 }
 
 #[tokio::test]
@@ -593,12 +637,43 @@ async fn a_virtual_repository_s_settings_list_its_members_locals_before_remotes(
         local(3, "released/app"),
     ];
 
-    let (_, repository) = get(kept, &[1], "/api/repositories/all", Some(SESSION)).await;
+    let (_, repository) = get(kept, &[1, 2, 3], "/api/repositories/all", Some(SESSION)).await;
 
     assert_eq!(
         repository["resolutionOrder"],
         json!(["released/app", "dockerhub"])
     );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_s_settings_name_only_the_members_its_reader_may_read() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app", "team-b/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+        local(4, "team-b/app"),
+    ];
+
+    let (_, repository) = get(kept, &[1, 3, 2], "/api/repositories/all", Some(SESSION)).await;
+
+    assert_eq!(
+        repository["resolutionOrder"],
+        json!(["released/app", "dockerhub"])
+    );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_s_settings_say_how_many_members_they_leave_out() {
+    let kept = vec![
+        virtual_over(1, "all", &["dockerhub", "released/app", "team-b/app"]),
+        remote(2, "dockerhub"),
+        local(3, "released/app"),
+        local(4, "team-b/app"),
+    ];
+
+    let (_, repository) = get(kept, &[1, 2, 3], "/api/repositories/all", Some(SESSION)).await;
+
+    assert_eq!(repository["withheldMembers"], 1);
 }
 
 #[tokio::test]

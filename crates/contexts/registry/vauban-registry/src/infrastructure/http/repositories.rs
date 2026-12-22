@@ -102,8 +102,11 @@ pub struct RepositorySummaryView {
     /// A remote's upstream standing; absent for another kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     upstream_standing: Option<UpstreamStandingView>,
-    /// A virtual repository's members, locals before remotes, as a pull resolves through them.
+    /// A virtual repository's members the caller may read, locals before remotes, as a pull
+    /// resolves through them.
     resolution_order: Vec<String>,
+    /// How many of a virtual repository's members the caller may not read, and so are not named.
+    withheld_members: usize,
     links: RepositoryLinks,
 }
 
@@ -156,8 +159,11 @@ pub struct RepositoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "registry-1.docker.io/library")]
     upstream: Option<String>,
-    /// A virtual repository's members, locals before remotes, as a pull resolves through them.
+    /// A virtual repository's members the caller may read, locals before remotes, as a pull
+    /// resolves through them.
     resolution_order: Vec<String>,
+    /// How many of a virtual repository's members the caller may not read, and so are not named.
+    withheld_members: usize,
     /// A remote's upstream standing; absent for another kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     upstream_standing: Option<UpstreamStandingView>,
@@ -330,6 +336,7 @@ impl From<ListedRepository> for RepositorySummaryView {
             upstream: repository.upstream().map(Upstream::shown),
             upstream_standing: listed.upstream_standing.map(UpstreamStandingView::from),
             resolution_order: names_of(&listed.resolution_order),
+            withheld_members: listed.withheld_members,
         }
     }
 }
@@ -365,6 +372,7 @@ impl From<RepositorySettings> for RepositoryView {
             }),
             upstream: repository.upstream().map(Upstream::shown),
             resolution_order: names_of(&settings.resolution_order),
+            withheld_members: settings.withheld_members,
             upstream_standing: settings.upstream_standing.map(UpstreamStandingView::from),
         }
     }
