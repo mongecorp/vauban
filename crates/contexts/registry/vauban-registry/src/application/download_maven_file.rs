@@ -130,13 +130,19 @@ where
             .map_err(unavailable)
     }
 
-    /// The main archive of the release `coordinates` belongs to: its one classifier-less archive,
-    /// or of several the one its pom packages; why it has none where its pom is not all it holds.
+    /// The main archive a download of `coordinates` is judged by: the file itself when it is one,
+    /// else its release's one classifier-less archive, or of several the one its pom packages; why
+    /// it has none where its pom is not all its release holds.
     async fn main_archive(
         &self,
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
     ) -> Result<Result<KeptMavenFile, Option<UnjudgedRelease>>, PackageReadingUnavailable> {
+        if coordinates.is_main_archive()
+            && let Some(itself) = self.kept(repository, coordinates).await?
+        {
+            return Ok(Ok(itself));
+        }
         let files = self
             .files
             .release_files(repository, coordinates)

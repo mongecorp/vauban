@@ -314,7 +314,8 @@ async fn judges_every_file_of_a_war_release_by_its_war() {
 }
 
 #[tokio::test]
-async fn judges_a_release_of_several_main_archives_by_the_one_its_pom_packages() {
+async fn judges_the_other_files_of_a_release_of_several_main_archives_by_the_one_its_pom_packages()
+{
     let war = bytes_of_a("war");
     let registry = enforcing_a_release_of(&[
         (pom(), pom_packaging("war")),
@@ -325,14 +326,32 @@ async fn judges_a_release_of_several_main_archives_by_the_one_its_pom_packages()
     let policy = Deciding::always(PullDecision::Serve);
 
     registry
-        .maven_downloaded(None, &jar(), policy.clone())
+        .maven_downloaded(None, &pom(), policy.clone())
         .await;
 
     assert_eq!(policy.asked(), vec![digest_of(&war)]);
 }
 
 #[tokio::test]
-async fn refuses_a_release_of_several_main_archives_its_pom_packages_none_of() {
+async fn judges_a_main_archive_its_pom_does_not_package_by_its_own_verdict() {
+    let jar_bytes = bytes_of_a("jar");
+    let registry = enforcing_a_release_of(&[
+        (pom(), pom_packaging("war")),
+        (jar(), jar_bytes.clone()),
+        (file(None, "war"), bytes_of_a("war")),
+    ])
+    .await;
+    let policy = Deciding::always(PullDecision::Serve);
+
+    registry
+        .maven_downloaded(None, &jar(), policy.clone())
+        .await;
+
+    assert_eq!(policy.asked(), vec![digest_of(&jar_bytes)]);
+}
+
+#[tokio::test]
+async fn refuses_the_other_files_of_a_release_of_several_main_archives_its_pom_packages_none_of() {
     let registry = enforcing_a_release_of(&[
         (pom(), pom_packaging("ear")),
         (jar(), bytes_of_a("jar")),
@@ -342,7 +361,7 @@ async fn refuses_a_release_of_several_main_archives_its_pom_packages_none_of() {
     let policy = Deciding::always(PullDecision::Serve);
 
     let downloaded = registry
-        .maven_downloaded(None, &jar(), policy.clone())
+        .maven_downloaded(None, &pom(), policy.clone())
         .await;
 
     assert!(matches!(
@@ -353,15 +372,16 @@ async fn refuses_a_release_of_several_main_archives_its_pom_packages_none_of() {
 }
 
 #[tokio::test]
-async fn refuses_a_release_of_several_main_archives_without_a_pom() {
+async fn refuses_the_other_files_of_a_release_of_several_main_archives_without_a_pom() {
     let registry = enforcing_a_release_of(&[
         (jar(), bytes_of_a("jar")),
         (file(None, "war"), bytes_of_a("war")),
+        (sources(), bytes_of_a("sources jar")),
     ])
     .await;
 
     let downloaded = registry
-        .maven_downloaded(None, &jar(), Deciding::always(PullDecision::Serve))
+        .maven_downloaded(None, &sources(), Deciding::always(PullDecision::Serve))
         .await;
 
     assert!(matches!(
