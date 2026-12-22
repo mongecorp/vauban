@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # npm, pnpm and yarn, classic and berry, each publish a package to Vauban and install it again
 # unmodified: their own commands and configuration, a Vauban token, versions pinned by corepack to
-# their content. Real installs use TLS: the plain HTTP berry is let use here is the test's alone.
+# their content. npm, pnpm 11 and 12 and yarn berry then audit what they installed. Real installs
+# use TLS: the plain HTTP berry is let use here is the test's alone.
 
 set -euo pipefail
 
@@ -11,6 +12,7 @@ PORT="${VAUBAN_NPM_CLIENTS_PORT:-18083}"
 PRINCIPAL="npm-clients-$(date +%s)"
 REPOSITORY="clients/npm-$(date +%s)"
 CLIENTS=(npm pnpm yarn-classic yarn-berry)
+AUDITORS=(npm pnpm-11 pnpm-12 yarn-berry)
 source tests/support/serve.sh
 
 # The clients, pinned to their content, which corepack checks once it has fetched them; berry is
@@ -19,6 +21,8 @@ declare -A PACKAGE_MANAGER=(
   [pnpm]="pnpm@10.28.0+sha512.05df71d1421f21399e053fde567cea34d446fa02c76571441bfc1c7956e98e363088982d940465fd34480d4d90a0668bc12362f8aa88000a64e83d0b0e47be48"
   [yarn-classic]="yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
   [yarn-berry]="yarn@4.6.0+sha512.5383cc12567a95f1d668fbe762dfe0075c595b4bfff433be478dbbe24e05251a8e8c3eb992a986667c1d53b6c3a9c85b8398c35a960587fbd9fa3a0915406728"
+  [pnpm-11]="pnpm@11.29.1+sha512.c13adfdbf6ba9addb9714ca4dc9538819d49c16ed3f142ff1d509c259df825378f6884aa6c673b0c67ded5d08e7ca5e052393a4d638f72ef3981472989836c73"
+  [pnpm-12]="pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9"
 )
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export COREPACK_NPM_REGISTRY="${COREPACK_NPM_REGISTRY:-https://registry.npmjs.org}"
@@ -48,7 +52,7 @@ run() {
   mkdir -p "${home}"
   case "${client}" in
     npm) HOME="${home}" npm_config_cache="${home}/cache" npm "$@" ;;
-    pnpm) HOME="${home}" npm_config_store_dir="${home}/store" corepack pnpm "$@" ;;
+    pnpm | pnpm-11 | pnpm-12) HOME="${home}" npm_config_store_dir="${home}/store" corepack pnpm "$@" ;;
     yarn-classic) HOME="${home}" YARN_CACHE_FOLDER="${home}/cache" corepack yarn "$@" ;;
     yarn-berry) HOME="${home}" corepack yarn "$@" ;;
   esac
@@ -165,37 +169,68 @@ file_advisories() {
   VAUBAN_ADVISORY_FEEDS="${FEED}" VAUBAN_ADVISORY_MIRROR="${WORK}/mirror" ./target/debug/vauban maintain
 }
 
-# A project installing `package` with npm, its every request to Vauban.
+# A project of `client` installing `package`, reading every package and asking every audit of
+# Vauban.
 audited_project() {
-  local package="$1" directory="$2"
+  local client="$1" package="$2" directory="$3"
   mkdir -p "${directory}"
-  project npm "\"name\":\"audited\",\"private\":true,\"dependencies\":{\"${package}\":\"1.0.0\"}" \
+  project "${client}" "\"name\":\"audited\",\"private\":true,\"dependencies\":{\"${package}\":\"1.0.0\"}" \
     "${directory}"
-  configure npm "${directory}"
-  echo "registry=${REGISTRY}" >>"${directory}/.npmrc"
-  (cd "${directory}" && run npm install)
+  configure "${client}" "${directory}"
+  case "${client}" in
+    yarn-berry)
+      printf 'npmRegistryServer: "%s"\nnpmAuthToken: "%s"\nnpmAlwaysAuth: true\n' "${REGISTRY}" "${TOKEN}" \
+        >>"${directory}/.yarnrc.yml"
+      ;;
+    *) echo "registry=${REGISTRY}" >>"${directory}/.npmrc" ;;
+  esac
+  (cd "${directory}" && run "${client}" install)
 }
 
-# npm audit names both advisories filed against what it installed, by Vauban's id and title.
-audit_reports_the_advisories() {
-  local directory="${WORK}/npm-audits-${AUDITED##*/}"
+# `client`'s audit of `directory`, as JSON.
+audit() {
+  local client="$1" directory="$2"
+  case "${client}" in
+    yarn-berry) (cd "${directory}" && run "${client}" npm audit --json) ;;
+    *) (cd "${directory}" && run "${client}" audit --json) ;;
+  esac
+}
+
+# Every auditor installs `AUDITED` before an advisory names it.
+publish_audited() {
   publish npm "${AUDITED}"
-  audited_project "${AUDITED}" "${directory}"
-  file_advisories
-  (cd "${directory}" && run npm audit --json) >"${WORK}/audit.json" && return 1
-  cat "${WORK}/audit.json"
-  for id in "${ADVISORY}" "${ADVISORY}-UNRATED"; do
-    jq -e --arg package "${AUDITED}" --arg id "${id}" '.vulnerabilities[$package].via[]
-      | select(type == "object" and .source == $id and .title == "\($id) pads too far")' \
-      "${WORK}/audit.json"
+  for client in "${AUDITORS[@]}"; do
+    audited_project "${client}" "${AUDITED}" "${WORK}/${client}-audits-${AUDITED##*/}"
   done
 }
 
-# npm audit passes a tree no advisory names.
+# Each advisory `client`'s audit in `file` reports against `AUDITED`, as `<id> <title>`.
+reported() {
+  local client="$1" file="$2"
+  case "${client}" in
+    npm) jq -r --arg package "${AUDITED}" '.vulnerabilities[$package].via[]
+      | select(type == "object") | "\(.source) \(.title)"' "${file}" ;;
+    pnpm-11 | pnpm-12) jq -r --arg package "${AUDITED}" '.advisories[]
+      | select(.module_name == $package) | "\(.id) \(.title)"' "${file}" ;;
+    yarn-berry) jq -r --arg package "${AUDITED}" 'select(.value == $package)
+      | .children | "\(.ID) \(.Issue)"' "${file}" ;;
+  esac
+}
+
+# `client`'s audit fails on what it installed, reporting `id` by Vauban's id and title.
+audit_reports() {
+  local client="$1" id="$2"
+  local file="${WORK}/${client}-audit.json"
+  audit "${client}" "${WORK}/${client}-audits-${AUDITED##*/}" >"${file}" && return 1
+  reported "${client}" "${file}" | tee /dev/stderr | grep -qxF "${id} ${id} pads too far"
+}
+
+# `client`'s audit passes a tree no advisory names.
 audit_passes_a_clean_tree() {
-  local directory="${WORK}/npm-audits-pnpm-pad"
-  audited_project "@clients/pnpm-pad" "${directory}"
-  (cd "${directory}" && run npm audit)
+  local client="$1"
+  local directory="${WORK}/${client}-audits-pnpm-pad"
+  audited_project "${client}" "@clients/pnpm-pad" "${directory}"
+  audit "${client}" "${directory}"
 }
 
 check() {
@@ -219,9 +254,16 @@ for client in "${CLIENTS[@]}"; do
 done
 check "${WORK}/npm-installs-pnpm.log" "npm installs @clients/pnpm-pad from Vauban, as pnpm published it" \
   install npm "@clients/pnpm-pad" pnpm
-check "${WORK}/npm-audits.log" "npm audit reports the advisories Vauban files against what it installed" \
-  audit_reports_the_advisories
-check "${WORK}/npm-audits-clean.log" "npm audit passes a tree no advisory names" \
-  audit_passes_a_clean_tree
+check "${WORK}/audited.log" "each auditor installs ${AUDITED} before an advisory names it" \
+  publish_audited
+check "${WORK}/advisories.log" "Vauban files two advisories against ${AUDITED}" file_advisories
+for client in "${AUDITORS[@]}"; do
+  check "${WORK}/${client}-audits.log" "${client} audit reports the advisory Vauban files against what it installed" \
+    audit_reports "${client}" "${ADVISORY}"
+  check "${WORK}/${client}-audits-clean.log" "${client} audit passes a tree no advisory names" \
+    audit_passes_a_clean_tree "${client}"
+done
+check "${WORK}/npm-audits-unrated.log" "npm audit reports an advisory its feed does not rate" \
+  audit_reports npm "${ADVISORY}-UNRATED"
 
 exit "${failed}"
