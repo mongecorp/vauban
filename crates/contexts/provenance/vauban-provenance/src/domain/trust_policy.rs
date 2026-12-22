@@ -74,11 +74,9 @@ impl TrustPolicy {
         {
             return Err(UntrustworthyDeclaration::NullInSigner);
         }
-        if let Some(unusable) = declaration
-            .keys
-            .iter()
-            .position(|key| CosignVerificationKey::try_from_pem(key.as_bytes()).is_err())
-        {
+        if let Some(unusable) = declaration.keys.iter().position(|key| {
+            key.contains('\0') || CosignVerificationKey::try_from_pem(key.as_bytes()).is_err()
+        }) {
             return Err(UntrustworthyDeclaration::UnusableKey(unusable));
         }
         Ok(Self {
@@ -207,6 +205,16 @@ mod tests {
                 "signers": [{ "identity": WORKFLOW, "issuer": "" }],
             })),
             Err(UntrustworthyDeclaration::UnnamedSigner)
+        );
+    }
+
+    #[test]
+    fn refuses_a_key_holding_a_null_character() {
+        let key = format!("{KEY}\u{0}");
+
+        assert_eq!(
+            declared(serde_json::json!({ "keys": [key] })),
+            Err(UntrustworthyDeclaration::UnusableKey(0))
         );
     }
 
