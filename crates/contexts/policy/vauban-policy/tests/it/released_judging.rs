@@ -20,6 +20,8 @@ use vauban_policy_contract::{JudgedUpTo, ReleasedJudging};
 use vauban_registry::contract::{Holding, HoldingCursor, HoldingsError, ReleasedHoldings};
 use vauban_storage::contract::Digest;
 
+use crate::judged_later::JudgedLater;
+
 const NOW: OffsetDateTime = datetime!(2026-12-15 12:00 UTC);
 
 fn holding(index: usize) -> Holding {
@@ -140,12 +142,13 @@ impl ReleasedJudgingPages for Pages {
     }
 }
 
-type Judging = RebuiltReleasedJudging<Released, Judge, NothingBecame, Pages>;
+type Judging = RebuiltReleasedJudging<Released, Judge, JudgedLater, NothingBecame, Pages>;
 
 fn judging(released: usize, is_due: bool) -> Judging {
     RebuiltReleasedJudging {
         holdings: Released((0..released).map(holding).collect()),
         judging: Judge,
+        unjudged: JudgedLater::default(),
         reevaluations: NothingBecame,
         pages: Pages {
             is_due,
@@ -311,6 +314,7 @@ async fn two_rebuilds_close_together_judge_each_released_holding_once_for_the_ne
     let judging = RebuiltReleasedJudging {
         holdings: Released((0..3).map(holding).collect()),
         judging: CountingJudge::default(),
+        unjudged: JudgedLater::default(),
         reevaluations: NothingBecame,
         pages: pages().await,
     };
