@@ -67,8 +67,9 @@ pub async fn repository_trust(
     })
 }
 
-/// Puts `declaration` in force over version `read` of the repository's trust policy, accounted
-/// for; the version in force after.
+/// Puts `declaration` in force over version `read` of the repository's trust policy, as a new
+/// version only if it changes whom the repository trusts, accounted for once; the version in force
+/// after.
 #[allow(clippy::too_many_arguments)]
 pub async fn declare_trust(
     policies: &impl TrustPolicies,
@@ -90,6 +91,9 @@ pub async fn declare_trust(
         return Err(RepositoryTrustError::Stale);
     }
     let declared = in_force.declared(declaration)?;
+    if declared.trusts_alike(&in_force) {
+        return Ok(in_force.version);
+    }
     policies.keep(&declared).await?;
     let event = AuditEvent {
         code: AuditCode::TrustPolicyDeclared,

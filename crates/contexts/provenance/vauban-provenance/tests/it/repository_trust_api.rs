@@ -411,3 +411,21 @@ async fn refuses_a_signer_naming_a_field_it_does_not_know_and_keeps_nothing() {
         (StatusCode::UNPROCESSABLE_ENTITY, None)
     );
 }
+
+#[tokio::test]
+async fn declaring_the_policy_in_force_again_keeps_its_version_and_records_nothing() {
+    let install = Install::holding(declared_once(), &[Action::Read, Action::SetPolicy]);
+
+    let (status, etag, _) = install
+        .declare(
+            HERE,
+            Some("\"1\""),
+            json!({ "signers": [releases()], "keys": [KEY] }),
+        )
+        .await;
+
+    assert_eq!(
+        (status, etag.as_deref(), install.recorded.events()),
+        (StatusCode::NO_CONTENT, Some("\"1\""), vec![])
+    );
+}

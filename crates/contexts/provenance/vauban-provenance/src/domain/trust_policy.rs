@@ -96,6 +96,11 @@ impl TrustPolicy {
         })
     }
 
+    /// Whether this policy trusts exactly whom `other` does.
+    pub fn trusts_alike(&self, other: &Self) -> bool {
+        (&self.signers, &self.keys) == (&other.signers, &other.keys)
+    }
+
     /// Whether `signer` is trusted here: named by both identity and issuer. A declared key trusts
     /// no signer, as nothing is verified by a key yet.
     pub fn trusts(&self, signer: &Signer) -> bool {
