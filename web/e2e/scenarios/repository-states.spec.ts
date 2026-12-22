@@ -239,3 +239,49 @@ test('enforcing a repository whose configuration took over meanwhile shows the s
   );
   await expectAccessible(page, 'A repository, enforcing refused');
 });
+
+const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
+const RELEASE_SIGNER = {
+  identity: 'https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main',
+  issuer: 'https://token.actions.githubusercontent.com',
+};
+
+/** Declares whom `repository` trusts over the version in force, as an administrator's client would. */
+async function declareTrust(page: Page, repository: string, signers: object[]): Promise<void> {
+  const read = await page.request.get(`/api/repository-trust/${repository}`);
+  const answer = await page.request.put(`/api/repository-trust/${repository}`, {
+    headers: { ...SAME_ORIGIN, 'if-match': read.headers()['etag'] ?? '' },
+    data: { signers },
+  });
+  expect(answer.status(), await answer.text()).toBe(204);
+}
+
+test('a repository that names no signer says it trusts none, and what that means', async ({
+  page,
+}) => {
+  await signedIn(page);
+  await opened(page, CONFIGURED);
+
+  const trust = page.getByRole('region', { name: 'Signers it trusts' });
+  await expect(trust).toContainText(
+    'It trusts no signer, so a rule requiring a signature refuses everything pulled from it.',
+  );
+  await expectAccessible(page, 'Repository, trusting no signer');
+});
+
+test('a repository names each signer it trusts, with the issuer that vouches for it', async ({
+  page,
+}) => {
+  await signedIn(page);
+  await declareTrust(page, KEPT, [RELEASE_SIGNER]);
+  try {
+    await opened(page, KEPT);
+
+    const trust = page.getByRole('region', { name: 'Signers it trusts' });
+    await expect(trust).toContainText(RELEASE_SIGNER.identity);
+    await expect(trust).toContainText(`identity issued by ${RELEASE_SIGNER.issuer}`);
+    await expectAccessible(page, 'Repository, trusting a signer');
+  } finally {
+    await declareTrust(page, KEPT, []);
+  }
+});
