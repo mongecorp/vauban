@@ -1,5 +1,5 @@
 use sqlx::PgPool;
-use sqlx::postgres::PgConnectOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, VerdictCache};
@@ -549,4 +549,61 @@ async fn reads_no_state_for_a_verdict_whose_waivers_have_expired() {
         .unwrap();
 
     assert_eq!(cache.states(&[key]).await.unwrap(), [None]);
+}
+
+/// One connection whose `verdict` table takes any reason, as a newer version's migration would.
+async fn pool_of_a_newer_version() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .expect("the migrated database `just up` starts");
+    sqlx::query(
+        "CREATE TEMPORARY TABLE verdict
+           (LIKE verdict INCLUDING DEFAULTS INCLUDING INDEXES)",
+    )
+    .execute(&pool)
+    .await
+    .expect("the session has its own verdicts");
+    pool
+}
+
+async fn key_judged_for_a_reason_a_newer_version_added(pool: &PgPool) -> VerdictKey {
+    let key = key_of_a_new_artefact(pool).await;
+    sqlx::query(
+        "INSERT INTO verdict
+           (repository, artefact_digest, artefact_facts_version, matched_facts_version,
+            policy_version, advisory_set_version, waiver_set_version, state, reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'unevaluable', 'a_reason_added_since')",
+    )
+    .bind(&key.repository)
+    .bind(&key.artefact_digest)
+    .bind(key.artefact_facts_version)
+    .bind(key.matched_facts_version)
+    .bind(key.policy_version)
+    .bind(key.advisory_set_version)
+    .bind(key.waiver_set_version)
+    .execute(pool)
+    .await
+    .expect("the newer version keeps its verdict");
+    key
+}
+
+#[tokio::test]
+async fn finds_no_verdict_when_its_reason_is_unknown_to_this_version() {
+    let pool = pool_of_a_newer_version().await;
+    let key = key_judged_for_a_reason_a_newer_version_added(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+
+    assert_eq!(cache.find(&key).await.expect("the cache reads"), None);
+}
+
+#[tokio::test]
+async fn reads_no_state_for_a_verdict_whose_reason_is_unknown_to_this_version() {
+    let pool = pool_of_a_newer_version().await;
+    let key = key_judged_for_a_reason_a_newer_version_added(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+
+    assert_eq!(cache.states(&[key]).await.expect("the states read"), [None]);
 }
