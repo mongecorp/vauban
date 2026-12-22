@@ -17,6 +17,7 @@ use crate::domain::{
 
 const UNIQUE_VIOLATION: &str = "23505";
 
+#[derive(Clone)]
 pub struct PostgresRepositories {
     pool: PgPool,
 }
