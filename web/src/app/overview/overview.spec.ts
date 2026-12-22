@@ -15,6 +15,7 @@ const OVERVIEW = { method: 'GET', href: '/api/overview' };
 const HEALTHY = {
   feed: { ageSeconds: 840, thresholdSeconds: 86400, isBreaching: false },
   outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
+  parkedDeliveries: { count: 0, threshold: 0, isBreaching: false },
   unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
   degraded: [],
 };
@@ -159,6 +160,34 @@ describe('Overview', () => {
       '✓ Feed 14 min old',
       '✓ No pull served without a verdict since yesterday',
     ]);
+  });
+
+  it('says how many deliveries were given up on and how to release them, however recent the outbox', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        parkedDeliveries: { count: 2, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toBe(
+      '⚠ Outbox 3 s behind; 2 deliveries were given up on: release them by the README’s steps for VaubanOutboxParked',
+    );
+  });
+
+  it('says one delivery given up on in the singular', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        parkedDeliveries: { count: 1, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toContain('; 1 delivery was given up on: release it by');
   });
 
   it('names the pulls served without a verdict since yesterday, past a threshold of none', async () => {
@@ -416,7 +445,7 @@ describe('Overview', () => {
       ],
       [
         'Degraded: event delivery, for 2 min',
-        'Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.',
+        'Pulls and pushes are served. What is pushed is composed and judged once its delivery succeeds: when delivery catches up, or when one given up on is released. Until then, an enforced repository does not serve it, and any other serves it without a verdict.',
       ],
     ]);
   });

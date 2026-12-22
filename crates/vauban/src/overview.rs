@@ -39,15 +39,18 @@ impl InstallOverview {
         }
     }
 
-    async fn outbox_age(&self) -> Result<Duration, OverviewStateUnavailable> {
-        let mut oldest = Duration::ZERO;
+    /// How long the event waiting longest has waited, and the deliveries given up on, over every
+    /// subscriber.
+    async fn outbox(&self) -> Result<(Duration, u64), OverviewStateUnavailable> {
+        let (mut oldest, mut parked) = (Duration::ZERO, 0);
         for (subscriber, topics) in &self.subscribers {
             let backlog = vauban_outbox::backlog(&self.pool, subscriber, topics)
                 .await
                 .map_err(unavailable)?;
             oldest = oldest.max(backlog.oldest_age);
+            parked += u64::try_from(backlog.parked).unwrap_or(0);
         }
-        Ok(oldest)
+        Ok((oldest, parked))
     }
 }
 
@@ -58,10 +61,12 @@ impl OverviewState for InstallOverview {
             .await
             .map_err(unavailable)?;
         let now = OffsetDateTime::now_utc();
+        let (outbox_age, parked_deliveries) = self.outbox().await?;
         let pulls = PostgresUnevaluatedPulls::new(self.pool.clone());
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
-            outbox_age: self.outbox_age().await?,
+            outbox_age,
+            parked_deliveries,
             unevaluated_pulls: pulls
                 .unevaluated_since(now - CHANGES_WINDOW)
                 .await
