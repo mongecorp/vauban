@@ -20,9 +20,17 @@ pub struct TrustPolicy {
 #[serde(deny_unknown_fields)]
 pub struct TrustDeclaration {
     #[serde(default)]
-    pub signers: Vec<Signer>,
+    pub signers: Vec<DeclaredSigner>,
     #[serde(default)]
     pub keys: Vec<String>,
+}
+
+/// A signer as a declaration names it: nothing but an identity and an issuer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredSigner {
+    pub identity: String,
+    pub issuer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -31,6 +39,8 @@ pub enum UntrustworthyDeclaration {
     Unreadable(String),
     #[error("a signer names no identity or no issuer")]
     UnnamedSigner,
+    #[error("a signer's identity or issuer holds a null character")]
+    NullInSigner,
     #[error("key {0} is not a public key a signature can be verified with")]
     UnusableKey(usize),
 }
@@ -57,6 +67,13 @@ impl TrustPolicy {
         {
             return Err(UntrustworthyDeclaration::UnnamedSigner);
         }
+        if declaration
+            .signers
+            .iter()
+            .any(|signer| signer.identity.contains('\0') || signer.issuer.contains('\0'))
+        {
+            return Err(UntrustworthyDeclaration::NullInSigner);
+        }
         if let Some(unusable) = declaration
             .keys
             .iter()
@@ -67,7 +84,14 @@ impl TrustPolicy {
         Ok(Self {
             repository: self.repository,
             version: self.version + 1,
-            signers: declaration.signers,
+            signers: declaration
+                .signers
+                .into_iter()
+                .map(|signer| Signer {
+                    identity: signer.identity,
+                    issuer: signer.issuer,
+                })
+                .collect(),
             keys: declaration.keys,
         })
     }
@@ -149,6 +173,26 @@ mod tests {
             declared(serde_json::json!({ "signer": [] })),
             Err(UntrustworthyDeclaration::Unreadable(_))
         ));
+    }
+
+    #[test]
+    fn refuses_a_signer_naming_a_field_it_does_not_know() {
+        assert!(matches!(
+            declared(serde_json::json!({
+                "signers": [{ "identity": WORKFLOW, "issuer": GITHUB, "ref": "refs/tags/v1" }],
+            })),
+            Err(UntrustworthyDeclaration::Unreadable(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_a_signer_whose_name_holds_a_null_character() {
+        assert_eq!(
+            declared(serde_json::json!({
+                "signers": [{ "identity": "release\u{0}", "issuer": GITHUB }],
+            })),
+            Err(UntrustworthyDeclaration::NullInSigner)
+        );
     }
 
     #[test]

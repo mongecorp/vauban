@@ -392,3 +392,22 @@ async fn refuses_a_declaration_with_a_key_nothing_can_be_verified_with_and_keeps
         )
     );
 }
+
+#[tokio::test]
+async fn refuses_a_signer_naming_a_field_it_does_not_know_and_keeps_nothing() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+    let narrowed = json!({
+        "identity": releases()["identity"],
+        "issuer": releases()["issuer"],
+        "ref": "refs/tags/v1",
+    });
+
+    let (status, _, _) = install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [narrowed] }))
+        .await;
+
+    assert_eq!(
+        (status, install.kept.of(acme_app())),
+        (StatusCode::UNPROCESSABLE_ENTITY, None)
+    );
+}
