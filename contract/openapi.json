@@ -8671,7 +8671,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "description": "Null where it cannot be told, such as a feed that never synced or deliveries given up on.",
             "example": 3600,
             "minimum": 0
           },
@@ -8685,6 +8685,7 @@
         "required": [
           "feed",
           "outbox",
+          "parkedDeliveries",
           "unevaluatedPulls",
           "degraded"
         ],
@@ -8701,6 +8702,10 @@
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "parkedDeliveries": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Deliveries of events given up on after failing every retry, which the outbox's age leaves\nout."
           },
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
