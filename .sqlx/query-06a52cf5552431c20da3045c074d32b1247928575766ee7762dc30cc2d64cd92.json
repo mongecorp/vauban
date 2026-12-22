@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT repository.name, artefact.digest, manifest.media_type\n             FROM manifest\n             JOIN repository ON repository.id = manifest.repository_id\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             WHERE manifest.examined_at IS NULL\n               AND manifest.pushed_at < $2\n               AND manifest.media_type IN ('application/vnd.oci.image.manifest.v1+json',\n                                           'application/vnd.docker.distribution.manifest.v2+json')\n             ORDER BY manifest.pushed_at, manifest.repository_id, manifest.artefact_id\n             LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "media_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "media_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "06a52cf5552431c20da3045c074d32b1247928575766ee7762dc30cc2d64cd92"
+}

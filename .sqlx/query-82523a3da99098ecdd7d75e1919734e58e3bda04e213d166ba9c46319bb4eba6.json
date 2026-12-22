@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE manifest SET examined_at = now()\n             FROM repository, artefact, unnest($1::text[], $2::text[]) AS examined(name, digest)\n             WHERE repository.id = manifest.repository_id AND repository.name = examined.name\n               AND artefact.id = manifest.artefact_id AND artefact.digest = examined.digest\n               AND manifest.examined_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "82523a3da99098ecdd7d75e1919734e58e3bda04e213d166ba9c46319bb4eba6"
+}
