@@ -70,6 +70,7 @@ configure() {
   if [ "${client}" = yarn-berry ]; then
     cat >"${directory}/.yarnrc.yml" <<YARNRC
 enableGlobalCache: false
+enableImmutableInstalls: false
 enableTelemetry: false
 nodeLinker: node-modules
 unsafeHttpWhitelist: ["127.0.0.1"]
