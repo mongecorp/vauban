@@ -1,9 +1,15 @@
 //! Remote repositories: pull-through of an upstream, kept durable from then on.
 
+use std::time::{Duration, Instant};
+
 use crate::oci;
 
 use axum::http::{Method, StatusCode};
 use oci::Registry;
+use tokio::io::AsyncReadExt;
+use vauban_registry::application::port::Manifests;
+use vauban_registry::domain::Upstream;
+use vauban_registry::infrastructure::upstream::HttpUpstream;
 
 #[tokio::test]
 async fn pulls_a_manifest_through_from_its_upstream_on_first_request() {
@@ -146,6 +152,56 @@ async fn signs_in_to_an_upstream_that_asks_for_a_bearer_token() {
 }
 
 #[tokio::test]
+async fn refuses_an_upstream_manifest_larger_than_a_push_may_be() {
+    let served = oci::upstream_serving_a_manifest_of(5 * 1024 * 1024).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_index_nested_deeper_than_four_indexes() {
+    let served = oci::upstream_serving_indexes_nested(5).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("deep").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_index_listing_more_than_a_thousand_manifests() {
+    let served = oci::upstream_serving_an_index_listing(1001).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("wide").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn keeps_an_upstream_index_listing_a_thousand_manifests() {
+    let served = oci::upstream_serving_an_index_listing(1000).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("wide").await;
+    assert_eq!(
+        response.status,
+        StatusCode::OK,
+        "{:?}",
+        response.error_code()
+    );
+}
+
+#[tokio::test]
+async fn keeps_an_upstream_index_nested_four_indexes_deep() {
+    let served = oci::upstream_serving_indexes_nested(4).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("deep").await;
+    assert_eq!(
+        response.status,
+        StatusCode::OK,
+        "{:?}",
+        response.error_code()
+    );
+}
+
+#[tokio::test]
 async fn sends_no_credentials_to_a_token_realm_on_another_host() {
     let upstream = Registry::start().await;
     upstream.pushed_manifest("v1").await;
@@ -173,6 +229,16 @@ async fn signs_in_at_a_token_realm_with_the_credentials_kept_for_its_host() {
         tokens.authorizations(),
         [format!("Basic {}", oci::base64("robot:s3cret"))].into()
     );
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_token_answer_past_its_bound() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve_behind_a_token_answer_of(1024 * 1024).await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::BAD_GATEWAY);
 }
 
 #[tokio::test]
@@ -262,4 +328,91 @@ async fn answers_bad_gateway_for_a_pull_through_the_upstream_cannot_answer() {
         (response.status, response.error_code()),
         (StatusCode::BAD_GATEWAY, Some("UNKNOWN".to_owned()))
     );
+}
+
+/// Longer than any answer of a working upstream takes here, and short enough for a spec to wait.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// What a pull is answered, unless it still waits long after the upstream should be given up on.
+async fn given_up_on(mirror: &Registry, reference: &str) -> (StatusCode, Option<String>) {
+    let response = tokio::time::timeout(PATIENCE * 20, mirror.manifest(reference))
+        .await
+        .expect("the upstream is given up on");
+    (response.status, response.error_code())
+}
+
+fn unreachable() -> (StatusCode, Option<String>) {
+    (StatusCode::BAD_GATEWAY, Some("UNKNOWN".to_owned()))
+}
+
+#[tokio::test]
+async fn gives_up_on_an_upstream_that_takes_no_connection() {
+    let (upstream, _queue) = oci::upstream_that_takes_no_connection().await;
+    let mirror = Registry::mirroring_no_longer_than(&upstream, PATIENCE).await;
+
+    assert_eq!(given_up_on(&mirror, "v1").await, unreachable());
+}
+
+#[tokio::test]
+async fn gives_up_on_an_upstream_that_never_answers() {
+    let served = oci::upstream_that_never_answers().await;
+    let upstream = served.repository_url("library/app");
+    let mirror = Registry::mirroring_no_longer_than(&upstream, PATIENCE).await;
+
+    assert_eq!(given_up_on(&mirror, "v1").await, unreachable());
+}
+
+#[tokio::test]
+async fn gives_up_on_an_upstream_that_stops_in_the_middle_of_a_layer() {
+    let upstream = Registry::start().await;
+    let (_, digest) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve_blobs_slowly(Duration::ZERO, 10).await;
+    let url = served.repository_url(&upstream.name);
+    let mirror = Registry::mirroring_no_longer_than(&url, PATIENCE).await;
+
+    let answered = given_up_on(&mirror, "v1").await;
+
+    let digest = digest.parse().expect("a digest");
+    let kept = mirror.manifests().kept(&mirror.repository(), &digest).await;
+    assert_eq!(answered, unreachable());
+    assert!(kept.expect("the manifests are readable").is_none());
+}
+
+#[tokio::test]
+async fn completes_a_slow_download_that_goes_on_past_any_limit() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let pause = PATIENCE / 100;
+    let served = upstream.serve_blobs_slowly(pause, usize::MAX).await;
+    let url = served.repository_url(&upstream.name);
+    let mirror = Registry::mirroring_no_longer_than(&url, PATIENCE).await;
+    let asked = Instant::now();
+
+    let response = mirror.manifest("v1").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(asked.elapsed() > PATIENCE * 2, "{:?}", asked.elapsed());
+}
+
+#[tokio::test]
+async fn blames_no_silence_on_the_upstream_while_nobody_reads_what_it_sent() {
+    let upstream = Registry::start().await;
+    let (digest, content) = upstream.uploaded_blob(64).await;
+    let served = upstream
+        .serve_blobs_slowly(Duration::ZERO, usize::MAX)
+        .await;
+    let client = HttpUpstream::new().giving_up_after(PATIENCE, PATIENCE);
+    let source: Upstream = served.registry_url().parse().expect("an upstream");
+    let digest = digest.parse().expect("a digest");
+    let blob = client.blob(&source, &upstream.name, &digest).await;
+    let mut layer = blob
+        .expect("the upstream answers")
+        .expect("it holds it")
+        .content;
+    let mut read = vec![layer.read_u8().await.expect("a first byte")];
+
+    tokio::time::sleep(PATIENCE * 2).await;
+    layer.read_to_end(&mut read).await.expect("the rest");
+
+    assert_eq!(read, content);
 }

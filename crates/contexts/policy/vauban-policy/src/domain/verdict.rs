@@ -74,13 +74,46 @@ impl Verdict {
             | Verdict::Unevaluable { key, .. } => key,
         }
     }
+
+    /// Whether it says only how far the artefact's evaluation is, which may change under its key.
+    pub fn is_provisional(&self) -> bool {
+        matches!(self, Verdict::Unevaluable { reason, .. } if reason.is_provisional())
+    }
+
+    /// Whether the artefact is still being evaluated, so that waiting may bring a decision.
+    pub fn is_awaiting_evaluation(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Unevaluable {
+                reason: UnevaluableReason::CompositionNotRecorded
+                    | UnevaluableReason::FindingsNotMatched,
+                ..
+            }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnevaluableReason {
     CompositionUnknown,
     CompositionNotRecorded,
+    FindingsNotMatched,
+    CompositionGivenUp,
+    MatchingGivenUp,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,
+}
+
+impl UnevaluableReason {
+    /// Whether the artefact's evaluation has not ended, or was given up on.
+    pub fn is_provisional(&self) -> bool {
+        matches!(
+            self,
+            Self::CompositionNotRecorded
+                | Self::FindingsNotMatched
+                | Self::CompositionGivenUp
+                | Self::MatchingGivenUp
+        )
+    }
 }

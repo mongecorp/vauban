@@ -55,9 +55,9 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `enforcement` · `airgap-test` | the OCI suite; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
-| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
+| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. Run by `candidates` |
@@ -181,7 +181,13 @@ With the registry on, `maintain` runs on `maintain.schedule` as every role it ne
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
 syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
-read-only, or from `maintain.advisories.source`, downloaded into scratch space. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+read-only, or from `maintain.advisories.source`, downloaded into scratch space. `npm audit` is
+answered from every feed synced, to anyone who may read an npm repository, so a private feed
+mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
+yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry
+it is set to, so it never reaches Vauban. An advisory its source does not rate is answered as
+`high`, as npm itself would show it, and its title says so; Vauban's own findings keep its severity
+unknown. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
@@ -210,7 +216,13 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
 
+An outbox event is deleted only once every subscriber has settled it: a pull asks the outbox whether an artefact's matching is still owed, so nothing else may purge it.
+
+Settling a delivery, handled or parked, announces the digest its event names to every `serve`, with PostgreSQL's `LISTEN`/`NOTIFY`. Each `serve` keeps one connection open for it besides its pool, opens it again when it is lost, and then reads the recorded state again. It logs `listening to announcements` each time it connects, which a transaction-mode pooler does not prevent. It needs a direct connection or a pooler in session mode: through one in transaction mode, such as PgBouncer's, no announcement arrives, and a pull held until its artefact is evaluated is held for as long as it may be, then refused.
+
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
+
+`work` delivers outbox events oldest due first, whatever their topic: a re-judging waits behind every event due before it. Each further `work` replica shares that wait out, which is what `VaubanOutboxFallingBehind` and `work.autoscaling` answer.
 
 Every process tells its events on stdout, at the level `RUST_LOG` names, `info` unless set. Named
 a collector in `telemetry.otlp.endpoint`, `serve`, `work`, `maintain` and `migrate` also export
@@ -225,7 +237,7 @@ kubectl -n vauban create secret generic vauban-otlp \
 
 ### Routing
 
-One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`) to `serve` and every other path to the SPA:
+One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`, `/maven`) to `serve` and every other path to the SPA:
 the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
 the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
 `gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead, a shared
@@ -242,13 +254,23 @@ neither needs nor detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
-TLS ends at the ingress, not in Vauban, so three things are the ingress's to provide:
+TLS ends at the ingress, not in Vauban, so six things are the ingress's to provide:
 
 | Prerequisite | Why | On ingress-nginx |
 | --- | --- | --- |
 | TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
 | `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
 | The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
+| No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: `proxy-read-timeout`, 60 seconds by default, limits only the silence between two reads |
+| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | the default backend protocol, `HTTP`; do not set `backend-protocol: GRPC` |
+| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | `upstream-keepalive-timeout` stays at its default of 60 s, below `serve`'s 120 |
+
+Behind a Gateway, the limit on the whole duration is `gateway.requestTimeout`, `0s` for none. A
+route that states no limit gets the Gateway's own, which is 15 seconds where Envoy's default
+applies. Left empty, the field is not sent, for a Gateway that refuses it: set the limit there.
+Envoy Gateway keeps an idle connection to a backend for an hour by default, longer than `serve`
+does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
+is below the stalled-connection limit, such as `60s`.
 
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
@@ -291,7 +313,7 @@ repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as O
 Each verifies with egress blocked, as `just release-verify` checks after every publish:
 
 ```sh
-cosign verify --offline --trusted-root tests/release/trusted_root.json \
+cosign verify --trusted-root tests/release/trusted_root.json \
   --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/mongecorp/vauban@sha256:…
@@ -299,7 +321,7 @@ cosign verify --offline --trusted-root tests/release/trusted_root.json \
 
 `cosign verify-attestation`, with the same flags and `--type cyclonedx` or
 `--type slsaprovenance1`, checks the SBOM and the provenance. Offline, cosign still reads the
-referrers from a registry: copy the artefact with them (`oras copy --recursive`) into the mirror.
+referrers from a registry: copy the artefact with them (`oras copy --include-referrers`) into the mirror.
 
 `tests/release/trusted_root.json` is Sigstore's public-good trusted root, as published in
 `sigstore/root-signing` (`targets/trusted_root.json`) on 2026-12-06, sha256 `6494e21e…6bc0b66`.
@@ -335,6 +357,7 @@ lists them. The ones an operator sets:
 | `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
 | `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup unless it exists and never overwritten: changing the password here later changes nothing. No principal ships otherwise |
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
+| `VAUBAN_STALLED_CONNECTION_SECONDS` | `serve` | How long a connection may go without progress, receiving a request, an upload or a download, or between requests, before `serve` closes it, and the most a request's head may take to arrive, at least 1 and 120 by default, longer than ingress-nginx keeps an idle connection to it; a transfer is closed only once nothing has moved for that long, however slow it is. A pod stopping mid-transfer finishes it within `terminationGracePeriodSeconds` only. `serve.stalledConnectionSeconds` in the chart |
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
 | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve` | A Pwned Passwords range endpoint, such as `https://api.pwnedpasswords.com`. Set, a password a person chooses is also refused when the corpus holds it: only the first five characters of its SHA-1 are sent, padding is asked for, and a corpus down or slower than 2 s decides nothing. Unset, nothing leaves the install |
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
@@ -351,10 +374,12 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
+| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, is given up on; a download that goes on has no limit |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS` | `serve` · `work` | How long a remote npm repository answers from a package's kept upstream document before `work` reads it again, 600 by default; `serve` answers at once from the kept one meanwhile. `registry.npmPackumentRefreshSeconds` in the chart |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
+| `VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS` | `serve` | How long a pull from a repository that enforces policy is held while its artefact is still being evaluated, 20 by default, before it is answered 503 with `Retry-After`. Keep it under what every client and proxy in front of `serve` waits for an answer: Docker and containerd give up after 30 seconds, and a proxy that gives up sooner needs its own timeout raised. `registry.pullEvaluationTimeoutSeconds` in the chart |
+| `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
@@ -362,8 +387,10 @@ lists them. The ones an operator sets:
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
 The list is applied when `serve` starts, or by `vauban maintain --apply-declaration`, which applies
-it and exits: the chart runs that once per install or upgrade and passes `serve` no list. A
-repository is declared as its name, then what it is, then its rules:
+it and exits: the chart runs that once per install or upgrade and passes `serve` no list. During
+an upgrade that brings a new ecosystem, the previous version leaves out a repository of it and
+refuses that repository alone; it is served once every pod runs the version that knows it, so
+declare one only then. A repository is declared as its name, then what it is, then its rules:
 
 | Declaration | Repository |
 | --- | --- |
@@ -388,6 +415,11 @@ an error naming it, since changing kind would touch what it holds.
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
 alone. Declaring it again returns it to service. Both are audited.
+
+Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
+the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
+attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
+one, up to 16 MiB; a longer one, such as the SBOM of a very large image, refuses the promotion.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
@@ -436,6 +468,7 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 ├─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
 ├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
+├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
@@ -489,6 +522,7 @@ otherwise decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
+| `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
 | `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
 
 AXE covers the colour half of WCAG AA as well as focus order, labels and roles, so `e2e` is the

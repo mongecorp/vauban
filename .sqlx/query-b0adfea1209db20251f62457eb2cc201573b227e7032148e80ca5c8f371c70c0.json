@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH owed AS (\n             SELECT o.id, o.parked_at FROM outbox o\n             WHERE o.topic = $1 AND o.payload ->> 'digest' = $3\n               AND NOT EXISTS (\n                 SELECT 1 FROM outbox_delivery d\n                 WHERE d.event_id = o.id AND d.subscriber = $2 AND d.delivered_at IS NOT NULL\n               )\n           ), opened AS (\n             SELECT d.event_id, d.parked_at FROM outbox_delivery d\n             WHERE d.subscriber = $2 AND d.event_id IN (SELECT id FROM owed)\n           )\n           SELECT EXISTS (SELECT 1 FROM owed) AS \"is_owed!\",\n                  EXISTS (SELECT 1 FROM opened WHERE parked_at IS NULL)\n                  OR EXISTS (\n                    SELECT 1 FROM owed\n                    WHERE parked_at IS NULL AND id NOT IN (SELECT event_id FROM opened)\n                  ) AS \"is_awaited!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_owed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_awaited!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b0adfea1209db20251f62457eb2cc201573b227e7032148e80ca5c8f371c70c0"
+}

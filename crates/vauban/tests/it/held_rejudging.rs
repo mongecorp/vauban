@@ -10,7 +10,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
 
-const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+use crate::own_database::OwnDatabase;
+
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
 
 struct Running(Child);
@@ -24,22 +25,11 @@ impl Drop for Running {
     }
 }
 
-fn database_url() -> String {
-    std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned())
-}
-
-async fn pool() -> PgPool {
-    PgPool::connect(&database_url())
-        .await
-        .expect("the migrated database")
-}
-
-fn start_work() -> Running {
+fn start_work(database: &OwnDatabase) -> Running {
     Running(
-        Command::new(env!("CARGO_BIN_EXE_vauban"))
-            .arg("work")
+        database
+            .vauban("work")
             .env("VAUBAN_LISTEN", "127.0.0.1:0")
-            .env("DATABASE_URL", database_url())
             .spawn()
             .expect("the vauban binary starts"),
     )
@@ -114,7 +104,7 @@ async fn held_by_a_repository_of_its_own(
     (repository, digest)
 }
 
-/// `left-pad@1.0.0` published into an npm repository of its own: answers the repository's name and
+/// `left-pad@1.0.0` published into an npm repository of its own and composed: answers the repository's name and
 /// the tarball's digest.
 async fn npm_version_held_by_a_repository_of_its_own(
     pool: &PgPool,
@@ -151,6 +141,14 @@ async fn npm_version_held_by_a_repository_of_its_own(
     .execute(pool)
     .await
     .expect("the version is published");
+    sqlx::query(
+        "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
+         VALUES ($1, 'complete', '[]')",
+    )
+    .bind(&digest)
+    .execute(pool)
+    .await
+    .expect("its composition is recorded");
     (repository, digest)
 }
 
@@ -348,10 +346,11 @@ async fn is_delivered(pool: &PgPool, event: Uuid) -> bool {
 
 #[tokio::test]
 async fn work_judges_again_what_an_enforcing_repository_holds_once_the_waivers_change() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     waivers_changed_from(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     let verdicts = verdicts_once_judged(&pool, &repository, &digest).await;
 
@@ -362,10 +361,11 @@ async fn work_judges_again_what_an_enforcing_repository_holds_once_the_waivers_c
 
 #[tokio::test]
 async fn a_page_delivered_twice_leaves_the_verdicts_as_they_were() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     waivers_changed_from(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = waivers_changed_from(&pool, &repository).await;
@@ -383,10 +383,11 @@ async fn a_page_delivered_twice_leaves_the_verdicts_as_they_were() {
 
 #[tokio::test]
 async fn work_judges_an_artefact_where_policy_is_enforced_once_its_findings_change() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     let changed = findings_changed_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, changed).await,
@@ -402,10 +403,11 @@ async fn work_judges_an_artefact_where_policy_is_enforced_once_its_findings_chan
 
 #[tokio::test]
 async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     findings_changed_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = findings_changed_of(&pool, &digest).await;
@@ -423,10 +425,11 @@ async fn a_change_to_findings_delivered_twice_leaves_the_verdicts_as_they_were()
 
 #[tokio::test]
 async fn work_judges_a_released_artefact_once_its_findings_change_though_no_maintain_judged_it() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = released_where_policy_is_not_enforced(&pool).await;
     let changed = findings_changed_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, changed).await,
@@ -443,10 +446,11 @@ async fn work_judges_a_released_artefact_once_its_findings_change_though_no_main
 #[tokio::test]
 async fn a_change_to_a_released_artefacts_findings_delivered_twice_leaves_its_verdicts_as_they_were()
  {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = released_where_policy_is_not_enforced(&pool).await;
     findings_changed_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = findings_changed_of(&pool, &digest).await;
@@ -464,10 +468,11 @@ async fn a_change_to_a_released_artefacts_findings_delivered_twice_leaves_its_ve
 
 #[tokio::test]
 async fn work_judges_an_artefact_where_policy_is_enforced_once_it_is_matched() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     let matched = findings_matched_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, matched).await,
@@ -483,10 +488,11 @@ async fn work_judges_an_artefact_where_policy_is_enforced_once_it_is_matched() {
 
 #[tokio::test]
 async fn work_judges_an_artefact_where_policy_is_enforced_once_its_composition_is_unknown() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     let unknown = composition_unknown_of(&pool, &repository, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, unknown).await,
@@ -502,10 +508,11 @@ async fn work_judges_an_artefact_where_policy_is_enforced_once_its_composition_i
 
 #[tokio::test]
 async fn work_judges_what_a_repository_already_holds_once_it_enforces_policy() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     let enabled = enforcement_enabled_on(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, enabled).await,
@@ -521,10 +528,11 @@ async fn work_judges_what_a_repository_already_holds_once_it_enforces_policy() {
 
 #[tokio::test]
 async fn enforcement_enabled_delivered_twice_leaves_the_verdicts_as_they_were() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     enforcement_enabled_on(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = enforcement_enabled_on(&pool, &repository).await;
@@ -542,10 +550,11 @@ async fn enforcement_enabled_delivered_twice_leaves_the_verdicts_as_they_were() 
 
 #[tokio::test]
 async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_asks() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_first_where_policy_is_enforced(&pool).await;
     let asked = judged_again_after_upgrade(&pool).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, asked).await,
@@ -561,10 +570,11 @@ async fn work_judges_what_a_repository_already_enforcing_holds_once_the_upgrade_
 
 #[tokio::test]
 async fn work_judges_what_an_enforcing_repository_holds_once_its_upgrade_asks_this_release() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     let asked = judging_upgraded_from(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, asked).await,
@@ -580,10 +590,11 @@ async fn work_judges_what_an_enforcing_repository_holds_once_its_upgrade_asks_th
 
 #[tokio::test]
 async fn the_judging_an_upgrade_asks_for_delivered_twice_leaves_the_verdicts_as_they_were() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_where_policy_is_enforced(&pool).await;
     judging_upgraded_from(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = judging_upgraded_from(&pool, &repository).await;
@@ -601,10 +612,11 @@ async fn the_judging_an_upgrade_asks_for_delivered_twice_leaves_the_verdicts_as_
 
 #[tokio::test]
 async fn work_judges_what_an_enforcing_repository_holds_once_the_findings_are_rebuilt() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_first_where_policy_is_enforced(&pool).await;
     let rebuilt = findings_rebuilt(&pool).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, rebuilt).await,
@@ -620,10 +632,11 @@ async fn work_judges_what_an_enforcing_repository_holds_once_the_findings_are_re
 
 #[tokio::test]
 async fn work_judges_a_released_artefact_once_the_findings_are_rebuilt() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = released_first_where_policy_is_not_enforced(&pool).await;
     let rebuilt = findings_rebuilt(&pool).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, rebuilt).await,
@@ -639,10 +652,11 @@ async fn work_judges_a_released_artefact_once_the_findings_are_rebuilt() {
 
 #[tokio::test]
 async fn findings_rebuilt_delivered_twice_leaves_a_released_artefacts_verdicts_as_they_were() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = released_first_where_policy_is_not_enforced(&pool).await;
     findings_rebuilt(&pool).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = findings_rebuilt(&pool).await;
@@ -660,10 +674,11 @@ async fn findings_rebuilt_delivered_twice_leaves_a_released_artefacts_verdicts_a
 
 #[tokio::test]
 async fn findings_rebuilt_delivered_twice_leaves_the_verdicts_as_they_were() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) = held_first_where_policy_is_enforced(&pool).await;
     findings_rebuilt(&pool).await;
-    let _work = start_work();
+    let _work = start_work(&database);
     let first = first_verdict_judged(&pool, &repository, &digest).await;
 
     let replayed = findings_rebuilt(&pool).await;
@@ -681,11 +696,12 @@ async fn findings_rebuilt_delivered_twice_leaves_the_verdicts_as_they_were() {
 
 #[tokio::test]
 async fn work_judges_the_npm_versions_a_repository_already_holds_once_it_enforces_policy() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) =
         npm_version_held_by_a_repository_of_its_own(&pool, false, true).await;
     let enabled = enforcement_enabled_on(&pool, &repository).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, enabled).await,
@@ -701,11 +717,12 @@ async fn work_judges_the_npm_versions_a_repository_already_holds_once_it_enforce
 
 #[tokio::test]
 async fn work_judges_an_npm_version_where_policy_is_enforced_once_its_findings_change() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) =
         npm_version_held_by_a_repository_of_its_own(&pool, false, true).await;
     let changed = findings_changed_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, changed).await,
@@ -721,11 +738,12 @@ async fn work_judges_an_npm_version_where_policy_is_enforced_once_its_findings_c
 
 #[tokio::test]
 async fn work_judges_a_released_npm_version_once_its_findings_change() {
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let (repository, digest) =
         npm_version_held_by_a_repository_of_its_own(&pool, true, false).await;
     let changed = findings_changed_of(&pool, &digest).await;
-    let _work = start_work();
+    let _work = start_work(&database);
 
     assert!(
         is_delivered(&pool, changed).await,

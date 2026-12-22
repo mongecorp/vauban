@@ -73,6 +73,10 @@ expect "maintain purges sessions by the lifetime serve ends them by" \
   "$(env "$maintain" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
 expect "serve ends sessions by the same lifetime" \
   "$(env "$serve" VAUBAN_SESSION_IDLE_SECONDS) | .value" 3600
+expect "serve closes a stalled connection after the limit it is given" \
+  "$(env "$serve" VAUBAN_STALLED_CONNECTION_SECONDS) | .value" 120
+expect "serve keeps its own stall limit when none is given" \
+  "$(env "$serve" VAUBAN_STALLED_CONNECTION_SECONDS) | .name" "" --set serve.stalledConnectionSeconds=
 expect "maintain syncs the configured advisory feeds" \
   "$(env "$maintain" VAUBAN_ADVISORY_FEEDS) | .value" "Debian,Alpine,npm,Maven"
 expect "maintain reads the mirror bundle from its claim" \
@@ -192,6 +196,13 @@ expect "the route sends the npm protocol to serve" \
   "${gateway[@]}"
 expect "the route sends every other path to the SPA" \
   "$route | .rules[-1].backendRefs[0].name" vauban-web "${gateway[@]}"
+serve_timeouts="$route | [.rules[] | select(.backendRefs[0].name == \"vauban-serve\") | .timeouts.request // \"unstated\"] | unique | .[]"
+expect "the route sets no limit on how long a request to serve takes" \
+  "$serve_timeouts" 0s "${gateway[@]}"
+expect "the route limits a request to serve as the operator asks" \
+  "$serve_timeouts" 1h "${gateway[@]}" --set gateway.requestTimeout=1h
+expect "the route states no request timeout to a gateway that refuses the field" \
+  "$serve_timeouts" unstated "${gateway[@]}" --set gateway.requestTimeout=
 expect "the route answers for the gateway's host" "$route | .hostnames[0]" vauban.example "${gateway[@]}"
 expect "standalone, the chart brings its own Gateway" \
   'select(.kind == "Gateway") | .spec.gatewayClassName' envoy "${gateway[@]}"

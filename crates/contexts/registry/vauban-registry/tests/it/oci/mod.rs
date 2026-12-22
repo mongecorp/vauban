@@ -22,23 +22,29 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
-    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
-    ReferrerAttachment, apply_retention, declare_repositories, flush_pulls, keep_flushing,
+    Downloaded, FetchedImages, IdleSweep, ListedImages, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
+    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
+    declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
     RepositoryId, RepositoryName, Upstream,
 };
-use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
+use vauban_registry::infrastructure::StoredJsonDocuments;
+use vauban_registry::infrastructure::http::{
+    Oci, Promotions, RemoteFetches, promotions_router, router,
+};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
     PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
-use vauban_storage::contract::{BlobStore, Digest};
+use vauban_storage::contract::{
+    BlobStore, BlobStoreError, BlobUploads, Digest, Stored, UploadError, UploadId,
+};
 
 use memory_store::MemoryStore;
 
@@ -75,6 +81,92 @@ impl Served {
     pub fn stop(self) {
         self.task.abort();
     }
+}
+
+/// Requests an upstream answers, or holds back when told to.
+#[derive(Clone)]
+pub struct HeldBack {
+    released: std::sync::Arc<tokio::sync::watch::Sender<bool>>,
+    asked: std::sync::Arc<tokio::sync::watch::Sender<usize>>,
+}
+
+impl Default for HeldBack {
+    fn default() -> Self {
+        Self {
+            released: tokio::sync::watch::Sender::new(true).into(),
+            asked: tokio::sync::watch::Sender::new(0).into(),
+        }
+    }
+}
+
+impl HeldBack {
+    async fn wait(&self) {
+        self.asked.send_modify(|asked| *asked += 1);
+        let mut released = self.released.subscribe();
+        let _ = released.wait_for(|is_released| *is_released).await;
+    }
+
+    /// Holds back every request from now on, counting them.
+    pub fn hold(&self) {
+        self.asked.send_replace(0);
+        self.released.send_replace(false);
+    }
+
+    pub fn release(&self) {
+        self.released.send_replace(true);
+    }
+
+    /// Completes once a request is held back.
+    pub async fn holds_one(&self) {
+        let mut asked = self.asked.subscribe();
+        let held = asked.wait_for(|asked| *asked > 0);
+        tokio::time::timeout(std::time::Duration::from_secs(5), held)
+            .await
+            .expect("a request is held back")
+            .expect("the upstream goes on counting");
+    }
+
+    /// How many requests came since they are held back.
+    pub fn asked(&self) -> usize {
+        *self.asked.borrow()
+    }
+}
+
+fn sent_slowly(content: axum::body::Bytes, pause: std::time::Duration, cut: usize) -> Body {
+    let bytes = futures_util::stream::unfold((content, 0), move |(content, sent)| async move {
+        if sent == cut {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(pause).await;
+        let byte = (sent < content.len()).then(|| content.slice(sent..sent + 1))?;
+        Some((Ok::<_, std::convert::Infallible>(byte), (content, sent + 1)))
+    });
+    Body::from_stream(bytes)
+}
+
+/// An upstream that takes a request and never answers it.
+pub async fn upstream_that_never_answers() -> Served {
+    serve(Router::new().fallback(std::future::pending::<StatusCode>)).await
+}
+
+/// The address of an upstream whose queue of connections is full, so that none more is taken; for
+/// as long as what comes with it is held.
+pub async fn upstream_that_takes_no_connection() -> (String, impl Sized) {
+    let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+    let any = "127.0.0.1:0".parse().expect("an address");
+    socket.bind(any).expect("a local port");
+    let listener = socket.listen(1).expect("a listener");
+    let address = listener.local_addr().expect("a bound address");
+    let mut queued = Vec::new();
+    while let Ok(connected) = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        tokio::net::TcpStream::connect(address),
+    )
+    .await
+    {
+        queued.push(connected.expect("a connection is queued"));
+    }
+    (format!("http://{address}/library/app"), (listener, queued))
 }
 
 async fn serve(router: Router) -> Served {
@@ -203,6 +295,98 @@ async fn realm_gate(
     let mut request = request;
     request.headers_mut().remove("authorization");
     next.run(request).await
+}
+
+/// An upstream answering every manifest request with a manifest `size` bytes long.
+pub async fn upstream_serving_a_manifest_of(size: usize) -> Served {
+    let manifest = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": [],
+        "annotations": { "padding": "x".repeat(size) },
+    })
+    .to_string();
+    serve(Router::new().fallback(move || {
+        let manifest = manifest.clone();
+        async move { ([("content-type", OCI_INDEX)], manifest) }
+    }))
+    .await
+}
+
+/// An upstream whose tag `deep` names an index of an index, `depth` indexes deep.
+pub async fn upstream_serving_indexes_nested(depth: usize) -> Served {
+    let mut by_reference = HashMap::new();
+    let mut inner: Option<(String, usize)> = None;
+    for _ in 0..depth {
+        let listed: Vec<serde_json::Value> = inner
+            .iter()
+            .map(|(digest, size)| {
+                serde_json::json!({ "mediaType": OCI_INDEX, "digest": digest, "size": size })
+            })
+            .collect();
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": OCI_INDEX,
+            "manifests": listed,
+        })
+        .to_string();
+        let digest = blob_digest(index.as_bytes());
+        inner = Some((digest.clone(), index.len()));
+        by_reference.insert(digest, index);
+    }
+    let (top, _) = inner.expect("at least one index");
+    by_reference.insert("deep".to_owned(), by_reference[&top].clone());
+    let by_reference = std::sync::Arc::new(by_reference);
+    serve(Router::new().fallback(move |uri: axum::http::Uri| {
+        let by_reference = by_reference.clone();
+        async move {
+            let reference = uri.path().rsplit('/').next().unwrap_or_default().to_owned();
+            match by_reference.get(&reference) {
+                Some(index) => ([("content-type", OCI_INDEX)], index.clone()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }))
+    .await
+}
+
+/// An upstream serving, as `wide`, one index that lists `count` indexes of its own.
+pub async fn upstream_serving_an_index_listing(count: usize) -> Served {
+    let mut by_reference = HashMap::new();
+    let mut listed = Vec::new();
+    for child in 0..count {
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": OCI_INDEX,
+            "manifests": [],
+            "annotations": { "child": child.to_string() },
+        })
+        .to_string();
+        let digest = blob_digest(index.as_bytes());
+        listed.push(
+            serde_json::json!({ "mediaType": OCI_INDEX, "digest": digest, "size": index.len() }),
+        );
+        by_reference.insert(digest, index);
+    }
+    let top = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": listed,
+    })
+    .to_string();
+    by_reference.insert("wide".to_owned(), top);
+    let by_reference = std::sync::Arc::new(by_reference);
+    serve(Router::new().fallback(move |uri: axum::http::Uri| {
+        let by_reference = by_reference.clone();
+        async move {
+            let reference = uri.path().rsplit('/').next().unwrap_or_default().to_owned();
+            match by_reference.get(&reference) {
+                Some(index) => ([("content-type", OCI_INDEX)], index.clone()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }))
+    .await
 }
 
 pub fn base64(text: &str) -> String {
@@ -537,6 +721,7 @@ impl Sessions for DecidedAccess {
 #[derive(Clone)]
 pub struct AskedGate {
     decision: PromotionDecision,
+    of_one: std::sync::Arc<std::sync::Mutex<Option<(String, PromotionDecision)>>>,
     asked: std::sync::Arc<std::sync::Mutex<Vec<(String, uuid::Uuid, String)>>>,
 }
 
@@ -544,8 +729,14 @@ impl AskedGate {
     pub fn deciding(decision: PromotionDecision) -> Self {
         Self {
             decision,
+            of_one: Default::default(),
             asked: Default::default(),
         }
+    }
+
+    /// Decides otherwise of the artefact under `digest` from now on.
+    pub fn decides_of(&self, digest: &str, decision: PromotionDecision) {
+        *self.of_one.lock().expect("an unpoisoned gate") = Some((digest.to_owned(), decision));
     }
 
     /// Each repository, authority and digest it was asked about, in order.
@@ -567,7 +758,10 @@ impl PromotionGate for AskedGate {
             authority,
             digest.to_string(),
         ));
-        self.decision.clone()
+        match &*self.of_one.lock().expect("an unpoisoned gate") {
+            Some((one, decision)) if *one == digest.to_string() => decision.clone(),
+            _ => self.decision.clone(),
+        }
     }
 }
 
@@ -762,6 +956,13 @@ impl Registry {
     pub async fn mirroring(upstream: &str) -> Self {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
         Self::declaring(name.clone(), &format!("{name}={upstream}")).await
+    }
+
+    /// The same, giving up on an upstream it cannot connect to, or that is silent, for `patience`.
+    pub async fn mirroring_no_longer_than(upstream: &str, patience: std::time::Duration) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let client = HttpUpstream::new().giving_up_after(patience, patience);
+        Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
     }
 
     /// The same, signing in to the upstream with a Docker config's credentials.
@@ -962,10 +1163,32 @@ impl Registry {
 
     /// The same registry, answering promotions as `gate` decides.
     pub fn promoting<G: PromotionGate + 'static>(self, gate: G) -> Self {
+        self.promoting_within(gate, std::time::Duration::from_secs(20))
+    }
+
+    /// The same, a promotion waiting `patience` at most for what its source does not hold.
+    pub fn promoting_within<G: PromotionGate + 'static>(
+        self,
+        gate: G,
+        patience: std::time::Duration,
+    ) -> Self {
         let router = self.router.clone().merge(promotions_router(
             Promotions {
                 repositories: PostgresRepositories::new(self.pool.clone()),
                 manifests: PostgresManifests::new(self.pool.clone()),
+                images: FetchedImages {
+                    listed: ListedImages {
+                        manifests: PostgresManifests::new(self.pool.clone()),
+                        documents: StoredJsonDocuments(self.store.clone()),
+                    },
+                    missing: RemoteFetches::new(
+                        PostgresRepositories::new(self.pool.clone()),
+                        PostgresManifests::new(self.pool.clone()),
+                        self.store.clone(),
+                        HttpUpstream::new(),
+                    ),
+                    patience,
+                },
                 trail: self.trail.clone(),
                 access: self.access.clone(),
                 gate,
@@ -1134,6 +1357,48 @@ impl Registry {
         }
     }
 
+    /// Sends `body` as a stream, its length declared nowhere.
+    pub async fn send_streamed(&self, method: Method, uri: &str, body: Vec<u8>) -> Response {
+        let chunk = futures_util::stream::once(async move {
+            Ok::<_, std::io::Error>(axum::body::Bytes::from(body))
+        });
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::from_stream(chunk))
+            .expect("a request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("a response");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body")
+            .to_vec();
+        Response {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    /// How many bytes the upload at `location` has received, as its progress tells.
+    pub async fn received_by(&self, location: &str) -> u64 {
+        let progress = self.send(Method::GET, location, &[], Vec::new()).await;
+        let range = progress
+            .header("range")
+            .expect("an upload's progress names its range");
+        let last = range
+            .rsplit('-')
+            .next()
+            .and_then(|end| end.parse::<u64>().ok());
+        last.expect("a range ends at a byte") + 1
+    }
+
     /// Starts an upload and returns where to send its bytes.
     pub async fn start_upload(&self) -> String {
         let uri = format!("/v2/{}/blobs/uploads/", self.name);
@@ -1194,11 +1459,17 @@ impl Registry {
 
     /// A blob pushed into this registry's repository in one request, as a client uploads it.
     pub async fn uploaded_blob(&self, size: usize) -> (String, Vec<u8>) {
-        let (digest, content) = blob(size);
+        let (_, content) = blob(size);
+        (self.uploaded_blob_of(&content).await, content)
+    }
+
+    /// The same, of this content; answers its digest.
+    pub async fn uploaded_blob_of(&self, content: &[u8]) -> String {
+        let digest = blob_digest(content);
         let uri = format!("/v2/{}/blobs/uploads/?digest={digest}", self.name);
-        let response = self.send(Method::POST, &uri, &[], content.clone()).await;
+        let response = self.send(Method::POST, &uri, &[], content.to_vec()).await;
         assert_eq!(response.status, StatusCode::CREATED);
-        (digest, content)
+        digest
     }
 
     /// How many times the outbox says the holdings of `digest` changed.
@@ -1211,6 +1482,14 @@ impl Registry {
         .fetch_one(&self.pool)
         .await
         .expect("the outbox is readable")
+    }
+
+    /// Bytes this registry's repository holds against its quota.
+    pub async fn usage(&self) -> u64 {
+        PostgresManifests::new(self.pool.clone())
+            .usage(&self.repository())
+            .await
+            .expect("the usage answers")
     }
 
     pub async fn holds_blob(&self, digest: &str) -> bool {
@@ -1652,6 +1931,44 @@ impl Registry {
         serve(self.router.clone()).await
     }
 
+    /// Serves this registry, able to hold back whoever asks for the manifest under `digest`.
+    pub async fn serve_holding_back(&self, digest: &str) -> (Served, HeldBack) {
+        let held = HeldBack::default();
+        let (holding, path) = (held.clone(), format!("/manifests/{digest}"));
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let holding = holding.clone();
+                let is_held = request.uri().path().ends_with(&path);
+                async move {
+                    if is_held {
+                        holding.wait().await;
+                    }
+                    next.run(request).await
+                }
+            },
+        );
+        (serve(self.router.clone().layer(gate)).await, held)
+    }
+
+    /// Serves this registry, sending each blob byte by byte, `pause` apart, until `cut` bytes of it
+    /// are sent; past that it sends nothing more and leaves the connection open.
+    pub async fn serve_blobs_slowly(&self, pause: std::time::Duration, cut: usize) -> Served {
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                let is_blob = request.uri().path().contains("/blobs/");
+                let answer = next.run(request).await;
+                if !is_blob {
+                    return answer;
+                }
+                let (head, body) = answer.into_parts();
+                let content = axum::body::to_bytes(body, usize::MAX).await;
+                let content = content.expect("a blob is read back");
+                axum::response::Response::from_parts(head, sent_slowly(content, pause, cut))
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
     /// Serves this registry behind a Docker-style token service that wants `user` and `password`.
     pub async fn serve_behind_bearer_auth(&self, user: &str, password: &str) -> Served {
         let expected = format!("Basic {}", base64(&format!("{user}:{password}")));
@@ -1671,6 +1988,42 @@ impl Registry {
             move |request: axum::extract::Request, next: axum::middleware::Next| {
                 let realm = realm.clone();
                 async move { realm_gate(request, next, &realm).await }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry behind a token service whose answer, granting the token, runs
+    /// `size` bytes long.
+    pub async fn serve_behind_a_token_answer_of(&self, size: usize) -> Served {
+        let answer =
+            serde_json::json!({ "token": "granted", "padding": "x".repeat(size) }).to_string();
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let answer = answer.clone();
+                async move {
+                    if request.uri().path() == "/token" {
+                        return ([("content-type", "application/json")], answer).into_response();
+                    }
+                    let host = request
+                        .headers()
+                        .get("host")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let is_granted = request
+                        .headers()
+                        .get("authorization")
+                        .is_some_and(|value| value == "Bearer granted");
+                    if !is_granted {
+                        let challenge = format!("Bearer realm=\"http://{host}/token\"");
+                        return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)])
+                            .into_response();
+                    }
+                    let mut request = request;
+                    request.headers_mut().remove("authorization");
+                    next.run(request).await
+                }
             },
         );
         serve(self.router.clone().layer(gate)).await
@@ -1726,6 +2079,52 @@ impl Registry {
         )
         .await
         .expect("retention applies");
+    }
+
+    /// Cancels the uploads left idle past the day, as maintain does; answers the ones cancelled.
+    pub async fn expire_idle_uploads(&self) -> Vec<UploadId> {
+        self.sweep_idle_uploads(&*self.store).await.cancelled
+    }
+
+    /// One sweep of idle uploads over `uploads`, as maintain makes it.
+    pub async fn sweep_idle_uploads(&self, uploads: &impl BlobUploads) -> IdleSweep {
+        expire_idle_uploads(&PostgresManifests::new(self.pool.clone()), uploads)
+            .await
+            .expect("the upload sessions are readable")
+    }
+
+    /// This registry's store, refusing to cancel the upload at `location`.
+    pub fn refusing_to_cancel(&self, location: &str) -> RefusingToCancel {
+        RefusingToCancel {
+            store: self.store.clone(),
+            refused: upload_at(location),
+        }
+    }
+
+    /// Makes the upload at `location` look last appended to `hours` ago.
+    pub async fn leave_idle(&self, location: &str, hours: i32) {
+        sqlx::query(
+            "UPDATE upload_session SET touched_at = now() - make_interval(hours => $2)
+             WHERE upload_id = $1",
+        )
+        .bind(upload_at(location).as_uuid())
+        .bind(hours)
+        .execute(&self.pool)
+        .await
+        .expect("the upload session is recorded");
+    }
+
+    /// Whether the store still holds the upload at `location`.
+    pub async fn stores_upload(&self, location: &str) -> bool {
+        self.store.received(upload_at(location)).await.is_ok()
+    }
+
+    /// Removes the upload at `location` from the store, its record left as it was.
+    pub async fn lose_stored_parts(&self, location: &str) {
+        self.store
+            .cancel(upload_at(location))
+            .await
+            .expect("the store holds the upload");
     }
 
     /// Makes a manifest of this registry's repository look pushed `days` ago.
@@ -1856,6 +2255,15 @@ impl Registry {
     }
 }
 
+/// The upload a location such as `/v2/<name>/blobs/uploads/<id>` names.
+pub fn upload_at(location: &str) -> UploadId {
+    location
+        .rsplit('/')
+        .next()
+        .and_then(|id| id.parse().ok())
+        .expect("a location naming an upload")
+}
+
 /// Package versions whose first read answers what was kept before another publisher overtook it.
 struct OvertakenVersions {
     kept: PostgresPackageVersions,
@@ -1942,5 +2350,43 @@ impl PackageVersions for OvertakenVersions {
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
         self.kept.ingest_again(ingested).await
+    }
+}
+
+/// An upload store whose cancelling of one upload fails as an unavailable store does.
+pub struct RefusingToCancel {
+    store: std::sync::Arc<MemoryStore>,
+    refused: UploadId,
+}
+
+impl BlobUploads for RefusingToCancel {
+    async fn start(&self) -> Result<UploadId, UploadError> {
+        self.store.start().await
+    }
+
+    async fn append(
+        &self,
+        upload: UploadId,
+        offset: u64,
+        content: impl tokio::io::AsyncRead + Unpin + Send,
+    ) -> Result<u64, UploadError> {
+        self.store.append(upload, offset, content).await
+    }
+
+    async fn received(&self, upload: UploadId) -> Result<u64, UploadError> {
+        self.store.received(upload).await
+    }
+
+    async fn finish(&self, upload: UploadId, digest: &Digest) -> Result<Stored, UploadError> {
+        self.store.finish(upload, digest).await
+    }
+
+    async fn cancel(&self, upload: UploadId) -> Result<(), UploadError> {
+        if upload == self.refused {
+            return Err(UploadError::Store(BlobStoreError::Unavailable(
+                "the store refuses to cancel this upload".into(),
+            )));
+        }
+        self.store.cancel(upload).await
     }
 }

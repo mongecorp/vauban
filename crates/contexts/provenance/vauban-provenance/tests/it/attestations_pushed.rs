@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use vauban_outbox::Handler;
-use vauban_provenance::contract::ProvenanceClaims;
+use vauban_provenance::contract::{ClaimedLevels, ProvenanceClaims};
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
     StoredAttestations, TrustRoot,
@@ -22,6 +22,8 @@ const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
 const BUILDER: &str = "https://github.com/actions/runner/github-hosted";
+const VERIFIER: &str = "https://example.org/verifier";
+const LEVEL: &str = "SLSA_BUILD_LEVEL_3";
 const SOURCE: &str = "git+https://example.org/app@refs/heads/main";
 
 async fn pool() -> PgPool {
@@ -39,15 +41,35 @@ struct Attested {
 }
 
 fn provenance_bundle(image: &Digest) -> Vec<u8> {
-    let statement = json!({
-        "_type": "https://in-toto.io/Statement/v1",
-        "subject": [{ "name": "app", "digest": { "sha256": image.to_string().trim_start_matches("sha256:") } }],
-        "predicateType": "https://slsa.dev/provenance/v1",
-        "predicate": {
+    bundle_of(
+        image,
+        "https://slsa.dev/provenance/v1",
+        &json!({
             "buildDefinition": { "buildType": "https://example.org/build/v1",
                                  "resolvedDependencies": [{ "uri": SOURCE }] },
             "runDetails": { "builder": { "id": BUILDER } }
-        }
+        }),
+    )
+}
+
+fn summary_bundle(image: &Digest) -> Vec<u8> {
+    bundle_of(
+        image,
+        "https://slsa.dev/verification_summary/v1",
+        &json!({
+            "verifier": { "id": VERIFIER },
+            "verificationResult": "PASSED",
+            "verifiedLevels": [LEVEL]
+        }),
+    )
+}
+
+fn bundle_of(image: &Digest, predicate_type: &str, predicate: &Value) -> Vec<u8> {
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "name": "app", "digest": { "sha256": image.to_string().trim_start_matches("sha256:") } }],
+        "predicateType": predicate_type,
+        "predicate": predicate
     });
     serde_json::to_vec(&json!({
         "mediaType": BUNDLE,
@@ -251,4 +273,69 @@ async fn an_npm_tarball_ingested_keeps_no_provenance() {
     deliver_as(&attested, &pool, &tarball, NPM_TARBALL).await;
 
     assert_eq!(revision(&pool, &tarball).await, 0);
+}
+
+async fn levels(pool: &PgPool, image: &Digest) -> Vec<ClaimedLevels> {
+    provenance(pool)
+        .claimed_levels(&image.to_string())
+        .await
+        .expect("the read model is readable")
+}
+
+#[tokio::test]
+async fn a_pushed_verification_summary_is_kept_as_the_levels_it_claims_and_who_issued_it() {
+    let pool = pool().await;
+    let attested = attested_by(summary_bundle);
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(
+        levels(&pool, &attested.image).await,
+        [ClaimedLevels {
+            attestation_digest: attested.attestation.to_string(),
+            verifier: VERIFIER.to_owned(),
+            levels: vec![LEVEL.to_owned()],
+        }]
+    );
+}
+
+#[tokio::test]
+async fn keeping_the_levels_claimed_moves_the_image_s_revision() {
+    let pool = pool().await;
+    let attested = attested_by(summary_bundle);
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert!(revision(&pool, &attested.image).await > 0);
+}
+
+#[tokio::test]
+async fn a_replayed_verification_summary_changes_nothing() {
+    let pool = pool().await;
+    let attested = attested_by(summary_bundle);
+    deliver(&attested, &pool, &attested.attestation).await;
+    let kept = (
+        levels(&pool, &attested.image).await,
+        revision(&pool, &attested.image).await,
+    );
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(
+        (
+            levels(&pool, &attested.image).await,
+            revision(&pool, &attested.image).await,
+        ),
+        kept
+    );
+}
+
+#[tokio::test]
+async fn a_pushed_provenance_claims_no_level() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(levels(&pool, &attested.image).await, []);
 }

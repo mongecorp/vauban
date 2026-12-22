@@ -1,5 +1,6 @@
 //! `/api/promotions`: an artefact asked into another repository, through policy.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -13,23 +14,27 @@ use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
 
-use crate::application::port::{Asking, AuditTrail, Manifests, Repositories, RepositoryAccess};
+use crate::application::port::{
+    Asking, AuditTrail, Manifests, PromotedImages, Repositories, RepositoryAccess,
+};
 use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 
+use super::listed_image::{ListedImageView, reason_said};
 use super::repositories::caller;
+use crate::domain::{ListedManifest, RepositoryName, Unjudgeable, UnjudgeableReason};
 
 pub const PROMOTIONS: &str = "/api/promotions";
 
 /// What the promotion route answers from.
-pub type Promotions<R, M, T, A, G> = PromoteArtefact<R, M, T, A, G>;
+pub type Promotions<R, M, I, T, A, G> = PromoteArtefact<R, M, I, T, A, G>;
 
 /// The promotions, and the sessions that name a person promoting from Vauban's own pages.
-pub struct PromotionsApi<R, M, T, A, G, S> {
-    promotions: Promotions<R, M, T, A, G>,
+pub struct PromotionsApi<R, M, I, T, A, G, S> {
+    promotions: Promotions<R, M, I, T, A, G>,
     sessions: S,
 }
 
-type Shared<R, M, T, A, G, S> = State<Arc<PromotionsApi<R, M, T, A, G, S>>>;
+type Shared<R, M, I, T, A, G, S> = State<Arc<PromotionsApi<R, M, I, T, A, G, S>>>;
 
 /// An artefact to move from `source` into `target`, tagged `tag` there.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -108,6 +113,10 @@ pub struct PromotionRefusedProblem {
     component: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
+    /// The image a multi-arch image lists that is behind it; absent when it is the artefact
+    /// itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<ListedImageView>,
     links: PromotionRefusalLinks,
 }
 
@@ -117,10 +126,17 @@ pub struct PromotionUnevaluableProblem {
     #[serde(rename = "type")]
     #[schema(example = "urn:vauban:problem:promotion-unevaluable")]
     kind: &'static str,
-    detail: &'static str,
+    detail: Cow<'static, str>,
     status: u16,
     #[schema(example = "composition-unknown")]
     reason: &'static str,
+    /// The image a multi-arch image lists that is behind it; absent when it is the artefact
+    /// itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<ListedImageView>,
+    /// Every image it lists that its repository does not hold.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing: Vec<ListedImageView>,
 }
 
 #[utoipa::path(
@@ -136,17 +152,18 @@ pub struct PromotionUnevaluableProblem {
         (status = 403, description = "Policy refused the artefact for its target", body = PromotionRefusedProblem, content_type = "application/problem+json"),
         (status = 404, description = "No artefact the caller may promote is known there", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "Policy or access could not be asked, so nothing is promoted", body = Problem, content_type = "application/problem+json")
+        (status = 503, description = "Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn promote<R, M, T, A, G, S>(
-    State(api): Shared<R, M, T, A, G, S>,
+pub async fn promote<R, M, I, T, A, G, S>(
+    State(api): Shared<R, M, I, T, A, G, S>,
     headers: HeaderMap,
     Json(body): Json<PromotionBody>,
 ) -> Response
 where
     R: Repositories,
     M: Manifests,
+    I: PromotedImages,
     T: AuditTrail,
     A: RepositoryAccess,
     G: PromotionGate,
@@ -179,8 +196,8 @@ where
     };
     match api.promotions.promote(&caller, &request).await {
         Ok(Promotion::Promoted) => promoted(&request),
-        Ok(Promotion::Refused(refusal)) => refused(refusal),
-        Ok(Promotion::Unevaluable(reason)) => unevaluable(reason),
+        Ok(Promotion::Refused(refusal, listed)) => refused(refusal, listed),
+        Ok(Promotion::Unjudgeable(why)) => unjudgeable(why, &request.source),
         Err(error) => failed(error),
     }
 }
@@ -214,7 +231,7 @@ fn promoted(request: &PromotionRequest) -> Response {
     (StatusCode::CREATED, Json(view)).into_response()
 }
 
-fn refused(refusal: Refusal) -> Response {
+fn refused(refusal: Refusal, listed: Option<ListedManifest>) -> Response {
     let href = format!("/api/denials/{}", refusal.reference.as_str());
     let status = StatusCode::FORBIDDEN;
     let body = PromotionRefusedProblem {
@@ -232,6 +249,7 @@ fn refused(refusal: Refusal) -> Response {
         advisory: refusal.advisory,
         component: refusal.component,
         path: refusal.path,
+        image: listed.map(Into::into),
         links: PromotionRefusalLinks {
             denial: Affordance {
                 method: "GET",
@@ -242,21 +260,70 @@ fn refused(refusal: Refusal) -> Response {
     problem_response(status, body)
 }
 
-fn unevaluable(reason: Unevaluable) -> Response {
-    let status = StatusCode::FORBIDDEN;
-    let body = PromotionUnevaluableProblem {
-        kind: "urn:vauban:problem:promotion-unevaluable",
-        detail: "The artefact cannot be judged yet, so it is not promoted.",
-        status: status.as_u16(),
-        reason: match reason {
-            Unevaluable::CompositionUnknown => "composition-unknown",
-            Unevaluable::CompositionNotRecorded => "composition-not-recorded",
-            Unevaluable::CompositionPartial => "composition-partial",
-            Unevaluable::ProvenanceUnverifiable => "provenance-unverifiable",
-            Unevaluable::PolicyInputsUnavailable => "policy-inputs-unavailable",
-        },
+/// Seconds after which a promotion is worth asking again while an image is being fetched.
+const FETCHED_SHORTLY: &str = "10";
+
+fn unjudgeable(why: Unjudgeable, source: &RepositoryName) -> Response {
+    let is_being_fetched = why.reason == UnjudgeableReason::BeingFetched;
+    let detail = unjudgeable_said(&why, source);
+    let (status, kind) = match is_being_fetched {
+        true => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "urn:vauban:problem:promotion-fetching",
+        ),
+        false => (
+            StatusCode::FORBIDDEN,
+            "urn:vauban:problem:promotion-unevaluable",
+        ),
     };
-    problem_response(status, body)
+    let body = PromotionUnevaluableProblem {
+        kind,
+        detail,
+        status: status.as_u16(),
+        reason: reason_said(why.reason),
+        image: why.listed.map(Into::into),
+        missing: why.missing.into_iter().map(Into::into).collect(),
+    };
+    let mut response = problem_response(status, body);
+    if is_being_fetched {
+        let shortly = header::HeaderValue::from_static(FETCHED_SHORTLY);
+        response.headers_mut().insert(header::RETRY_AFTER, shortly);
+    }
+    response
+}
+
+/// Why nothing was promoted, saying "yet" only of what ends without anyone acting.
+fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, str> {
+    let is_one = why.missing.len() == 1;
+    match (why.reason, is_one) {
+        (UnjudgeableReason::BeingFetched, true) => {
+            "An image it lists is still being fetched from its upstream, so it is not promoted yet. Try again in a moment.".into()
+        }
+        (UnjudgeableReason::BeingFetched, false) => {
+            "Images it lists are still being fetched from its upstream, so it is not promoted yet. Try again in a moment.".into()
+        }
+        (UnjudgeableReason::CouldNotBeFetched, true) => {
+            "An image it lists could not be fetched from its upstream, so it is not promoted.".into()
+        }
+        (UnjudgeableReason::CouldNotBeFetched, false) => {
+            "Images it lists could not be fetched from its upstream, so it is not promoted.".into()
+        }
+        (UnjudgeableReason::ListsWhatIsNotHeld, true) => {
+            format!("An image it lists is not held by {source}, so it is not promoted.").into()
+        }
+        (UnjudgeableReason::ListsWhatIsNotHeld, false) => {
+            format!("Images it lists are not held by {source}, so it is not promoted.").into()
+        }
+        (
+            UnjudgeableReason::Unevaluable(
+                Unevaluable::CompositionNotRecorded
+                | Unevaluable::FindingsNotMatched
+                | Unevaluable::PolicyInputsUnavailable,
+            ),
+            _,
+        ) => "The artefact cannot be judged yet, so it is not promoted.".into(),
+        _ => "The artefact cannot be judged, so it is not promoted.".into(),
+    }
 }
 
 fn failed(error: PromotionError) -> Response {
@@ -314,20 +381,21 @@ fn problem_response(status: StatusCode, body: impl Serialize) -> Response {
         .into_response()
 }
 
-pub fn promotions_router<R, M, T, A, G, S>(
-    promotions: Promotions<R, M, T, A, G>,
+pub fn promotions_router<R, M, I, T, A, G, S>(
+    promotions: Promotions<R, M, I, T, A, G>,
     sessions: S,
 ) -> Router
 where
     R: Repositories + 'static,
     M: Manifests + 'static,
+    I: PromotedImages + 'static,
     T: AuditTrail + 'static,
     A: RepositoryAccess + 'static,
     G: PromotionGate + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(PROMOTIONS, post(promote::<R, M, T, A, G, S>))
+        .route(PROMOTIONS, post(promote::<R, M, I, T, A, G, S>))
         .with_state(Arc::new(PromotionsApi {
             promotions,
             sessions,

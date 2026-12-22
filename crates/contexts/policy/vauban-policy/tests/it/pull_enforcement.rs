@@ -6,11 +6,12 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_policy::application::port::{
-    JudgeArtefact, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
+    ArtefactEvaluation, EvaluationProgress, JudgeArtefact, VerdictCache, VerdictCacheError,
+    VerdictKeys, VerdictKeysError,
 };
-use vauban_policy::application::{JudgingError, PullEnforcement};
+use vauban_policy::application::{JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime, RefusalKind};
+use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
@@ -179,6 +180,35 @@ impl JudgeArtefact for Judge {
     }
 }
 
+impl ArtefactEvaluation for Judge {
+    async fn lacking(&self, _: &Digest) -> Result<Option<UnevaluableReason>, JudgingError> {
+        Ok(match &self.judgement {
+            Judgement::Gives(Verdict::Unevaluable { reason, .. }) => Some(*reason),
+            _ => None,
+        })
+    }
+}
+
+/// An evaluation that makes no progress.
+struct NoProgress;
+
+impl EvaluationProgress for NoProgress {
+    fn next(&self, _: &Digest) -> impl Future<Output = ()> + Send + 'static {
+        std::future::pending()
+    }
+}
+
+type Gate<K, C> = PullEnforcement<K, C, Arc<Judge>, NoProgress>;
+
+/// The gate, holding no pull until its artefact is evaluated.
+fn gate<K, C>(keys: K, cache: C, judge: Arc<Judge>) -> Gate<K, C> {
+    let limits = PullLimits {
+        judging: TIMEOUT,
+        evaluation: Duration::ZERO,
+    };
+    PullEnforcement::new(keys, cache, judge, NoProgress, limits).waiting_at_most(0)
+}
+
 /// When the manifest was pushed, counting how often it was asked.
 #[derive(Default)]
 struct PushedAt {
@@ -197,12 +227,12 @@ async fn pull(keys: Keys, cache: &Cache) -> PullDecision {
 }
 
 async fn pull_judged_by(keys: Keys, cache: &Cache, judge: &Arc<Judge>) -> PullDecision {
-    PullEnforcement::new(keys, cache, Arc::clone(judge), TIMEOUT)
+    gate(keys, cache, Arc::clone(judge))
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await
 }
 
-fn counted(enforcement: &PullEnforcement<Keys, &Cache, Arc<Judge>>, name: &str) -> Option<f64> {
+fn counted(enforcement: &Gate<Keys, &Cache>, name: &str) -> Option<f64> {
     enforcement
         .samples()
         .into_iter()
@@ -335,7 +365,7 @@ async fn every_unevaluated_pull_is_counted() {
         reason: UnevaluableReason::CompositionPartial,
     });
     let judge = Judge::unused();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
@@ -352,7 +382,7 @@ async fn every_unevaluated_pull_is_counted() {
 async fn every_pull_judged_there_and_then_is_counted() {
     let cache = Cache::default();
     let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
@@ -366,7 +396,7 @@ async fn every_pull_judged_there_and_then_is_counted() {
 async fn every_pull_refused_as_being_evaluated_is_counted() {
     let cache = Cache::default();
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
@@ -380,7 +410,7 @@ async fn every_pull_refused_as_being_evaluated_is_counted() {
 async fn every_pull_refused_as_unavailable_is_counted() {
     let cache = Cache::unavailable();
     let judge = Judge::unused();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
@@ -397,7 +427,7 @@ async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
         reason: UnevaluableReason::CompositionPartial,
     });
     let judge = Judge::unused();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;
@@ -447,8 +477,7 @@ async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there
  {
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
     let cache = Cache::default();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT)
-        .judging_at_most(1);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge)).judging_at_most(1);
 
     let pulled = digest();
 
@@ -467,8 +496,7 @@ async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there
 async fn a_pull_retried_after_a_judging_that_outlasted_the_timeout_is_decided_by_what_it_judged() {
     let cache = Arc::new(Cache::default());
     let judge = Judge::keeping_in(&cache, Judgement::TakesLongerThanTheTimeout);
-    let enforcement =
-        PullEnforcement::new(Keys::Resolved, cache.as_ref(), Arc::clone(&judge), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, cache.as_ref(), Arc::clone(&judge));
 
     let first = enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
@@ -488,8 +516,7 @@ async fn a_pull_retried_after_a_judging_that_outlasted_the_timeout_is_decided_by
 async fn a_judging_that_outlasted_the_timeout_still_counts_among_those_judged_at_once() {
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
     let cache = Cache::default();
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT)
-        .judging_at_most(1);
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge)).judging_at_most(1);
 
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
@@ -508,7 +535,7 @@ async fn a_judging_that_outlasted_the_timeout_still_counts_among_those_judged_at
 async fn a_pull_with_a_cached_verdict_never_asks_when_its_manifest_was_pushed() {
     let cache = Cache::holding(Verdict::Compliant { key: key() });
     let pushed = PushedAt::default();
-    PullEnforcement::new(Keys::Resolved, &cache, Judge::unused(), TIMEOUT)
+    gate(Keys::Resolved, &cache, Judge::unused())
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &pushed)
         .await;
     assert_eq!(pushed.asked.load(Ordering::Relaxed), 0);
@@ -517,7 +544,7 @@ async fn a_pull_with_a_cached_verdict_never_asks_when_its_manifest_was_pushed() 
 #[tokio::test]
 async fn refuses_a_pull_without_a_verdict_as_unavailable_when_its_push_time_cannot_be_read() {
     let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
-    let decision = PullEnforcement::new(Keys::Resolved, &Cache::default(), judge, TIMEOUT)
+    let decision = gate(Keys::Resolved, &Cache::default(), judge)
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &Unreadable)
         .await;
     assert_eq!(decision, PullDecision::RefuseUnavailable);
@@ -555,6 +582,38 @@ async fn refuses_a_pull_as_being_evaluated_when_judged_there_and_then_before_its
         pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
         PullDecision::RefuseCompositionNotRecorded
     );
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_while_its_artefact_is_not_matched() {
+    let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::FindingsNotMatched,
+    }));
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+        PullDecision::RefuseUnjudged
+    );
+}
+
+#[tokio::test]
+async fn a_pull_whose_evaluation_was_given_up_on_is_refused_naming_the_step() {
+    for (reason, step) in [
+        (
+            UnevaluableReason::CompositionGivenUp,
+            EvaluationStep::Composition,
+        ),
+        (UnevaluableReason::MatchingGivenUp, EvaluationStep::Matching),
+    ] {
+        let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+            key: key(),
+            reason,
+        }));
+        assert_eq!(
+            pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+            PullDecision::RefuseGivenUp(step)
+        );
+    }
 }
 
 /// The key before the artefact's composition is recorded, then the key once it is.
@@ -596,11 +655,10 @@ async fn a_pull_retried_once_its_composition_is_recorded_is_decided_by_its_verdi
         reason: UnevaluableReason::CompositionNotRecorded,
     });
     let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
-    let enforcement = PullEnforcement::new(
+    let enforcement = gate(
         ComposedAfterTheFirstPull::default(),
         &cache,
         Arc::clone(&judge),
-        TIMEOUT,
     );
 
     let first = enforcement
@@ -641,11 +699,10 @@ async fn an_artefact_served_as_unknown_is_refused_once_judged_again_with_no_comp
         key: key(),
         reason: UnevaluableReason::CompositionNotRecorded,
     }));
-    let enforcement = PullEnforcement::new(
+    let enforcement = gate(
         PolicyChangedAfterTheFirstPull::default(),
         &cache,
         Arc::clone(&judge),
-        TIMEOUT,
     );
 
     let before = enforcement
@@ -670,7 +727,7 @@ async fn every_pull_refused_until_its_composition_is_recorded_is_counted_as_bein
         key: key(),
         reason: UnevaluableReason::CompositionNotRecorded,
     });
-    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Judge::unused(), TIMEOUT);
+    let enforcement = gate(Keys::Resolved, &cache, Judge::unused());
     enforcement
         .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
         .await;

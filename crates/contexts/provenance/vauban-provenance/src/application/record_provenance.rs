@@ -8,7 +8,7 @@ use super::port::{
     Attestations, ProvenanceFailure, ProvenanceRecords, RecordProvenance, SignatureChecks,
     SignatureRecords,
 };
-use crate::domain::ProvenanceClaim;
+use crate::domain::{LevelsClaim, ProvenanceClaim};
 
 pub struct ProvenanceRecording<A, R, S> {
     attestations: A,
@@ -33,7 +33,7 @@ where
     S: SignatureChecks,
 {
     /// A signature is kept as it checks against the trusted root; an attestation of anything but
-    /// SLSA v1 provenance about its subject is kept unread.
+    /// SLSA v1 provenance or a verification summary about its subject is kept unread.
     async fn record(&self, ingested: &ArtefactIngested) -> Result<(), ProvenanceFailure> {
         let attestation: Digest = ingested.digest.parse()?;
         let Some(bundle) = self
@@ -53,12 +53,15 @@ where
                 .await?;
             return Ok(());
         }
-        let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) else {
-            return Ok(());
-        };
-        self.records
-            .keep(&bundle.subject, &attestation, &claim)
-            .await?;
+        if let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) {
+            self.records
+                .keep(&bundle.subject, &attestation, &claim)
+                .await?;
+        } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
+            self.records
+                .keep_levels(&bundle.subject, &attestation, &claim)
+                .await?;
+        }
         Ok(())
     }
 }

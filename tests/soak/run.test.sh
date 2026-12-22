@@ -33,13 +33,13 @@ STUB
 mkdir "$WORK/bin"
 cat > "$WORK/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
+echo "$*" >>"$WORK/asked"
 evicted() { echo ", {\"metadata\":{\"name\":\"serve-$1\"},\"spec\":{\"containers\":[{}]},\"status\":{\"reason\":\"Evicted\"}}"; }
 case "$*" in
   "config view"*) echo "https://cluster.test:6443" ;;
   *"get events"*) echo '{"items":[]}' ;;
-  *"get --raw"*) echo '{"pods":[]}' ;;
   *"get pods"*)
-    echo '{"items":[{"metadata":{"name":"serve-a"},"spec":{"containers":[{}]},"status":{"containerStatuses":[{"restartCount":0}]}}'
+    echo '{"items":[{"metadata":{"name":"serve-a"},"spec":{"nodeName":"a-node","containers":[{"resources":{"limits":{"ephemeral-storage":"1207959552"}}}]},"status":{"containerStatuses":[{"restartCount":0}]}}'
     [[ $EVICTED != before ]] || evicted old
     [[ $EVICTED != during || ! -e $WORK/pushed ]] || evicted new
     echo ']}' ;;
@@ -61,6 +61,7 @@ soaked() {
   EVICTED=$1 PATH="$WORK/bin:$PATH" just soak "http://127.0.0.1:$(<"$WORK/port")" 1 an-install >"$WORK/out" 2>&1
 }
 refused() { ! soaked "$1" && grep -q 'FAIL 1 serve pods evicted' "$WORK/out"; }
+asks_only_for_its_pods() { ! grep -vE '^-n an-install get pods ' "$WORK/asked"; }
 names_no_install() { ! grep -E '127\.0\.0\.1|an-install' "$WORK/out"; }
 masked() {
   PATH="$WORK/bin:$PATH" just soak-masks https://vauban.test/ 2>/dev/null |
@@ -70,6 +71,7 @@ masked() {
 expect "a serve pod evicted during the soak fails it" refused during
 expect "one evicted before it does not" soaked before
 expect "a soak without an eviction passes" soaked never
+expect "it asks the cluster for nothing but the pods of its namespace" asks_only_for_its_pods
 expect "what it prints names neither the install nor its namespace" names_no_install
 expect "the install's host is masked, as curl's errors name it" masked vauban.test
 expect "the cluster's API server is masked, as kubectl's errors name it" masked cluster.test

@@ -109,9 +109,17 @@ spec:
               value: {{ .cacheDiskSize | int64 | quote }}
             - name: VAUBAN_PULL_JUDGING_TIMEOUT_MS
               value: {{ .pullJudgingTimeoutMs | int64 | quote }}
+            - name: VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS
+              value: {{ .pullEvaluationTimeoutSeconds | int64 | quote }}
+            - name: VAUBAN_PULLS_WAITING_AT_ONCE
+              value: {{ .pullsWaitingAtOnce | int64 | quote }}
             {{- end }}
             {{- end }}
             {{- include "vauban.sessionEnv" $ | nindent 12 }}
+            {{- with $.Values.serve.stalledConnectionSeconds }}
+            - name: VAUBAN_STALLED_CONNECTION_SECONDS
+              value: {{ . | int64 | quote }}
+            {{- end }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL

@@ -14,12 +14,19 @@ const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
     said: $localize`:@@verdict.unevaluable:Not evaluated — served without a policy check`,
     icon: 'lucideCircleHelp',
   },
+  'given-up': {
+    said: $localize`:@@verdict.given-up:Could not be evaluated`,
+    icon: 'lucideCircleX',
+  },
   pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'lucideClock' },
 });
 
 const unevaluableReasons = (): Readonly<Record<string, string>> => ({
   'composition-unknown': $localize`:@@unevaluable.composition-unknown:its composition is unknown`,
   'composition-not-recorded': $localize`:@@unevaluable.composition-not-recorded:its composition is not recorded yet`,
+  'findings-not-matched': $localize`:@@unevaluable.findings-not-matched:it is not matched against the advisories yet`,
+  'composition-given-up': $localize`:@@unevaluable.composition-given-up:reading its composition failed`,
+  'matching-given-up': $localize`:@@unevaluable.matching-given-up:matching it against the advisories failed`,
   'composition-partial': $localize`:@@unevaluable.composition-partial:its composition was only partly read`,
   'provenance-unverifiable': $localize`:@@unevaluable.provenance-unverifiable:its provenance cannot be verified`,
   'policy-inputs-unavailable': $localize`:@@unevaluable.policy-inputs-unavailable:the policy’s inputs were unavailable`,

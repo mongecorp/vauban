@@ -3,14 +3,14 @@ use std::future::Future;
 
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_identity_contract::{Action, Caller};
-use vauban_storage::contract::Digest;
+use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
-    UpstreamPackument, UpstreamStanding,
+    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PromotedImage, PushedManifest, Referrer,
+    Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable,
+    Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -383,6 +383,57 @@ pub enum RepositoriesError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// JSON documents the store holds, as they were pushed: manifests, and attestations.
+pub trait JsonDocuments: Send + Sync {
+    /// The bytes under `digest`; none when there are more than `at_most`.
+    fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, JsonDocumentError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("a document cannot be read back: {0}")]
+pub struct JsonDocumentError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// Manifests a remote repository's indexes list and it does not hold.
+pub trait MissingManifests: Send + Sync {
+    /// Starts fetching `digest` into `repository` with all it needs, or joins the fetch already
+    /// running, which goes on even when nobody waits for it any more.
+    fn fetch(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), NotFetched>> + Send + 'static;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NotFetched {
+    #[error("the repository has no upstream to fetch from")]
+    NoUpstream,
+    #[error("the upstream did not give the manifest")]
+    NotGiven,
+}
+
+/// What an artefact's promotion is decided by.
+pub trait PromotedImages: Send + Sync {
+    /// The images promoting `digest` out of `source` is decided by, never none.
+    fn images_of(
+        &self,
+        source: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<PromotedImage>, PromotedImagesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PromotedImagesError {
+    #[error("the artefact cannot be judged: {0:?}")]
+    Unjudgeable(Box<Unjudgeable>),
+    #[error("what the artefact lists could not be read: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// Where pushed manifests and their tags are recorded.
 pub trait Manifests: Send + Sync {
     /// Records the manifest, its tag if it has one, and `artefact.ingested`: all of them or none.
@@ -425,6 +476,40 @@ pub trait Manifests: Send + Sync {
         repository: &RepositoryName,
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that `principal` started `upload` in `repository`.
+    fn begin_upload(
+        &self,
+        upload: UploadId,
+        repository: &RepositoryName,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Whether `principal` started `upload` in `repository`.
+    fn is_upload_of(
+        &self,
+        upload: UploadId,
+        repository: &RepositoryName,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that `upload` just received bytes.
+    fn touch_upload(
+        &self,
+        upload: UploadId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The uploads that have received no bytes for longer than `idle`, the longest idle first.
+    fn idle_uploads(
+        &self,
+        idle: std::time::Duration,
+    ) -> impl Future<Output = Result<Vec<UploadId>, ManifestsError>> + Send;
+
+    /// Forgets who started `upload`, once it is finished or cancelled.
+    fn end_upload(
+        &self,
+        upload: UploadId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
     /// Records that a blob was uploaded or mounted into `repository`.
     fn hold(
@@ -565,7 +650,7 @@ pub trait PackageVersions: Send + Sync {
         limit: u64,
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
 
-    /// Ingests a held version's tarball again, as holding it did, and keeps that it was.
+    /// Ingests a held version's tarball again, as holding it did, once however often it is asked.
     fn ingest_again(
         &self,
         ingested: &ArtefactIngested,

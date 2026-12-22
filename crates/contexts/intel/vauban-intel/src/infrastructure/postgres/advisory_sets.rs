@@ -268,7 +268,23 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
         .map_err(unmatched)
     }
 
-    async fn changed_in(&self, set: i64) -> Result<ChangedAdvisories, MatchingError> {
+    async fn changed_count(&self, set: i64) -> Result<u64, MatchingError> {
+        let count = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM advisory WHERE changed_in_set = $1"#,
+            set
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unmatched)?;
+        Ok(u64::try_from(count).unwrap_or_default())
+    }
+
+    async fn changed_in(
+        &self,
+        set: i64,
+        after: Option<&AdvisoryReference>,
+        limit: usize,
+    ) -> Result<ChangedAdvisories, MatchingError> {
         let mut transaction = self.pool.begin().await.map_err(unmatched)?;
         sqlx::query!(
             "SELECT version FROM advisory_set WHERE version = $1 FOR UPDATE",
@@ -281,9 +297,15 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             .fetch_one(&mut *transaction)
             .await
             .map_err(unmatched)?;
-        let advisories = sqlx::query!(
-            "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
+        let advisories: Vec<AdvisoryReference> = sqlx::query!(
+            "SELECT feed, id FROM advisory
+             WHERE changed_in_set = $1 AND (feed, id) > (COALESCE($2, ''), COALESCE($3, ''))
+             ORDER BY feed, id
+             LIMIT $4",
             set,
+            after.map(|after| after.feed.as_str()),
+            after.map(|after| after.id.as_str()),
+            i64::try_from(limit).unwrap_or(i64::MAX),
         )
         .fetch_all(&mut *transaction)
         .await
@@ -294,13 +316,23 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             id: row.id,
         })
         .collect();
+        let feeds: Vec<&str> = advisories
+            .iter()
+            .map(|advisory| advisory.feed.as_str())
+            .collect();
+        let ids: Vec<&str> = advisories
+            .iter()
+            .map(|advisory| advisory.id.as_str())
+            .collect();
         let ranges = sqlx::query!(
             "SELECT range.feed, range.advisory_id, advisory.severity, range.ecosystem,
                     range.package, range.introduced, range.fixed, range.last_affected
              FROM advisory_range AS range
-             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id
-             WHERE advisory.changed_in_set = $1",
-            set,
+             JOIN unnest($1::text[], $2::text[]) AS page (feed, id)
+               ON page.feed = range.feed AND page.id = range.advisory_id
+             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
+            &feeds as &[&str],
+            &ids as &[&str],
         )
         .fetch_all(&mut *transaction)
         .await

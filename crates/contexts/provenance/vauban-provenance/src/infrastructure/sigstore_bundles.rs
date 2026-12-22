@@ -28,7 +28,7 @@ use super::signing_certificate::signer_named;
 use crate::application::port::{SignatureCheck, SignatureChecks};
 use crate::domain::{
     Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
-    VerifiedSignature, is_cosign_signature, names_each_field_once,
+    VerifiedSignature, is_cosign_signature, names_each_field_once_in_either_spelling,
 };
 
 /// Sigstore's public trusted root, as the release that embeds it was built.
@@ -178,7 +178,7 @@ fn parsed(bundle: &[u8]) -> Result<Bundle, SignatureRefusal> {
         )));
     }
     let not_a_bundle = |error: serde_json::Error| SignatureRefusal::NotABundle(error.to_string());
-    names_each_field_once(bundle).map_err(not_a_bundle)?;
+    names_each_field_once_in_either_spelling(bundle).map_err(not_a_bundle)?;
     serde_json::from_slice(bundle).map_err(not_a_bundle)
 }
 

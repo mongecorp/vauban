@@ -1,0 +1,179 @@
+//! `serve` and `work` on a database of the spec's own, and a client of the registry they answer.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+use vauban_identity::application::{Holder, declare_repository_grants};
+use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::registry_token::SigningKeys;
+use vauban_identity_contract::{Action, PrincipalId, Resource};
+
+use crate::own_database::OwnDatabase;
+
+const SIGNING_KEYS: &str = "served=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+/// A process of Vauban's, stopped with the spec.
+struct Running {
+    process: Child,
+    address: String,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn running(mut command: Command) -> Running {
+    let mut process = command
+        .args(["--listen", "127.0.0.1:0"])
+        .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the vauban binary cargo built for this test runs");
+    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
+    let mut line = String::new();
+    while !line.contains("listening on") {
+        line.clear();
+        let read = stdout.read_line(&mut line).expect("stdout reads");
+        assert!(read > 0, "the process exited");
+    }
+    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+    let address = line.trim().rsplit(' ').next().expect("an address");
+    Running {
+        address: address.to_owned(),
+        process,
+    }
+}
+
+/// What an answer says: its status and its body.
+pub struct Answer {
+    pub status: u16,
+    pub body: String,
+}
+
+impl Answer {
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::from_str(&self.body).expect("a JSON body")
+    }
+}
+
+/// The registry as one principal meets it, who may do anything in its repositories.
+pub struct ServedRegistry {
+    serve: Running,
+    _work: Running,
+    bearer: String,
+    _database: OwnDatabase,
+}
+
+impl ServedRegistry {
+    pub async fn holding(repositories: &[&str]) -> Self {
+        let database = OwnDatabase::migrated().await;
+        let bearer = holder_of(&database, repositories).await;
+        let mut serve = database.vauban("serve");
+        serve
+            .env("VAUBAN_OCI_ENABLED", "true")
+            .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
+            .env_remove("VAUBAN_REPOSITORIES");
+        Self {
+            serve: running(serve),
+            _work: running(database.vauban("work")),
+            bearer,
+            _database: database,
+        }
+    }
+
+    pub fn asks(&self, method: &str, path: &str, media_type: &str, body: &[u8]) -> Answer {
+        let mut stream = TcpStream::connect(&self.serve.address).expect("serve accepts");
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            self.serve.address,
+            self.bearer,
+            body.len()
+        )
+        .and_then(|()| stream.write_all(body))
+        .expect("the request is sent");
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).expect("serve answers");
+        let (head, body) = answer.split_once("\r\n\r\n").expect("a head and a body");
+        let status = head.split(' ').nth(1).expect("a status line");
+        Answer {
+            status: status.parse().expect("a status"),
+            body: body.to_owned(),
+        }
+    }
+
+    /// Uploads `content` into `repository`, and answers its digest.
+    pub fn uploads(&self, repository: &str, content: &[u8]) -> String {
+        let digest = digest_of(content);
+        let path = format!("/v2/{repository}/blobs/uploads/?digest={digest}");
+        let answer = self.asks("POST", &path, "application/octet-stream", content);
+        assert_eq!(answer.status, 201, "{}", answer.body);
+        digest
+    }
+
+    /// Pushes a manifest into `repository` by its digest, which it answers.
+    pub fn pushes(&self, repository: &str, media_type: &str, manifest: &str) -> String {
+        let digest = digest_of(manifest.as_bytes());
+        let path = format!("/v2/{repository}/manifests/{digest}");
+        let answer = self.asks("PUT", &path, media_type, manifest.as_bytes());
+        assert_eq!(answer.status, 201, "{}", answer.body);
+        digest
+    }
+}
+
+fn digest_of(content: &[u8]) -> String {
+    let hash = Sha256::digest(content);
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
+/// The bearer token of a principal who may do anything in `repositories`, kept for the spec.
+async fn holder_of(database: &OwnDatabase, repositories: &[&str]) -> String {
+    let pool = database.pool().await;
+    let (principal, token) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query("INSERT INTO principal (id, name) VALUES ($1, 'holder')")
+        .bind(principal)
+        .execute(&pool)
+        .await
+        .expect("a principal is insertable");
+    sqlx::query(
+        "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
+         VALUES ($1, $2, 'served', 'personal', $3, now() + interval '1 hour')",
+    )
+    .bind(token)
+    .bind(principal)
+    .bind(token.as_bytes().to_vec())
+    .execute(&pool)
+    .await
+    .expect("a token is insertable");
+    for name in repositories {
+        let repository = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+             VALUES ($1, $2, 'local', 'oci', false)",
+        )
+        .bind(repository)
+        .bind(name)
+        .execute(&pool)
+        .await
+        .expect("a repository is insertable");
+        let grants = [Action::Read, Action::Write, Action::Promote]
+            .map(|action| (action, Holder::Named("holder".to_owned())));
+        declare_repository_grants(
+            &PostgresPrincipals::new(pool.clone()),
+            &PostgresGrants::new(pool.clone()),
+            Resource::repository(repository),
+            &grants,
+        )
+        .await
+        .expect("the grants are declared");
+    }
+    let keys: SigningKeys = SIGNING_KEYS.parse().expect("signing keys");
+    keys.issue(PrincipalId::from_uuid(principal), Some(token))
+}

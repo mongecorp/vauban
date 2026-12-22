@@ -1,5 +1,8 @@
 //! Repositories kept in PostgreSQL.
 
+use std::collections::BTreeSet;
+use std::sync::{Mutex, PoisonError};
+
 use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 
@@ -14,6 +17,7 @@ use crate::domain::{
 
 const UNIQUE_VIOLATION: &str = "23505";
 
+#[derive(Clone)]
 pub struct PostgresRepositories {
     pool: PgPool,
 }
@@ -99,6 +103,18 @@ impl PostgresRepositories {
     }
 }
 
+impl PostgresRepositories {
+    /// Whether `name` is kept as a repository of an ecosystem this version does not know.
+    async fn is_of_an_unknown_ecosystem(&self, name: &str) -> Result<bool, RepositoriesError> {
+        let ecosystem =
+            sqlx::query_scalar!("SELECT ecosystem FROM repository WHERE name = $1", name)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        Ok(ecosystem.is_some_and(|ecosystem| known_ecosystem(name, &ecosystem).is_none()))
+    }
+}
+
 impl Repositories for PostgresRepositories {
     async fn listed(&self) -> Result<Vec<Repository>, RepositoriesError> {
         let rows = sqlx::query_as!(
@@ -111,7 +127,7 @@ impl Repositories for PostgresRepositories {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(restored).collect()
+        restored_listing(rows)
     }
 
     async fn upstream_standing(
@@ -277,8 +293,12 @@ impl Repositories for PostgresRepositories {
         .map_err(unavailable)?;
         let mut retained = Vec::new();
         for name in names {
-            let name = name.parse().map_err(unavailable)?;
-            retained.extend(self.find(&name).await?);
+            let parsed = name.parse().map_err(unavailable)?;
+            match self.find(&parsed).await {
+                Ok(found) => retained.extend(found),
+                Err(_) if self.is_of_an_unknown_ecosystem(&name).await? => {}
+                Err(error) => return Err(error),
+            }
         }
         Ok(retained)
     }
@@ -412,10 +432,106 @@ pub(super) fn ecosystem_from(text: &str) -> Result<Ecosystem, RepositoriesError>
     text.parse().map_err(|_| unrecognised("ecosystem", text))
 }
 
+/// The ecosystem `repository`'s row names; none for one this version does not know, which the
+/// log names once.
+pub(super) fn known_ecosystem(repository: &str, text: &str) -> Option<Ecosystem> {
+    let known = text.parse().ok();
+    if known.is_none() && is_first_mention(repository, text) {
+        tracing::warn!(
+            repository,
+            ecosystem = text,
+            "a repository of an ecosystem this version does not know is left out"
+        );
+    }
+    known
+}
+
+/// Whether `repository`'s unknown `ecosystem` is met for the first time since this process started.
+fn is_first_mention(repository: &str, ecosystem: &str) -> bool {
+    static MENTIONED: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+    MENTIONED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((repository.to_owned(), ecosystem.to_owned()))
+}
+
+/// Every listed repository, but those of an ecosystem this version does not know.
+fn restored_listing(rows: Vec<RepositoryRow>) -> Result<Vec<Repository>, RepositoriesError> {
+    rows.into_iter()
+        .filter(|row| known_ecosystem(&row.name, &row.ecosystem).is_some())
+        .map(restored)
+        .collect()
+}
+
 fn unrecognised(what: &str, text: &str) -> RepositoriesError {
     RepositoriesError::Unavailable(format!("unrecognised {what} `{text}` in the database").into())
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> RepositoriesError {
     RepositoriesError::Unavailable(Box::new(error))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(name: &str, ecosystem: &str) -> RepositoryRow {
+        RepositoryRow {
+            id: uuid::Uuid::now_v7(),
+            name: name.to_owned(),
+            kind: "local".to_owned(),
+            ecosystem: ecosystem.to_owned(),
+            is_enforcement_enabled: false,
+            upstream: None,
+            members: None,
+            is_immutable: false,
+            keep_days: None,
+            keep_last: None,
+            quota_bytes: None,
+            declared_enforcement: None,
+            declared_by: None,
+            is_retired: false,
+        }
+    }
+
+    #[test]
+    fn lists_every_repository_but_one_of_an_ecosystem_this_version_does_not_know() {
+        let listed = restored_listing(vec![
+            row("team/app", "oci"),
+            row("team/py", "pypi"),
+            row("team/js", "npm"),
+        ])
+        .expect("the others are listed");
+
+        assert_eq!(
+            listed
+                .iter()
+                .map(|repository| repository.name().to_string())
+                .collect::<Vec<_>>(),
+            vec!["team/app", "team/js"]
+        );
+    }
+
+    #[test]
+    fn refuses_a_repository_of_an_ecosystem_this_version_does_not_know() {
+        assert!(restored(row("team/py", "pypi")).is_err());
+    }
+
+    #[test]
+    fn knows_no_ecosystem_this_version_does_not() {
+        assert_eq!(known_ecosystem("team/py", "pypi"), None);
+    }
+
+    #[test]
+    fn names_a_repository_of_an_unknown_ecosystem_only_the_first_time() {
+        let repository = format!("team/py-{}", uuid::Uuid::now_v7().simple());
+
+        assert_eq!(
+            (
+                is_first_mention(&repository, "pypi"),
+                is_first_mention(&repository, "pypi")
+            ),
+            (true, false)
+        );
+    }
 }

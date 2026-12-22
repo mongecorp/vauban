@@ -9,9 +9,10 @@ use time::macros::datetime;
 use uuid::Uuid;
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use vauban_policy::application::port::{
-    ForeseeVerdict, JudgeArtefact, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
+    ArtefactEvaluation, EvaluationProgress, ForeseeVerdict, JudgeArtefact, VerdictCache,
+    VerdictCacheError, VerdictKeys, VerdictKeysError,
 };
-use vauban_policy::application::{EnforcementPreview, JudgingError, PullEnforcement};
+use vauban_policy::application::{EnforcementPreview, JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{Enforcement, Impact, ImpactPreview, PullDecision, RuleCount};
 use vauban_registry::contract::{
@@ -428,16 +429,37 @@ impl JudgeArtefact for NeverJudged {
     }
 }
 
+impl ArtefactEvaluation for NeverJudged {
+    async fn lacking(&self, _: &Digest) -> Result<Option<UnevaluableReason>, JudgingError> {
+        Err(JudgingError(
+            "a cached verdict decides every pull here".into(),
+        ))
+    }
+}
+
+/// An evaluation that makes no progress.
+struct NoProgress;
+
+impl EvaluationProgress for NoProgress {
+    fn next(&self, _: &Digest) -> impl Future<Output = ()> + Send + 'static {
+        std::future::pending()
+    }
+}
+
 /// What a pull does with an artefact so judged: refused, served unevaluated, or served.
 async fn pulled(verdict: Verdict) -> (u64, u64) {
-    let timeout = std::time::Duration::from_millis(300);
-    match PullEnforcement::new(AnyKey, Cached(verdict), NeverJudged, timeout)
+    let limits = PullLimits {
+        judging: std::time::Duration::ZERO,
+        evaluation: std::time::Duration::ZERO,
+    };
+    match PullEnforcement::new(AnyKey, Cached(verdict), NeverJudged, NoProgress, limits)
         .on_pull(DECLARED, AUTHORITY, &digest("a"), &PUSHED_AT)
         .await
     {
         PullDecision::Refuse(_)
         | PullDecision::RefuseUnjudged
         | PullDecision::RefuseCompositionNotRecorded
+        | PullDecision::RefuseGivenUp(_)
         | PullDecision::RefuseUnavailable => (1, 0),
         PullDecision::ServeUnevaluated => (0, 1),
         PullDecision::Serve => (0, 0),

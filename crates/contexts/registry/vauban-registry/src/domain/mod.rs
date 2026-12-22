@@ -1,5 +1,6 @@
 mod kept_manifest;
 mod package_version;
+mod promoted_image;
 mod pushed_manifest;
 mod referrer;
 mod repository;
@@ -18,7 +19,11 @@ mod upstream_packument;
 
 pub use kept_manifest::KeptManifest;
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
-pub use pushed_manifest::PushedManifest;
+pub use promoted_image::{
+    DEEPEST_INDEX, ListedManifest, MOST_LISTED_MANIFESTS, Platform, PromotedImage, Unjudgeable,
+    UnjudgeableReason,
+};
+pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};
 pub use repository_declaration::{

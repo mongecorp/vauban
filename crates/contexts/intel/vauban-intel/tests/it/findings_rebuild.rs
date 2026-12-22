@@ -63,7 +63,8 @@ fn occurrence_of(package: &str) -> ArtefactOccurrence {
     }
 }
 
-/// Composition's component versions, as the rows the tests record answer for the packages named.
+/// Composition's component versions, as the rows the tests record answer for the packages named,
+/// whatever their ecosystem.
 struct RecordedComponents(PgPool);
 
 impl ComponentsNamed for RecordedComponents {
@@ -72,10 +73,10 @@ impl ComponentsNamed for RecordedComponents {
         packages: &[PackageName],
     ) -> Result<Vec<NamedComponent>, ReadModelError> {
         let names: Vec<&str> = packages.iter().map(|p| p.name.as_str()).collect();
-        let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
-            "SELECT DISTINCT c.id, c.purl, c.name, c.version
+        let rows: Vec<(i64, String, String, Option<String>, String, String)> = sqlx::query_as(
+            "SELECT DISTINCT c.id, c.purl, c.purl_type, c.namespace, c.name, c.version
                FROM component c JOIN artefact_component o ON o.component_id = c.id
-              WHERE c.purl_type = 'npm' AND c.name = ANY($1)",
+              WHERE c.name = ANY($1)",
         )
         .bind(&names)
         .fetch_all(&self.0)
@@ -83,18 +84,20 @@ impl ComponentsNamed for RecordedComponents {
         .expect("the components are readable");
         Ok(rows
             .into_iter()
-            .map(|(handle, purl, name, version)| NamedComponent {
-                handle,
-                component: Component {
-                    purl,
-                    purl_type: "npm".to_owned(),
-                    namespace: None,
-                    name,
-                    version,
-                    licence: Licence::Undetermined,
-                    source: None,
+            .map(
+                |(handle, purl, purl_type, namespace, name, version)| NamedComponent {
+                    handle,
+                    component: Component {
+                        purl,
+                        purl_type,
+                        namespace,
+                        name,
+                        version,
+                        licence: Licence::Undetermined,
+                        source: None,
+                    },
                 },
-            })
+            )
             .collect())
     }
 }
@@ -338,21 +341,60 @@ async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     recorded(&app, &unique("pkg")).await;
-    let indexes = || async {
-        sqlx::query_scalar::<_, String>(
-            "SELECT indexdef FROM pg_indexes
-             WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
-        )
-        .fetch_all(&app)
-        .await
-        .expect("the catalogue is readable")
-    };
-    let before = indexes().await;
     requested(&migration).await;
 
     rebuilt(&app, &migration).await;
 
-    assert_eq!(indexes().await, before);
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, schemaname || '.', '') FROM pg_indexes
+         WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
+    )
+    .fetch_all(&app)
+    .await
+    .expect("the catalogue is readable");
+    assert_eq!(
+        indexes,
+        [
+            "CREATE UNIQUE INDEX advisory_summary_pkey ON advisory_summary USING btree (feed, advisory_id)",
+            "CREATE INDEX advisory_summary_widest ON advisory_summary USING btree (affected DESC, feed, advisory_id)",
+            "CREATE INDEX finding_advisory ON finding USING btree (feed, advisory_id)",
+            "CREATE UNIQUE INDEX finding_pkey ON finding USING btree (artefact_digest, component_purl, path, feed, advisory_id)",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_rebuild_keeps_an_index_a_later_migration_adds() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    sqlx::raw_sql(
+        "DROP INDEX IF EXISTS finding_added_later;
+         CREATE INDEX finding_added_later ON finding (component_purl DESC) WHERE path <> '';",
+    )
+    .execute(&migration)
+    .await
+    .expect("the index is added");
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    let kept: Option<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, schemaname || '.', '') FROM pg_indexes
+         WHERE tablename = 'finding' AND indexname = 'finding_added_later'",
+    )
+    .fetch_optional(&app)
+    .await
+    .expect("the catalogue is readable");
+    sqlx::raw_sql("DROP INDEX IF EXISTS finding_added_later")
+        .execute(&migration)
+        .await
+        .expect("the index is dropped");
+    assert_eq!(
+        kept.as_deref(),
+        Some(
+            "CREATE INDEX finding_added_later ON finding USING btree (component_purl DESC) WHERE (path <> ''::text)"
+        )
+    );
 }
 
 /// Composition's record of one artefact, read by matching at ingest.
@@ -577,4 +619,143 @@ async fn a_rebuild_says_how_long_matching_writing_and_swapping_took() {
 
     let phases: Vec<&str> = rebuilt.phases.iter().map(|phase| phase.name).collect();
     assert_eq!(phases, ["matched", "written", "swapped"]);
+}
+
+/// A release candidate of `artifact` in group `com.acme`, spelled after a dot as Maven Central
+/// often does.
+fn release_candidate_of(artifact: &str) -> Component {
+    Component {
+        purl: format!("pkg:maven/com.acme/{artifact}@2.0.0.RC1"),
+        purl_type: "maven".to_owned(),
+        namespace: Some("com.acme".to_owned()),
+        name: artifact.to_owned(),
+        version: "2.0.0.RC1".to_owned(),
+        licence: Licence::Undetermined,
+        source: None,
+    }
+}
+
+/// An artefact of its own, recorded by composition holding `component`; answers its digest.
+async fn recorded_holding(pool: &PgPool, component: &Component) -> String {
+    let artefact = digest();
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO component (purl, purl_type, namespace, name, version, licence)
+         VALUES ($1, $2, $3, $4, $5, '{\"state\": \"undetermined\"}')
+         RETURNING id",
+    )
+    .bind(&component.purl)
+    .bind(&component.purl_type)
+    .bind(&component.namespace)
+    .bind(&component.name)
+    .bind(&component.version)
+    .fetch_one(pool)
+    .await
+    .expect("the component is recorded");
+    sqlx::query(
+        "INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
+         VALUES ($1, $2, '/app/lib/app.jar', $3)",
+    )
+    .bind(&artefact)
+    .bind(id)
+    .bind(digest())
+    .execute(pool)
+    .await
+    .expect("the occurrence is recorded");
+    artefact
+}
+
+/// Commits `id` of a feed of its own on `com.acme:<artifact>`, fixed in 2.0.0.
+async fn kept_affecting_maven(pool: &PgPool, id: &str, artifact: &str) {
+    let json = format!(
+        r#"{{ "id": "{id}", "modified": "2026-12-01T00:00:00Z",
+              "affected": [{{ "package": {{ "ecosystem": "Maven", "name": "com.acme:{artifact}" }},
+                              "ranges": [{{ "type": "ECOSYSTEM",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "2.0.0" }}] }}] }}] }}"#
+    );
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.record(
+        set,
+        &unique("feed"),
+        &[Advisory::from_osv(json.as_bytes()).expect("an OSV record")],
+    )
+    .await
+    .expect("the advisory is kept");
+    sets.commit(set).await.expect("the set commits");
+}
+
+#[tokio::test]
+async fn matching_at_ingest_and_a_rebuild_find_a_maven_release_candidate_before_its_fix_alike() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let component = release_candidate_of(&unique("app"));
+    let advisory = unique("GHSA");
+    kept_affecting_maven(&app, &advisory, &component.name).await;
+    let recorded = recorded_holding(&app, &component).await;
+    let ingested = digest();
+    ArtefactMatching {
+        compositions: Recorded(vec![Occurrence {
+            component: component.clone(),
+            path: "/app/lib/app.jar".to_owned(),
+            layer: digest(),
+        }]),
+        ranges: PostgresAdvisoryRanges::new(app.clone()),
+        findings: PostgresFindings::new(app.clone()),
+        turns: PostgresMatchingTurns::new(app.clone()),
+    }
+    .match_artefact(&ingested, 1)
+    .await
+    .expect("matching at ingest reads its inputs");
+    let found_at_ingest = findings_of(&app, &ingested).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    assert_eq!(
+        (found_at_ingest, findings_of(&app, &recorded).await),
+        (vec![advisory.clone()], vec![advisory])
+    );
+}
+
+/// A version of `artifact` past what is ordered, ending in `last`.
+fn too_long_to_order(artifact: &str, last: char) -> Component {
+    let version = format!("{}{last}", "1.".repeat(200));
+    Component {
+        purl: format!("pkg:maven/com.acme/{artifact}@{version}"),
+        version,
+        ..release_candidate_of(artifact)
+    }
+}
+
+async fn found_purls(pool: &PgPool, artefact: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT component_purl FROM finding WHERE artefact_digest = $1")
+        .bind(artefact)
+        .fetch_all(pool)
+        .await
+        .expect("findings are readable")
+}
+
+#[tokio::test]
+async fn two_versions_alike_in_what_is_ordered_are_found_apart_each_under_its_own_purl() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let artifact = unique("app");
+    let (first, second) = (
+        too_long_to_order(&artifact, '1'),
+        too_long_to_order(&artifact, '2'),
+    );
+    kept_affecting_maven(&app, &unique("GHSA"), &artifact).await;
+    let holding_first = recorded_holding(&app, &first).await;
+    let holding_second = recorded_holding(&app, &second).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    assert_eq!(
+        (
+            found_purls(&app, &holding_first).await,
+            found_purls(&app, &holding_second).await
+        ),
+        (vec![first.purl], vec![second.purl])
+    );
 }

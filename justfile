@@ -273,6 +273,10 @@ golden-corpus corpus=(cache_directory() / "vauban-golden-corpus"):
 conformance:
     ./tests/conformance/run.sh
 
+# npm, pnpm and yarn, classic and berry, publish to Vauban and install from it, unmodified.
+npm-clients:
+    ./tests/npm-clients/run.sh
+
 # A refused pull reads as DENIED to docker and crane, an outage as a served pull.
 enforcement:
     ./tests/enforcement/run.sh
@@ -337,9 +341,9 @@ sign artefact source=("registry:" + artefact):
     cosign=$({{ just_executable() }} image cosign)
     subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
-    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
     run "$cosign" sign "${signed[@]}" "$subject"
     run "$cosign" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
 
@@ -375,9 +379,9 @@ attest-provenance artefact:
           metadata: { invocationId: "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)" }
         }
       }' > "$work/provenance.json"
-    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
     run "$cosign" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
 
 # Verifies a published artefact with egress blocked, as an air-gapped operator would.
@@ -482,7 +486,7 @@ ci-static: (disk "before ci-static") lint shell-check workflow-check secret-chec
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance enforcement airgap-test screen-reader && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance npm-clients enforcement airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:

@@ -227,12 +227,13 @@ stop_serving
 check serve
 
 # Work drains the deliveries the suites before left, oldest first, then records the image.
+matchings_owed() { psql "$DATABASE_URL" -Atc "SELECT count(*) FROM outbox WHERE topic = 'components.extracted' AND payload->>'digest' = '$1'"; }
 composition_of() { psql "$DATABASE_URL" -Atc "SELECT quality FROM artefact_composition WHERE artefact_digest = '$1'"; }
 strace -f -qq -yy -e trace=connect -o "$traces/work" \
   ./target/debug/vauban work --listen "127.0.0.1:${WORK_PORT}" >/dev/null &
 working=$!
 started=$SECONDS
-until [[ -n $(composition_of "$image") ]] || ((SECONDS - started > 300)); do sleep 1; done
+until [[ -n $(composition_of "$image") && $(matchings_owed "$image") == 0 ]] || ((SECONDS - started > 300)); do sleep 1; done
 echo "  work reached the image after $((SECONDS - started)) s"
 pkill -TERM -P "$working" 2>/dev/null || true
 wait "$working" 2>/dev/null || true

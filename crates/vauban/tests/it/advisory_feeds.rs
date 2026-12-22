@@ -11,6 +11,8 @@ use vauban_composition::domain::{
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_storage::contract::Digest;
 
+use crate::own_database::OwnDatabase;
+
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
 fn database_url() -> String {
@@ -148,10 +150,7 @@ async fn maintain_imports_the_configured_feeds_from_the_mirror_bundle() {
 }
 
 /// An artefact composition recorded holding the npm package `package` at 1.0.0.
-async fn recorded_holding(package: &str) -> String {
-    let pool = PgPool::connect(&database_url())
-        .await
-        .expect("the migrated database");
+async fn recorded_holding(pool: &PgPool, package: &str) -> String {
     let digest = |seed: Uuid| -> Digest {
         format!("sha256:{:0>64}", seed.simple().to_string())
             .parse()
@@ -175,7 +174,7 @@ async fn recorded_holding(package: &str) -> String {
             layer: digest(Uuid::now_v7()),
         }],
     };
-    PostgresCompositionRecords::new(pool)
+    PostgresCompositionRecords::new(pool.clone())
         .record("team/app", IMAGE_MANIFESTS[0], &artefact, &composition)
         .await
         .expect("the composition is recorded");
@@ -185,9 +184,12 @@ async fn recorded_holding(package: &str) -> String {
 #[tokio::test]
 async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_recorded() {
     let _syncing = syncing_alone().await;
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
     let feed = format!("test-{}", Uuid::now_v7().simple());
     let package = format!("pkg-{}", Uuid::now_v7().simple());
-    let artefact = recorded_holding(&package).await;
+    let artefact = recorded_holding(&pool, &package).await;
     let bundle = bundle_holding(
         &feed,
         &format!(
@@ -206,9 +208,6 @@ async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_rec
         .status()
         .expect("vauban maintain runs");
 
-    let pool = PgPool::connect(&database_url())
-        .await
-        .expect("the migrated database");
     let found: Vec<String> =
         sqlx::query_scalar("SELECT advisory_id FROM finding WHERE artefact_digest = $1")
             .bind(&artefact)
@@ -219,10 +218,7 @@ async fn maintain_matches_an_imported_advisory_against_the_artefacts_already_rec
 }
 
 /// A repository declared `immutable`, holding `artefact` as released.
-async fn released_in_a_repository_of_its_own(artefact: &str) -> String {
-    let pool = PgPool::connect(&database_url())
-        .await
-        .expect("the migrated database");
+async fn released_in_a_repository_of_its_own(pool: &PgPool, artefact: &str) -> String {
     let repository = format!("releases/{}", Uuid::now_v7().simple());
     let (repository_id, artefact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query(
@@ -231,13 +227,13 @@ async fn released_in_a_repository_of_its_own(artefact: &str) -> String {
     )
     .bind(repository_id)
     .bind(&repository)
-    .execute(&pool)
+    .execute(pool)
     .await
     .expect("the repository is kept");
     sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
         .bind(artefact_id)
         .bind(artefact)
-        .execute(&pool)
+        .execute(pool)
         .await
         .expect("the artefact is kept");
     sqlx::query(
@@ -246,7 +242,7 @@ async fn released_in_a_repository_of_its_own(artefact: &str) -> String {
     )
     .bind(repository_id)
     .bind(artefact_id)
-    .execute(&pool)
+    .execute(pool)
     .await
     .expect("the manifest is kept");
     repository
@@ -254,11 +250,16 @@ async fn released_in_a_repository_of_its_own(artefact: &str) -> String {
 
 #[tokio::test]
 async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_changed() {
-    let _syncing = syncing_alone().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let feed = format!("test-{}", Uuid::now_v7().simple());
     let package = format!("pkg-{}", Uuid::now_v7().simple());
-    let artefact = recorded_holding(&package).await;
-    let repository = released_in_a_repository_of_its_own(&artefact).await;
+    let artefact = recorded_holding(&pool, &package).await;
+    let repository = released_in_a_repository_of_its_own(&pool, &artefact).await;
+    sqlx::query("DELETE FROM outbox")
+        .execute(&pool)
+        .await
+        .expect("it was matched before this sync");
     let bundle = bundle_holding(
         &feed,
         &format!(
@@ -269,18 +270,14 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
         ),
     );
 
-    let maintained = Command::new(env!("CARGO_BIN_EXE_vauban"))
-        .arg("maintain")
-        .env("DATABASE_URL", database_url())
+    let maintained = database
+        .vauban("maintain")
         .env("VAUBAN_ADVISORY_FEEDS", &feed)
         .env("VAUBAN_ADVISORY_MIRROR", bundle.path())
         .output()
         .expect("vauban maintain runs");
     assert!(maintained.status.success(), "{maintained:?}");
 
-    let pool = PgPool::connect(&database_url())
-        .await
-        .expect("the migrated database");
     let judged: Vec<String> = sqlx::query_scalar(
         "SELECT state FROM verdict WHERE repository = $1 AND artefact_digest = $2",
     )
@@ -293,4 +290,37 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
         !judged.is_empty(),
         "judged by the sync that changed its findings"
     );
+}
+
+#[tokio::test]
+async fn maintain_collects_garbage_and_fails_when_a_feed_cannot_be_imported() {
+    let _syncing = syncing_alone().await;
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    let unreferenced = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
+    sqlx::query(
+        "INSERT INTO blob (digest, size, reference_count, unreferenced_since)
+         VALUES ($1, 1, 0, now() - interval '2 days')",
+    )
+    .bind(&unreferenced)
+    .execute(&pool)
+    .await
+    .expect("an unreferenced blob is kept");
+    let empty = tempfile::tempdir().expect("a temporary directory");
+
+    let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("maintain")
+        .env("DATABASE_URL", database_url())
+        .env("VAUBAN_ADVISORY_FEEDS", "a-feed-the-mirror-lacks")
+        .env("VAUBAN_ADVISORY_MIRROR", empty.path())
+        .status()
+        .expect("vauban maintain runs");
+
+    let kept: Option<String> = sqlx::query_scalar("SELECT digest FROM blob WHERE digest = $1")
+        .bind(&unreferenced)
+        .fetch_optional(&pool)
+        .await
+        .expect("blobs are readable");
+    assert_eq!((status.success(), kept), (false, None));
 }

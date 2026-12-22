@@ -11,16 +11,13 @@ use time::OffsetDateTime;
 use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
 
 use super::error::OciError;
-use super::{Oci, Use, Who, in_service, remote};
+use super::{Oci, Use, Who, in_service};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
 use crate::domain::{
-    PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
+    LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
-
-/// The size registries commonly accept for one manifest.
-const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
 pub(super) async fn put<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
@@ -46,7 +43,8 @@ where
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok());
     let pushed = store(
-        oci,
+        &oci.manifests,
+        oci.store.as_ref(),
         repository.name(),
         reference,
         &bytes,
@@ -284,6 +282,10 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
         }
         PullDecision::RefuseUnjudged => Err(OciError::BeingEvaluated),
         PullDecision::RefuseCompositionNotRecorded => Err(OciError::CompositionNotRecorded),
+        PullDecision::RefuseGivenUp(step) => {
+            tracing::warn!(repository = %repository.name(), %digest, ?step, "pull refused as evaluating the artefact was given up on");
+            Err(OciError::CouldNotBeEvaluated(step))
+        }
         PullDecision::RefuseUnavailable => {
             tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
             Err(OciError::PolicyUnavailable)
@@ -345,7 +347,7 @@ where
     let (digest, media_type) = match (held, repository.upstream()) {
         (Some(held), _) => held,
         (None, Some(upstream)) => {
-            remote::pull_through(oci, repository, upstream, reference).await?;
+            oci.remote.pull(repository, upstream, reference).await?;
             recorded(oci, repository.name(), reference)
                 .await?
                 .ok_or(OciError::ManifestUnknown)?
@@ -443,22 +445,15 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
 }
 
 /// Records a manifest under `repository` once everything it references is held there.
-pub(super) async fn store<R, M, S, T, G, E>(
-    oci: &Oci<R, M, S, T, G, E>,
+pub(super) async fn store<M: Manifests, S: BlobStore>(
+    manifests: &M,
+    store: &S,
     repository: &RepositoryName,
     reference: &str,
     bytes: &[u8],
     declared_type: Option<&str>,
     pushed_by: PrincipalId,
-) -> Result<PushedManifest, OciError>
-where
-    R: Repositories,
-    M: Manifests,
-    S: BlobStore + BlobUploads,
-    T: AuditTrail,
-    G: RepositoryAccess,
-    E: Enforcement,
-{
+) -> Result<PushedManifest, OciError> {
     let digest = digest_of(bytes);
     let tag = tag_of(reference, &digest)?;
     let document: serde_json::Value =
@@ -467,21 +462,16 @@ where
     let blobs = digests_of(&document, &["layers"], true)?;
     let children = digests_of(&document, &["manifests"], false)?;
     for blob in &blobs {
-        let is_held = oci
-            .manifests
-            .holds(repository, blob)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "the manifests failed a request");
-                OciError::Unavailable
-            })?;
-        if !is_held || !oci.store.exists(blob).await.map_err(unavailable)? {
+        let is_held = manifests.holds(repository, blob).await.map_err(|error| {
+            tracing::error!(%error, "the manifests failed a request");
+            OciError::Unavailable
+        })?;
+        if !is_held || !store.exists(blob).await.map_err(unavailable)? {
             return Err(OciError::ManifestBlobUnknown);
         }
     }
     for manifest in &children {
-        let pushed_here = oci
-            .manifests
+        let pushed_here = manifests
             .media_type(repository, manifest)
             .await
             .map_err(|error| {
@@ -492,7 +482,7 @@ where
             return Err(OciError::ManifestBlobUnknown);
         }
     }
-    oci.store.put(&digest, bytes).await.map_err(unavailable)?;
+    store.put(&digest, bytes).await.map_err(unavailable)?;
     let subject = subject_of(&document, &digest, &media_type, bytes.len())?;
     let pushed = PushedManifest {
         repository: repository.clone(),
@@ -503,7 +493,7 @@ where
         references: blobs.into_iter().chain(children).collect(),
         pushed_by,
     };
-    oci.manifests
+    manifests
         .record(&pushed)
         .await
         .map_err(|error| match error {

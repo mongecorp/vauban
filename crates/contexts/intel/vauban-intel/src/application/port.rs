@@ -3,7 +3,10 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
-use crate::contract::{ExposureRebuildRequested, FindingsUnavailable, RepositoryExposurePage};
+use crate::contract::{
+    ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
+    RepositoryExposurePage,
+};
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
@@ -89,6 +92,27 @@ pub struct FiledRange {
     pub range: AdvisoryRange,
 }
 
+/// One range of an advisory, with what an audit shows of the advisory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiledAdvisory {
+    pub feed: String,
+    pub id: String,
+    pub summary: Option<String>,
+    pub severity: Option<String>,
+    /// The record's advisory reference, else its first reference.
+    pub url: Option<String>,
+    pub range: AdvisoryRange,
+}
+
+/// The ranges filed against packages, each advisory's together, an audit's index.
+pub trait FiledAdvisories: Send + Sync {
+    fn filed_against(
+        &self,
+        ecosystem: &str,
+        packages: &[String],
+    ) -> impl Future<Output = Result<Vec<FiledAdvisory>, PackageAdvisoriesUnavailable>> + Send;
+}
+
 /// Candidate selection's index: the ranges filed under one package's key.
 pub trait RangesByKey: Send + Sync {
     fn filed_under(
@@ -103,10 +127,16 @@ pub trait AdvisorySetDeltas: Send + Sync {
     /// Committed sets never matched, or changed since they were, oldest first.
     fn unmatched(&self) -> impl Future<Output = Result<Vec<i64>, MatchingError>> + Send;
 
-    /// The advisories `set` added or changed, with every range they now assert.
+    /// How many advisories `set` added or changed.
+    fn changed_count(&self, set: i64) -> impl Future<Output = Result<u64, MatchingError>> + Send;
+
+    /// At most `limit` of the advisories `set` added or changed, the first ones after `after` by
+    /// feed and id, with every range they now assert.
     fn changed_in(
         &self,
         set: i64,
+        after: Option<&AdvisoryReference>,
+        limit: usize,
     ) -> impl Future<Output = Result<ChangedAdvisories, MatchingError>> + Send;
 
     /// Marks `set` matched as of when its changes were read: a later change matches it again.
@@ -140,6 +170,14 @@ pub trait FindingsByAdvisory: Send + Sync {
         &self,
         advisories: &[AdvisoryReference],
         findings: &[Finding],
+    ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
+
+    /// Replaces every finding of `advisories` with one per occurrence of each `affected` component
+    /// version, all at once, and answers the artefacts whose findings changed.
+    fn replace_affected(
+        &self,
+        advisories: &[AdvisoryReference],
+        affected: &[AffectedVersion],
     ) -> impl Future<Output = Result<Vec<String>, MatchingError>> + Send;
 }
 
@@ -255,6 +293,10 @@ pub trait Exposures: Send + Sync {
     /// Counts again what every advisory reaches from what each artefact last counted toward it,
     /// in place of what was kept: what a rebuild ends on, and what repairs any drift.
     fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send;
+
+    /// Counts everything again when a release that kept no severity or fix has changed what is
+    /// counted since, and says whether it did: of any number asking at once, one does.
+    fn recount_drifted(&self) -> impl Future<Output = Result<bool, ExposureError>> + Send;
 }
 
 impl<E: Exposures> Exposures for &E {
@@ -268,6 +310,10 @@ impl<E: Exposures> Exposures for &E {
 
     fn recount(&self) -> impl Future<Output = Result<(), ExposureError>> + Send {
         (**self).recount()
+    }
+
+    fn recount_drifted(&self) -> impl Future<Output = Result<bool, ExposureError>> + Send {
+        (**self).recount_drifted()
     }
 }
 
@@ -438,6 +484,7 @@ pub struct FoundAdvisory {
     pub advisory: String,
     /// As the feed states it; none when it states none.
     pub severity: Option<String>,
+    /// A fix is published for a component of an artefact in scope.
     pub is_fix_available: bool,
     /// The holdings of an artefact it is found in.
     pub affected: u64,

@@ -16,7 +16,13 @@ pub use exposure_pages::{
     EXPOSURE_REBUILD_REQUESTED, ExposureRebuildRequested, REPOSITORY_EXPOSURE_PAGE, RebuiltUpTo,
     RepositoryExposurePage,
 };
-pub use findings::{ArtefactFindings, FindingsCount, FindingsUnavailable, PublishedFinding};
+pub use findings::{
+    ArtefactFindings, FindingsCount, FindingsUnavailable, Matching, PublishedFinding,
+};
 pub use findings_changed::{FINDINGS_CHANGED, FindingsChanged, MatchedFactsVersions};
 pub use findings_matched::{FINDINGS_MATCHED, FindingsMatched};
 pub use findings_rebuilt::{FINDINGS_REBUILT, FindingsRebuilt};
+pub use vauban_intel_contract::{
+    AffectedRange, AffectedUpTo, AskedPackage, PackageAdvisories, PackageAdvisoriesUnavailable,
+    PackageAdvisory,
+};
