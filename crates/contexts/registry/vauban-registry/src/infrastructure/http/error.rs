@@ -6,7 +6,7 @@ use axum::response::{IntoResponse, Response};
 use time::format_description::well_known::Rfc3339;
 use vauban_policy_contract::{EvaluationStep, Refusal, Undecided};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum OciError {
     NameInvalid,
     NameUnknown,

@@ -305,6 +305,8 @@ expect "serve mounts it read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
 expect "serve signs in to no upstream unless a Secret is named" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "serve downloads as many layers at once as the operator sets" \
+  "$(env "$serve" VAUBAN_UPSTREAM_DOWNLOADS) | .value" 3 --set registry.upstreamDownloads=3
 expect "serve sends npm upstreams the tokens of the .npmrc from a Secret" \
   "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/npm-upstream/.npmrc
 expect "serve mounts that .npmrc's Secret" \

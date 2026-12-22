@@ -369,6 +369,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, is given up on; a download that goes on has no limit |
+| `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from the upstreams of remote repositories, 8 by default, shared by every pull and promotion. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS` | `serve` · `work` | How long a remote npm repository answers from a package's kept upstream document before `work` reads it again, 600 by default; `serve` answers at once from the kept one meanwhile. `registry.npmPackumentRefreshSeconds` in the chart |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
@@ -400,6 +401,11 @@ offers no switch for it, and left out, it stays as it is and the screen decides)
 `keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
+
+The first pull of a multi-arch image through a remote repository keeps its index and answers at once; the
+manifest and layers of a platform are downloaded when that platform is asked for. One nobody asked for
+before, when the upstream cannot be reached, answers 502 and says it is not held yet: to have every
+platform at hand, pull each once.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A

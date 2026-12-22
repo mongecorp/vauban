@@ -30,7 +30,7 @@ pub(super) async fn put<R, M, S, T, G, E>(
 where
     R: Repositories,
     M: Manifests,
-    S: BlobStore + BlobUploads,
+    S: BlobStore + BlobUploads + 'static,
     T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
@@ -116,7 +116,7 @@ pub(super) async fn get<R, M, S, T, G, E>(
 where
     R: Repositories,
     M: Manifests,
-    S: BlobStore + BlobUploads,
+    S: BlobStore + BlobUploads + 'static,
     T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
@@ -178,7 +178,7 @@ pub(super) async fn head<R, M, S, T, G, E>(
 where
     R: Repositories,
     M: Manifests,
-    S: BlobStore + BlobUploads,
+    S: BlobStore + BlobUploads + 'static,
     T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
@@ -219,7 +219,7 @@ async fn locate<R, M, S, T, G, E>(
 where
     R: Repositories,
     M: Manifests,
-    S: BlobStore + BlobUploads,
+    S: BlobStore + BlobUploads + 'static,
     T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
@@ -304,7 +304,7 @@ async fn locate_through<R, M, S, T, G, E>(
 where
     R: Repositories,
     M: Manifests,
-    S: BlobStore + BlobUploads,
+    S: BlobStore + BlobUploads + 'static,
     T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
@@ -338,7 +338,7 @@ async fn locate_in<R, M, S, T, G, E>(
 where
     R: Repositories,
     M: Manifests,
-    S: BlobStore + BlobUploads,
+    S: BlobStore + BlobUploads + 'static,
     T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,

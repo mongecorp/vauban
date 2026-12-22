@@ -18,7 +18,7 @@ use vauban_identity_contract::{Action, Caller};
 use vauban_registry::application::declare_repositories;
 use vauban_registry::application::port::{Access, Asking, RepositoryAccess};
 use vauban_registry::domain::Repository;
-use vauban_registry::infrastructure::http::{Oci, router};
+use vauban_registry::infrastructure::http::{Oci, UpstreamDownloads, router};
 use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::application::port::{BlobLedger, BlobLedgerError};
@@ -126,7 +126,7 @@ impl World {
             repositories,
             PostgresManifests::new(pool.clone()),
             store.clone(),
-            HttpUpstream::new(),
+            UpstreamDownloads::new(HttpUpstream::new(), 1),
             Unaccounted,
             OpenAccess,
         );

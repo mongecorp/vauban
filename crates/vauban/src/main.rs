@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -139,8 +139,8 @@ use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
-    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, repositories_openapi,
-    repositories_router,
+    self as oci, Oci, Promotions, RemoteFetches, RepositoriesApi, UpstreamDownloads,
+    repositories_openapi, repositories_router,
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -359,6 +359,9 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// How many layers this process downloads at once from the upstreams of remote repositories.
+    #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
+    upstream_downloads: NonZeroUsize,
     #[command(flatten)]
     npm_upstream: NpmUpstreamSettings,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
@@ -1296,6 +1299,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
+    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
@@ -1377,7 +1381,7 @@ async fn oci_registry(
                     PostgresRepositories::new(pool.clone()),
                     PostgresManifests::new(pool.clone()),
                     cache.clone(),
-                    upstream.clone(),
+                    downloads.clone(),
                 ),
                 patience: PROMOTION_PATIENCE,
             },
@@ -1402,7 +1406,7 @@ async fn oci_registry(
             bypasses: statistics.bypasses,
         }
     });
-    let oci = Oci::new(repositories, manifests, cache, upstream, trail, access)
+    let oci = Oci::new(repositories, manifests, cache, downloads, trail, access)
         .recording_pulls_in(pulled)
         .reached_through(origin);
     let oci = match public_url {
