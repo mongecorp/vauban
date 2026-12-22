@@ -123,7 +123,7 @@ async fn answers_nothing_of_a_package_no_advisory_affects() {
 }
 
 #[tokio::test]
-async fn states_no_severity_its_feed_does_not() {
+async fn states_high_for_an_advisory_its_source_does_not_rate_and_says_so_after_its_title() {
     let advisories = filed(
         "left-pad",
         vec![advisory("GHSA-pad", None, vec![below("1.3.0")])],
@@ -136,10 +136,50 @@ async fn states_no_severity_its_feed_does_not() {
         json!({
             "id": "GHSA-pad",
             "url": "https://example.test/GHSA-pad",
-            "title": "GHSA-pad pads too far",
+            "title": "GHSA-pad pads too far (no severity stated by its source)",
+            "severity": "high",
             "vulnerable_versions": "<1.3.0",
         })
     );
+}
+
+#[tokio::test]
+async fn states_high_for_a_severity_npm_does_not_rank_and_names_it_after_its_title() {
+    let advisories = filed(
+        "left-pad",
+        vec![advisory(
+            "GHSA-pad",
+            Some("IMPORTANT"),
+            vec![below("1.3.0")],
+        )],
+    );
+
+    let answer = audit(advisories, json!({ "left-pad": ["1.2.0"] })).await;
+
+    assert_eq!(
+        (
+            answer.body["left-pad"][0]["title"].clone(),
+            answer.body["left-pad"][0]["severity"].clone()
+        ),
+        (
+            json!(
+                "GHSA-pad pads too far (its source states IMPORTANT, a severity npm does not rank)"
+            ),
+            json!("high")
+        )
+    );
+}
+
+#[tokio::test]
+async fn keeps_the_title_of_an_advisory_its_source_rates() {
+    let advisories = filed(
+        "left-pad",
+        vec![advisory("GHSA-pad", Some("LOW"), vec![below("1.3.0")])],
+    );
+
+    let answer = audit(advisories, json!({ "left-pad": ["1.2.0"] })).await;
+
+    assert_eq!(answer.body["left-pad"][0]["title"], "GHSA-pad pads too far");
 }
 
 #[tokio::test]

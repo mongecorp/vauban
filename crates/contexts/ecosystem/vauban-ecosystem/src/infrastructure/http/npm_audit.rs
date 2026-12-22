@@ -13,7 +13,7 @@ use vauban_intel_contract::{AskedPackage, PackageAdvisory};
 
 use super::npm::{error, unavailable};
 use crate::application::port::NpmAdvisories;
-use crate::domain::{audit_severity, vulnerable_versions};
+use crate::domain::{told_severity, vulnerable_versions};
 
 /// The largest audit read, once inflated.
 pub const MAX_AUDIT_BYTES: usize = 4 * 1024 * 1024;
@@ -115,16 +115,19 @@ fn advisory(advisory: &PackageAdvisory) -> Option<Value> {
         tracing::warn!(advisory = %advisory.id, "an advisory's range is not one npm reads");
         return None;
     };
+    let (severity, note) = told_severity(advisory.severity.as_deref());
+    let title = match note {
+        Some(note) => format!("{} ({note})", advisory.title),
+        None => advisory.title.clone(),
+    };
     let mut listed = json!({
         "id": advisory.id,
-        "title": advisory.title,
+        "title": title,
+        "severity": severity,
         "vulnerable_versions": vulnerable_versions,
     });
     if let Some(url) = &advisory.url {
         listed["url"] = json!(url);
-    }
-    if let Some(severity) = advisory.severity.as_deref().and_then(audit_severity) {
-        listed["severity"] = json!(severity);
     }
     Some(listed)
 }
