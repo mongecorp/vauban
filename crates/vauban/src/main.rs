@@ -136,9 +136,9 @@ use vauban_registry::application::port::{
     RepositoriesError,
 };
 use vauban_registry::application::{
-    FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
-    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
-    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    FetchedImages, IndexedImages, ListedImages, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
     publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
@@ -2177,6 +2177,18 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(oci::indexed_images_router(oci::IndexedImagesApi::new(
+            IndexedImages {
+                placements: ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                holders: PostgresPlacements::new(pool.clone()),
+                documents: manifests.clone(),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),

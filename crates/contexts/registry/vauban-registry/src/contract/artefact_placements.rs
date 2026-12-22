@@ -54,6 +54,11 @@ impl Placement {
     pub fn is_manifest(&self) -> bool {
         super::OCI_MANIFEST_TYPES.contains(&self.media_type.as_str())
     }
+
+    /// Held as an OCI or Docker index, which lists images rather than being one.
+    pub fn is_index(&self) -> bool {
+        super::OCI_INDEX_TYPES.contains(&self.media_type.as_str())
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

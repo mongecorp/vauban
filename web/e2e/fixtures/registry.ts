@@ -2,6 +2,7 @@ import { APIRequestContext, expect, request as requests } from '@playwright/test
 import { createHash, randomUUID } from 'node:crypto';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
+const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
 
 /** Where serve answers the registry API: tests/e2e/run.sh's serve, which the dev server does not proxy. */
 const REGISTRY = process.env['VAUBAN_REGISTRY_URL'] ?? 'http://127.0.0.1:8080';
@@ -169,6 +170,40 @@ async function pushedLayer(
   expect(put.status(), await put.text()).toBe(201);
   await request.dispose();
   return digestOf(manifest);
+}
+
+/**
+ * Pushes, as `pushedImage` does, a multi-arch image that lists `images`, each a digest already
+ * pushed there by its platform's architecture; answers its digest.
+ */
+export async function pushedIndex(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+  images: Readonly<Record<string, string>>,
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const index = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_INDEX,
+      manifests: Object.entries(images).map(([architecture, digest]) => ({
+        mediaType: OCI_MANIFEST,
+        digest,
+        size: 1,
+        platform: { os: 'linux', architecture },
+      })),
+    }),
+  );
+  const put = await request.put(`/v2/${repository}/manifests/${tag}`, {
+    headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_INDEX },
+    data: index,
+  });
+  expect(put.status(), await put.text()).toBe(201);
+  await request.dispose();
+  return digestOf(index);
 }
 
 /**

@@ -14,6 +14,7 @@ type PromotionTargetsView = components['schemas']['PromotionTargetsView'];
 type ArtefactVerdictsView = components['schemas']['ArtefactVerdictsView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type ArtefactsView = components['schemas']['ArtefactsView'];
+type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type GettingStartedView = components['schemas']['GettingStartedView'];
 
 @Injectable({ providedIn: 'root' })
@@ -48,6 +49,11 @@ export class ArtefactsService {
   /** Each waiver that covers the artefact, by the repository that granted it. */
   waivers(offered: Affordance): Observable<ArtefactWaiversView> {
     return this.http.request<ArtefactWaiversView>(offered.method, offered.href);
+  }
+
+  /** The images a multi-arch image lists, and where each is held. */
+  images(offered: Affordance): Observable<IndexedImagesView> {
+    return this.http.request<IndexedImagesView>(offered.method, offered.href);
   }
 
   /** Where the artefact could be promoted from one repository. */

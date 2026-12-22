@@ -217,6 +217,15 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok((read, has_more))
     }
 
+    /// Whether `repository` has an upstream it downloads from.
+    pub(super) async fn is_remote(&self, repository: &str) -> Result<bool, PlacementsError> {
+        let Ok(name) = repository.parse::<RepositoryName>() else {
+            return Ok(false);
+        };
+        let found = self.repositories.find(&name).await.map_err(unreadable)?;
+        Ok(found.is_some_and(|repository| repository.upstream().is_some()))
+    }
+
     /// Under a virtual repository, what its members tag so, in the order a pull resolves
     /// through them, read on the virtual repository's authority; none under any other name.
     async fn tagged_through_members(
@@ -251,7 +260,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
 
     /// The authorities the caller may read, asked once whatever is looked up, so what is unknown
     /// and what is unreadable are told apart by nothing.
-    async fn readable_authorities(
+    pub(super) async fn readable_authorities(
         &self,
         caller: &Caller,
     ) -> Result<HashSet<uuid::Uuid>, PlacementsError> {

@@ -39,7 +39,8 @@ export function missingImagesSaid(missing: readonly ListedImage[]): string {
   return $localize`Missing: ${images}:images:.`;
 }
 
-function shortDigest(image: ListedImage): string {
+/** The digest shortened as a page shows it, whole in its title. */
+export function shortDigest(image: { digest: string }): string {
   return image.digest.slice(0, 'sha256:'.length + 12);
 }
 

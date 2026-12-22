@@ -1,0 +1,92 @@
+import { DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { components } from '@contract';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideCircleCheck, lucideCircleMinus, lucideDownload } from '@ng-icons/lucide';
+import { shortDigest } from '../listed-image';
+
+type IndexedImageView = components['schemas']['IndexedImageView'];
+
+/** Each image a multi-arch image lists, and where it is held, on one row each. */
+@Component({
+  selector: 'vb-artefact-images',
+  imports: [DecimalPipe, NgIcon, RouterLink],
+  providers: [provideIcons({ lucideCircleCheck, lucideCircleMinus, lucideDownload })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section aria-labelledby="images" class="flex flex-col gap-2">
+      <h2 id="images" class="text-lg font-semibold" i18n>
+        {count(), plural, =1 {Lists 1 image} other {Lists {{ count() | number }} images}}
+      </h2>
+      @if (images().length < count()) {
+        <p class="text-muted-foreground text-sm" i18n>
+          {images().length, plural,
+            =1 {Only the first is shown.}
+            other {Only the first {{ images().length | number }} are shown.}
+          }
+        </p>
+      }
+      @if (images().length > 0) {
+        <ul class="flex flex-col divide-y rounded-md border">
+          @for (image of images(); track $index) {
+            <li class="flex flex-col gap-1 p-3 text-sm">
+              <div class="flex flex-wrap items-center gap-2">
+                @if (image.platform; as platform) {
+                  <span class="font-medium">{{ platform }}</span>
+                } @else {
+                  <span class="font-medium" i18n>No platform</span>
+                }
+                @if (image.links.self) {
+                  <a
+                    class="font-mono text-xs underline underline-offset-4"
+                    [routerLink]="['/supply/artefacts', image.digest]"
+                    [title]="image.digest"
+                    >{{ shortDigest(image) }}</a
+                  >
+                } @else {
+                  <span class="font-mono text-xs" [title]="image.digest">{{
+                    shortDigest(image)
+                  }}</span>
+                }
+              </div>
+              @if (image.heldIn.length > 0) {
+                <p class="flex items-center gap-1">
+                  <ng-icon name="lucideCircleCheck" aria-hidden="true" />
+                  {{ heldIn(image.heldIn) }}
+                </p>
+              }
+              @for (lacking of image.notHeldIn; track lacking.repository) {
+                <p class="text-muted-foreground flex items-center gap-1">
+                  @if (lacking.isDownloadedWhenPulled) {
+                    <ng-icon name="lucideDownload" aria-hidden="true" />
+                    <ng-container i18n
+                      >Not held in {{ lacking.repository }} yet: it is downloaded when it is first
+                      pulled</ng-container
+                    >
+                  } @else {
+                    <ng-icon name="lucideCircleMinus" aria-hidden="true" />
+                    <ng-container i18n>Not held in {{ lacking.repository }}</ng-container>
+                  }
+                </p>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  `,
+})
+export class ArtefactImages {
+  public readonly images = input.required<readonly IndexedImageView[]>();
+  /** How many it lists, shown or not. */
+  public readonly count = input.required<number>();
+
+  protected readonly shortDigest = shortDigest;
+  private readonly joined = new Intl.ListFormat(inject(LOCALE_ID));
+
+  protected heldIn(repositories: string[]): string {
+    const all = this.joined.format(repositories);
+    return $localize`Held in ${all}:repositories:`;
+  }
+}

@@ -8,6 +8,7 @@ mod enforcement_api;
 mod held_artefacts;
 mod holdings_changes;
 mod idle_uploads;
+mod indexed_images_api;
 mod ingest_activity;
 mod maven_deployment;
 mod maven_download;
