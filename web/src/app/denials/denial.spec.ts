@@ -40,6 +40,7 @@ function denial(overrides: object = {}) {
     repository: 'team-a/api',
     advisorySet: 42,
     standing: { state: 'stands', current: { verdict: 'non-compliant', advisorySet: 42 } },
+    waivable: true,
     links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` }, waive: null },
     ...overrides,
   };
@@ -198,7 +199,7 @@ describe('Denial', () => {
     expect(route?.querySelector('summary')?.textContent?.trim()).toBe('If you cannot upgrade');
   });
 
-  it('keeps the waiver route last and closed when rebuilding clears a refusal without an advisory', async () => {
+  it('offers no waiver route for a refusal no waiver can clear', async () => {
     const fixture = await opened(
       denial({
         rule: 'known-composition',
@@ -207,16 +208,31 @@ describe('Denial', () => {
         component: null,
         path: null,
         fixedVersion: null,
+        waivable: false,
       }),
     );
 
-    const route = waiverRoute(fixture);
-    expect(route?.open).toBe(false);
-    expect(route?.querySelector('summary')?.textContent?.trim()).toBe('If you cannot rebuild');
-    const who = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).find(
-      (heading) => heading.textContent?.trim() === 'Who set this rule',
+    expect(waiverRoute(fixture)).toBeNull();
+  });
+
+  it('leads a refusal no waiver can clear to rebuilding or to whoever may set its policy', async () => {
+    const fixture = await opened(
+      denial({
+        rule: 'known-composition',
+        advisory: null,
+        severity: null,
+        component: null,
+        path: null,
+        fixedVersion: null,
+        waivable: false,
+      }),
     );
-    expect(who!.compareDocumentPosition(route!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+    expect(text).toContain(
+      'Rebuilding on a base image whose package database Vauban can read clears it.',
+    );
+    expect(text).toContain('Or whoever may set the policy of team-a/api can change it.');
   });
 
   it('leads from the artefact to its page', async () => {
