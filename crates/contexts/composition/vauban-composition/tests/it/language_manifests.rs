@@ -193,11 +193,126 @@ async fn a_jar_nested_in_a_fat_jar_is_reported_at_its_nested_path() {
 }
 
 #[tokio::test]
+async fn a_jar_a_war_packs_is_reported_at_its_nested_path() {
+    let gson = pom_properties("com.google.code.gson", "gson", "2.10.1");
+    let library = jar(&[(
+        "META-INF/maven/com.google.code.gson/gson/pom.properties",
+        gson.as_bytes(),
+    )]);
+    let shop = pom_properties("com.acme", "shop", "2.0.0");
+    let web_application = jar(&[
+        (
+            "META-INF/maven/com.acme/shop/pom.properties",
+            shop.as_bytes(),
+        ),
+        ("WEB-INF/lib/gson-2.10.1.jar", &library),
+    ]);
+    let composition = composition_of_image(&[Entry::File(
+        "usr/local/tomcat/webapps/shop.war",
+        &web_application,
+    )])
+    .await;
+    assert_eq!(
+        found(&composition),
+        [
+            (
+                "pkg:maven/com.acme/shop@2.0.0".to_owned(),
+                "usr/local/tomcat/webapps/shop.war"
+            ),
+            (
+                "pkg:maven/com.google.code.gson/gson@2.10.1".to_owned(),
+                "usr/local/tomcat/webapps/shop.war!/WEB-INF/lib/gson-2.10.1.jar"
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_an_android_archive_packs_is_reported_at_its_nested_path() {
+    let okio = pom_properties("com.squareup.okio", "okio", "3.6.0");
+    let library = jar(&[(
+        "META-INF/maven/com.squareup.okio/okio/pom.properties",
+        okio.as_bytes(),
+    )]);
+    let android_archive = jar(&[
+        (
+            "AndroidManifest.xml",
+            b"<manifest package=\"com.acme.ui\"/>",
+        ),
+        ("libs/okio-3.6.0.jar", &library),
+    ]);
+    let composition =
+        composition_of_image(&[Entry::File("app/libs/ui-1.0.aar", &android_archive)]).await;
+    assert_eq!(
+        found(&composition),
+        [(
+            "pkg:maven/com.squareup.okio/okio@3.6.0".to_owned(),
+            "app/libs/ui-1.0.aar!/libs/okio-3.6.0.jar"
+        )]
+    );
+}
+
+#[tokio::test]
 async fn a_jar_without_maven_coordinates_is_named_in_a_partial_composition() {
     let anonymous = jar(&[("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")]);
     let composition = composition_of_image(&[
         Entry::File(DPKG_STATUS, ONE_PACKAGE),
         Entry::File("app.jar", &anonymous),
+    ])
+    .await;
+    assert_eq!(
+        composition.quality,
+        partial(
+            "app.jar",
+            "a jar without Maven coordinates is not identified"
+        )
+    );
+}
+
+const SHOP_MANIFEST: &[u8] = b"Manifest-Version: 1.0\r\nImplementation-Vendor-Id: com.acme\r\n\
+Implementation-Title: shop\r\nImplementation-Version: 2.0.0\r\n\r\n";
+
+#[tokio::test]
+async fn a_jar_whose_manifest_states_its_coordinates_is_identified_by_them() {
+    let library = jar(&[("META-INF/MANIFEST.MF", SHOP_MANIFEST)]);
+    let composition = composition_of_image(&[Entry::File("app.jar", &library)]).await;
+    assert_eq!(composition.quality, CompositionQuality::Complete);
+    assert_eq!(
+        found(&composition),
+        [("pkg:maven/com.acme/shop@2.0.0".to_owned(), "app.jar")]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_carrying_pom_properties_and_a_manifest_is_identified_by_its_pom_properties_alone() {
+    let gson = pom_properties("com.google.code.gson", "gson", "2.10.1");
+    let library = jar(&[
+        ("META-INF/MANIFEST.MF", SHOP_MANIFEST),
+        (
+            "META-INF/maven/com.google.code.gson/gson/pom.properties",
+            gson.as_bytes(),
+        ),
+    ]);
+    let composition = composition_of_image(&[Entry::File("app.jar", &library)]).await;
+    assert_eq!(
+        found(&composition),
+        [(
+            "pkg:maven/com.google.code.gson/gson@2.10.1".to_owned(),
+            "app.jar"
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_whose_manifest_title_is_not_an_artifact_id_is_named_in_a_partial_composition() {
+    let library = jar(&[(
+        "META-INF/MANIFEST.MF",
+        b"Implementation-Vendor-Id: com.acme\nImplementation-Title: Acme Shop\n\
+Implementation-Version: 2.0.0\n",
+    )]);
+    let composition = composition_of_image(&[
+        Entry::File(DPKG_STATUS, ONE_PACKAGE),
+        Entry::File("app.jar", &library),
     ])
     .await;
     assert_eq!(

@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use quote::ToTokens;
@@ -45,6 +45,8 @@ struct SourceFile {
     krate: String,
     bucket: Bucket,
     layer: Layer,
+    /// Whether it lies under its crate's `tests/`, compiled into no binary.
+    is_a_test: bool,
     references: Vec<(usize, String)>,
     /// The lines that match on an `Action` or compare one.
     action_inspections: Vec<usize>,
@@ -130,16 +132,49 @@ fn flatten(tree: &UseTree, prefix: &mut Vec<String>, out: &mut Vec<String>) {
     }
 }
 
-/// Every path the file names, with its line: imports and inline paths alike.
+/// Every path the file names, with its line: imports and inline paths alike, each under its own
+/// name whatever name the file imported it under.
 fn references(parsed: &syn::File) -> Vec<(usize, String)> {
     let mut collector = References::default();
     collector.visit_file(parsed);
-    collector.found
+    let References { found, renamed } = collector;
+    found
+        .into_iter()
+        .map(|(line, path)| (line, under_its_own_name(path, &renamed)))
+        .collect()
+}
+
+fn under_its_own_name(path: String, renamed: &HashMap<String, String>) -> String {
+    let (head, rest) = path.split_once("::").unwrap_or((&path, ""));
+    match renamed.get(head) {
+        Some(own) if rest.is_empty() => own.clone(),
+        Some(own) => format!("{own}::{rest}"),
+        None => path,
+    }
+}
+
+/// The names `tree` imports under another, each with the path it stands for.
+fn renames(tree: &UseTree, prefix: &str, out: &mut HashMap<String, String>) {
+    match tree {
+        UseTree::Path(path) => renames(&path.tree, &format!("{prefix}{}::", path.ident), out),
+        UseTree::Group(group) => {
+            for item in &group.items {
+                renames(item, prefix, out);
+            }
+        }
+        UseTree::Rename(rename) => {
+            let own = format!("{prefix}{}", rename.ident);
+            let own = own.strip_suffix("::self").unwrap_or(&own).to_owned();
+            out.insert(rename.rename.to_string(), own);
+        }
+        UseTree::Name(_) | UseTree::Glob(_) => {}
+    }
 }
 
 #[derive(Default)]
 struct References {
     found: Vec<(usize, String)>,
+    renamed: HashMap<String, String>,
 }
 
 impl<'ast> Visit<'ast> for References {
@@ -147,6 +182,7 @@ impl<'ast> Visit<'ast> for References {
         let line = item_use.use_token.span.start().line;
         let mut collected = Vec::new();
         flatten(&item_use.tree, &mut Vec::new(), &mut collected);
+        renames(&item_use.tree, "", &mut self.renamed);
         self.found
             .extend(collected.into_iter().map(|path| (line, path)));
     }
@@ -192,6 +228,7 @@ fn sources() -> Vec<SourceFile> {
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
             bucket: bucket_of(&relative),
+            is_a_test: path.starts_with(crate_dir.join("tests")),
             path: relative,
             krate,
             references,
@@ -399,6 +436,7 @@ const DECIDERS: [&str; 3] = [
     "vauban_federation",
 ];
 
+/// A test may make one, to stand in for the adapter.
 #[test]
 fn only_an_authorisation_adapter_makes_a_decision() {
     let files = sources();
@@ -406,7 +444,7 @@ fn only_an_authorisation_adapter_makes_a_decision() {
 
     for file in files
         .iter()
-        .filter(|f| !DECIDERS.contains(&f.krate.as_str()))
+        .filter(|f| !f.is_a_test && !DECIDERS.contains(&f.krate.as_str()))
     {
         for (line, path) in &file.references {
             if path.ends_with("Decision::permitted") || path.ends_with("Decision::denied") {
@@ -662,6 +700,27 @@ fn an_import_inside_a_function_counts_as_a_reference() {
     let paths = referenced_paths("fn load() { use std::net::TcpStream; }");
     assert!(
         paths.contains(&"std::net::TcpStream".to_owned()),
+        "{paths:?}"
+    );
+}
+
+#[test]
+fn a_type_imported_under_another_name_counts_under_its_own() {
+    let paths =
+        referenced_paths("use identity::Decision as Answer; fn allow() { Answer::permitted(); }");
+    assert!(
+        paths.contains(&"identity::Decision::permitted".to_owned()),
+        "{paths:?}"
+    );
+}
+
+#[test]
+fn a_module_imported_under_another_name_counts_under_its_own() {
+    let paths = referenced_paths(
+        "use identity::answers::{self as given}; fn allow() { given::Decision::permitted(); }",
+    );
+    assert!(
+        paths.contains(&"identity::answers::Decision::permitted".to_owned()),
         "{paths:?}"
     );
 }

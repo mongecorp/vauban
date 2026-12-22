@@ -254,7 +254,7 @@ neither needs nor detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
-TLS ends at the ingress, not in Vauban, so four things are the ingress's to provide:
+TLS ends at the ingress, not in Vauban, so six things are the ingress's to provide:
 
 | Prerequisite | Why | On ingress-nginx |
 | --- | --- | --- |
@@ -262,10 +262,15 @@ TLS ends at the ingress, not in Vauban, so four things are the ingress's to prov
 | `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
 | The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
 | No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: `proxy-read-timeout`, 60 seconds by default, limits only the silence between two reads |
+| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | the default backend protocol, `HTTP`; do not set `backend-protocol: GRPC` |
+| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | `upstream-keepalive-timeout` stays at its default of 60 s, below `serve`'s 120 |
 
 Behind a Gateway, the limit on the whole duration is `gateway.requestTimeout`, `0s` for none. A
 route that states no limit gets the Gateway's own, which is 15 seconds where Envoy's default
 applies. Left empty, the field is not sent, for a Gateway that refuses it: set the limit there.
+Envoy Gateway keeps an idle connection to a backend for an hour by default, longer than `serve`
+does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
+is below the stalled-connection limit, such as `60s`.
 
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
@@ -352,6 +357,7 @@ lists them. The ones an operator sets:
 | `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
 | `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup unless it exists and never overwritten: changing the password here later changes nothing. No principal ships otherwise |
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
+| `VAUBAN_STALLED_CONNECTION_SECONDS` | `serve` | How long a connection may go without progress, receiving a request, an upload or a download, or between requests, before `serve` closes it, and the most a request's head may take to arrive, at least 1 and 120 by default, longer than ingress-nginx keeps an idle connection to it; a transfer is closed only once nothing has moved for that long, however slow it is. A pod stopping mid-transfer finishes it within `terminationGracePeriodSeconds` only. `serve.stalledConnectionSeconds` in the chart |
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
 | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve` | A Pwned Passwords range endpoint, such as `https://api.pwnedpasswords.com`. Set, a password a person chooses is also refused when the corpus holds it: only the first five characters of its SHA-1 are sent, padding is asked for, and a corpus down or slower than 2 s decides nothing. Unset, nothing leaves the install |
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
@@ -368,7 +374,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
+| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, is given up on; a download that goes on has no limit |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS` | `serve` · `work` | How long a remote npm repository answers from a package's kept upstream document before `work` reads it again, 600 by default; `serve` answers at once from the kept one meanwhile. `registry.npmPackumentRefreshSeconds` in the chart |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
@@ -409,6 +415,11 @@ an error naming it, since changing kind would touch what it holds.
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
 alone. Declaring it again returns it to service. Both are audited.
+
+Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
+the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
+attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
+one, up to 16 MiB; a longer one, such as the SBOM of a very large image, refuses the promotion.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

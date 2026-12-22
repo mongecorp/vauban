@@ -2427,6 +2427,8 @@ export interface components {
             /** @example team/app */
             from: string;
             image?: components["schemas"]["ListedImageView"] | null;
+            /** @description Every image it lists that its repository does not hold. */
+            missing?: components["schemas"]["ListedImageView"][];
             refusal?: components["schemas"]["ForeseenRefusalView"] | null;
             /** @example releases/app */
             to: string;
@@ -2435,7 +2437,7 @@ export interface components {
              *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
              *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
-             *     `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
+             *     `lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
              */
             unevaluable?: string | null;
         };
@@ -5087,7 +5089,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Policy or access could not be asked, so nothing is promoted */
+            /** @description Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -8558,7 +8560,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No declared repository has that name, or no feed knows the advisory */
+            /** @description No declared repository has that name, no feed knows the advisory, or it is one CVE of a record standing for others */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -8647,7 +8649,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Unjustified, beyond the cap, already expired, or in no declared repository */
+            /** @description Unjustified, beyond the cap, already expired, in no declared repository, or named by one CVE of a record standing for others */
             422: {
                 headers: {
                     [name: string]: unknown;

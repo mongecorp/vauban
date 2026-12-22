@@ -1,12 +1,14 @@
 //! The files that say which application packages an artefact holds: npm's `package.json` under
-//! `node_modules`, the one an npm tarball packs, and Java archives.
+//! `node_modules`, the one an npm tarball packs, and Java archives: jars, wars, ears and Android
+//! archives.
 
-use super::{Reading, jar, npm_package};
+use super::java_archive::{self, ArchiveLimits};
+use super::{Reading, npm_package};
 
 const NODE_MODULES: &str = "node_modules";
 /// Where npm packs a package's own manifest in its tarball.
 const PACKED_PACKAGE_JSON: &str = "package/package.json";
-const JAVA_ARCHIVES: [&str; 3] = [".jar", ".war", ".ear"];
+const JAVA_ARCHIVES: [&str; 4] = [".jar", ".war", ".ear", ".aar"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LanguageManifest {
@@ -29,7 +31,9 @@ impl LanguageManifest {
     pub fn read(self, path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
         match self {
             Self::NpmPackage => npm_package::read(path, contents),
-            Self::JavaArchive => jar::read(path, contents, inflated_limit),
+            Self::JavaArchive => {
+                java_archive::read(path, contents, ArchiveLimits::within(inflated_limit))
+            }
         }
     }
 }

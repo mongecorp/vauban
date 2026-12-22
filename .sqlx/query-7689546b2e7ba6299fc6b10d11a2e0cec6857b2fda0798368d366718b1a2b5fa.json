@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO advisory_exposure_total (feed, advisory_id, affected, released, severity,\n                                              fixed)\n         SELECT feed, advisory_id, sum(affected), sum(released), max(severity), sum(fixed)\n           FROM advisory_exposure GROUP BY feed, advisory_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7689546b2e7ba6299fc6b10d11a2e0cec6857b2fda0798368d366718b1a2b5fa"
+}
