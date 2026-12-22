@@ -27,11 +27,12 @@ does yet.
 
 ## Checks
 
-| Check                                                                                                            | Result | Note |
-| ---------------------------------------------------------------------------------------------------------------- | ------ | ---- |
-| Every check in `TEMPLATE.md`, in each state above                                                                |        |      |
-| Each waiver's standing is read as words with its date                                                            |        |      |
-| The grant form's fields are labelled and say they are required; what a waiver suppresses is read before granting |        |      |
-| Revoking asks first, and the row that remains is reached next                                                    |        |      |
+| Check                                                                                                             | Result | Note |
+| ----------------------------------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                                                 |        |      |
+| Each waiver's standing is read as words with its date                                                             |        |      |
+| The grant form's fields are labelled and say they are required; what a waiver suppresses is read before granting  |        |      |
+| What a waiver would suppress, then "Waiver granted.", are each announced once, and focus is never lost on the way |        |      |
+| Revoking asks first, and the row that remains is reached next                                                     |        |      |
 
 **Notes**

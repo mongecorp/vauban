@@ -290,6 +290,94 @@ describe('Waivers', () => {
     });
   });
 
+  /** The regions of the grant section a screen reader listens to, in reading order. */
+  function listening() {
+    return Array.from(document.querySelectorAll('[aria-labelledby="grant"] [role="status"]'));
+  }
+
+  function heard(regions: Element[]) {
+    return regions.map((region) => region.textContent?.trim().replace(/\s+/g, ' '));
+  }
+
+  async function granted(fixture: ComponentFixture<Waivers>) {
+    control('Grant waiver')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: GRANT.href }).flush(IN_FORCE, CREATED);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: REGISTER.href }).flush(register(), OK);
+    await settled(fixture);
+  }
+
+  it('says what a waiver would suppress where a screen reader was already listening', async () => {
+    const fixture = await opened();
+    described(fixture);
+    const regions = listening();
+    expect(heard(regions)).toEqual(['', '']);
+
+    await reviewed(fixture);
+
+    expect(heard(regions)).toEqual([
+      '',
+      expect.stringMatching(/^It would suppress 1 finding\..*It expires on 2027-01-05/),
+    ]);
+    expect(regions[1].querySelector('button')).toBeNull();
+  });
+
+  it('moves focus from Review to granting, once there is something to grant', async () => {
+    const fixture = await opened();
+    described(fixture);
+    control('Review')!.focus();
+
+    await reviewed(fixture);
+
+    expect(document.activeElement).toBe(control('Grant waiver'));
+  });
+
+  it('grants nothing on a key still held from Review', async () => {
+    const fixture = await opened();
+    described(fixture);
+    await reviewed(fixture);
+    const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true });
+
+    control('Grant waiver')!.dispatchEvent(held);
+
+    expect(held.defaultPrevented).toBe(true);
+  });
+
+  it('gives focus back to Review when the waiver is to be changed', async () => {
+    const fixture = await opened();
+    described(fixture);
+    await reviewed(fixture);
+
+    control('Change it')!.click();
+    await settled(fixture);
+
+    expect(document.activeElement).toBe(control('Review'));
+  });
+
+  it('says a waiver is granted, and moves focus to what the section is for', async () => {
+    const fixture = await opened();
+    described(fixture);
+    const regions = listening();
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(heard(regions)).toEqual(['Waiver granted.', '']);
+    expect(document.activeElement).toBe(document.getElementById('grant'));
+  });
+
+  it('no longer says the last waiver is granted once another is reviewed', async () => {
+    const fixture = await opened();
+    described(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await reviewed(fixture);
+
+    expect(heard(listening())[0]).toBe('');
+  });
+
   it('shows a refused grant in place, with the server’s detail', async () => {
     const fixture = await opened();
     described(fixture);

@@ -1,13 +1,25 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { DenialPage } from './denial-page';
+
+type GrantWaiver = components['schemas']['GrantWaiver'];
 
 /** Denial: one refusal, permanent at its reference, and what can be done about it. */
 @Component({
@@ -188,7 +200,7 @@ import { DenialPage } from './denial-page';
         }
         <ng-template #waiverRoute>
           <details class="flex flex-col gap-3 text-sm" [open]="!hasRemedy">
-            <summary class="cursor-pointer font-medium">
+            <summary #waiverRouteSummary class="cursor-pointer font-medium">
               @if (denial.fixedVersion) {
                 <ng-container i18n>If you cannot upgrade</ng-container>
               } @else {
@@ -197,9 +209,7 @@ import { DenialPage } from './denial-page';
             </summary>
             <div class="mt-3 flex flex-col gap-2">
               @if (denial.links.waive) {
-                @if (page.isWaived()) {
-                  <p role="status" i18n>Waiver granted.</p>
-                } @else {
+                @if (!page.isWaived()) {
                   <vb-grant-form
                     [prefill]="denial.links.waive.prefill"
                     [consequence]="page.consequence()"
@@ -207,10 +217,15 @@ import { DenialPage } from './denial-page';
                     [isReviewing]="page.isReviewing()"
                     [isGranting]="page.isGranting()"
                     (consider)="page.consider($event)"
-                    (grant)="page.waive($event)"
+                    (grant)="waive($event)"
                     (change)="page.change()"
                   />
                 }
+                <p role="status">
+                  @if (page.isWaived()) {
+                    <ng-container i18n>Waiver granted.</ng-container>
+                  }
+                </p>
               } @else {
                 <p i18n>
                   A waiver can be granted by anyone who may waive in {{ denial.repository }}.
@@ -244,6 +259,7 @@ export class Denial {
   private readonly clipboard = inject(Clipboard);
 
   protected readonly page = inject(DenialPage);
+  private readonly waiverRouteSummary = viewChild<ElementRef<HTMLElement>>('waiverRouteSummary');
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
   protected readonly severitySaid = severitySaid;
@@ -254,6 +270,14 @@ export class Denial {
 
   constructor() {
     effect(() => void this.page.load(this.reference()));
+  }
+
+  /** Grants the waiver, then moves focus off the form it leaves with to what it was opened by. */
+  protected async waive(waiver: GrantWaiver) {
+    await this.page.waive(waiver);
+    if (this.page.isWaived()) {
+      this.waiverRouteSummary()?.nativeElement.focus();
+    }
   }
 
   protected copyPath(path: string) {

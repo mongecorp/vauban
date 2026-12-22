@@ -59,6 +59,7 @@
       - listitem: No other waiver is in force.
   - region "Grant a waiver":
     - heading "Grant a waiver" [level=2]
+    - status
     - group:
       - text: Repository (required)
       - combobox "Repository (required)":
@@ -87,6 +88,7 @@
       - text: Expires on (required)
       - textbox "Expires on (required)" [required]: <moment>
       - paragraph: "A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there."
+    - status
     - button "Review"
   - region "Ended":
     - heading "Ended" [level=2]
