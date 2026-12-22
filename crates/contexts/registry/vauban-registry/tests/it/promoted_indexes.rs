@@ -7,7 +7,7 @@ use vauban_policy_contract::{
     DenialReference, PromotionDecision, Refusal, RefusalKind, Unevaluable,
 };
 
-use crate::oci::{AskedGate, OCI_INDEX, OCI_MANIFEST, Registry, Response, blob_digest};
+use crate::oci::{self, AskedGate, OCI_INDEX, OCI_MANIFEST, Registry, Response, blob_digest};
 
 const IN_TOTO: &str = "application/vnd.in-toto+json";
 const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
@@ -61,11 +61,26 @@ impl Promoting {
 
     /// A manifest over a config and layers of these media types.
     async fn manifest_of(&self, config: &str, layers: &[&str], platform: &str) -> Value {
+        let mut held = Vec::new();
+        for media_type in layers {
+            held.push((*media_type, oci::blob(16).1));
+        }
+        self.manifest_holding(config, &held, platform).await
+    }
+
+    /// The same, its layers of this content.
+    async fn manifest_holding(
+        &self,
+        config: &str,
+        layers: &[(&str, Vec<u8>)],
+        platform: &str,
+    ) -> Value {
         let (config_digest, _) = self.registry.uploaded_blob(16).await;
         let mut listed = Vec::new();
-        for media_type in layers {
-            let (digest, _) = self.registry.uploaded_blob(16).await;
-            listed.push(json!({ "mediaType": media_type, "digest": digest, "size": 16 }));
+        for (media_type, content) in layers {
+            let digest = self.registry.uploaded_blob_of(content).await;
+            listed
+                .push(json!({ "mediaType": media_type, "digest": digest, "size": content.len() }));
         }
         let document = json!({
             "schemaVersion": 2, "mediaType": OCI_MANIFEST,
@@ -77,8 +92,20 @@ impl Promoting {
 
     /// An attestation as buildkit adds one, referring to `image` in the index that lists both.
     async fn attestation_of(&self, image: &Value) -> Value {
+        let statement = json!({
+            "_type": "https://in-toto.io/Statement/v0.1",
+            "predicateType": "https://slsa.dev/provenance/v0.2",
+            "subject": [{ "name": "_", "digest": {} }], "predicate": {},
+        });
+        self.attesting(image, statement.to_string().into_bytes())
+            .await
+    }
+
+    /// The same, its one layer of this content whatever it declares.
+    async fn attesting(&self, image: &Value, content: Vec<u8>) -> Value {
+        let layers = [(IN_TOTO, content)];
         let listed = self
-            .manifest_of(IMAGE_CONFIG, &[IN_TOTO], "unknown/unknown")
+            .manifest_holding(IMAGE_CONFIG, &layers, "unknown/unknown")
             .await;
         marked_as_attesting(listed, image)
     }
@@ -244,6 +271,60 @@ async fn brings_an_attestation_of_one_of_its_images_without_judging_it() {
     assert_eq!(response.status, StatusCode::CREATED);
     assert_eq!(judged(&promoting), [digest(&amd64)]);
     assert!(promoting.enters_the_target(&attestation).await);
+}
+
+/// A tar archive holding one file under `name`.
+fn tar_naming(name: &str) -> Vec<u8> {
+    let mut header = tar::Header::new_gnu();
+    header.set_size(4);
+    header.set_mode(0o755);
+    header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+    header.set_cksum();
+    let mut archive = tar::Builder::new(Vec::new());
+    archive
+        .append(&header, b"\"}  ".as_slice())
+        .expect("a file is archived");
+    archive.into_inner().expect("an archive")
+}
+
+#[tokio::test]
+async fn is_refused_naming_what_declares_an_attestation_and_holds_none() {
+    let past_the_bound = format!(
+        r#"{{"_type":"https://in-toto.io/Statement/v1","padding":"{}"}}"#,
+        "x".repeat(16 * 1024 * 1024)
+    );
+    let contents = [
+        ("an archive", tar_naming("usr/bin/server")),
+        (
+            "an archive that starts as a statement does",
+            tar_naming(r#"{"_type":"https://in-toto.io/Statement/v1","predicate":""#),
+        ),
+        (
+            "a document of another type",
+            br#"{"_type":"https://example.org/Statement/v1"}"#.to_vec(),
+        ),
+        ("a list", br#"["https://in-toto.io/Statement/v1"]"#.to_vec()),
+        ("a statement past the bound", past_the_bound.into_bytes()),
+    ];
+    let promoting = Promoting::everything().await;
+    for (which, content) in contents {
+        let amd64 = promoting.image("linux/amd64").await;
+        let declared = promoting.attesting(&amd64, content).await;
+        let index = promoting.index(&[&amd64, &declared]).await;
+
+        let response = promoting.promoted(&index).await;
+
+        assert_eq!(
+            told(&response),
+            (
+                StatusCode::FORBIDDEN,
+                json!("lists-what-is-no-image"),
+                named(&declared, "unknown/unknown")
+            ),
+            "{which}"
+        );
+        assert!(!promoting.enters_the_target(&declared).await);
+    }
 }
 
 #[tokio::test]

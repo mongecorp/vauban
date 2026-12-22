@@ -28,6 +28,9 @@ const FEED_AGE_THRESHOLD: Duration = Duration::from_secs(24 * 60 * 60);
 /// The outbox age the chart alerts on.
 pub(crate) const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
 
+/// The deliveries given up on tolerated before the signal breaches.
+const PARKED_DELIVERIES_THRESHOLD: u64 = 0;
+
 /// The pulls served without a verdict since yesterday tolerated before the signal breaches.
 const UNEVALUATED_PULLS_THRESHOLD: u64 = 0;
 
@@ -38,6 +41,8 @@ pub struct PlatformHealth {
     pub feed_age: Option<Duration>,
     /// How long the event waiting longest for any subscriber has waited.
     pub outbox_age: Duration,
+    /// The deliveries of events given up on after failing every retry, until someone releases them.
+    pub parked_deliveries: u64,
     /// The pulls every replica served without a verdict since yesterday.
     pub unevaluated_pulls: u64,
     /// How long ago the first of them was served; none without one.
@@ -111,7 +116,7 @@ pub enum DegradedLayer {
 #[serde(rename_all = "camelCase")]
 pub struct OverviewDegradation {
     pub layer: DegradedLayer,
-    /// Null where it cannot be told, such as a feed that never synced.
+    /// Null where it cannot be told, such as a feed that never synced or deliveries given up on.
     #[schema(example = 3600)]
     pub for_seconds: Option<u64>,
 }
@@ -121,6 +126,9 @@ pub struct OverviewDegradation {
 pub struct OverviewHealth {
     pub feed: OverviewSignal,
     pub outbox: OverviewSignal,
+    /// Deliveries of events given up on after failing every retry, which the outbox's age leaves
+    /// out.
+    pub parked_deliveries: OverviewCount,
     /// Pulls served without a verdict since yesterday, which bypassed enforcement.
     pub unevaluated_pulls: OverviewCount,
     /// Each layer whose signal breaches, in the strip's order.
@@ -210,19 +218,21 @@ impl From<PlatformHealth> for OverviewHealth {
     fn from(health: PlatformHealth) -> Self {
         let feed = OverviewSignal::against(health.feed_age, FEED_AGE_THRESHOLD);
         let outbox = OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD);
-        let unevaluated_pulls = OverviewCount {
-            count: health.unevaluated_pulls,
-            threshold: UNEVALUATED_PULLS_THRESHOLD,
-            is_breaching: health.unevaluated_pulls > UNEVALUATED_PULLS_THRESHOLD,
-        };
+        let parked_deliveries =
+            OverviewCount::against(health.parked_deliveries, PARKED_DELIVERIES_THRESHOLD);
+        let unevaluated_pulls =
+            OverviewCount::against(health.unevaluated_pulls, UNEVALUATED_PULLS_THRESHOLD);
         let degraded = [
             feed.is_breaching.then(|| OverviewDegradation {
                 layer: DegradedLayer::AdvisoryFeeds,
                 for_seconds: past(health.feed_age, FEED_AGE_THRESHOLD),
             }),
-            outbox.is_breaching.then(|| OverviewDegradation {
+            (outbox.is_breaching || parked_deliveries.is_breaching).then(|| OverviewDegradation {
                 layer: DegradedLayer::EventDelivery,
-                for_seconds: past(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD),
+                for_seconds: past(
+                    outbox.is_breaching.then_some(health.outbox_age),
+                    OUTBOX_AGE_THRESHOLD,
+                ),
             }),
             unevaluated_pulls.is_breaching.then(|| OverviewDegradation {
                 layer: DegradedLayer::PullEnforcement,
@@ -235,6 +245,7 @@ impl From<PlatformHealth> for OverviewHealth {
         Self {
             feed,
             outbox,
+            parked_deliveries,
             unevaluated_pulls,
             degraded,
         }
@@ -253,6 +264,17 @@ impl OverviewSignal {
             age_seconds: age.map(|age| age.as_secs()),
             threshold_seconds: threshold.as_secs(),
             is_breaching: age.is_none_or(|age| age > threshold),
+        }
+    }
+}
+
+impl OverviewCount {
+    /// A count against its threshold: breaching past it.
+    fn against(count: u64, threshold: u64) -> Self {
+        Self {
+            count,
+            threshold,
+            is_breaching: count > threshold,
         }
     }
 }
@@ -351,6 +373,7 @@ mod tests {
     const HEALTHY: PlatformHealth = PlatformHealth {
         feed_age: Some(Duration::from_secs(840)),
         outbox_age: Duration::from_secs(3),
+        parked_deliveries: 0,
         unevaluated_pulls: 0,
         first_unevaluated_pull_age: None,
     };
@@ -388,6 +411,7 @@ mod tests {
                 "health": {
                     "feed": { "ageSeconds": 840, "thresholdSeconds": 86400, "isBreaching": false },
                     "outbox": { "ageSeconds": 3, "thresholdSeconds": 900, "isBreaching": false },
+                    "parkedDeliveries": { "count": 0, "threshold": 0, "isBreaching": false },
                     "unevaluatedPulls": { "count": 0, "threshold": 0, "isBreaching": false },
                     "degraded": [],
                 },
@@ -464,6 +488,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn degrades_event_delivery_for_any_delivery_given_up_on_however_recent_the_outbox() {
+        let parked = PlatformHealth {
+            parked_deliveries: 2,
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(parked)), false, Some(SESSION)).await;
+
+        assert_eq!(
+            (
+                &body["health"]["parkedDeliveries"],
+                &body["health"]["degraded"]
+            ),
+            (
+                &json!({ "count": 2, "threshold": 0, "isBreaching": true }),
+                &json!([{ "layer": "eventDelivery", "forSeconds": null }])
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn marks_any_pull_served_without_a_verdict_since_yesterday_as_breaching() {
         let unevaluated = PlatformHealth {
             unevaluated_pulls: 1,
@@ -499,6 +544,7 @@ mod tests {
         let breaching = PlatformHealth {
             feed_age: Some(FEED_AGE_THRESHOLD + Duration::from_secs(60)),
             outbox_age: OUTBOX_AGE_THRESHOLD + Duration::from_secs(30),
+            parked_deliveries: 0,
             unevaluated_pulls: 2,
             first_unevaluated_pull_age: Some(Duration::from_secs(3600)),
         };

@@ -2175,7 +2175,7 @@ export interface components {
         OverviewDegradation: {
             /**
              * Format: int64
-             * @description Null where it cannot be told, such as a feed that never synced.
+             * @description Null where it cannot be told, such as a feed that never synced or deliveries given up on.
              * @example 3600
              */
             forSeconds?: number | null;
@@ -2186,6 +2186,11 @@ export interface components {
             degraded: components["schemas"]["OverviewDegradation"][];
             feed: components["schemas"]["OverviewSignal"];
             outbox: components["schemas"]["OverviewSignal"];
+            /**
+             * @description Deliveries of events given up on after failing every retry, which the outbox's age leaves
+             *     out.
+             */
+            parkedDeliveries: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
         };

@@ -383,17 +383,19 @@ pub enum RepositoriesError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// Manifests read back as they were pushed.
-pub trait ManifestDocuments: Send + Sync {
+/// JSON documents the store holds, as they were pushed: manifests, and attestations.
+pub trait JsonDocuments: Send + Sync {
+    /// The bytes under `digest`; none when there are more than `at_most`.
     fn read(
         &self,
         digest: &Digest,
-    ) -> impl Future<Output = Result<Vec<u8>, ManifestDocumentError>> + Send;
+        at_most: usize,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, JsonDocumentError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("a manifest cannot be read back: {0}")]
-pub struct ManifestDocumentError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+#[error("a document cannot be read back: {0}")]
+pub struct JsonDocumentError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// What an artefact's promotion is decided by.
 pub trait PromotedImages: Send + Sync {
