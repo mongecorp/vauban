@@ -33,6 +33,7 @@ mod same_origin;
 mod served_registry;
 mod telemetry;
 mod termination;
+mod the_policy;
 mod unaccounted;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
