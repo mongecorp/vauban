@@ -17,6 +17,8 @@ CREATE TABLE maven_file (
     PRIMARY KEY (repository_id, group_id, artifact_id, version, classifier, extension)
 );
 
+CREATE INDEX maven_file_artefact ON maven_file (artefact_id);
+
 GRANT SELECT, INSERT, DELETE ON maven_file TO vauban_app;
 
 -- A Maven file references its blob too.
