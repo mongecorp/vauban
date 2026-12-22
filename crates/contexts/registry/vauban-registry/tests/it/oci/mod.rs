@@ -2007,6 +2007,38 @@ impl Registry {
             .expect("the package versions answer")
     }
 
+    /// As [`Registry::downloaded`], anonymously and unenforced, and how many times every version
+    /// a repository holds of a package was read on the way.
+    pub async fn downloaded_counting_whole_reads(
+        &self,
+        package: &str,
+        version: &str,
+    ) -> (Downloaded, usize) {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, None).await else {
+            panic!("anonymous callers are asking");
+        };
+        let whole_reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let versions = CountedVersions {
+            kept: PostgresPackageVersions::new(self.pool.clone()),
+            whole_reads: whole_reads.clone(),
+        };
+        let downloaded = PackageDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions,
+            store: self.store.clone(),
+            enforcement: crate::npm_remote::Unenforced,
+            pull_through: self.pull_through(),
+        }
+        .tarball(&caller, &self.repository(), package, version)
+        .await
+        .expect("the package versions answer");
+        (
+            downloaded,
+            whole_reads.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
+
     /// As [`Registry::downloaded`], however the download comes out.
     pub async fn download(
         &self,
@@ -2551,6 +2583,14 @@ struct OvertakenVersions {
 }
 
 impl PackageVersions for OvertakenVersions {
+    async fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> Result<bool, PackageVersionsError> {
+        self.kept.is_held_in_any(repositories, package).await
+    }
+
     async fn hold(&self, version: &HeldVersion) -> Result<(), PackageVersionsError> {
         self.kept.hold(version).await
     }
@@ -2575,6 +2615,107 @@ impl PackageVersions for OvertakenVersions {
         repository: &RepositoryName,
         package: &str,
     ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
+        self.kept.of(repository, package).await
+    }
+
+    async fn tags(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>, PackageVersionsError> {
+        self.kept.tags(repository, package).await
+    }
+
+    async fn set_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+        version: &str,
+    ) -> Result<(), PackageVersionsError> {
+        self.kept.set_tag(repository, package, tag, version).await
+    }
+
+    async fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept
+            .deprecate(repository, package, version, message)
+            .await
+    }
+
+    async fn remove_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept.remove_tag(repository, package, tag).await
+    }
+
+    async fn tarballs_never_ingested_again(
+        &self,
+        published_before: time::OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
+        self.kept
+            .tarballs_never_ingested_again(published_before, skipped, limit)
+            .await
+    }
+
+    async fn publish_held_as(
+        &self,
+        limit: u64,
+        due: time::OffsetDateTime,
+    ) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit, due).await
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
+        self.kept.ingest_again(ingested).await
+    }
+}
+
+/// Package versions that count how often every version a repository holds of a package is read.
+pub struct CountedVersions {
+    kept: PostgresPackageVersions,
+    whole_reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl PackageVersions for CountedVersions {
+    async fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> Result<bool, PackageVersionsError> {
+        self.kept.is_held_in_any(repositories, package).await
+    }
+
+    async fn hold(&self, version: &HeldVersion) -> Result<(), PackageVersionsError> {
+        self.kept.hold(version).await
+    }
+
+    async fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> Result<Option<KeptVersion>, PackageVersionsError> {
+        self.kept.kept(repository, package, version).await
+    }
+
+    async fn of(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
+        self.whole_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.kept.of(repository, package).await
     }
 
