@@ -5,7 +5,9 @@ use time::OffsetDateTime;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{MavenFiles, MavenFilesError};
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HeldAs, MAVEN_JAR};
+use crate::contract::{
+    ARTEFACT_INGESTED, ArtefactIngested, HeldAs, MAVEN_JAR, MAVEN_SBOM_SUPPLIED, MavenSbomSupplied,
+};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
@@ -289,6 +291,9 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
     {
         return Err(MavenFilesError::QuotaExceeded);
     }
+    if file.coordinates.is_main_archive() || file.coordinates.is_supplied_sbom() {
+        announce_supplied_sbom(transaction, &repository, &file.coordinates).await?;
+    }
     if file.coordinates.is_main_archive() {
         let ingested = ArtefactIngested {
             repository,
@@ -306,6 +311,68 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             .map_err(unavailable)?;
     }
     Ok(())
+}
+
+/// Announces the SBOM the release `coordinates` belongs to supplies for its main archive, once it
+/// holds both and one main archive alone; supplied by whoever deployed the SBOM, never by Vauban.
+async fn announce_supplied_sbom(
+    transaction: &mut PgConnection,
+    repository: &str,
+    coordinates: &MavenCoordinates,
+) -> Result<(), MavenFilesError> {
+    let release = format!(
+        "{repository}:{}:{}:{}",
+        coordinates.group, coordinates.artifact, coordinates.version
+    );
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        release
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let files = sqlx::query!(
+        "SELECT f.classifier, f.extension, a.digest, f.deployed_by
+           FROM maven_file f
+           JOIN repository r ON r.id = f.repository_id
+           JOIN artefact a ON a.id = f.artefact_id
+          WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4",
+        repository,
+        coordinates.group,
+        coordinates.artifact,
+        coordinates.version,
+    )
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let file_of = |classifier: &str, extension: &str| MavenCoordinates {
+        classifier: (!classifier.is_empty()).then(|| classifier.to_owned()),
+        extension: extension.to_owned(),
+        ..coordinates.clone()
+    };
+    let archives: Vec<_> = files
+        .iter()
+        .filter(|row| file_of(&row.classifier, &row.extension).is_main_archive())
+        .collect();
+    let sboms: Vec<_> = files
+        .iter()
+        .filter(|row| file_of(&row.classifier, &row.extension).is_supplied_sbom())
+        .collect();
+    let ([subject], [sbom]) = (archives.as_slice(), sboms.as_slice()) else {
+        return Ok(());
+    };
+    if sbom.deployed_by == PrincipalId::SYSTEM.as_uuid() {
+        return Ok(());
+    }
+    let supplied = MavenSbomSupplied {
+        repository: repository.to_owned(),
+        subject: subject.digest.clone(),
+        sbom: sbom.digest.clone(),
+        supplied_by: sbom.deployed_by.to_string(),
+    };
+    vauban_outbox::enqueue(transaction, MAVEN_SBOM_SUPPLIED, &supplied)
+        .await
+        .map_err(unavailable)
 }
 
 /// The classifier as its column keeps it: empty for none.

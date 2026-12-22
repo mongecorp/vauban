@@ -143,6 +143,22 @@ pub struct UpstreamPackumentStale {
     pub package: String,
 }
 
+/// The outbox topic of [`MavenSbomSupplied`].
+pub const MAVEN_SBOM_SUPPLIED: &str = "maven.sbom_supplied";
+
+/// A release holds both its main archive and a CycloneDX SBOM its deployer supplied for it:
+/// composition reconciles the SBOM's claims with what it read of the archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MavenSbomSupplied {
+    pub repository: String,
+    /// The digest of the release's main archive.
+    pub subject: String,
+    /// The digest of the SBOM.
+    pub sbom: String,
+    /// The principal who deployed the SBOM.
+    pub supplied_by: String,
+}
+
 /// The outbox topic of [`HoldingsChanged`].
 pub const HOLDINGS_CHANGED: &str = "artefact.holdings_changed";
 
