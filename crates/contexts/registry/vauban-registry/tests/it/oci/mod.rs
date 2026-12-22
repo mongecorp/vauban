@@ -18,7 +18,7 @@ use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessi
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
+    Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
@@ -984,6 +984,18 @@ impl Registry {
         Self::declaring_each(name, &[declaration], downloads).await
     }
 
+    /// A registry declaring each of `declarations`, downloading `at_once` blobs at most from its
+    /// upstreams.
+    pub async fn declaring_at_most(declarations: &[String; 2], at_once: usize) -> Self {
+        let name = declarations[0]
+            .split('=')
+            .next()
+            .expect("a name")
+            .to_owned();
+        let downloads = UpstreamDownloads::new(HttpUpstream::new(), at_once);
+        Self::declaring_each(name, declarations, downloads).await
+    }
+
     /// The same, signing in to the upstream with a Docker config's credentials.
     pub async fn mirroring_with(upstream: &str, docker_config: &str) -> Self {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
@@ -1892,6 +1904,16 @@ impl Registry {
             .await
             .expect("the blob reads");
         Some(content)
+    }
+
+    /// The fetches a promotion out of this registry's repository asks for.
+    pub fn fetches(&self) -> impl MissingManifests + use<> {
+        RemoteFetches::new(
+            PostgresRepositories::new(self.pool.clone()),
+            PostgresManifests::new(self.pool.clone()),
+            self.store.clone(),
+            downloads(),
+        )
     }
 
     pub fn documents(&self) -> StoredJsonDocuments<MemoryStore> {

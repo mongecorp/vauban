@@ -1,0 +1,6 @@
+- main:
+  - link "Vauban":
+    - /url: /supply
+  - heading "Choose a new password" [level=1]
+  - paragraph: An install administrator issued this link. It works once.
+  - alert: This link holds no password reset.

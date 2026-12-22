@@ -17,6 +17,7 @@ use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::{Action, Attempt, Policy};
 
+use super::paced::{Pace, paced};
 use super::public_address::is_public;
 use crate::domain::{LARGEST_MANIFEST, Upstream};
 
@@ -28,6 +29,11 @@ const MOST_REDIRECTS: usize = 10;
 const LONGEST_CONNECTING: Duration = Duration::from_secs(10);
 /// How long an upstream may send nothing; a download that goes on has no limit.
 const LONGEST_SILENCE: Duration = Duration::from_secs(30);
+/// The slowest a blob may come: past it, a download goes on for as long as it takes.
+const SLOWEST_PACE: Pace = Pace {
+    least: 1024,
+    every: Duration::from_secs(30),
+};
 
 #[derive(Clone)]
 pub struct HttpUpstream {
@@ -317,6 +323,7 @@ impl HttpUpstream {
         };
         let size = response.content_length().unwrap_or_default();
         let stream = response.bytes_stream().map_err(std::io::Error::other);
+        let stream = Box::pin(paced(stream, SLOWEST_PACE));
         Ok(Some(Blob {
             size,
             content: Box::pin(StreamReader::new(stream)),

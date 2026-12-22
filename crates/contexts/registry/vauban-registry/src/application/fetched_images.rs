@@ -51,21 +51,33 @@ impl<I, F: MissingManifests> FetchedImages<I, F> {
         let Ok(fetched) = timeout_at(patience_ends, join_all(fetches)).await else {
             return Err(refused(UnjudgeableReason::BeingFetched, missing));
         };
-        let reason = match fetched.contains(&Err(NotFetched::NoUpstream)) {
-            true => UnjudgeableReason::ListsWhatIsNotHeld,
-            false => UnjudgeableReason::CouldNotBeFetched,
-        };
-        let not_fetched: Vec<_> = missing
-            .into_iter()
-            .zip(fetched)
-            .filter_map(|(manifest, fetched)| fetched.is_err().then_some(manifest))
-            .collect();
-        match not_fetched.is_empty() {
-            true => Ok(()),
-            false => Err(refused(reason, not_fetched)),
+        for (failure, reason) in FAILURES {
+            let failed: Vec<_> = missing
+                .iter()
+                .zip(&fetched)
+                .filter(|(_, fetched)| **fetched == Err(failure))
+                .map(|(manifest, _)| manifest.clone())
+                .collect();
+            if !failed.is_empty() {
+                return Err(refused(reason, failed));
+            }
         }
+        Ok(())
     }
 }
+
+/// What a failed fetch refuses a promotion for, what trying again cannot change first.
+const FAILURES: [(NotFetched, UnjudgeableReason); 3] = [
+    (
+        NotFetched::NoUpstream,
+        UnjudgeableReason::ListsWhatIsNotHeld,
+    ),
+    (NotFetched::NotGiven, UnjudgeableReason::CouldNotBeFetched),
+    (
+        NotFetched::TooManyWaiting,
+        UnjudgeableReason::TooManyFetchesWaiting,
+    ),
+];
 
 fn refused(reason: UnjudgeableReason, missing: Vec<ListedManifest>) -> PromotedImagesError {
     PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {

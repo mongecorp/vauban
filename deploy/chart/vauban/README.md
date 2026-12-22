@@ -117,6 +117,13 @@ old pods keep serving meanwhile.
 psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
 ```
 
+A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
+`vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
+time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
+runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
+only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
+correct the list, or sync again once the cause is gone.
+
 ## Pulling Vauban through Vauban
 
 An install can serve its own images, judged by its own policy. Declare a remote repository over
