@@ -482,6 +482,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/password-reset-lookups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Names the person a live reset link is for, without using it. */
+        post: operations["look_up_password_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/password-reset-uses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Uses a reset link: sets the password the person chooses and signs them out everywhere. */
+        post: operations["reset_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The reset links waiting to be used; only an install administrator may see them. */
+        get: operations["list_password_resets"];
+        put?: never;
+        /**
+         * Issues a reset link for a person who signs in with a password, replacing any earlier one; only
+         *     an install administrator may. The secret is shown this once.
+         */
+        post: operations["issue_password_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/password-resets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraws the reset link waiting for a person; only an install administrator may. */
+        delete: operations["withdraw_password_reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/policy": {
         parameters: {
             query?: never;
@@ -2068,6 +2140,9 @@ export interface components {
             invitations?: components["schemas"]["Affordance"] | null;
             outboundDestinations?: components["schemas"]["Affordance"] | null;
             overview?: components["schemas"]["Affordance"] | null;
+            passwordResetLookups?: components["schemas"]["Affordance"] | null;
+            passwordResetUses?: components["schemas"]["Affordance"] | null;
+            passwordResets?: components["schemas"]["Affordance"] | null;
             policy?: components["schemas"]["Affordance"] | null;
             policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
@@ -2101,6 +2176,10 @@ export interface components {
             /** @example sam */
             name: string;
         };
+        IssueResetLink: {
+            /** @example jordan */
+            name: string;
+        };
         /** @description An invitation just issued: its secret, shown this once for the administrator to pass on. */
         IssuedInvitationView: {
             accept: components["schemas"]["Affordance"];
@@ -2127,6 +2206,23 @@ export interface components {
              *     ]
              */
             codes: string[];
+        };
+        /** @description A reset link just issued: its secret, shown this once for the administrator to hand over. */
+        IssuedResetLinkView: {
+            /**
+             * Format: int64
+             * @description Seconds since the Unix epoch.
+             */
+            expiresAt: number;
+            /**
+             * @description The page that opens the link, the secret only in its fragment; absent where no public URL
+             *     is set.
+             * @example https://vauban.example/reset#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd
+             */
+            link?: string | null;
+            /** @example jordan */
+            name: string;
+            secret: string;
         };
         /** @description A page of the artefacts that contain a component, and how to read the next. */
         LineageView: {
@@ -2168,6 +2264,9 @@ export interface components {
              * @example linux/arm64/v8
              */
             platform?: string | null;
+        };
+        LookUpResetLink: {
+            secret: string;
         };
         /** @description A token to mint: it must expire, and may be narrowed to some repositories and actions. */
         MintToken: {
@@ -2429,6 +2528,7 @@ export interface components {
             scope?: components["schemas"]["ScopeEntry"][] | null;
         };
         PrincipalAffordances: {
+            issueResetLink?: components["schemas"]["Affordance"] | null;
             resetFactors?: components["schemas"]["Affordance"] | null;
         };
         PrincipalView: {
@@ -2773,6 +2873,39 @@ export interface components {
             name: string;
             /** Format: password */
             password: string;
+        };
+        /**
+         * @description Whom a live reset link is for, so the page can name them and a password manager save the new
+         *     password under their name.
+         */
+        ResetLinkFoundView: {
+            /**
+             * Format: int64
+             * @description Seconds since the Unix epoch.
+             */
+            expiresAt: number;
+            /** @example jordan */
+            name: string;
+        };
+        /** @description A reset link waiting to be used, never with its secret. */
+        ResetLinkView: {
+            /**
+             * Format: int64
+             * @description Seconds since the Unix epoch.
+             */
+            expiresAt: number;
+            /** @example jordan */
+            name: string;
+            withdraw: components["schemas"]["Affordance"];
+        };
+        ResetLinksView: {
+            issue: components["schemas"]["Affordance"];
+            resetLinks: components["schemas"]["ResetLinkView"][];
+        };
+        ResetPassword: {
+            /** Format: password */
+            password: string;
+            secret: string;
         };
         ResolvedAdvisoryView: {
             /** @example GHSA */
@@ -4744,6 +4877,375 @@ export interface operations {
             };
             /** @description The overview cannot be read for now */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    look_up_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookUpResetLink"];
+            };
+        };
+        responses: {
+            /** @description The person the link is for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetLinkFoundView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such link, or one used, expired or withdrawn */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body is not sent as `application/json` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body lacks a field, or mistypes one */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too many attempts from the client */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reset_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPassword"];
+            };
+        };
+        responses: {
+            /** @description The password is set; every session of the person is ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such link, or one used, expired or withdrawn */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body is not sent as `application/json` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The password is too short, too long or guessable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["WeakPasswordProblem"];
+                };
+            };
+            /** @description Too many attempts from the client */
+            429: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Every password check is in use */
+            503: {
+                headers: {
+                    /** @description Seconds to wait */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    list_password_resets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reset links waiting to be used */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetLinksView"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    issue_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueResetLink"];
+            };
+        };
+        responses: {
+            /** @description Issued; the secret is shown this once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedResetLinkView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator, sent from another origin, or the session must be proven afresh */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description Nobody of that name signs in with a password here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request is malformed: its body is not sent as `application/json` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not a valid name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdraw_password_reset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person the link was issued for */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an install administrator, or sent from another origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No reset link is waiting for that name */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

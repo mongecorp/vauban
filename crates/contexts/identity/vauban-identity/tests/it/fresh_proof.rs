@@ -18,15 +18,16 @@ use vauban_identity::application::{
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
-    self, InvitationsApi, RecoveryApi, SecondFactorPolicyApi, SecondFactorResetApi,
-    SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
+    self, InvitationsApi, PasswordResetsApi, RecoveryApi, SecondFactorPolicyApi,
+    SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi,
+    TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies, PostgresPasskeys,
-    PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
-    PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
-    PostgresTokens, PostgresTotpFactors,
+    PostgresPasswordResets, PostgresPendingSessions, PostgresPrincipals, PostgresRecoveryCodes,
+    PostgresSecondFactorPolicy, PostgresSecondFactorReset, PostgresSessions,
+    PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -140,6 +141,16 @@ async fn install() -> Install {
         PostgresAudit::new(audit.clone()),
         TrustedProxies::default(),
     );
+    let password_resets = PasswordResetsApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPasswordResets::new(pool.clone()),
+        Argon2Passwords::new(4),
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        PostgresAudit::new(audit.clone()),
+        TrustedProxies::default(),
+    );
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -173,6 +184,7 @@ async fn install() -> Install {
                 .merge(http::recovery_router(recovery))
                 .merge(http::tokens_router(tokens))
                 .merge(http::invitations_router(invitations))
+                .merge(http::password_resets_router(password_resets))
                 .merge(http::sign_up_router(sign_up))
                 .merge(http::second_factor_reset_router(reset))
                 .merge(http::second_factor_policy_router(policy)),
@@ -672,6 +684,23 @@ async fn refuses_to_invite_from_a_stale_session() {
         .send(
             "POST",
             "/api/invitations",
+            Some(&cookie),
+            Some(json!({ "name": "robin" })),
+        )
+        .await;
+
+    assert!(is_proof_required(&refused), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn refuses_to_issue_a_reset_link_from_a_stale_session() {
+    let install = install().await;
+    let cookie = stale_administrator(&install).await;
+
+    let refused = install
+        .send(
+            "POST",
+            "/api/password-resets",
             Some(&cookie),
             Some(json!({ "name": "robin" })),
         )

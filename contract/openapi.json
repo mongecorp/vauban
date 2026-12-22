@@ -2075,6 +2075,446 @@
         }
       }
     },
+    "/api/password-reset-lookups": {
+      "post": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Names the person a live reset link is for, without using it.",
+        "operationId": "look_up_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookUpResetLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The person the link is for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLinkFoundView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such link, or one used, expired or withdrawn",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from the client",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-reset-uses": {
+      "post": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Uses a reset link: sets the password the person chooses and signs them out everywhere.",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The password is set; every session of the person is ended"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such link, or one used, expired or withdrawn",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The password is too short, too long or guessable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeakPasswordProblem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts from the client",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Every password check is in use",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "Seconds to wait"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets": {
+      "get": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "The reset links waiting to be used; only an install administrator may see them.",
+        "operationId": "list_password_resets",
+        "responses": {
+          "200": {
+            "description": "The reset links waiting to be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLinksView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Issues a reset link for a person who signs in with a password, replacing any earlier one; only\nan install administrator may. The secret is shown this once.",
+        "operationId": "issue_password_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueResetLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Issued; the secret is shown this once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedResetLinkView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, sent from another origin, or the session must be proven afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nobody of that name signs in with a password here",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a valid name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/password-resets/{name}": {
+      "delete": {
+        "tags": [
+          "password-resets"
+        ],
+        "summary": "Withdraws the reset link waiting for a person; only an install administrator may.",
+        "operationId": "withdraw_password_reset",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person the link was issued for",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an install administrator, or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No reset link is waiting for that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/policy": {
       "get": {
         "tags": [
@@ -9275,6 +9715,39 @@
               }
             ]
           },
+          "passwordResetLookups": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Naming whom a reset link is for, by the secret it carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passwordResetUses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Using a reset link, by the secret it carries: offered to a signed-out visitor."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passwordResets": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The reset links waiting to be used, and issuing one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "policy": {
             "oneOf": [
               {
@@ -9445,6 +9918,18 @@
           }
         }
       },
+      "IssueResetLink": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          }
+        }
+      },
       "IssuedInvitationView": {
         "type": "object",
         "description": "An invitation just issued: its secret, shown this once for the administrator to pass on.",
@@ -9496,6 +9981,38 @@
             "example": [
               "abcd-efgh-ijkm-npqr"
             ]
+          }
+        }
+      },
+      "IssuedResetLinkView": {
+        "type": "object",
+        "description": "A reset link just issued: its secret, shown this once for the administrator to hand over.",
+        "required": [
+          "name",
+          "secret",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page that opens the link, the secret only in its fragment; absent where no public URL\nis set.",
+            "example": "https://vauban.example/reset#3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd"
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          },
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -9618,6 +10135,17 @@
             ],
             "description": "Absent when the image names no platform for it.",
             "example": "linux/arm64/v8"
+          }
+        }
+      },
+      "LookUpResetLink": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -10301,6 +10829,17 @@
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
+          "issueResetLink": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Issues a reset link for a person who signs in here with a password, sent with their name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "resetFactors": {
             "oneOf": [
               {
@@ -11349,6 +11888,84 @@
           "password": {
             "type": "string",
             "format": "password"
+          }
+        }
+      },
+      "ResetLinkFoundView": {
+        "type": "object",
+        "description": "Whom a live reset link is for, so the page can name them and a password manager save the new\npassword under their name.",
+        "required": [
+          "name",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          }
+        }
+      },
+      "ResetLinkView": {
+        "type": "object",
+        "description": "A reset link waiting to be used, never with its secret.",
+        "required": [
+          "name",
+          "expiresAt",
+          "withdraw"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "example": "jordan"
+          },
+          "withdraw": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "ResetLinksView": {
+        "type": "object",
+        "required": [
+          "resetLinks",
+          "issue"
+        ],
+        "properties": {
+          "issue": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "resetLinks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResetLinkView"
+            }
+          }
+        }
+      },
+      "ResetPassword": {
+        "type": "object",
+        "required": [
+          "secret",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "format": "password"
+          },
+          "secret": {
+            "type": "string"
           }
         }
       },
@@ -12696,6 +13313,10 @@
     {
       "name": "invitations",
       "description": "Joining by an administrator's invitation."
+    },
+    {
+      "name": "password-resets",
+      "description": "A forgotten password reset through a link an administrator issues."
     },
     {
       "name": "principals",
