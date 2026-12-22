@@ -217,7 +217,7 @@ async fn publish(
             StatusCode::FORBIDDEN,
             &format!("You cannot publish over the previously published versions: {version}."),
         ),
-        Err(refused @ PublishRefused::PullsThrough) => {
+        Err(refused @ PublishRefused::NotLocal) => {
             error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
         }
         Err(PublishRefused::Unavailable(error)) => {
@@ -298,7 +298,7 @@ async fn dist_tags(
         Ok(status) => (status, Json(json!({}))).into_response(),
         Err(TagRefused::NotPermitted) if is_anonymous(asked.caller) => unauthorized(),
         Err(TagRefused::VersionNotKept | TagRefused::TagNotKept) => not_found(),
-        Err(refused @ TagRefused::PullsThrough) => {
+        Err(refused @ TagRefused::NotLocal) => {
             error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
         }
         Err(TagRefused::Unavailable(error)) => {
@@ -396,7 +396,7 @@ async fn deprecate(
     match packages.deprecate(caller, repository, &deprecation).await {
         Ok(()) => Json(json!({})).into_response(),
         Err(DeprecateRefused::NotPermitted) if is_anonymous(caller) => unauthorized(),
-        Err(refused @ DeprecateRefused::PullsThrough) => {
+        Err(refused @ DeprecateRefused::NotLocal) => {
             error(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string())
         }
         Err(DeprecateRefused::Unavailable(error)) => {
