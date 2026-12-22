@@ -445,6 +445,38 @@ async fn a_set_whose_sync_died_after_the_migration_is_committed_by_the_next_sync
     assert!(findings_of(&pool, &artefact).await.is_empty());
 }
 
+/// Keeps `withdrawal` as an earlier release recorded it: the record replaced, its ranges kept.
+async fn kept_by_an_earlier_release(pool: &PgPool, feed: &str, withdrawal: &Advisory) {
+    let document: serde_json::Value =
+        serde_json::from_slice(&withdrawal.document).expect("the record as published");
+    sqlx::query("UPDATE advisory SET document = $3, modified = $4 WHERE feed = $1 AND id = $2")
+        .bind(feed)
+        .bind(&withdrawal.id)
+        .bind(document)
+        .bind(withdrawal.modified)
+        .execute(pool)
+        .await
+        .expect("the record is kept");
+}
+
+#[tokio::test]
+async fn a_sync_clears_a_withdrawal_an_earlier_release_kept_with_its_ranges() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let affecting = advisory("GHSA-1", &package, "1.0.1", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, std::slice::from_ref(&affecting)).await;
+    rematched(&pool, &corpus).await;
+    let withdrawal = withdrawn(&affecting, "2026-12-02T00:00:00Z");
+    kept_by_an_earlier_release(&pool, &feed, &withdrawal).await;
+
+    committed(&pool, &feed, &[withdrawal]).await;
+    rematched(&pool, &corpus).await;
+
+    assert!(findings_of(&pool, &artefact).await.is_empty());
+}
+
 #[tokio::test]
 async fn answers_the_artefacts_whose_findings_changed_under_each_set() {
     let _turn = THE_ADVISORY_SET.lock().await;
