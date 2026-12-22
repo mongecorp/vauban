@@ -53,6 +53,9 @@ import { AdvisoryQuestion } from './components/advisory-question';
                 @if (advisory.isWithdrawn) {
                   <span i18n> withdrawn by its feed</span>
                 }
+                @if (advisory.isNoLongerListed) {
+                  <span i18n> no longer listed by its feed</span>
+                }
               </li>
             }
           </ul>
