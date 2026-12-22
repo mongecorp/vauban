@@ -53,7 +53,8 @@ export class FindingsRegister {
   readonly total = signal<FindingsTotalView | null | undefined>(undefined);
   /** The reads from the first page so far, so an answer to an earlier one is dropped. */
   private timesRead = 0;
-  private isReadingMore = false;
+  /** The read from the first page whose next page is being read. */
+  private readingMoreOf?: number;
 
   readonly isNarrowed = computed(() => this.clearings().length > 0);
 
@@ -153,12 +154,15 @@ export class FindingsRegister {
 
   async showMore(): Promise<void> {
     const offered = this.more();
-    if (!offered || this.isReadingMore) {
+    const asked = this.timesRead;
+    if (!offered || this.readingMoreOf === asked) {
       return;
     }
-    this.isReadingMore = true;
+    this.readingMoreOf = asked;
     const page = await this.read(offered);
-    this.isReadingMore = false;
+    if (this.readingMoreOf === asked) {
+      this.readingMoreOf = undefined;
+    }
     if (!page) {
       return;
     }

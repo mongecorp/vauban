@@ -604,6 +604,22 @@ describe('Findings', () => {
     expect(rows().map((row) => row[0])).toEqual(['CVE-HIGH osv']);
   });
 
+  it('reads the next page of the filters in force while one of the earlier filters is read', async () => {
+    const filteredNext = { method: 'GET', href: '/api/findings?severity=HIGH&after=2' };
+    const fixture = await opened(page({ next: NEXT }));
+    button('Show more')?.click();
+    const earlier = server.expectOne(NEXT.href);
+    await filteredBy(fixture, () => choose('Severity', 'HIGH'));
+    filteredRead().flush(page({ next: filteredNext }), OK);
+    await settled(fixture);
+
+    button('Show more')?.click();
+
+    const asked = server.match(filteredNext.href);
+    [earlier, ...asked].forEach((read) => read.flush(page(), OK));
+    expect(asked.length).toBe(1);
+  });
+
   it('counts the advisories and the holdings they affect across every page', async () => {
     const fixture = await opened(page(), healthy(), { advisories: 128, holdings: 904 });
 
