@@ -290,6 +290,130 @@ async fn an_artefact_a_withdrawal_takes_a_finding_from_is_judged_on_a_fresh_find
     assert_ne!(revision_of(&pool, &artefact).await, judged_on);
 }
 
+const WITHDRAWN_ADVISORIES_LOSE_THEIR_RANGES: &str = include_str!(
+    "../../../../../../migrations/20270129090000_withdrawn_advisories_lose_their_ranges.sql"
+);
+const MIGRATION_DATABASE: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
+
+/// Applies the migration that clears the ranges of advisories withdrawn before they were cleared.
+async fn withdrawn_advisories_lose_their_ranges() {
+    let url = std::env::var("VAUBAN_MIGRATION_DATABASE_URL")
+        .unwrap_or_else(|_| MIGRATION_DATABASE.to_owned());
+    let migration = PgPool::connect(&url).await.expect("the migration role");
+    sqlx::raw_sql(WITHDRAWN_ADVISORIES_LOSE_THEIR_RANGES)
+        .execute(&migration)
+        .await
+        .expect("the migration applies again");
+}
+
+/// Marks `id` of `feed` withdrawn in the record kept, as a sync did before a withdrawal cleared
+/// the ranges, leaving its ranges in place.
+async fn kept_withdrawn_with_its_ranges(pool: &PgPool, feed: &str, id: &str) {
+    sqlx::query(
+        "UPDATE advisory SET document = document || '{\"withdrawn\": \"2026-12-02T00:00:00Z\"}'
+         WHERE feed = $1 AND id = $2",
+    )
+    .bind(feed)
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("the record is kept withdrawn");
+}
+
+#[tokio::test]
+async fn an_advisory_kept_withdrawn_with_its_ranges_loses_its_findings_once_migrated() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    let judged_on = revision_of(&pool, &artefact).await;
+    kept_withdrawn_with_its_ranges(&pool, &feed, "GHSA-1").await;
+
+    withdrawn_advisories_lose_their_ranges().await;
+    rematched(&pool, &corpus).await;
+
+    assert!(findings_of(&pool, &artefact).await.is_empty());
+    assert_ne!(revision_of(&pool, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn the_migration_leaves_the_findings_of_advisories_still_in_force_alone() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    let judged_on = revision_of(&pool, &artefact).await;
+
+    withdrawn_advisories_lose_their_ranges().await;
+    rematched(&pool, &corpus).await;
+
+    assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-1"]);
+    assert_eq!(revision_of(&pool, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn the_migration_leaves_a_set_a_sync_holds_open_for_the_sync_to_commit() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (_, corpus) = holding(&pool, &package).await;
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    kept_withdrawn_with_its_ranges(&pool, &feed, "GHSA-1").await;
+    let syncing = PostgresAdvisorySets::new(pool.clone())
+        .open()
+        .await
+        .expect("a sync opens a set");
+
+    withdrawn_advisories_lose_their_ranges().await;
+
+    let committed_at: Option<time::OffsetDateTime> =
+        sqlx::query_scalar("SELECT committed_at FROM advisory_set WHERE version = $1")
+            .bind(syncing)
+            .fetch_one(&pool)
+            .await
+            .expect("the set is kept");
+    assert_eq!(committed_at, None);
+    PostgresAdvisorySets::new(pool.clone())
+        .commit(syncing)
+        .await
+        .expect("the sync commits its set");
+}
+
 #[tokio::test]
 async fn answers_the_artefacts_whose_findings_changed_under_each_set() {
     let _turn = THE_ADVISORY_SET.lock().await;
