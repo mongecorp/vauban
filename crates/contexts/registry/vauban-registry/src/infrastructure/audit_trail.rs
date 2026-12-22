@@ -34,6 +34,33 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
         code: AuditCode,
         artefact: Option<&Digest>,
     ) {
+        let event = AuditEvent {
+            code,
+            artefact: artefact.cloned(),
+            principal: None,
+            waiver: None,
+            token,
+            package: None,
+            tag: None,
+            version: None,
+        };
+        self.record(actor, action, repository, event).await;
+    }
+
+    /// Accounts for `actor`'s write to `repository` that names a package or a tag.
+    async fn account_named(&self, actor: &Caller, repository: &Repository, event: AuditEvent) {
+        self.record(actor.principal(), Action::Write, repository, event)
+            .await;
+    }
+
+    async fn record(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        repository: &Repository,
+        event: AuditEvent,
+    ) {
+        let code = event.code;
         let resource = Resource::repository(repository.authority().as_uuid());
         let decision = match self.authorisation.check(actor, action, resource).await {
             Ok(decision) => decision,
@@ -42,16 +69,43 @@ impl<Z: Authorisation, A: Audit> AuditedTrail<Z, A> {
                 return;
             }
         };
-        let event = AuditEvent {
-            code,
-            artefact: artefact.cloned(),
-            principal: None,
-            waiver: None,
-            token,
-        };
         if let Err(error) = self.audit.record(&decision, event).await {
             tracing::error!(%error, code = code.code(), "an event could not be audited");
         }
+    }
+}
+
+/// An event `actor` caused about `package` at `version`, whose tarball is `tarball`.
+fn of_version(
+    actor: &Caller,
+    code: AuditCode,
+    package: &str,
+    version: &str,
+    tarball: &Digest,
+) -> AuditEvent {
+    AuditEvent {
+        version: Some(version.to_owned()),
+        ..named(actor, code, tarball, Some(package), None)
+    }
+}
+
+/// An event `actor` caused about `tarball`, naming what the ecosystem calls it.
+fn named(
+    actor: &Caller,
+    code: AuditCode,
+    tarball: &Digest,
+    package: Option<&str>,
+    tag: Option<&str>,
+) -> AuditEvent {
+    AuditEvent {
+        code,
+        artefact: Some(tarball.clone()),
+        principal: None,
+        waiver: None,
+        token: actor.token(),
+        package: package.map(str::to_owned),
+        tag: tag.map(str::to_owned),
+        version: None,
     }
 }
 
@@ -60,53 +114,100 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         &self,
         actor: &Caller,
         repository: &Repository,
+        package: &str,
         tarball: &Digest,
     ) {
-        self.account(
-            actor.principal(),
-            actor.token(),
-            Action::Write,
-            repository,
+        let event = named(
+            actor,
             AuditCode::PackageRepublishRefused,
-            Some(tarball),
-        )
-        .await;
+            tarball,
+            Some(package),
+            None,
+        );
+        self.account_named(actor, repository, event).await;
     }
 
-    async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
-        self.account(
-            actor.principal(),
-            actor.token(),
-            Action::Write,
-            repository,
+    async fn package_tag_set(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        tag: &str,
+        tarball: &Digest,
+    ) {
+        let event = named(
+            actor,
             AuditCode::PackageTagSet,
-            Some(tarball),
-        )
-        .await;
+            tarball,
+            Some(package),
+            Some(tag),
+        );
+        self.account_named(actor, repository, event).await;
     }
 
-    async fn package_tag_removed(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
-        self.account(
-            actor.principal(),
-            actor.token(),
-            Action::Write,
-            repository,
+    async fn package_tag_removed(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        tag: &str,
+        tarball: &Digest,
+    ) {
+        let event = named(
+            actor,
             AuditCode::PackageTagRemoved,
-            Some(tarball),
-        )
-        .await;
+            tarball,
+            Some(package),
+            Some(tag),
+        );
+        self.account_named(actor, repository, event).await;
     }
 
-    async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
-        self.account(
-            actor.principal(),
-            actor.token(),
-            Action::Write,
-            repository,
-            AuditCode::TagMoveRefused,
-            Some(digest),
-        )
-        .await;
+    async fn package_deprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        let event = of_version(
+            actor,
+            AuditCode::PackageDeprecated,
+            package,
+            version,
+            tarball,
+        );
+        self.account_named(actor, repository, event).await;
+    }
+
+    async fn package_undeprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        let event = of_version(
+            actor,
+            AuditCode::PackageUndeprecated,
+            package,
+            version,
+            tarball,
+        );
+        self.account_named(actor, repository, event).await;
+    }
+
+    async fn tag_move_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        tag: &str,
+    ) {
+        let event = named(actor, AuditCode::TagMoveRefused, digest, None, Some(tag));
+        self.account_named(actor, repository, event).await;
     }
 
     async fn manifest_deleted(&self, actor: &Caller, repository: &Repository, digest: &Digest) {

@@ -17,23 +17,25 @@ use tower::ServiceExt;
 use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
-use vauban_registry::application::port::PackageVersions;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
+use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    PublishRefused, PulledManifests, ReferrerAttachment, apply_retention, declare_repositories,
-    flush_pulls, keep_flushing,
+    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
+    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
+    ReferrerAttachment, apply_retention, declare_repositories, flush_pulls, keep_flushing,
 };
+use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    KeptVersion, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName,
-    Upstream,
+    HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
+    RepositoryId, RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
+use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories,
+    PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{BlobStore, Digest};
@@ -289,6 +291,7 @@ pub enum Accounted {
     TagMoveRefused {
         repository: String,
         digest: String,
+        tag: String,
     },
     ManifestDeleted {
         repository: String,
@@ -324,14 +327,31 @@ pub enum Accounted {
     },
     PackageTagSet {
         repository: String,
+        package: String,
+        tag: String,
         tarball: String,
     },
     PackageTagRemoved {
         repository: String,
+        package: String,
+        tag: String,
         tarball: String,
     },
     PackageRepublishRefused {
         repository: String,
+        package: String,
+        tarball: String,
+    },
+    PackageDeprecated {
+        repository: String,
+        package: String,
+        version: String,
+        tarball: String,
+    },
+    PackageUndeprecated {
+        repository: String,
+        package: String,
+        version: String,
         tarball: String,
     },
 }
@@ -366,6 +386,7 @@ impl AuditTrail for RecordingTrail {
         &self,
         actor: &Caller,
         repository: &Repository,
+        package: &str,
         tarball: &Digest,
     ) {
         self.1
@@ -374,33 +395,98 @@ impl AuditTrail for RecordingTrail {
             .push(actor.clone());
         self.keep(Accounted::PackageRepublishRefused {
             repository: repository.name().to_string(),
+            package: package.to_owned(),
             tarball: tarball.to_string(),
         });
     }
 
-    async fn package_tag_set(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+    async fn package_tag_set(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        tag: &str,
+        tarball: &Digest,
+    ) {
         self.1
             .lock()
             .expect("an unpoisoned trail")
             .push(actor.clone());
         self.keep(Accounted::PackageTagSet {
             repository: repository.name().to_string(),
+            package: package.to_owned(),
+            tag: tag.to_owned(),
             tarball: tarball.to_string(),
         });
     }
 
-    async fn package_tag_removed(&self, actor: &Caller, repository: &Repository, tarball: &Digest) {
+    async fn package_tag_removed(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        tag: &str,
+        tarball: &Digest,
+    ) {
         self.1
             .lock()
             .expect("an unpoisoned trail")
             .push(actor.clone());
         self.keep(Accounted::PackageTagRemoved {
             repository: repository.name().to_string(),
+            package: package.to_owned(),
+            tag: tag.to_owned(),
             tarball: tarball.to_string(),
         });
     }
 
-    async fn tag_move_refused(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
+    async fn package_deprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageDeprecated {
+            repository: repository.name().to_string(),
+            package: package.to_owned(),
+            version: version.to_owned(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn package_undeprecated(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        package: &str,
+        version: &str,
+        tarball: &Digest,
+    ) {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(actor.clone());
+        self.keep(Accounted::PackageUndeprecated {
+            repository: repository.name().to_string(),
+            package: package.to_owned(),
+            version: version.to_owned(),
+            tarball: tarball.to_string(),
+        });
+    }
+
+    async fn tag_move_refused(
+        &self,
+        actor: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        tag: &str,
+    ) {
         self.1
             .lock()
             .expect("an unpoisoned trail")
@@ -408,6 +494,7 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::TagMoveRefused {
             repository: repository.name().to_string(),
             digest: digest.to_string(),
+            tag: tag.to_owned(),
         });
     }
 
@@ -556,6 +643,9 @@ pub enum Readable {
     Only(HashSet<RepositoryId>),
     /// Neither who asks, when they bear a token, nor what they may do can be told.
     Undecidable,
+    /// Anyone may read the repositories whose grants are these; what they may do in any other
+    /// cannot be told.
+    UndecidableBeyond(HashSet<RepositoryId>),
 }
 
 impl DecidedAccess {
@@ -587,6 +677,12 @@ impl RepositoryAccess for DecidedAccess {
         let anyone: HashSet<(RepositoryId, Action)> = match &self.readable {
             Readable::Everything => return Access::Granted,
             Readable::Undecidable => return Access::Undecidable,
+            Readable::UndecidableBeyond(authorities) => {
+                return match authorities.contains(&repository.authority()) {
+                    true => Access::Granted,
+                    false => Access::Undecidable,
+                };
+            }
             Readable::Only(authorities) => authorities
                 .iter()
                 .map(|authority| (*authority, Action::Read))
@@ -750,9 +846,23 @@ impl Registry {
     /// A registry declaring each of `declarations`, where only `readable` may be read.
     pub async fn guarded(declarations: &[String], readable: &[&str]) -> Self {
         let registry = Self::declaring_all(declarations).await;
-        let repositories = PostgresRepositories::new(registry.pool.clone());
-        let mut authorities = std::collections::HashSet::new();
-        for name in readable {
+        let authorities = registry.authorities_of(readable).await;
+        registry.deciding(Readable::Only(authorities))
+    }
+
+    /// A registry declaring each of `declarations`, where `readable` may be read and whether any
+    /// other may cannot be told.
+    pub async fn undecided_beyond(declarations: &[String], readable: &[&str]) -> Self {
+        let registry = Self::declaring_all(declarations).await;
+        let authorities = registry.authorities_of(readable).await;
+        registry.deciding(Readable::UndecidableBeyond(authorities))
+    }
+
+    /// The authorities of the repositories `names` name.
+    async fn authorities_of(&self, names: &[&str]) -> HashSet<RepositoryId> {
+        let repositories = PostgresRepositories::new(self.pool.clone());
+        let mut authorities = HashSet::new();
+        for name in names {
             let repository = repositories
                 .find(&name.parse().expect("a valid name"))
                 .await
@@ -760,7 +870,7 @@ impl Registry {
                 .expect("a declared repository");
             authorities.insert(repository.authority());
         }
-        registry.deciding(Readable::Only(authorities))
+        authorities
     }
 
     /// The same registry, sending clients for a token where `origin` says they reached it.
@@ -1332,20 +1442,80 @@ impl Registry {
         .await
     }
 
-    /// Every version of `package` this registry's repository holds, as the holder of `bearer`
-    /// or anonymously without one may read them.
-    pub async fn read_versions(&self, bearer: Option<&str>, package: &str) -> Vec<KeptVersion> {
+    /// The same, as if another publisher held the same version between this publication's first
+    /// read and its own hold.
+    pub async fn published_in_a_race(
+        &self,
+        bearer: Option<&str>,
+        published: PublishedVersion,
+    ) -> Result<(), PublishRefused> {
         let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
             panic!("the bearer names a holder");
         };
+        PackagePublication {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            store: self.store.clone(),
+            versions: OvertakenVersions {
+                kept: PostgresPackageVersions::new(self.pool.clone()),
+                is_first_read: std::sync::atomic::AtomicBool::new(true),
+            },
+            trail: self.trail.clone(),
+        }
+        .publish(&caller, &self.repository(), published)
+        .await
+    }
+
+    /// Every version of `package` this registry's repository holds, as the holder of `bearer`
+    /// or anonymously without one may read them.
+    pub async fn read_versions(&self, bearer: Option<&str>, package: &str) -> Vec<ListedVersion> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        self.reading()
+            .versions(&caller, &self.repository(), package)
+            .await
+            .expect("the package versions answer")
+    }
+
+    /// The version each of `package`'s tags points at in this registry's repository, as the
+    /// holder of `bearer` or anonymously without one may read them.
+    pub async fn read_tags(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+    ) -> std::collections::BTreeMap<String, String> {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        self.reading()
+            .tags(&caller, &self.repository(), package)
+            .await
+            .expect("the tags answer")
+    }
+
+    pub fn reading(
+        &self,
+    ) -> PackageReading<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresPackageVersions,
+        HttpPackageUpstream,
+        PostgresUpstreamPackuments,
+    > {
         PackageReading {
             repositories: PostgresRepositories::new(self.pool.clone()),
             access: self.access.clone(),
             versions: PostgresPackageVersions::new(self.pool.clone()),
+            pull_through: self.pull_through(),
         }
-        .versions(&caller, &self.repository(), package)
-        .await
-        .expect("the package versions answer")
+    }
+
+    fn pull_through(&self) -> PackagePullThrough<HttpPackageUpstream, PostgresUpstreamPackuments> {
+        PackagePullThrough {
+            upstream: HttpPackageUpstream::new(),
+            packuments: PostgresUpstreamPackuments::new(self.pool.clone()),
+        }
     }
 
     /// The tarball of `package` at `version`, downloaded from this registry's repository by the
@@ -1357,6 +1527,19 @@ impl Registry {
         version: &str,
         enforcement: impl Enforcement,
     ) -> Downloaded {
+        self.download(bearer, package, version, enforcement)
+            .await
+            .expect("the package versions answer")
+    }
+
+    /// As [`Registry::downloaded`], however the download comes out.
+    pub async fn download(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+        version: &str,
+        enforcement: impl Enforcement,
+    ) -> Result<Downloaded, PackageReadingUnavailable> {
         let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
             panic!("the bearer names a holder");
         };
@@ -1366,10 +1549,10 @@ impl Registry {
             versions: PostgresPackageVersions::new(self.pool.clone()),
             store: self.store.clone(),
             enforcement,
+            pull_through: self.pull_through(),
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
-        .expect("the package versions answer")
     }
 
     /// The package tagging of this registry's repository, accounted to its trail.
@@ -1378,6 +1561,22 @@ impl Registry {
     ) -> PackageTagging<PostgresRepositories, DecidedAccess, PostgresPackageVersions, RecordingTrail>
     {
         PackageTagging {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            trail: self.trail.clone(),
+        }
+    }
+
+    pub fn deprecation(
+        &self,
+    ) -> PackageDeprecation<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresPackageVersions,
+        RecordingTrail,
+    > {
+        PackageDeprecation {
             repositories: PostgresRepositories::new(self.pool.clone()),
             access: self.access.clone(),
             versions: PostgresPackageVersions::new(self.pool.clone()),
@@ -1400,6 +1599,11 @@ impl Registry {
             .execute(&self.pool)
             .await
             .expect("the repository enforces policy");
+    }
+
+    /// The database this registry keeps its records in.
+    pub fn pool(&self) -> PgPool {
+        self.pool.clone()
     }
 
     /// What this registry's repository keeps of `package` at `version`.
@@ -1718,5 +1922,94 @@ impl Registry {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         Vec::new()
+    }
+}
+
+/// Package versions whose first read answers what was kept before another publisher overtook it.
+struct OvertakenVersions {
+    kept: PostgresPackageVersions,
+    is_first_read: std::sync::atomic::AtomicBool,
+}
+
+impl PackageVersions for OvertakenVersions {
+    async fn hold(&self, version: &HeldVersion) -> Result<(), PackageVersionsError> {
+        self.kept.hold(version).await
+    }
+
+    async fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> Result<Option<KeptVersion>, PackageVersionsError> {
+        if self
+            .is_first_read
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(None);
+        }
+        self.kept.kept(repository, package, version).await
+    }
+
+    async fn of(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
+        self.kept.of(repository, package).await
+    }
+
+    async fn tags(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>, PackageVersionsError> {
+        self.kept.tags(repository, package).await
+    }
+
+    async fn set_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+        version: &str,
+    ) -> Result<(), PackageVersionsError> {
+        self.kept.set_tag(repository, package, tag, version).await
+    }
+
+    async fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept
+            .deprecate(repository, package, version, message)
+            .await
+    }
+
+    async fn remove_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept.remove_tag(repository, package, tag).await
+    }
+
+    async fn tarballs_never_ingested_again(
+        &self,
+        published_before: time::OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
+        self.kept
+            .tarballs_never_ingested_again(published_before, skipped, limit)
+            .await
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
+        self.kept.ingest_again(ingested).await
     }
 }

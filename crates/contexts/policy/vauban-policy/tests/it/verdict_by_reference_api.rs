@@ -37,6 +37,7 @@ fn placement(repository: &str) -> Placement {
         tags: vec![TAG.to_owned()],
         is_released: true,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        package: None,
     }
 }
 

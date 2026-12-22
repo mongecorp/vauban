@@ -287,3 +287,18 @@ async fn a_pull_through_the_upstream_cannot_answer_records_it_failed() {
 
     assert_eq!(mirror.upstream_recorded().await, (false, true));
 }
+
+#[tokio::test]
+async fn answers_bad_gateway_for_a_pull_through_the_upstream_cannot_answer() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    served.stop();
+
+    let response = mirror.manifest("v1").await;
+
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::BAD_GATEWAY, Some("UNKNOWN".to_owned()))
+    );
+}

@@ -190,7 +190,7 @@ fn unreachable(error: UpstreamError) -> OciError {
     match error {
         UpstreamError::RateLimited { retry_after } => OciError::TooManyRequests(retry_after),
         UpstreamError::ManifestTooLarge => OciError::ManifestInvalid,
-        _ => OciError::Unavailable,
+        _ => OciError::UpstreamUnreachable,
     }
 }
 

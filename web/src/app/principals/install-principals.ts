@@ -44,15 +44,21 @@ export class InstallPrincipals {
 
   readonly isOffered = computed(() => {
     const offered = this.home.affordances();
-    return !!(
-      offered.invitations ||
-      offered.signUpRequests ||
-      offered.secondFactorPolicy ||
-      offered.principals
+    return (
+      !!(
+        offered.invitations ||
+        offered.signUpRequests ||
+        offered.secondFactorPolicy ||
+        offered.principals
+      ) || this.home.isUnreadable()
     );
   });
 
   async load(): Promise<void> {
+    if (this.home.isUnreadable()) {
+      this.refusal.set(UNAVAILABLE);
+      return;
+    }
     const offered = this.home.affordances();
     await Promise.all([
       this.read(offered.invitations, this.invitations),

@@ -1,6 +1,6 @@
 //! The artefacts list over the real store: four pages read in a row, what a list narrowed by
 //! verdict reads at most, within the list's budget at 100,000 placements in one repository among
-//! hundreds of small ones.
+//! hundreds of small ones, and with as many npm versions beside them.
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,7 @@ const PLACEMENTS: i64 = 100_000;
 const PAGE: u32 = 51;
 const PAGES_A_REQUEST_READS: usize = 4;
 const REPOSITORY: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d6);
+const PACKAGES: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d7);
 const SMALL_REPOSITORIES: i64 = 2_500;
 const SMALL_PLACEMENTS: i64 = 1;
 
@@ -67,6 +68,49 @@ async fn a_crowded_repository() {
         .expect("the planner learns the new rows");
 }
 
+/// An npm repository holding [`PLACEMENTS`] versions of one package, one published a second
+/// after the next, between the crowded repository's pushes; kept once, as it is.
+async fn a_crowded_package_repository() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    let kept: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM repository WHERE id = $1)")
+        .bind(PACKAGES)
+        .fetch_one(&migration)
+        .await
+        .expect("the repositories are readable");
+    if kept {
+        return;
+    }
+    let mut transaction = migration.begin().await.expect("a transaction");
+    for statement in [
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+         VALUES ($1, 'budget/packages', 'local', 'npm', false)",
+        "INSERT INTO artefact (id, digest)
+         SELECT gen_random_uuid(), format('sha256:b1d7%s', lpad(to_hex(n), 60, '0'))
+         FROM generate_series(1, $2) AS n",
+        "INSERT INTO package_version (repository_id, package, version, artefact_id, integrity,
+                                      metadata, published_by, published_at)
+         SELECT $1, 'left-pad', format('1.0.%s', n), id, 'sha512-budget', '{}', $1,
+                now() - n * interval '1 second' - interval '500 milliseconds'
+         FROM (SELECT id, row_number() OVER (ORDER BY digest) AS n
+                 FROM artefact WHERE digest LIKE 'sha256:b1d7%') a",
+    ] {
+        sqlx::query(statement)
+            .bind(PACKAGES)
+            .bind(PLACEMENTS)
+            .execute(&mut *transaction)
+            .await
+            .expect("the crowded package repository is kept");
+    }
+    transaction
+        .commit()
+        .await
+        .expect("the crowded package repository is kept");
+    sqlx::query("ANALYZE package_version")
+        .execute(&migration)
+        .await
+        .expect("the planner learns the new rows");
+}
+
 /// [`SMALL_REPOSITORIES`] repositories of [`SMALL_PLACEMENTS`] artefacts each, as an install with
 /// many teams holds; kept once, so every run after the first finds them.
 async fn many_small_repositories() {
@@ -113,16 +157,15 @@ async fn many_small_repositories() {
 }
 
 /// Reads [`PAGES_A_REQUEST_READS`] pages in a row from `after`, as one narrowed request does.
-async fn one_request(placements: &PostgresPlacements, after: Option<ListCursor>) -> ListCursor {
+async fn one_request(
+    placements: &PostgresPlacements,
+    authorities: &[Uuid],
+    after: Option<ListCursor>,
+) -> ListCursor {
     let mut after = after;
     for _ in 0..PAGES_A_REQUEST_READS {
         let page = placements
-            .listed(
-                &[REPOSITORY],
-                &ArtefactQuery::default(),
-                after.as_ref(),
-                PAGE,
-            )
+            .listed(authorities, &ArtefactQuery::default(), after.as_ref(), PAGE)
             .await
             .expect("the placements read");
         after = page.last().map(ListCursor::after);
@@ -130,19 +173,37 @@ async fn one_request(placements: &PostgresPlacements, after: Option<ListCursor>)
     after.expect("a crowded repository has more than a request reads")
 }
 
-#[tokio::test]
-async fn a_list_request_reads_its_pages_within_the_list_budget_at_a_hundred_thousand_placements() {
-    a_crowded_repository().await;
-    many_small_repositories().await;
+/// The p95 of 40 requests in a row over `authorities`, each reading after the last.
+async fn p95_of_requests_over(authorities: &[Uuid]) -> Duration {
     let placements = PostgresPlacements::new(connected("DATABASE_URL", APP).await);
     let mut took = Vec::new();
     let mut after = None;
     for _ in 0..40 {
         let started = Instant::now();
-        after = Some(one_request(&placements, after).await);
+        after = Some(one_request(&placements, authorities, after).await);
         took.push(started.elapsed());
     }
     took.sort();
-    let p95 = took[took.len() * 95 / 100];
+    took[took.len() * 95 / 100]
+}
+
+#[tokio::test]
+async fn a_list_request_reads_its_pages_within_the_list_budget_at_a_hundred_thousand_placements() {
+    a_crowded_repository().await;
+    many_small_repositories().await;
+
+    let p95 = p95_of_requests_over(&[REPOSITORY]).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn a_list_request_over_images_and_npm_versions_reads_its_pages_within_the_list_budget() {
+    a_crowded_repository().await;
+    a_crowded_package_repository().await;
+    many_small_repositories().await;
+
+    let p95 = p95_of_requests_over(&[REPOSITORY, PACKAGES]).await;
+
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }

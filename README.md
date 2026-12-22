@@ -49,7 +49,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
 | `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Run by `ci` |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it; only that size is the budget, and its corpus takes some 22 GB. Outside `ci`: the `scale` workflow runs it by hand on the branch it is dispatched against |
-| `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do |
+| `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do; `ci` runs `ci-system` on a `just up` database made afresh, as a runner's is |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
@@ -58,7 +58,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `conformance` · `enforcement` · `airgap-test` | the OCI suite; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, or one near its `ephemeral-storage` limit. Outside `ci` |
-| `web-check <image>` | a vauban-web image: its cache rules, and no shell for an unknown asset. Run by `candidates` and before every promotion |
+| `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. Run by `candidates` |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
@@ -167,6 +167,14 @@ that already exists):
 kubectl -n vauban create secret generic vauban-upstream --from-file=config.json="$HOME/.docker/config.json"
 ```
 
+A remote npm repository whose upstream needs a token takes it from an `.npmrc`, named in
+`registry.npmUpstreamCredentialsSecret` (key `.npmrc`): each `//host/:_authToken=` line is sent
+only to that host, and only over HTTPS:
+
+```sh
+kubectl -n vauban create secret generic vauban-npm-upstream --from-file=.npmrc="$HOME/.npmrc"
+```
+
 With the registry on, `maintain` runs on `maintain.schedule` as every role it needs: the three
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
@@ -271,6 +279,8 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
+On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
+it and meets a verdict.
 
 ### Verifying what you install
 
@@ -340,6 +350,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously |
+| `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. Not set by the chart |
@@ -398,7 +409,7 @@ does not answer to one of those two readings does not belong.
 
 ```
 crates/
-├─ contexts/             registry · storage · composition · intel · policy · ecosystem · identity
+├─ contexts/             registry · storage · composition · provenance · intel · policy · ecosystem · identity
 │  └─ <ctx>/vauban-<ctx>/src/
 │     ├─ contract/       all another context may import — types and events, and nothing else
 │     ├─ domain/         entities, value objects, domain services. No I/O, no framework

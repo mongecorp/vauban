@@ -77,6 +77,180 @@ async fn recorded_for(
     .expect("the audit writer reads the record")
 }
 
+/// The (code, package, tag) recorded against a repository.
+async fn named_for(
+    pool: &PgPool,
+    repository: &Repository,
+) -> Vec<(String, Option<String>, Option<String>)> {
+    sqlx::query_as("SELECT code, package, tag FROM audit_record WHERE repository = $1")
+        .bind(repository.id().as_uuid())
+        .fetch_all(pool)
+        .await
+        .expect("the audit writer reads the record")
+}
+
+/// The trail `pool` records into, deciding with `grants`.
+fn trail(
+    grants: PostgresGrants,
+    pool: &PgPool,
+) -> AuditedTrail<LocalAuthorisation<PostgresGrants>, PostgresAudit> {
+    AuditedTrail::new(
+        LocalAuthorisation::new(grants),
+        PostgresAudit::new(pool.clone()),
+    )
+}
+
+#[tokio::test]
+async fn a_refused_tag_move_names_the_tag_and_no_package() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let pusher = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .tag_move_refused(&Caller::unscoped(pusher), &repository, &digest(), "latest")
+        .await;
+
+    assert_eq!(
+        named_for(&pool, &repository).await,
+        [(
+            "tag_move_refused".to_owned(),
+            None,
+            Some("latest".to_owned())
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_package_tag_set_names_the_package_and_the_tag() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let tagger = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .package_tag_set(
+            &Caller::unscoped(tagger),
+            &repository,
+            "@acme/left-pad",
+            "next",
+            &digest(),
+        )
+        .await;
+
+    assert_eq!(
+        named_for(&pool, &repository).await,
+        [(
+            "package_tag_set".to_owned(),
+            Some("@acme/left-pad".to_owned()),
+            Some("next".to_owned())
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_package_tag_removed_names_the_package_and_the_tag() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let tagger = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .package_tag_removed(
+            &Caller::unscoped(tagger),
+            &repository,
+            "@acme/left-pad",
+            "next",
+            &digest(),
+        )
+        .await;
+
+    assert_eq!(
+        named_for(&pool, &repository).await,
+        [(
+            "package_tag_removed".to_owned(),
+            Some("@acme/left-pad".to_owned()),
+            Some("next".to_owned())
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_republish_names_the_package_and_no_tag() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let publisher = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .package_republish_refused(
+            &Caller::unscoped(publisher),
+            &repository,
+            "@acme/left-pad",
+            &digest(),
+        )
+        .await;
+
+    assert_eq!(
+        named_for(&pool, &repository).await,
+        [(
+            "package_republish_refused".to_owned(),
+            Some("@acme/left-pad".to_owned()),
+            None
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_deprecation_names_the_package_and_the_version() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let deprecator = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .package_deprecated(
+            &Caller::unscoped(deprecator),
+            &repository,
+            "@acme/left-pad",
+            "1.0.0",
+            &digest(),
+        )
+        .await;
+
+    let named: (String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT code, package, version FROM audit_record WHERE repository = $1")
+            .bind(repository.id().as_uuid())
+            .fetch_one(&pool)
+            .await
+            .expect("the audit writer reads the record");
+    assert_eq!(
+        named,
+        (
+            "package_deprecated".to_owned(),
+            Some("@acme/left-pad".to_owned()),
+            Some("1.0.0".to_owned())
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_manifest_names_neither_package_nor_tag() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let deleter = writer(&grants, &repository).await;
+
+    trail(grants, &pool)
+        .manifest_deleted(&Caller::unscoped(deleter), &repository, &digest())
+        .await;
+
+    assert_eq!(
+        named_for(&pool, &repository).await,
+        [("manifest_deleted".to_owned(), None, None)]
+    );
+}
+
 #[tokio::test]
 async fn a_refused_tag_move_is_audited_against_the_pusher_with_its_digest() {
     let pool = audit_writer().await;
@@ -88,7 +262,7 @@ async fn a_refused_tag_move_is_audited_against_the_pusher_with_its_digest() {
         PostgresAudit::new(pool.clone()),
     );
     trail
-        .tag_move_refused(&Caller::unscoped(pusher), &repository, &digest())
+        .tag_move_refused(&Caller::unscoped(pusher), &repository, &digest(), "latest")
         .await;
     assert_eq!(
         recorded_for(&pool, &repository).await,
@@ -132,7 +306,12 @@ async fn a_refused_republish_is_audited_against_its_publisher_with_the_kept_tarb
     );
 
     trail
-        .package_republish_refused(&Caller::unscoped(publisher), &repository, &digest())
+        .package_republish_refused(
+            &Caller::unscoped(publisher),
+            &repository,
+            "@acme/left-pad",
+            &digest(),
+        )
         .await;
 
     let recorded = recorded_for(&pool, &repository).await;
@@ -158,7 +337,13 @@ async fn a_package_tag_set_is_audited_against_its_setter_with_the_tagged_tarball
     );
 
     trail
-        .package_tag_set(&Caller::unscoped(tagger), &repository, &digest())
+        .package_tag_set(
+            &Caller::unscoped(tagger),
+            &repository,
+            "@acme/left-pad",
+            "next",
+            &digest(),
+        )
         .await;
 
     let recorded = recorded_for(&pool, &repository).await;
@@ -184,7 +369,13 @@ async fn a_package_tag_removed_is_audited_with_the_tarball_it_left() {
     );
 
     trail
-        .package_tag_removed(&Caller::unscoped(tagger), &repository, &digest())
+        .package_tag_removed(
+            &Caller::unscoped(tagger),
+            &repository,
+            "@acme/left-pad",
+            "next",
+            &digest(),
+        )
         .await;
 
     let recorded = recorded_for(&pool, &repository).await;

@@ -5,6 +5,9 @@ use serde_json::{Map, Value};
 
 use super::{Integrity, InvalidIntegrity, InvalidTagName, TagName};
 
+/// The longest version npm's semver reads, in characters.
+const MAX_VERSION_CHARS: usize = 256;
+
 /// One version of a package, as `npm publish` sends it: its metadata, and the tarball its
 /// integrity was computed from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,8 +29,11 @@ pub enum InvalidPublication {
     AnotherPackage(String),
     #[error("a publication carries exactly one version")]
     NotOneVersion,
-    /// What `npm deprecate` sends: the packument again, with no tarball.
-    #[error("deprecating is not supported by this registry")]
+    #[error("a version is at most {MAX_VERSION_CHARS} characters: {0}")]
+    VersionTooLong(String),
+    /// What `npm deprecate` sends: the packument again, with no tarball, to read as a
+    /// `Deprecation`.
+    #[error("the document deprecates versions rather than publishing one")]
     Deprecation,
     #[error("a publication carries exactly one tarball")]
     NotOneTarball,
@@ -65,11 +71,14 @@ impl Publication {
         if document.name != package {
             return Err(InvalidPublication::AnotherPackage(document.name));
         }
-        let [(version, metadata)] =
-            one(document.versions).ok_or(InvalidPublication::NotOneVersion)?;
         let attachments = document
             .attachments
             .ok_or(InvalidPublication::Deprecation)?;
+        let [(version, metadata)] =
+            one(document.versions).ok_or(InvalidPublication::NotOneVersion)?;
+        if version.chars().count() > MAX_VERSION_CHARS {
+            return Err(InvalidPublication::VersionTooLong(version));
+        }
         let [(_, attachment)] = one(attachments).ok_or(InvalidPublication::NotOneTarball)?;
         let tarball = tarball(attachment)?;
         let integrity: Integrity = metadata["dist"]["integrity"]
@@ -243,11 +252,48 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_document_without_attachments_as_a_deprecation_it_does_not_support() {
+    fn reads_a_document_without_attachments_as_a_deprecation() {
         let mut document = published();
         document.as_object_mut().unwrap().remove("_attachments");
 
         assert_eq!(read(document), Err(InvalidPublication::Deprecation));
+    }
+
+    #[test]
+    fn reads_a_document_of_several_versions_without_attachments_as_a_deprecation() {
+        let mut document = published();
+        document.as_object_mut().unwrap().remove("_attachments");
+        document["versions"]["1.0.1"] = document["versions"]["1.0.0"].clone();
+
+        assert_eq!(read(document), Err(InvalidPublication::Deprecation));
+    }
+
+    /// The publication, its one version renamed `version`.
+    fn published_as(version: &str) -> Value {
+        let mut document = published();
+        let metadata = document["versions"]["1.0.0"].clone();
+        document["versions"] = json!({ version: metadata });
+        document
+    }
+
+    #[test]
+    fn refuses_a_version_longer_than_npm_allows() {
+        let version = format!("1.0.0-{}", "a".repeat(251));
+
+        assert_eq!(
+            read(published_as(&version)),
+            Err(InvalidPublication::VersionTooLong(version))
+        );
+    }
+
+    #[test]
+    fn reads_a_version_as_long_as_npm_allows() {
+        let version = format!("1.0.0-{}", "a".repeat(250));
+
+        assert_eq!(
+            read(published_as(&version)).map(|read| read.version),
+            Ok(version)
+        );
     }
 
     #[test]

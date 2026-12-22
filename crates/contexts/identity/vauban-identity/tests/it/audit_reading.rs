@@ -236,6 +236,49 @@ impl Install {
                     principal: None,
                     waiver: None,
                     token,
+                    package: None,
+                    tag: None,
+                    version: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    /// Records `actor` pointing `@acme/left-pad`'s `next` tag in `repository`.
+    async fn tag_set(&self, actor: PrincipalId, repository: uuid::Uuid) {
+        PostgresAudit::new(self.audit.clone())
+            .record(
+                &Decision::permitted(actor, Action::Write, Resource::repository(repository)),
+                AuditEvent {
+                    code: AuditCode::PackageTagSet,
+                    artefact: Some(digest()),
+                    principal: None,
+                    waiver: None,
+                    token: None,
+                    package: Some("@acme/left-pad".to_owned()),
+                    tag: Some("next".to_owned()),
+                    version: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    /// Records `actor` deprecating `@acme/left-pad` at `1.0.0` in `repository`.
+    async fn deprecated(&self, actor: PrincipalId, repository: uuid::Uuid) {
+        PostgresAudit::new(self.audit.clone())
+            .record(
+                &Decision::permitted(actor, Action::Write, Resource::repository(repository)),
+                AuditEvent {
+                    code: AuditCode::PackageDeprecated,
+                    artefact: Some(digest()),
+                    principal: None,
+                    waiver: None,
+                    token: None,
+                    package: Some("@acme/left-pad".to_owned()),
+                    tag: None,
+                    version: Some("1.0.0".to_owned()),
                 },
             )
             .await
@@ -252,6 +295,9 @@ impl Install {
                     principal: None,
                     waiver: None,
                     token: None,
+                    package: None,
+                    tag: None,
+                    version: None,
                 },
             )
             .await
@@ -385,6 +431,65 @@ async fn a_record_names_its_repository() {
     assert_eq!(
         records(&answer)[0]["repository"]["name"],
         json!(repository_name)
+    );
+}
+
+#[tokio::test]
+async fn a_record_names_the_package_and_the_tag_it_is_about() {
+    let install = install(Declared::default()).await;
+    let cookie = install.administrator().await;
+    let (name, actor) = install.principal("sam").await;
+    install.tag_set(actor, uuid::Uuid::now_v7()).await;
+
+    let answer = install
+        .get(&format!("/api/audit?actor={name}"), &cookie)
+        .await;
+
+    assert_eq!(
+        (&records(&answer)[0]["package"], &records(&answer)[0]["tag"]),
+        (&json!("@acme/left-pad"), &json!("next"))
+    );
+}
+
+#[tokio::test]
+async fn a_record_names_the_version_it_is_about() {
+    let install = install(Declared::default()).await;
+    let cookie = install.administrator().await;
+    let (name, actor) = install.principal("sam").await;
+    install.deprecated(actor, uuid::Uuid::now_v7()).await;
+
+    let answer = install
+        .get(&format!("/api/audit?actor={name}"), &cookie)
+        .await;
+
+    assert_eq!(
+        (
+            &records(&answer)[0]["package"],
+            &records(&answer)[0]["version"]
+        ),
+        (&json!("@acme/left-pad"), &json!("1.0.0"))
+    );
+}
+
+#[tokio::test]
+async fn a_record_about_no_package_names_neither_package_nor_tag() {
+    let install = install(Declared::default()).await;
+    let cookie = install.administrator().await;
+    let (name, actor) = install.principal("sam").await;
+    install
+        .record(actor, Action::Write, Resource::install(), None)
+        .await;
+
+    let answer = install
+        .get(&format!("/api/audit?actor={name}"), &cookie)
+        .await;
+
+    assert_eq!(
+        (
+            records(&answer)[0].get("package"),
+            records(&answer)[0].get("tag")
+        ),
+        (None, None)
     );
 }
 
@@ -565,6 +670,27 @@ async fn the_export_answers_every_filtered_record_as_csv_named_as_on_screen() {
     assert!(lines[1].contains(&format!(
         ",{name},{token_name},{name},write,manifest_deleted,"
     )));
+}
+
+#[tokio::test]
+async fn the_export_names_the_package_and_the_tag_a_record_is_about_last() {
+    let install = install(Declared::default()).await;
+    let cookie = install.administrator().await;
+    let (name, actor) = install.principal("sam").await;
+    install.tag_set(actor, uuid::Uuid::now_v7()).await;
+
+    let answer = install
+        .get(&format!("/api/audit/export?actor={name}"), &cookie)
+        .await;
+
+    let lines: Vec<_> = answer.text.lines().collect();
+    assert_eq!(
+        (
+            lines[0].ends_with(",delegation,package,tag,version"),
+            lines[1].ends_with(",@acme/left-pad,next,")
+        ),
+        (true, true)
+    );
 }
 
 #[tokio::test]
