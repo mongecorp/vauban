@@ -90,7 +90,9 @@ async fn refuses_a_signature_over_another_artefact() {
 
     assert_eq!(
         verdict,
-        SignatureVerdict::Refused(SignatureRefusal::OverAnotherArtefact)
+        SignatureVerdict::Refused(SignatureRefusal::OverAnotherArtefact(vec![
+            SIGNED_IMAGE.to_owned()
+        ]))
     );
 }
 
