@@ -1325,6 +1325,7 @@ async fn a_tarball_holding_the_same_file_under_two_root_folders_is_partial() {
 
     deliver(&pushed, &pool).await;
 
+    assert_eq!(found(&pool, &pushed.digest).await, Vec::new());
     assert_eq!(
         compositions(&pool)
             .quality(&pushed.digest)

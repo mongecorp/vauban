@@ -412,6 +412,28 @@ async fn a_version_fetched_under_an_advised_version_is_refused_when_its_tarball_
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
+/// A tarball packed under `node/` naming `left-pad@1.0.0`, which npm 10.9 installs as it does one
+/// packed under `package/`.
+const NODE_ROOTED_LEFT_PAD: &[u8] = include_bytes!("../npm/node-root-left-pad.tgz");
+/// Its clean twin, naming `right-pad@1.0.0`.
+const NODE_ROOTED_RIGHT_PAD: &[u8] = include_bytes!("../npm/node-root-right-pad.tgz");
+
+#[tokio::test]
+async fn a_version_packed_under_another_root_folder_is_refused_when_its_tarball_names_an_advised_package()
+ {
+    let download = published_as("right-pad", NODE_ROOTED_LEFT_PAD.to_vec()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test]
+async fn a_version_packed_under_another_root_folder_is_served_when_its_tarball_names_a_clean_package()
+ {
+    let download = published_as("right-pad", NODE_ROOTED_RIGHT_PAD.to_vec()).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
 /// The answer to a GET of `path` once it is refused, asked again until then.
 async fn refused(address: &str, path: &str, bearer: &str) -> String {
     let started = Instant::now();
