@@ -130,3 +130,14 @@ async fn an_image_two_runs_find_at_once_is_ingested_again_once() {
 
     assert_eq!(registry.ingested(&digests[0]).await.len(), 2);
 }
+
+#[tokio::test]
+async fn reaches_an_image_held_behind_more_uncomposed_manifests_than_a_run_takes() {
+    let (registry, digests) = holding_long_ago(&["chart-1", "chart-2", "image"]).await;
+
+    for _ in 0..3 {
+        ingested_again(&registry, &digests, 1).await;
+    }
+
+    assert_eq!(registry.ingested(&digests[2]).await.len(), 2);
+}

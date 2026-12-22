@@ -120,22 +120,15 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
     }
 }
 
+/// A config read only for whether it names a root filesystem; a key it repeats fails the read.
 #[derive(Deserialize)]
 struct Config {
-    rootfs: RootFilesystem,
-}
-
-#[derive(Deserialize)]
-struct RootFilesystem {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(rename = "diff_ids")]
-    _layers: Vec<String>,
+    rootfs: Option<serde::de::IgnoredAny>,
 }
 
 impl<S: BlobStore> StoredImageManifests<S> {
-    /// Whether `config` is an image's: declared so, or whatever it declares, describing the root
-    /// filesystem a container is built from.
+    /// Whether `config` is an image's: declared so, or whatever it declares, naming the root
+    /// filesystem a container is built from, or too large or malformed to tell it does not.
     async fn is_an_image(
         &self,
         manifest: &Digest,
@@ -151,8 +144,7 @@ impl<S: BlobStore> StoredImageManifests<S> {
         let Some(bytes) = self.read_at_most(&digest, LARGEST_CONFIG_READ).await? else {
             return Ok(true);
         };
-        Ok(serde_json::from_slice::<Config>(&bytes)
-            .is_ok_and(|config| config.rootfs.kind == "layers"))
+        Ok(serde_json::from_slice::<Config>(&bytes).map_or(true, |config| config.rootfs.is_some()))
     }
 
     /// The blob's bytes, `None` past `most`.

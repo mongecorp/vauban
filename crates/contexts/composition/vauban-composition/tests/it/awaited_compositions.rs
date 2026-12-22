@@ -162,9 +162,35 @@ async fn an_image_is_awaited_whatever_its_config_declares() {
 }
 
 #[tokio::test]
-async fn an_artefact_whose_config_is_not_json_is_not_awaited() {
+async fn an_artefact_whose_config_names_no_root_filesystem_is_not_awaited() {
+    let empty = awaited_with_config("application/vnd.oci.empty.v1+json", b"{}").await;
+    assert_eq!(empty, Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_not_json_is_awaited_as_an_image() {
     let opaque = awaited_with_config("application/octet-stream", b"\x00\x01 not json").await;
-    assert_eq!(opaque, Uncomposed::Never);
+    assert_eq!(opaque, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_its_root_filesystem_twice_is_awaited_as_an_image() {
+    let twice = br#"{"rootfs":{"type":"layers","diff_ids":[]},"rootfs":null}"#;
+    let twice = awaited_with_config("application/vnd.example.settings+json", twice).await;
+    assert_eq!(twice, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_an_unusual_root_filesystem_is_awaited_as_an_image() {
+    let unusual = br#"{"rootfs":{"type":"other"}}"#;
+    let unusual = awaited_with_config("application/vnd.example.settings+json", unusual).await;
+    assert_eq!(unusual, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_image_whose_config_cannot_be_read_is_awaited_as_declared() {
+    let broken = awaited_with_config("application/vnd.oci.image.config.v1+json", b"{ broken").await;
+    assert_eq!(broken, Uncomposed::Awaited);
 }
 
 #[tokio::test]
