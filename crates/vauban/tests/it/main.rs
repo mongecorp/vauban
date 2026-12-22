@@ -14,6 +14,7 @@ mod guarded_reads;
 mod held_rejudging;
 mod hybrid_key_exchange;
 mod idle_connections;
+mod idle_uploads;
 mod install_administration;
 mod lineage_reading;
 mod migration_timings;
