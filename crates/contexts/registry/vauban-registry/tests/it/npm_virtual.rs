@@ -239,30 +239,56 @@ async fn serves_a_version_only_a_remote_member_lists_pulled_through_from_its_ups
     assert!(matches!(downloaded, Downloaded::Served(_)));
 }
 
-#[tokio::test]
-async fn a_local_member_the_caller_may_not_read_holds_nothing_for_them() {
-    let upstream = an_upstream().await;
-    let (declared, [group, local, _, remote]) = declarations(&upstream);
+/// A virtual repository whose local member holds `left-pad` 2.0.0, read by a caller who may read
+/// the virtual repository and its remote member only.
+async fn held_by_a_local_member_only_others_may_read(upstream: &Upstream) -> Registry {
+    let (declared, [group, local, _, remote]) = declarations(upstream);
     Registry::declaring_all(&declared)
         .await
         .published_into(
             &local.parse().expect("a repository name"),
             None,
-            left_pad("2.0.0", &[]),
+            left_pad("2.0.0", &["latest"]),
         )
         .await
         .expect("the version is published");
-    let registry = Registry::guarded(&declared, &[&group, &remote]).await;
+    Registry::guarded(&declared, &[&group, &remote]).await
+}
+
+#[tokio::test]
+async fn a_remote_member_lists_no_version_of_a_package_any_local_member_holds() {
+    let upstream = an_upstream().await;
+    let registry = held_by_a_local_member_only_others_may_read(&upstream).await;
 
     let listed = registry.read_versions(None, "left-pad").await;
 
-    assert_eq!(
-        listed
-            .iter()
-            .map(|version| version.version.as_str())
-            .collect::<Vec<_>>(),
-        ["1.0.0", "1.1.0"]
+    assert!(
+        versions_of(&listed).is_empty(),
+        "{:?}",
+        versions_of(&listed)
     );
+}
+
+#[tokio::test]
+async fn a_remote_member_names_no_dist_tag_of_a_package_any_local_member_holds() {
+    let upstream = an_upstream().await;
+    let registry = held_by_a_local_member_only_others_may_read(&upstream).await;
+
+    let tags = registry.read_tags(None, "left-pad").await;
+
+    assert!(tags.is_empty(), "{tags:?}");
+}
+
+#[tokio::test]
+async fn a_remote_member_serves_no_tarball_of_a_package_any_local_member_holds() {
+    let upstream = an_upstream().await;
+    let registry = held_by_a_local_member_only_others_may_read(&upstream).await;
+
+    let downloaded = registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    assert!(matches!(downloaded, Downloaded::NotKept));
 }
 
 #[tokio::test]

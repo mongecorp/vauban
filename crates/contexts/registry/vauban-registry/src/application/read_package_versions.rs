@@ -197,8 +197,9 @@ fn listed_upstream(upstream: &KeptPackument, held: Vec<KeptVersion>) -> Vec<List
 }
 
 /// The members of the virtual `group` that answer for `package` to `caller`, in resolution
-/// order: those of npm it may read, only the local ones once any of those holds the package;
-/// unavailable when whether it may read one cannot be decided.
+/// order: those of npm it may read, only the local ones once any local member holds the package,
+/// whether the caller may read it or not; unavailable when whether it may read one cannot be
+/// decided.
 pub(super) async fn answering(
     repositories: &impl Repositories,
     access: &impl RepositoryAccess,
@@ -207,18 +208,42 @@ pub(super) async fn answering(
     group: &Repository,
     package: &str,
 ) -> Result<Vec<Repository>, PackageReadingUnavailable> {
-    let mut candidates = Vec::new();
+    let mut members = Vec::new();
+    let mut readable = Vec::new();
     for name in group.members() {
         let Some(member) = repositories.find(name).await.map_err(unavailable)? else {
             continue;
         };
-        match access.decide(caller, Action::Read, &member).await {
-            Access::Granted if member.ecosystem() == Ecosystem::Npm => candidates.push(member),
-            Access::Granted | Access::Refused => {}
+        let is_granted = match access.decide(caller, Action::Read, &member).await {
+            Access::Granted => true,
+            Access::Refused => false,
             Access::Undecidable => return Err(unavailable(Undecidable)),
+        };
+        if member.ecosystem() != Ecosystem::Npm {
+            continue;
         }
+        if is_granted {
+            readable.push(member.name().clone());
+        }
+        members.push(member);
     }
-    let order = ResolutionOrder::new(candidates);
+    let order = ResolutionOrder::new(members);
+    let is_held_locally = is_held_locally(versions, &order, package).await?;
+    Ok(order
+        .repositories()
+        .iter()
+        .filter(|member| readable.contains(member.name()))
+        .filter(|member| !is_held_locally || member.kind() == RepositoryKind::Local)
+        .cloned()
+        .collect())
+}
+
+/// Whether any local member of `order` holds `package`.
+async fn is_held_locally(
+    versions: &impl PackageVersions,
+    order: &ResolutionOrder,
+    package: &str,
+) -> Result<bool, PackageReadingUnavailable> {
     for member in order.repositories() {
         if member.kind() != RepositoryKind::Local {
             continue;
@@ -228,19 +253,10 @@ pub(super) async fn answering(
             .await
             .map_err(unavailable)?;
         if !held.is_empty() {
-            return Ok(locals(order));
+            return Ok(true);
         }
     }
-    Ok(order.repositories().to_vec())
-}
-
-fn locals(order: ResolutionOrder) -> Vec<Repository> {
-    order
-        .repositories()
-        .iter()
-        .filter(|member| member.kind() == RepositoryKind::Local)
-        .cloned()
-        .collect()
+    Ok(false)
 }
 
 /// The repository `caller` reads `repository` as; none alike when nobody declared it and when
