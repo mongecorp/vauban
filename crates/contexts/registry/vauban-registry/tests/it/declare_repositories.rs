@@ -333,6 +333,34 @@ async fn declaring_another_upstream_points_a_kept_remote_at_it() {
 }
 
 #[tokio::test]
+async fn declaring_an_upstream_replaces_one_kept_with_credentials() {
+    let repositories = repositories().await;
+    let name = unique_name();
+    let kept_with_credentials = RepositoryDeclaration {
+        kind: DeclaredKind::Remote("https://robot:hunter2@ghcr.io".parse().unwrap()),
+        ..local(&name)
+    };
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[kept_with_credentials],
+    )
+    .await
+    .unwrap();
+
+    let declared: RepositoryDeclaration = format!("{name}=ghcr.io").parse().unwrap();
+    declare_repositories(&repositories, &RecordingTrail::default(), &[declared])
+        .await
+        .unwrap();
+
+    let kept = repositories.find(&name).await.unwrap().expect("declared");
+    assert_eq!(
+        kept.upstream().map(ToString::to_string),
+        Some("https://ghcr.io".to_owned())
+    );
+}
+
+#[tokio::test]
 async fn accounts_for_a_remote_pointed_at_another_upstream() {
     let repositories = repositories().await;
     let name = unique_name();
