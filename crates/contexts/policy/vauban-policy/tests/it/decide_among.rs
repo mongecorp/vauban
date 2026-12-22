@@ -9,7 +9,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, PartialReason,
-    ReadModelError,
+    ReadModelError, Uncomposed,
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
@@ -151,9 +151,12 @@ impl ArtefactFindings for &Corpus {
             .collect())
     }
 
-    async fn is_matching_awaited(&self, _: &str) -> Result<bool, FindingsUnavailable> {
-        self.reads.count("is_matching_awaited");
-        Ok(false)
+    async fn matching_of(
+        &self,
+        _: &str,
+    ) -> Result<vauban_intel::contract::Matching, FindingsUnavailable> {
+        self.reads.count("matching_of");
+        Ok(vauban_intel::contract::Matching::Settled)
     }
 }
 
@@ -276,7 +279,7 @@ impl ProvenanceEvidence for Unsigned {
 struct NeverAsked;
 
 impl AwaitedCompositions for NeverAsked {
-    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
         unreachable!("a draft asks nothing of an artefact without a composition")
     }
 }

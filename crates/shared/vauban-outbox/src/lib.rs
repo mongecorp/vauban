@@ -8,7 +8,7 @@ pub use backlog::{Backlog, backlog};
 pub use delivery::{
     Delivered, Failure, Handler, Handling, PARKED_AFTER, PARKED_UNSUBSCRIBED_AFTER, Worker,
 };
-pub use settlement::is_owed;
+pub use settlement::{Settlement, settlement};
 
 use serde::Serialize;
 use sqlx::PgConnection;
