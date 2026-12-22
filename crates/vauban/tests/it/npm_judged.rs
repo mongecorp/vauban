@@ -450,13 +450,80 @@ async fn a_version_held_before_its_name_was_matched_is_refused_once_maintain_has
     let tarball = format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz");
     let before = judged(&address, &tarball, &bearer).await;
 
+    maintained(&database);
+
+    let after = refused(&address, &tarball, &bearer).await;
+    assert!(before.starts_with("HTTP/1.1 200"), "{before}");
+    assert!(after.starts_with("HTTP/1.1 403"), "{after}");
+}
+
+/// The `artefact.held_as` events naming `digest`.
+async fn held_as_published(pool: &PgPool, digest: &str) -> Vec<serde_json::Value> {
+    sqlx::query_scalar(
+        "SELECT payload FROM outbox WHERE topic = 'artefact.held_as' AND payload->>'digest' = $1",
+    )
+    .bind(digest)
+    .fetch_all(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+fn maintained(database: &OwnDatabase) {
     let maintained = database
         .vauban("maintain")
         .output()
         .expect("vauban maintain runs");
     assert!(maintained.status.success(), "{maintained:?}");
+}
 
-    let after = refused(&address, &tarball, &bearer).await;
-    assert!(before.starts_with("HTTP/1.1 200"), "{before}");
-    assert!(after.starts_with("HTTP/1.1 403"), "{after}");
+#[tokio::test]
+async fn maintain_publishes_once_what_a_held_version_is_held_as() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let bytes = naming_another_package();
+    let publication = serde_json::json!({
+        "name": "@acme/left-pad",
+        "versions": { "1.0.0": {
+            "name": "@acme/left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity_of(&bytes) }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": {
+            "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "length": bytes.len()
+        }}
+    });
+    let published = exchange(
+        &address,
+        "PUT",
+        &format!("/npm/{repository}/@acme%2fleft-pad"),
+        &bearer,
+        publication.to_string().as_bytes(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    let digest = {
+        let hex: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("sha256:{hex}")
+    };
+
+    maintained(&database);
+    maintained(&database);
+
+    assert_eq!(
+        held_as_published(&pool, &digest)
+            .await
+            .iter()
+            .map(|event| (event["repository"].clone(), event["held_as"].clone()))
+            .collect::<Vec<_>>(),
+        [(
+            serde_json::json!(repository),
+            serde_json::json!({ "ecosystem": "npm", "namespace": "@acme", "name": "left-pad", "version": "1.0.0" })
+        )]
+    );
 }
