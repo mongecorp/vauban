@@ -13,8 +13,10 @@ axum.workspace = true
 base64 = "0.22"
 flate2 = "1"
 futures-util = "0.3"
+md-5 = "0.11"
 serde.workspace = true
 serde_json.workspace = true
+sha1 = "0.11"
 sha2 = "0.11"
 thiserror.workspace = true
 time = { version = "0.3", features = ["formatting", "macros"] }
