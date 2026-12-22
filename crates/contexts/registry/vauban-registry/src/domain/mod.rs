@@ -18,7 +18,7 @@ mod upstream_packument;
 
 pub use kept_manifest::KeptManifest;
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
-pub use pushed_manifest::PushedManifest;
+pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
 pub use referrer::Referrer;
 pub use repository::{Repository, RepositoryId, RepositoryKind};
 pub use repository_declaration::{

@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM upload_session s JOIN repository r ON r.id = s.repository_id\n                  WHERE s.upload_id = $1 AND r.name = $2 AND s.principal_id = $3\n               ) AS \"is_owned!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_owned!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e7fbd1eda5e11b4e9289e4f26a5c3a462752eb96198138f5ae67917bb2975495"
+}
