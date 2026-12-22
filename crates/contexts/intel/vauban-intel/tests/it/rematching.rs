@@ -12,7 +12,7 @@ use vauban_composition::contract::{
 use vauban_intel::application::port::{
     AdvisoryReference, AdvisorySetDeltas, ChangedAdvisories, MatchingError,
 };
-use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
+use vauban_intel::application::port::{AdvisorySets, FeedListings, Findings, MatchArtefact};
 use vauban_intel::application::{ADVISORIES_PER_PAGE, ArtefactMatching, rematch_advisories};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
@@ -540,6 +540,64 @@ async fn the_migration_waits_for_a_sync_batch_under_way_rather_than_crossing_it(
         .commit(set)
         .await
         .expect("the sync commits its set");
+}
+
+#[tokio::test]
+async fn an_advisory_its_feed_no_longer_lists_takes_its_findings_away_on_a_fresh_revision() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    let judged_on = revision_of(&pool, &artefact).await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.no_longer_listed(set, &feed, &["GHSA-2".to_owned()])
+        .await
+        .expect("the unlisted advisories are recorded");
+    sets.commit(set).await.expect("the set commits");
+
+    rematched(&pool, &corpus).await;
+
+    assert!(findings_of(&pool, &artefact).await.is_empty());
+    assert_ne!(revision_of(&pool, &artefact).await, judged_on);
+}
+
+#[tokio::test]
+async fn an_advisory_listed_again_unmodified_gives_its_findings_back() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let listed = advisory("GHSA-1", &package, "1.0.1", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, std::slice::from_ref(&listed)).await;
+    rematched(&pool, &corpus).await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.no_longer_listed(set, &feed, &["GHSA-2".to_owned()])
+        .await
+        .expect("the unlisted advisories are recorded");
+    sets.commit(set).await.expect("the set commits");
+    rematched(&pool, &corpus).await;
+
+    committed(&pool, &feed, &[listed]).await;
+    rematched(&pool, &corpus).await;
+
+    assert_eq!(
+        findings_of(&pool, &artefact).await,
+        vec!["GHSA-1".to_owned()]
+    );
 }
 
 #[tokio::test]
