@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use super::advisory_ranges::upper_bound;
 use crate::application::port::{
     AdvisoryReference, AdvisorySetDeltas, AdvisorySets, AdvisorySetsError, ChangedAdvisories,
-    FeedRefresh, FiledRange, MatchingError,
+    FeedListings, FeedRefresh, FiledRange, MatchingError,
 };
 use crate::contract::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
@@ -147,7 +147,73 @@ impl AdvisorySets for PostgresAdvisorySets {
     }
 }
 
-/// Replaces `advisory` and its ranges if the feed modified it since it was kept.
+impl FeedListings for PostgresAdvisorySets {
+    async fn listed(&self, feed: &str) -> Result<u64, AdvisorySetsError> {
+        sqlx::query_scalar!(
+            r#"SELECT count(*) AS "listed!" FROM advisory
+               WHERE feed = $1 AND unlisted_in_set IS NULL"#,
+            feed,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map(|listed| listed.unsigned_abs())
+        .map_err(unavailable)
+    }
+
+    async fn unlisted(&self, feed: &str, listing: &[String]) -> Result<u64, AdvisorySetsError> {
+        sqlx::query_scalar!(
+            r#"SELECT count(*) AS "unlisted!" FROM advisory
+               WHERE feed = $1 AND unlisted_in_set IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS listing (id)
+                                  WHERE listing.id = advisory.id)"#,
+            feed,
+            listing,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map(|unlisted| unlisted.unsigned_abs())
+        .map_err(unavailable)
+    }
+
+    async fn no_longer_listed(
+        &self,
+        set: i64,
+        feed: &str,
+        listing: &[String],
+    ) -> Result<(), AdvisorySetsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "SELECT version FROM advisory_set WHERE version = $1 FOR SHARE",
+            set
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        sqlx::query!(
+            "WITH unlisted AS (
+               UPDATE advisory
+                  SET unlisted_in_set = $1, changed_in_set = $1, changed_at = clock_timestamp()
+                WHERE feed = $2 AND unlisted_in_set IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS listing (id)
+                                   WHERE listing.id = advisory.id)
+               RETURNING feed, id
+             )
+             DELETE FROM advisory_range
+              USING unlisted
+              WHERE advisory_range.feed = unlisted.feed AND advisory_range.advisory_id = unlisted.id",
+            set,
+            feed,
+            listing,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+/// Replaces `advisory` and its ranges if the feed modified it since it was kept, or lists it
+/// again after a complete sync found it no longer did.
 async fn keep(
     transaction: &mut Transaction<'_, Postgres>,
     set: i64,
@@ -163,8 +229,9 @@ async fn keep(
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
-               severity = EXCLUDED.severity, changed_at = EXCLUDED.changed_at
-           WHERE advisory.modified < EXCLUDED.modified
+               severity = EXCLUDED.severity, changed_at = EXCLUDED.changed_at,
+               unlisted_in_set = NULL
+           WHERE advisory.modified < EXCLUDED.modified OR advisory.unlisted_in_set IS NOT NULL
          RETURNING id",
         feed,
         advisory.id,

@@ -13,6 +13,28 @@ use vauban_storage::contract::Digest;
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
 /// Where advisories are kept, one advisory set after another: each sync commits one.
+/// What a feed lists, as kept: a complete sync names every advisory the feed still lists.
+pub trait FeedListings: Send + Sync {
+    /// How many advisories `feed` listed when last read whole, still matched.
+    fn listed(&self, feed: &str) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
+
+    /// How many of those `listing`, every id the feed lists now, no longer names.
+    fn unlisted(
+        &self,
+        feed: &str,
+        listing: &[String],
+    ) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
+
+    /// Records in `set` the advisories of `feed` that `listing` no longer names: they are matched
+    /// by no range until the feed lists them again.
+    fn no_longer_listed(
+        &self,
+        set: i64,
+        feed: &str,
+        listing: &[String],
+    ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
+}
+
 pub trait AdvisorySets: Send + Sync {
     /// The last committed advisory set: 0 before the first.
     fn current(&self) -> impl Future<Output = Result<i64, AdvisorySetsError>> + Send;

@@ -211,6 +211,10 @@ maintain:
     # Empty: the install has no egress for feeds, and imports mirrorClaim.
     source: ""
     downloadSize: 2Gi
+    # The share of a feed's advisories, in percent, one complete sync may find it no longer
+    # lists. A sync finding more drops none of them and logs the feed and both counts; raise it
+    # once for a removal the feed really made. A feed may always drop up to 10.
+    unlistedPercent: 10
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to
