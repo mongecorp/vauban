@@ -19,7 +19,7 @@ use vauban_composition::contract::{
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, AuthorisedReading, CompositionRecordedHandler,
+    ArtefactIngestedHandler, AuthorisedReading, COMPOSITION, CompositionRecordedHandler,
     PostgresCompositionRecords, PostgresLineage, StoredAwaitedCompositions, StoredImageManifests,
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
@@ -158,7 +158,6 @@ use vauban_telemetry::Sample;
 /// How long a delivery holds its event before another `work` replica may take it.
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
-const COMPOSITION: &str = "composition";
 const POLICY: &str = "policy";
 const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
@@ -1338,7 +1337,7 @@ type Judging = ArtefactJudging<
     VerdictKeys,
     PostgresVerdictCache,
     PostgresCompositionRecords,
-    StoredAwaitedCompositions<PostgresPlacements, InstalledManifests>,
+    StoredAwaitedCompositions<PostgresPlacements, InstalledManifests, PostgresCompositionRecords>,
     PostgresFindings,
     PostgresAdvisorySets,
     PostgresPolicies,
@@ -1434,7 +1433,11 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         ),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
-        awaited: StoredAwaitedCompositions::new(PostgresPlacements::new(pool.clone()), manifests),
+        awaited: StoredAwaitedCompositions::new(
+            PostgresPlacements::new(pool.clone()),
+            manifests,
+            PostgresCompositionRecords::new(pool.clone()),
+        ),
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),

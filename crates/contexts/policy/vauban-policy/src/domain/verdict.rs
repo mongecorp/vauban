@@ -75,12 +75,15 @@ impl Verdict {
         }
     }
 
-    /// Whether it says only that matching is still to come, which moves no part of its key.
-    pub fn awaits_matching(&self) -> bool {
+    /// Whether it says only how far the artefact's evaluation is, which may change under its key.
+    pub fn is_provisional(&self) -> bool {
         matches!(
             self,
             Verdict::Unevaluable {
-                reason: UnevaluableReason::FindingsNotMatched,
+                reason: UnevaluableReason::CompositionNotRecorded
+                    | UnevaluableReason::FindingsNotMatched
+                    | UnevaluableReason::CompositionGivenUp
+                    | UnevaluableReason::MatchingGivenUp,
                 ..
             }
         )
@@ -92,6 +95,8 @@ pub enum UnevaluableReason {
     CompositionUnknown,
     CompositionNotRecorded,
     FindingsNotMatched,
+    CompositionGivenUp,
+    MatchingGivenUp,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,

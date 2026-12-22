@@ -86,6 +86,9 @@ export class ArtefactRepositories {
     if (verdict === 'pending') {
       return $localize`Pending: ${because}:reason:.`;
     }
+    if (verdict === 'given-up') {
+      return $localize`Could not be evaluated: ${because}:reason:. An operator has to act before it can be pulled where policy is enforced.`;
+    }
     return $localize`Not evaluated because ${because}:reason:. This is not a policy refusal.`;
   }
 

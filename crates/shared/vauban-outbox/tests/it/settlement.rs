@@ -3,7 +3,7 @@ use sqlx::PgPool;
 
 use std::time::Duration;
 
-use vauban_outbox::{Failure, Handler, Handling, Worker, is_owed};
+use vauban_outbox::{Failure, Handler, Handling, Settlement, Worker, settlement};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const LEASE: Duration = Duration::from_secs(60);
@@ -42,38 +42,40 @@ impl Handler for GivingUp {
 /// An event naming `sha256:1`, on a topic no other spec uses.
 async fn an_event(pool: &PgPool) -> String {
     let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
-    let mut transaction = pool.begin().await.expect("a transaction");
-    vauban_outbox::enqueue(&mut transaction, &topic, &json!({ "digest": "sha256:1" }))
-        .await
-        .expect("the event is enqueued");
-    transaction.commit().await.expect("the event is kept");
+    another_event(pool, &topic).await;
     topic
 }
 
-async fn owes(pool: &PgPool, topic: &str, subscriber: &str, digest: &str) -> bool {
-    is_owed(pool, topic, subscriber, digest)
+async fn settled(pool: &PgPool, topic: &str, subscriber: &str, digest: &str) -> Settlement {
+    settlement(pool, topic, subscriber, digest)
         .await
         .expect("the outbox is readable")
 }
 
 #[tokio::test]
-async fn an_event_no_delivery_was_opened_for_yet_is_owed() {
+async fn an_event_no_delivery_was_opened_for_yet_is_awaited() {
     let pool = pool().await;
     let topic = an_event(&pool).await;
 
-    assert!(owes(&pool, &topic, "one", "sha256:1").await);
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:1").await,
+        Settlement::Awaited
+    );
 }
 
 #[tokio::test]
-async fn an_event_about_another_digest_is_not_owed() {
+async fn an_event_about_another_digest_owes_nothing() {
     let pool = pool().await;
     let topic = an_event(&pool).await;
 
-    assert!(!owes(&pool, &topic, "one", "sha256:2").await);
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:2").await,
+        Settlement::Settled
+    );
 }
 
 #[tokio::test]
-async fn an_event_one_subscriber_settled_is_owed_by_the_other_alone() {
+async fn an_event_one_subscriber_settled_is_awaited_from_the_other_alone() {
     let pool = pool().await;
     let topic = an_event(&pool).await;
     let worker = Worker::new(pool.clone(), LEASE)
@@ -88,15 +90,15 @@ async fn an_event_one_subscriber_settled_is_owed_by_the_other_alone() {
 
     assert_eq!(
         (
-            owes(&pool, &topic, "one", "sha256:1").await,
-            owes(&pool, &topic, "two", "sha256:1").await
+            settled(&pool, &topic, "one", "sha256:1").await,
+            settled(&pool, &topic, "two", "sha256:1").await
         ),
-        (false, true)
+        (Settlement::Settled, Settlement::Awaited)
     );
 }
 
 #[tokio::test]
-async fn an_event_every_subscriber_settled_is_owed_by_none() {
+async fn an_event_every_subscriber_settled_is_settled() {
     let pool = pool().await;
     let topic = an_event(&pool).await;
     Worker::new(pool.clone(), LEASE)
@@ -105,20 +107,52 @@ async fn an_event_every_subscriber_settled_is_owed_by_none() {
         .await
         .expect("the outbox is reachable");
 
-    assert!(!owes(&pool, &topic, "one", "sha256:1").await);
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:1").await,
+        Settlement::Settled
+    );
 }
 
-#[tokio::test]
-async fn an_event_parked_is_still_owed() {
-    let pool = pool().await;
-    let topic = an_event(&pool).await;
+/// Enqueues another event naming `sha256:1` on `topic`.
+async fn another_event(pool: &PgPool, topic: &str) {
+    let mut transaction = pool.begin().await.expect("a transaction");
+    vauban_outbox::enqueue(&mut transaction, topic, &json!({ "digest": "sha256:1" }))
+        .await
+        .expect("the event is enqueued");
+    transaction.commit().await.expect("the event is kept");
+}
+
+async fn parked(pool: &PgPool, topic: &str) {
     Worker::new(pool.clone(), LEASE)
-        .subscribe(&topic, "one", GivingUp)
+        .subscribe(topic, "one", GivingUp)
         .deliver_next()
         .await
         .expect("the outbox is reachable");
+}
 
-    assert!(owes(&pool, &topic, "one", "sha256:1").await);
+#[tokio::test]
+async fn an_event_parked_is_given_up() {
+    let pool = pool().await;
+    let topic = an_event(&pool).await;
+    parked(&pool, &topic).await;
+
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:1").await,
+        Settlement::GivenUp
+    );
+}
+
+#[tokio::test]
+async fn a_parked_event_beside_one_still_waiting_is_awaited() {
+    let pool = pool().await;
+    let topic = an_event(&pool).await;
+    parked(&pool, &topic).await;
+    another_event(&pool, &topic).await;
+
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:1").await,
+        Settlement::Awaited
+    );
 }
 
 /// How many of the outbox's events this transaction has read.
@@ -146,13 +180,13 @@ async fn an_event_is_found_by_its_digest_behind_a_backlog_whatever_the_plan() {
     }
     let before = events_read(&mut transaction).await;
 
-    let owed = is_owed(&mut *transaction, "test.backlog", "one", "sha256:4999")
+    let settled = settlement(&mut *transaction, "test.backlog", "one", "sha256:4999")
         .await
         .expect("the outbox is readable");
 
     let read = events_read(&mut transaction).await - before;
     assert!(
-        owed && read < 10,
-        "owed: {owed}, after reading {read} events"
+        settled == Settlement::Awaited && read < 10,
+        "{settled:?}, after reading {read} events"
     );
 }

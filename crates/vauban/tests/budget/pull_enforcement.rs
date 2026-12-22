@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::contract::{AwaitedCompositions, ReadModelError};
+use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
@@ -80,8 +80,8 @@ async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
 struct NoneAwaited;
 
 impl AwaitedCompositions for NoneAwaited {
-    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
-        Ok(false)
+    async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
+        Ok(Uncomposed::Never)
     }
 }
 
