@@ -6,5 +6,6 @@ mod findings_register;
 mod matching;
 mod npm_remote;
 mod pull_enforcement;
+mod round_trips;
 mod waiver_register;
 mod work_resilience;
