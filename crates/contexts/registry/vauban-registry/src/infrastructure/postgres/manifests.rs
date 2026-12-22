@@ -14,6 +14,7 @@ use crate::domain::{
     HeldManifest, KeptManifest, PushedManifest, Referrer, RepositoryName, TagMove, TagName,
 };
 
+#[derive(Clone)]
 pub struct PostgresManifests {
     pool: PgPool,
 }
