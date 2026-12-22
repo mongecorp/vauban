@@ -122,6 +122,15 @@ async fn kept(pool: &PgPool, image: &str, layer: usize) -> Option<Value> {
     .expect("the facts are readable")
 }
 
+/// How many facts were kept from the signatures `manifest` carries, whichever image they name.
+async fn facts_from(pool: &PgPool, manifest: &Digest) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM signature_fact WHERE bundle_digest = $1")
+        .bind(manifest.to_string())
+        .fetch_one(pool)
+        .await
+        .expect("the facts are readable")
+}
+
 async fn facts_about(pool: &PgPool, image: &str) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM signature_fact WHERE artefact_digest = $1")
         .bind(image)
@@ -193,11 +202,10 @@ async fn a_signature_under_one_image_s_tag_that_signs_another_counts_for_nothing
 async fn a_manifest_under_no_signature_tag_keeps_no_signature_fact() {
     let pool = pool().await;
     let pushed = pushed_under("latest", SIGNATURES).await;
-    let before = facts_about(&pool, SIGNED_IMAGE).await;
 
     deliver(&pushed, &pool).await;
 
-    assert_eq!(facts_about(&pool, SIGNED_IMAGE).await, before);
+    assert_eq!(facts_from(&pool, &pushed.manifest).await, 0);
 }
 
 #[tokio::test]
