@@ -22,11 +22,11 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    ChecksumRefused, DeployRefused, Downloaded, FetchedImages, IdleSweep, ListedImages,
-    MavenDeployment, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
-    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
-    ReferrerAttachment, WITHDRAWAL_WINDOW, apply_retention, declare_repositories,
-    expire_idle_uploads, flush_pulls, keep_flushing,
+    ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
+    MavenDeployment, MavenDownload, MavenDownloaded, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
+    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, WITHDRAWAL_WINDOW,
+    apply_retention, declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
@@ -1735,7 +1735,7 @@ impl Registry {
         coordinates: MavenCoordinates,
         bytes: &[u8],
         largest: u64,
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         let caller = self.deployer(bearer).await;
         self.maven(largest, WITHDRAWAL_WINDOW)
             .deploy(&caller, &self.repository(), coordinates, bytes)
@@ -1748,7 +1748,7 @@ impl Registry {
         bearer: Option<&str>,
         coordinates: MavenCoordinates,
         bytes: &[u8],
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         self.deployed_at_most(bearer, coordinates, bytes, u64::MAX)
             .await
     }
@@ -1778,6 +1778,88 @@ impl Registry {
         self.maven(u64::MAX, window)
             .verify(&caller, &self.repository(), coordinates, algorithm, stated)
             .await
+    }
+
+    /// The download of Maven files from this registry's repository, judged by `enforcement`.
+    fn maven_download_by<E: Enforcement>(
+        &self,
+        enforcement: E,
+    ) -> MavenDownload<PostgresRepositories, DecidedAccess, PostgresMavenFiles, MemoryStore, E>
+    {
+        MavenDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            files: PostgresMavenFiles::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+        }
+    }
+
+    /// The Maven file `coordinates` names, downloaded from this registry's repository.
+    pub async fn maven_downloaded(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> MavenDownloaded {
+        self.maven_download(bearer, coordinates, enforcement)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// As [`Registry::maven_downloaded`], however the download comes out.
+    pub async fn maven_download(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Result<MavenDownloaded, PackageReadingUnavailable> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .file(&caller, &self.repository(), coordinates)
+            .await
+    }
+
+    /// The size of the Maven file `coordinates` names, as a HEAD tells it.
+    pub async fn maven_size(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<u64> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .head(&caller, &self.repository(), coordinates)
+            .await
+            .expect("the Maven files answer")
+            .map(|kept| kept.size)
+    }
+
+    /// The checksum by `algorithm` of the Maven file `coordinates` names.
+    pub async fn maven_checksum(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        enforcement: impl Enforcement,
+    ) -> Option<String> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .checksum(&caller, &self.repository(), coordinates, algorithm)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// When the Maven file `coordinates` names was deployed into this registry's repository.
+    pub async fn deployed_at(
+        &self,
+        coordinates: &MavenCoordinates,
+    ) -> Option<time::OffsetDateTime> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
+            .map(|kept| kept.deployed_at)
     }
 
     /// Withdraws the Maven file `coordinates` names as holding the bytes digested as `digest`.
@@ -2529,8 +2611,12 @@ impl PackageVersions for OvertakenVersions {
             .await
     }
 
-    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
-        self.kept.publish_held_as(limit).await
+    async fn publish_held_as(
+        &self,
+        limit: u64,
+        due: time::OffsetDateTime,
+    ) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit, due).await
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {

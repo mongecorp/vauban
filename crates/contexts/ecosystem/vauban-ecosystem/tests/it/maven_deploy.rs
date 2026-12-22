@@ -8,7 +8,7 @@ use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
 
 use crate::maven::Declared;
-use crate::support::{Answer, Deployments, TOKEN, Tokens, answered};
+use crate::support::{Answer, Deployments, Downloads, TOKEN, Tokens, answered};
 
 const JAR: &str = "/maven/team/java/com/acme/app/1.0/app-1.0.jar";
 const SHA1: &str = "A9993E364706816ABA3E25717850C26C9CD0D89D";
@@ -19,7 +19,12 @@ async fn put(deployments: Deployments, path: &str, token: Option<&str>, body: &s
         request = request.header("authorization", format!("Bearer {token}"));
     }
     answered(
-        router(Maven::new(Tokens, Declared, deployments)),
+        router(Maven::new(
+            Tokens,
+            Declared,
+            deployments,
+            Downloads::default(),
+        )),
         request
             .body(Body::from(body.to_owned()))
             .expect("a request"),
@@ -44,6 +49,16 @@ async fn deploys_a_file_with_the_bytes_it_was_sent() {
         deployments.deployed.lock().unwrap().clone(),
         vec![(jar(), b"a jar's bytes".to_vec())]
     );
+}
+
+#[tokio::test]
+async fn answers_the_same_bytes_deployed_again_as_already_held() {
+    let deployments = Deployments::default();
+    put(deployments.clone(), JAR, Some(TOKEN), "a jar's bytes").await;
+
+    let answer = put(deployments, JAR, Some(TOKEN), "a jar's bytes").await;
+
+    assert_eq!(answer.status, StatusCode::OK);
 }
 
 #[tokio::test]

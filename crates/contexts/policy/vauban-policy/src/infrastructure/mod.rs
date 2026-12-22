@@ -1,4 +1,5 @@
 mod announced_progress;
+mod artefacts_unjudged;
 mod authorised_denial_access;
 mod authorised_waiver_access;
 mod composition_undetermined;
@@ -18,6 +19,7 @@ mod verdict_inputs_changed;
 mod waiver_expiry_reached;
 
 pub use announced_progress::AnnouncedProgress;
+pub use artefacts_unjudged::{ArtefactsUnjudgedHandler, LeftToTheDelivery};
 pub use authorised_denial_access::AuthorisedDenialAccess;
 pub use authorised_waiver_access::AuthorisedWaiverAccess;
 pub use composition_undetermined::CompositionUndeterminedHandler;

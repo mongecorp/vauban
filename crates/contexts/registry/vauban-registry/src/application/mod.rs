@@ -3,6 +3,7 @@ mod attach_referrer;
 mod declare_repositories;
 mod deploy_maven_file;
 mod deprecate_package_versions;
+mod download_maven_file;
 mod download_package_version;
 mod enforce_policy;
 mod expire_idle_uploads;
@@ -27,9 +28,11 @@ pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::{DeclarationError, declare_repositories};
 pub use deploy_maven_file::{
-    ChecksumRefused, DeployRefused, LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW,
+    ChecksumRefused, DeployRefused, Deployed, LARGEST_MAVEN_FILE, MavenDeployment,
+    WITHDRAWAL_WINDOW,
 };
 pub use deprecate_package_versions::{DeprecationRefused, PackageDeprecation};
+pub use download_maven_file::{MavenDownload, MavenDownloaded};
 pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
