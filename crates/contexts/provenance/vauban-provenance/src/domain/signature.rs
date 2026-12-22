@@ -26,7 +26,7 @@ pub enum SignatureRefusal {
     NotASignature,
     NotAnAttestation,
     NotInTheLog,
-    /// Over another artefact: the subjects it names.
+    /// Over another artefact: the subjects it claims, unverified and bounded.
     OverAnotherArtefact(Vec<String>),
     UntrustedSigner(Signer),
     Invalid(String),

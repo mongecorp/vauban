@@ -2,13 +2,11 @@
 //! alone: no transparency-log or certificate-authority call is ever made. Everything checked is
 //! read from the one parsed bundle the verifier is handed.
 
-use std::collections::{BTreeMap, HashSet};
-use std::fmt;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use serde::de::{Deserialize, Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
 use sigstore::bundle::Bundle;
 use sigstore::bundle::verify::policy::{Identity, PolicyResult};
 use sigstore::bundle::verify::{
@@ -30,7 +28,7 @@ use x509_cert::ext::pkix::name::GeneralName;
 
 use crate::domain::{
     Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
-    is_cosign_signature,
+    is_cosign_signature, names_each_field_once,
 };
 
 /// The largest bundle read: a Sigstore bundle is a few kilobytes.
@@ -142,7 +140,7 @@ fn parsed(bundle: &[u8]) -> Result<Bundle, SignatureRefusal> {
         )));
     }
     let not_a_bundle = |error: serde_json::Error| SignatureRefusal::NotABundle(error.to_string());
-    serde_json::from_slice::<FieldsNamedOnce>(bundle).map_err(not_a_bundle)?;
+    names_each_field_once(bundle).map_err(not_a_bundle)?;
     serde_json::from_slice(bundle).map_err(not_a_bundle)
 }
 
@@ -213,64 +211,6 @@ fn only_log_entry(bundle: &Bundle) -> Result<&TransparencyLogEntry, SignatureRef
     {
         Some([entry]) => Ok(entry),
         _ => Err(SignatureRefusal::NotInTheLog),
-    }
-}
-
-/// A JSON document in which no object names a field twice, in either of the spellings
-/// protobuf's JSON mapping reads it by.
-struct FieldsNamedOnce;
-
-impl<'de> Deserialize<'de> for FieldsNamedOnce {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(FieldsNamedOnce)
-    }
-}
-
-impl<'de> Visitor<'de> for FieldsNamedOnce {
-    type Value = Self;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        formatter.write_str("a JSON document")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<Self, A::Error> {
-        let mut named = HashSet::new();
-        while let Some(name) = fields.next_key::<String>()? {
-            if !named.insert(name.replace('_', "").to_ascii_lowercase()) {
-                return Err(A::Error::custom(format!("the field {name} is named twice")));
-            }
-            fields.next_value::<Self>()?;
-        }
-        Ok(self)
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut elements: A) -> Result<Self, A::Error> {
-        while elements.next_element::<Self>()?.is_some() {}
-        Ok(self)
-    }
-
-    fn visit_bool<E>(self, _: bool) -> Result<Self, E> {
-        Ok(self)
-    }
-
-    fn visit_i64<E>(self, _: i64) -> Result<Self, E> {
-        Ok(self)
-    }
-
-    fn visit_u64<E>(self, _: u64) -> Result<Self, E> {
-        Ok(self)
-    }
-
-    fn visit_f64<E>(self, _: f64) -> Result<Self, E> {
-        Ok(self)
-    }
-
-    fn visit_str<E>(self, _: &str) -> Result<Self, E> {
-        Ok(self)
-    }
-
-    fn visit_unit<E>(self) -> Result<Self, E> {
-        Ok(self)
     }
 }
 
