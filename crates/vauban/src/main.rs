@@ -1007,6 +1007,7 @@ async fn work(
             ProvenanceRecordingHandler::new(
                 StoredAttestations::new(custody.clone()),
                 PostgresProvenance::new(pool.clone()),
+                PostgresPlacements::new(pool.clone()),
             ),
         )
         .subscribe(

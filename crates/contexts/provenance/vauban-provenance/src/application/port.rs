@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::domain::{LevelsClaim, ProvenanceClaim, TrustPolicy};
@@ -73,6 +73,8 @@ pub enum ProvenanceFailure {
     Attestation(#[from] AttestationError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+    #[error("which repositories hold the attestation cannot be read: {0}")]
+    Placements(#[from] PlacementsError),
 }
 
 impl ProvenanceFailure {

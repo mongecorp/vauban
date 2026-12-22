@@ -3,24 +3,26 @@
 use serde::Deserialize;
 use serde_json::Value;
 use vauban_outbox::{Failure, Handler, Handling};
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, HeldMediaTypes};
 
 use crate::application::ProvenanceRecording;
 use crate::application::port::{Attestations, ProvenanceRecords, RecordProvenance};
 
-pub struct ArtefactIngestedHandler<A, R> {
-    recording: ProvenanceRecording<A, R>,
+pub struct ArtefactIngestedHandler<A, R, H> {
+    recording: ProvenanceRecording<A, R, H>,
 }
 
-impl<A, R> ArtefactIngestedHandler<A, R> {
-    pub fn new(attestations: A, records: R) -> Self {
+impl<A, R, H> ArtefactIngestedHandler<A, R, H> {
+    pub fn new(attestations: A, records: R, held: H) -> Self {
         Self {
-            recording: ProvenanceRecording::new(attestations, records),
+            recording: ProvenanceRecording::new(attestations, records, held),
         }
     }
 }
 
-impl<A: Attestations, R: ProvenanceRecords> Handler for ArtefactIngestedHandler<A, R> {
+impl<A: Attestations, R: ProvenanceRecords, H: HeldMediaTypes> Handler
+    for ArtefactIngestedHandler<A, R, H>
+{
     fn handle<'a>(&'a self, payload: &'a Value) -> Handling<'a> {
         Box::pin(async move {
             let ingested = ArtefactIngested::deserialize(payload).map_err(|error| {
