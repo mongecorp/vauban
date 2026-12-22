@@ -5,6 +5,7 @@ mod blobs;
 mod ecosystem;
 mod enforcement;
 mod error;
+mod listed_image;
 mod manifests;
 mod promotion_preview;
 mod promotions;

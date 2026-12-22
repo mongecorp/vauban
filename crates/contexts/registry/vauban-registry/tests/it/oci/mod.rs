@@ -22,15 +22,17 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
-    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests,
-    ReferrerAttachment, apply_retention, declare_repositories, flush_pulls, keep_flushing,
+    Downloaded, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
+    PackagePullThrough, PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused,
+    PulledManifests, ReferrerAttachment, apply_retention, declare_repositories, flush_pulls,
+    keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
     RepositoryId, RepositoryName, Upstream,
 };
+use vauban_registry::infrastructure::StoredManifestDocuments;
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -629,6 +631,7 @@ impl Sessions for DecidedAccess {
 #[derive(Clone)]
 pub struct AskedGate {
     decision: PromotionDecision,
+    of_one: std::sync::Arc<std::sync::Mutex<Option<(String, PromotionDecision)>>>,
     asked: std::sync::Arc<std::sync::Mutex<Vec<(String, uuid::Uuid, String)>>>,
 }
 
@@ -636,8 +639,14 @@ impl AskedGate {
     pub fn deciding(decision: PromotionDecision) -> Self {
         Self {
             decision,
+            of_one: Default::default(),
             asked: Default::default(),
         }
+    }
+
+    /// Decides otherwise of the artefact under `digest` from now on.
+    pub fn decides_of(&self, digest: &str, decision: PromotionDecision) {
+        *self.of_one.lock().expect("an unpoisoned gate") = Some((digest.to_owned(), decision));
     }
 
     /// Each repository, authority and digest it was asked about, in order.
@@ -659,7 +668,10 @@ impl PromotionGate for AskedGate {
             authority,
             digest.to_string(),
         ));
-        self.decision.clone()
+        match &*self.of_one.lock().expect("an unpoisoned gate") {
+            Some((one, decision)) if *one == digest.to_string() => decision.clone(),
+            _ => self.decision.clone(),
+        }
     }
 }
 
@@ -1058,6 +1070,10 @@ impl Registry {
             Promotions {
                 repositories: PostgresRepositories::new(self.pool.clone()),
                 manifests: PostgresManifests::new(self.pool.clone()),
+                images: ListedImages {
+                    manifests: PostgresManifests::new(self.pool.clone()),
+                    documents: StoredManifestDocuments(self.store.clone()),
+                },
                 trail: self.trail.clone(),
                 access: self.access.clone(),
                 gate,
