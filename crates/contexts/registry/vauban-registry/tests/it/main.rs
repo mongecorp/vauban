@@ -6,6 +6,7 @@ mod declaration_turns;
 mod declare_repositories;
 mod enforcement_api;
 mod held_artefacts;
+mod held_as_published;
 mod holdings_changes;
 mod idle_uploads;
 mod ingest_activity;

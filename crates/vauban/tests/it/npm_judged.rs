@@ -397,3 +397,66 @@ async fn a_version_fetched_under_an_advised_version_is_refused_when_its_tarball_
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
+
+/// The answer to a GET of `path` once it is refused, asked again until then.
+async fn refused(address: &str, path: &str, bearer: &str) -> String {
+    let started = Instant::now();
+    loop {
+        let download = exchange(address, "GET", path, bearer, b"");
+        if download.starts_with("HTTP/1.1 403") || started.elapsed() >= JUDGED_WITHIN {
+            return download;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_version_held_before_its_name_was_matched_is_refused_once_maintain_has_run() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    advised_against_left_pad(&database);
+    critical_is_refused(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let bytes = naming_another_package();
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity_of(&bytes) }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": {
+            "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "length": bytes.len()
+        }}
+    });
+    let published = exchange(
+        &address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        publication.to_string().as_bytes(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    sqlx::query(
+        "UPDATE outbox SET payload = payload - 'held_as' WHERE topic = 'artefact.ingested'",
+    )
+    .execute(&pool)
+    .await
+    .expect("the ingestion is as a release before this one wrote it");
+    let _work = working(&database);
+    let tarball = format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz");
+    let before = judged(&address, &tarball, &bearer).await;
+
+    let maintained = database
+        .vauban("maintain")
+        .output()
+        .expect("vauban maintain runs");
+    assert!(maintained.status.success(), "{maintained:?}");
+
+    let after = refused(&address, &tarball, &bearer).await;
+    assert!(before.starts_with("HTTP/1.1 200"), "{before}");
+    assert!(after.starts_with("HTTP/1.1 403"), "{after}");
+}

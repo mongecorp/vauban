@@ -137,7 +137,7 @@ use vauban_registry::application::{
     PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
     ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
-    retire_undeclared_repositories,
+    publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
@@ -185,6 +185,14 @@ const REGISTRY: &str = "registry";
 fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
     vec![
         (
+            COMPOSITION,
+            vec![
+                ARTEFACT_HELD_AS.to_owned(),
+                ARTEFACT_INGESTED.to_owned(),
+                COMPOSITION_RECORDED.to_owned(),
+            ],
+        ),
+        (
             INTEL,
             vec![
                 HOLDINGS_CHANGED.to_owned(),
@@ -193,14 +201,6 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_EXPOSURE_PAGE.to_owned(),
                 FINDINGS_CHANGED.to_owned(),
                 REPOSITORY_HOLDINGS_CHANGED.to_owned(),
-            ],
-        ),
-        (
-            COMPOSITION,
-            vec![
-                ARTEFACT_INGESTED.to_owned(),
-                ARTEFACT_HELD_AS.to_owned(),
-                COMPOSITION_RECORDED.to_owned(),
             ],
         ),
         (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
@@ -827,6 +827,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
+            publish_what_versions_are_held_as_once(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
             collected.and(synced)
@@ -2363,6 +2364,20 @@ async fn compose_uncomposed_package_versions(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} npm versions again for composition");
+    Ok(())
+}
+
+/// How many versions one transaction publishes what they are held as of.
+const HELD_AS_PER_BATCH: u64 = 500;
+
+/// Publishes, once, the package each npm version held is held as, so composition adds it to bytes
+/// composed before their ingestion named it.
+async fn publish_what_versions_are_held_as_once(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let versions = PostgresPackageVersions::new(durable.pool().await?);
+    let published = publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH).await?;
+    println!("vauban maintain: published what {published} npm versions are held as");
     Ok(())
 }
 

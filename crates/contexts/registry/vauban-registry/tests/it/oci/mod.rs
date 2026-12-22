@@ -2352,6 +2352,10 @@ impl PackageVersions for OvertakenVersions {
             .await
     }
 
+    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit).await
+    }
+
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
         self.kept.ingest_again(ingested).await
     }
