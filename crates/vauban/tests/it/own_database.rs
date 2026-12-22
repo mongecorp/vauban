@@ -49,6 +49,11 @@ impl OwnDatabase {
         command
     }
 
+    /// Runs `statements` on this database as the cluster's superuser.
+    pub async fn as_superuser(&self, statements: &str) {
+        execute(&self.name, statements.to_owned()).await;
+    }
+
     pub async fn pool(&self) -> PgPool {
         PgPool::connect(&self.url("vauban_app:app_pw"))
             .await
