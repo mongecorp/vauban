@@ -37,6 +37,7 @@ async fn send(holding: Holding, method: Method, file: &str) -> Download {
         .expect("a request");
     let maven = Maven::new(
         Tokens,
+        Tokens,
         Declared,
         Deployments::default(),
         Downloads::holding(holding),

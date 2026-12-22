@@ -18,7 +18,9 @@ use vauban_ecosystem::domain::{
     ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
 };
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
+use vauban_identity_contract::{
+    BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId, PrincipalNames,
+};
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 /// A reader's token: it may write `writable` too, and nothing else.
@@ -38,6 +40,23 @@ impl Identity for Tokens {
                 uuid::Uuid::from_u128(2),
             ))),
             _ => None,
+        })
+    }
+}
+
+/// Basic credentials: `sam` with the reader's token signs the reader in, `throttled` waits seven
+/// seconds, and anything else is refused.
+impl BasicCredentials for Tokens {
+    async fn sign_in(
+        &self,
+        name: &str,
+        token: &str,
+        _: std::net::IpAddr,
+    ) -> Result<BasicSignIn, IdentityError> {
+        Ok(match (name, token) {
+            ("sam", TOKEN) => BasicSignIn::Caller(reader()),
+            ("throttled", _) => BasicSignIn::Throttled(Duration::from_secs(7)),
+            _ => BasicSignIn::Refused,
         })
     }
 }

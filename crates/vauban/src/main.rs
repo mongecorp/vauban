@@ -60,7 +60,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
-    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
+    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenBasicCredentials, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
@@ -1258,7 +1258,7 @@ async fn oci_registry(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
         keys,
-        proxies,
+        proxies.clone(),
     ));
     let store = settings.durable.store()?;
     let cache = Arc::new(
@@ -1297,28 +1297,35 @@ async fn oci_registry(
         .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
-    let maven = maven::router(Maven::new(
-        maven_identity,
-        RegistryMavenRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-        RegistryMavenDeployments(MavenDeployment {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: deployment_access,
-            uploads: cache.clone(),
-            files: PostgresMavenFiles::new(pool.clone()),
-            largest: LARGEST_MAVEN_FILE,
-            withdrawal_window: WITHDRAWAL_WINDOW,
-        }),
-        RegistryMavenDownloads(MavenDownload {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: maven_download_access,
-            files: PostgresMavenFiles::new(pool.clone()),
-            store: cache.clone(),
-            enforcement: enforcement.clone(),
-        }),
-    ));
+    let maven = maven::router(
+        Maven::new(
+            maven_identity,
+            TokenBasicCredentials::new(
+                PostgresTokens::new(pool.clone()),
+                PostgresSignInThrottle::new(pool.clone()),
+            ),
+            RegistryMavenRepositories::new(
+                PostgresRepositories::new(pool.clone()),
+                CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+            ),
+            RegistryMavenDeployments(MavenDeployment {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: deployment_access,
+                uploads: cache.clone(),
+                files: PostgresMavenFiles::new(pool.clone()),
+                largest: LARGEST_MAVEN_FILE,
+                withdrawal_window: WITHDRAWAL_WINDOW,
+            }),
+            RegistryMavenDownloads(MavenDownload {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: maven_download_access,
+                files: PostgresMavenFiles::new(pool.clone()),
+                store: cache.clone(),
+                enforcement: enforcement.clone(),
+            }),
+        )
+        .behind(proxies),
+    );
     let npm = Npm::new(
         npm_identity,
         PostgresAuditNames::new(pool.clone()),
