@@ -9,8 +9,11 @@ use vauban_composition::contract::{
     ArtefactCompositions, ArtefactOccurrence, Component, CompositionQuality, Licence, Occurrence,
     PackageName, PackageOccurrences, ReadModelError,
 };
+use vauban_intel::application::port::{
+    AdvisoryReference, AdvisorySetDeltas, ChangedAdvisories, MatchingError,
+};
 use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
-use vauban_intel::application::{ArtefactMatching, rematch_advisories};
+use vauban_intel::application::{ADVISORIES_PER_PAGE, ArtefactMatching, rematch_advisories};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
@@ -91,6 +94,7 @@ async fn rematched(pool: &PgPool, corpus: &Corpus) -> Vec<(i64, Vec<String>)> {
         corpus,
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
     )
     .await
     .expect("every input is readable")
@@ -548,10 +552,150 @@ async fn an_artefact_matched_at_ingest_while_a_delta_reads_the_corpus_keeps_its_
         &corpus,
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
     )
     .await
     .expect("every input is readable");
     corpus.ingested().await;
 
     assert_eq!(findings_of(&pool, &artefact).await, vec!["GHSA-1"]);
+}
+
+/// The advisory set's deltas as Postgres keeps them, keeping the size of each page read, and
+/// failing every read after the first `pages`, as a run stopped halfway would.
+struct Paged {
+    sets: PostgresAdvisorySets,
+    read: std::sync::Mutex<Vec<usize>>,
+    pages: usize,
+}
+
+impl Paged {
+    fn reading(pool: &PgPool, pages: usize) -> Self {
+        Self {
+            sets: PostgresAdvisorySets::new(pool.clone()),
+            read: std::sync::Mutex::default(),
+            pages,
+        }
+    }
+
+    fn sizes(&self) -> Vec<usize> {
+        self.read.lock().expect("unpoisoned").clone()
+    }
+}
+
+impl AdvisorySetDeltas for Paged {
+    async fn unmatched(&self) -> Result<Vec<i64>, MatchingError> {
+        self.sets.unmatched().await
+    }
+
+    async fn changed_in(
+        &self,
+        set: i64,
+        after: Option<&AdvisoryReference>,
+        limit: usize,
+    ) -> Result<ChangedAdvisories, MatchingError> {
+        if self.sizes().len() == self.pages {
+            return Err(MatchingError::Unavailable("the run stops here".into()));
+        }
+        let changed = self.sets.changed_in(set, after, limit).await?;
+        self.read
+            .lock()
+            .expect("unpoisoned")
+            .push(changed.advisories.len());
+        Ok(changed)
+    }
+
+    async fn rematched(&self, set: i64, as_of: time::OffsetDateTime) -> Result<(), MatchingError> {
+        self.sets.rematched(set, as_of).await
+    }
+}
+
+/// Three advisories on `package`, each affecting 1.0.0, committed as one set from `feed`.
+async fn three_advisories_on(pool: &PgPool, feed: &str, package: &str) -> i64 {
+    let advisories = ["GHSA-1", "GHSA-2", "GHSA-3"]
+        .map(|id| advisory(id, package, "1.0.1", "2026-12-01T00:00:00Z"));
+    committed(pool, feed, &advisories).await
+}
+
+async fn rematched_in_pages_of(
+    pool: &PgPool,
+    deltas: &impl AdvisorySetDeltas,
+    corpus: &Corpus,
+    page: usize,
+) -> Result<Vec<vauban_intel::application::Rematched>, MatchingError> {
+    rematch_advisories(
+        deltas,
+        corpus,
+        &PostgresFindings::new(pool.clone()),
+        &PostgresMatchingTurns::new(pool.clone()),
+        page,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_set_matched_a_page_at_a_time_finds_what_matching_it_whole_finds() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (paged_package, whole_package) = (unique("pkg"), unique("pkg"));
+    let (paged_artefact, paged_corpus) = holding(&paged_package);
+    let (whole_artefact, whole_corpus) = holding(&whole_package);
+    three_advisories_on(&pool, &unique("feed"), &paged_package).await;
+    rematched_in_pages_of(&pool, &Paged::reading(&pool, usize::MAX), &paged_corpus, 1)
+        .await
+        .expect("every input is readable");
+    three_advisories_on(&pool, &unique("feed"), &whole_package).await;
+
+    rematched(&pool, &whole_corpus).await;
+
+    assert_eq!(
+        findings_of(&pool, &paged_artefact).await,
+        findings_of(&pool, &whole_artefact).await
+    );
+}
+
+#[tokio::test]
+async fn reads_a_set_no_more_than_a_page_at_a_time() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let package = unique("pkg");
+    let (_, corpus) = holding(&package);
+    three_advisories_on(&pool, &unique("feed"), &package).await;
+    let deltas = Paged::reading(&pool, usize::MAX);
+
+    rematched_in_pages_of(&pool, &deltas, &corpus, 2)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(deltas.sizes(), vec![2, 1]);
+}
+
+#[tokio::test]
+async fn a_run_stopped_halfway_leaves_its_set_unmatched_and_the_next_run_completes_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let package = unique("pkg");
+    let (artefact, corpus) = holding(&package);
+    let set = three_advisories_on(&pool, &unique("feed"), &package).await;
+    let stopped = rematched_in_pages_of(&pool, &Paged::reading(&pool, 1), &corpus, 1).await;
+    let is_left_unmatched = PostgresAdvisorySets::new(pool.clone())
+        .unmatched()
+        .await
+        .expect("the sets are readable")
+        .contains(&set);
+
+    rematched(&pool, &corpus).await;
+
+    assert_eq!(
+        (
+            stopped.is_err(),
+            is_left_unmatched,
+            findings_of(&pool, &artefact).await
+        ),
+        (
+            true,
+            true,
+            ["GHSA-1", "GHSA-2", "GHSA-3"].map(String::from).to_vec()
+        )
+    );
 }

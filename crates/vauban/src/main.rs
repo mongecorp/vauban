@@ -60,8 +60,8 @@ use vauban_identity::infrastructure::registry_token::{
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
-    AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age,
-    rebuild_findings, rematch_advisories, sync_advisories,
+    ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
+    ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
@@ -2344,6 +2344,7 @@ async fn sync_advisory_feeds(
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
     )
     .await?;
     let mut touched = Vec::new();
