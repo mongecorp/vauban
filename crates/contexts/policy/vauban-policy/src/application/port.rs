@@ -353,6 +353,16 @@ pub trait LapseWaivers: Send + Sync {
     ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
 }
 
+/// The verdicts past their end that no other has replaced.
+pub trait ExpiredVerdicts: Send + Sync {
+    /// The artefacts they were judged of, each once; but for those refused by a rule of
+    /// `left_alone`.
+    fn expired(
+        &self,
+        left_alone: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
+}
+
 /// Where the artefacts a re-judging could not judge are left, to be judged later.
 pub trait UnjudgedArtefacts: Send + Sync {
     fn judge_later(

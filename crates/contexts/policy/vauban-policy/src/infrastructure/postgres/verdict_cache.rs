@@ -1,5 +1,7 @@
 //! Verdicts cached in PostgreSQL under their key.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
@@ -193,17 +195,11 @@ impl VerdictCache for PostgresVerdictCache {
         &self,
         verdicts: &[KeptVerdict],
     ) -> Result<Vec<Verdict>, VerdictCacheError> {
-        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let is_held = held_among(&mut transaction, verdicts).await?;
-        let replacing: Vec<KeptVerdict> = verdicts
-            .iter()
-            .zip(&is_held)
-            .filter(|(_, is_held)| !**is_held)
-            .map(|(kept, _)| kept.clone())
-            .collect();
-        keep_denials(&mut transaction, &replacing).await?;
-        keep_verdicts(&mut transaction, &replacing).await?;
-        transaction.commit().await.map_err(unavailable)?;
+        let replacing = loop {
+            if let Some(replacing) = self.kept_unless_held(verdicts).await? {
+                break replacing;
+            }
+        };
         if replacing.len() == verdicts.len() {
             return Ok(replacing.into_iter().map(|kept| kept.verdict).collect());
         }
@@ -217,6 +213,33 @@ impl VerdictCache for PostgresVerdictCache {
             .zip(verdicts)
             .map(|(found, kept)| found.unwrap_or_else(|| kept.verdict.clone()))
             .collect())
+    }
+}
+
+impl PostgresVerdictCache {
+    /// Keeps each of `verdicts` whose key holds none, once, and answers those kept; or keeps
+    /// nothing and answers none, where another judgement kept one of them meanwhile.
+    async fn kept_unless_held(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Option<Vec<KeptVerdict>>, VerdictCacheError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let is_held = held_among(&mut transaction, verdicts).await?;
+        let mut keys = HashSet::new();
+        let replacing: Vec<KeptVerdict> = verdicts
+            .iter()
+            .zip(is_held)
+            .filter(|(kept, is_held)| !is_held && keys.insert(kept.verdict.key()))
+            .map(|(kept, _)| kept.clone())
+            .collect();
+        keep_denials(&mut transaction, &replacing).await?;
+        let kept = keep_verdicts(&mut transaction, &replacing).await?;
+        if kept < replacing.len() as u64 {
+            transaction.rollback().await.map_err(unavailable)?;
+            return Ok(None);
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(Some(replacing))
     }
 }
 
@@ -294,11 +317,12 @@ async fn keep_denials(
     Ok(())
 }
 
-/// In the order of their keys, for the same reason; each replaces only one that holds no longer.
+/// In the order of their keys, for the same reason; each replaces only one that holds no longer,
+/// and those kept are counted.
 async fn keep_verdicts(
     transaction: &mut PgConnection,
     verdicts: &[KeptVerdict],
-) -> Result<(), VerdictCacheError> {
+) -> Result<u64, VerdictCacheError> {
     let columns = KeyColumns::of(verdicts.iter().map(|kept| kept.verdict.key()));
     let advisory_sets: Vec<i64> = verdicts
         .iter()
@@ -318,13 +342,12 @@ async fn keep_verdicts(
         .collect();
     let valid_until: Vec<Option<OffsetDateTime>> =
         verdicts.iter().map(|kept| kept.valid_until).collect();
-    sqlx::query!(
+    let kept = sqlx::query!(
         "INSERT INTO verdict
            (repository, artefact_digest, artefact_facts_version, matched_facts_version,
             provenance_revision, policy_version, waiver_set_version, advisory_set_version,
             state, denial_ref, reason, valid_until)
-         SELECT DISTINCT ON (1, 2, 3, 4, 5, 6, 7) *
-           FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
+         SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                        $6::bigint[], $7::bigint[], $8::bigint[], $9::text[], $10::text[],
                        $11::text[], $12::timestamptz[])
           ORDER BY 1, 2, 3, 4, 5, 6, 7
@@ -350,7 +373,7 @@ async fn keep_verdicts(
     .execute(transaction)
     .await
     .map_err(unavailable)?;
-    Ok(())
+    Ok(kept.rows_affected())
 }
 
 /// The keys verdicts are found under, a column at a time.

@@ -528,6 +528,10 @@ is judged again. An artefact refused for its age stays refused. One refused for 
 judged again by the first pull five minutes later, so pulls resume at most five minutes after the
 feeds do.
 
+Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
+for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+data is still too old, then judged again by the first run after the feeds are back.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.

@@ -32,6 +32,29 @@ impl Policy {
             .and_then(|rule| may_relent_at(&rule.rule, now));
         passed.chain(refused).chain(facts.waived_until(now)).min()
     }
+
+    /// The rules that refuse whatever they judge while the advisory data dates from
+    /// `refreshed_at`.
+    pub fn refusing_for_old_advisory_data(
+        &self,
+        refreshed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Vec<String> {
+        self.rules()
+            .iter()
+            .filter(|authored| is_advisory_data_too_old(&authored.rule, refreshed_at, now))
+            .map(|authored| authored.id.clone())
+            .collect()
+    }
+}
+
+fn is_advisory_data_too_old(
+    rule: &Rule,
+    refreshed_at: OffsetDateTime,
+    now: OffsetDateTime,
+) -> bool {
+    matches!(rule, Rule::AdvisoryDataStaleness { maximum_age_hours }
+        if now - refreshed_at > Duration::hours(i64::from(*maximum_age_hours)))
 }
 
 /// The last instant a time rule that did not fire on `facts` still passes them.
