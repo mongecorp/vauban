@@ -91,6 +91,8 @@ struct Install {
     reads: Mutex<HashMap<&'static str, usize>>,
     /// The artefact whose findings cannot be read, alone or in a page.
     unreadable: Option<char>,
+    /// The artefact a page's matching says nothing of.
+    unanswered: Option<char>,
 }
 
 impl Install {
@@ -277,8 +279,13 @@ impl ArtefactFindings for &Install {
         digests: &[String],
     ) -> Result<HashMap<String, Matching>, FindingsUnavailable> {
         self.count("matching of the page");
+        let is_answered = |artefact: &str| {
+            let unanswered = self.unanswered.map(|kind| digest(kind).to_string());
+            unanswered.is_none_or(|unanswered| unanswered != artefact)
+        };
         Ok(digests
             .iter()
+            .filter(|digest| is_answered(digest))
             .map(|digest| (digest.clone(), Install::matching(digest)))
             .collect())
     }
@@ -541,4 +548,23 @@ async fn an_artefact_that_cannot_be_judged_keeps_no_other_of_its_page_from_it() 
             })
         ]
     ));
+}
+
+#[tokio::test]
+async fn an_artefact_its_page_s_matching_says_nothing_of_is_not_judged_on_its_findings() {
+    let install = Install {
+        unanswered: Some(COMPLIANT),
+        ..Install::default()
+    };
+
+    let judged = judged_at_once(&install, &[held(COMPLIANT, "team/app", TEAM)]).await;
+
+    assert!(matches!(
+        judged.as_slice(),
+        [Verdict::Unevaluable {
+            reason: UnevaluableReason::FindingsNotMatched,
+            ..
+        }]
+    ));
+    assert!(install.kept().is_empty());
 }

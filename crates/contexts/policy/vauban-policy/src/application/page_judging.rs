@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence,
 };
-use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
+use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
 use vauban_registry::contract::Holding;
 
 use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
@@ -169,10 +169,13 @@ where
             let artefact = holding.digest.to_string();
             evaluated.push(match qualities.get(&artefact) {
                 None => Err(self.why_uncomposed(&holding.digest).await?),
-                Some(composition) => match unmatched(matchings[&artefact]) {
-                    Some(reason) => Err(reason),
-                    None => Ok(composition.clone()),
-                },
+                Some(composition) => {
+                    let matching = matchings.get(&artefact).copied();
+                    match unmatched(matching.unwrap_or(Matching::Awaited)) {
+                        Some(reason) => Err(reason),
+                        None => Ok(composition.clone()),
+                    }
+                }
             });
         }
         Ok(evaluated)
