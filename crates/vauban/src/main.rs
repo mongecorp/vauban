@@ -1037,6 +1037,7 @@ async fn work(
                 StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
                 PostgresProvenance::new(pool.clone()),
                 SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
+                PostgresPlacements::new(pool.clone()),
             ),
         )
         .subscribe(
@@ -1220,12 +1221,14 @@ fn composer(
     StoredImageManifests<DurableStore>,
     Extractor<StoredLayerTraversal<DurableStore>, TemporaryRpmSqlite>,
     PostgresCompositionRecords,
+    PostgresPlacements,
 > {
     let traversal = StoredLayerTraversal::new(store.clone(), limits);
     Composer::new(
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
-        PostgresCompositionRecords::new(pool),
+        PostgresCompositionRecords::new(pool.clone()),
+        PostgresPlacements::new(pool),
     )
 }
 

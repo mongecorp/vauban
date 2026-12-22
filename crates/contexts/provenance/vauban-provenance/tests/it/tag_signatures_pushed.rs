@@ -2,7 +2,7 @@
 //! the trusted root alone and kept as a fact about that image, as a referrer's is; its log entry is
 //! vouched for by the log's signed promise, not by an inclusion proof.
 
-use crate::support::MemoryStore;
+use crate::support::{Held, MemoryStore};
 
 use std::sync::Arc;
 
@@ -92,6 +92,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool) {
         StoredAttestations::new(pushed.store.clone(), Tagged(vec![pushed.tag.clone()])),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
+        Held::Somewhere,
     )
     .handle(&ingested)
     .await

@@ -2,7 +2,7 @@
 //! and kept as a fact about that image: who signed it, or why it does not hold. Whom to trust is
 //! policy's to decide.
 
-use crate::support::{MemoryStore, Untagged};
+use crate::support::{Held, MemoryStore, Untagged};
 
 use std::sync::Arc;
 
@@ -85,6 +85,7 @@ async fn deliver(signed: &Signed, pool: &PgPool) {
         StoredAttestations::new(signed.store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
+        Held::Somewhere,
     )
     .handle(&ingested)
     .await
