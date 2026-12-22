@@ -22,6 +22,7 @@ mod policy_previews_store;
 mod policy_text;
 mod policy_versions;
 mod pull_enforcement;
+mod pulls_waiting_for_evaluation;
 mod readable_waivers;
 mod reevaluations_store;
 mod rejudging_pages;

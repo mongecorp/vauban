@@ -129,6 +129,12 @@ registry:
   # Milliseconds a pull with no verdict, from a repository that enforces policy, waits for it to
   # be judged before it is refused as being evaluated.
   pullJudgingTimeoutMs: 300
+  # Seconds a pull, from a repository that enforces policy, is held while its artefact is still
+  # being evaluated before it is refused as such. Keep it under what every client and proxy in
+  # front of serve waits for an answer: Docker and containerd give up after 30.
+  pullEvaluationTimeoutSeconds: 20
+  # Pulls each serve holds so at once; one more is refused at once, to be retried.
+  pullsWaitingAtOnce: 64
 
 web:
   repository: vauban-web

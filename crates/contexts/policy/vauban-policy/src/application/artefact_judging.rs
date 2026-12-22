@@ -10,8 +10,8 @@ use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement, Policies,
-    ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, JudgeArtefact,
+    Judgement, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
 };
 use super::pull_enforcement::refusal;
 use crate::domain::{
@@ -234,6 +234,23 @@ where
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
         ArtefactJudging::judge(self, repository, authority, digest, pushed_at, now).await
+    }
+}
+
+impl<K, C, O, N, F, A, P, W, E> ArtefactEvaluation for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    N: AwaitedCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    async fn lacking(&self, digest: &Digest) -> Result<Option<UnevaluableReason>, JudgingError> {
+        Ok(self.evaluated(digest).await?.err())
     }
 }
 

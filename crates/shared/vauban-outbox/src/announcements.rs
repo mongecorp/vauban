@@ -81,14 +81,19 @@ impl Announcements {
 
     /// Passes on what `listener` hears until it can no longer be reconnected, which it answers.
     async fn hear(&self, mut listener: PgListener) -> sqlx::Error {
-        self.wake_everyone();
+        self.listens_anew();
         loop {
             match listener.try_recv().await {
                 Ok(Some(announced)) => self.wake(announced.payload()),
-                Ok(None) => self.wake_everyone(),
+                Ok(None) => self.listens_anew(),
                 Err(error) => return error,
             }
         }
+    }
+
+    fn listens_anew(&self) {
+        tracing::info!("listening to announcements");
+        self.wake_everyone();
     }
 
     fn wake(&self, digest: &str) {
