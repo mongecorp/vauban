@@ -4,7 +4,8 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { RepositoriesService, RepositoryFilter } from './repositories.service';
-import { ecosystemSaid, kindSaid } from './words';
+import { ecosystemSaid } from '@shared/ecosystem';
+import { kindSaid } from './words';
 
 type Problem = components['schemas']['Problem'];
 type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
@@ -46,8 +47,9 @@ export class DeclaredRepositories {
       : $localize`Showing repositories ${narrowing}:filters:.`;
   });
 
-  load(): Promise<void> {
-    return this.narrow({});
+  /** Reads the list narrowed to `chosen`, the filters the address names. */
+  load(chosen: RepositoryFilter = {}): Promise<void> {
+    return this.narrow(chosen);
   }
 
   async narrow(change: RepositoryFilter): Promise<void> {

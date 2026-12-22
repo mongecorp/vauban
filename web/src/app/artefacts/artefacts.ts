@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
+import { keepInAddress } from '@shared/filters-in-address';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
-import { ArtefactFilters as Filters, AvailableArtefacts, NO_FILTERS } from './available-artefacts';
+import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 import { ArtefactFilters } from './components/artefact-filters';
 import { ArtefactRows } from './components/artefact-rows';
 
@@ -77,8 +77,6 @@ import { ArtefactRows } from './components/artefact-rows';
 })
 export class Artefacts implements OnInit {
   protected readonly available = inject(AvailableArtefacts);
-  private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 
@@ -90,7 +88,7 @@ export class Artefacts implements OnInit {
   readonly composition = input<string>();
 
   constructor() {
-    effect(() => this.keepInAddress(this.available.filters()));
+    keepInAddress(this.available.filters);
   }
 
   ngOnInit(): Promise<void> {
@@ -101,19 +99,6 @@ export class Artefacts implements OnInit {
       ecosystem: this.ecosystem() ?? '',
       verdict: this.verdict() ?? '',
       composition: this.composition() ?? '',
-    });
-  }
-
-  /** Keeps the filters in force in the address, so sharing or reloading it opens the same list. */
-  private keepInAddress(filters: Filters): void {
-    const queryParams = Object.fromEntries(
-      Object.entries(filters).map(([name, value]) => [name, value || null]),
-    );
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams,
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
     });
   }
 }

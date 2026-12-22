@@ -81,6 +81,8 @@
       - text: read on journeys/jordan
       - checkbox "write on journeys/jordan"
       - text: write on journeys/jordan
+      - checkbox "read on journeys/npm"
+      - text: read on journeys/npm
       - checkbox "read on journeys/robin"
       - text: read on journeys/robin
       - checkbox "write on journeys/robin"
@@ -101,6 +103,7 @@
     - list:
       - listitem: journeys/alex read write
       - listitem: journeys/jordan read write
+      - listitem: journeys/npm read
       - listitem: journeys/robin read write
       - listitem: journeys/waivers read
   - region "Your tokens":

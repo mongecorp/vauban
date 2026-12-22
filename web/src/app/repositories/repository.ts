@@ -15,7 +15,8 @@ import { Refusal } from '@shared/refusal';
 import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
 import { StopEnforcementDialog } from './stop-enforcement-dialog';
-import { ecosystemSaid, kindSaid } from './words';
+import { ecosystemSaid } from '@shared/ecosystem';
+import { kindSaid } from './words';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];

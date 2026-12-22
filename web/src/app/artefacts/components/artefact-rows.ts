@@ -4,7 +4,8 @@ import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
-import { ecosystemSaid, packageVersion } from '../named';
+import { ecosystemSaid } from '@shared/ecosystem';
+import { packageVersion } from '../named';
 import { verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];

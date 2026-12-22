@@ -173,6 +173,12 @@ describe('Artefacts', () => {
     expect([down, document.activeElement]).toEqual([links()[1], links()[0]]);
   });
 
+  it('shows an artefact of an ecosystem this page has no name for, as the server names it', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, ecosystem: 'conda' }] }));
+
+    expect(rows()[0]).toContain('· conda');
+  });
+
   it('marks an artefact held by an immutable repository as released', async () => {
     await opened(page({ artefacts: [RELEASED, PENDING] }));
 

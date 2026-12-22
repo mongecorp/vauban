@@ -2,10 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { ecosystemSaid } from '@shared/ecosystem';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
-import { ecosystemSaid } from './named';
 
 type Affordance = components['schemas']['Affordance'];
 type ListedArtefactView = components['schemas']['ListedArtefactView'];

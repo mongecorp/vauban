@@ -2,6 +2,7 @@
 
 mod artefacts;
 mod blobs;
+mod ecosystem;
 mod enforcement;
 mod error;
 mod manifests;
