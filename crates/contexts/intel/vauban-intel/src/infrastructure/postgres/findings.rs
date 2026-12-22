@@ -409,12 +409,8 @@ impl FindingsRegister for PostgresFindings {
                 reached_under(&mut transaction, authorities, after, limit).await?
             }
         };
-        let mut found = Vec::with_capacity(reached.len());
-        for reached in reached {
-            found.push(described(&mut transaction, reached).await?);
-        }
         transaction.commit().await.map_err(findings_unavailable)?;
-        Ok(found)
+        Ok(reached.into_iter().map(FoundAdvisory::from).collect())
     }
 
     async fn affected(
@@ -512,12 +508,27 @@ fn findings_unavailable(error: sqlx::Error) -> FindingsUnavailable {
     FindingsUnavailable(Box::new(error))
 }
 
-/// The holdings and released holdings an advisory reaches.
+/// The holdings an advisory reaches, those released, its severity and those a fix is published for.
 struct Reached {
     feed: String,
     advisory_id: String,
     affected: i64,
     released: i64,
+    severity: Option<String>,
+    fixed: i64,
+}
+
+impl From<Reached> for FoundAdvisory {
+    fn from(reached: Reached) -> Self {
+        Self {
+            feed: reached.feed,
+            advisory: reached.advisory_id,
+            severity: reached.severity,
+            is_fix_available: reached.fixed > 0,
+            affected: u64::try_from(reached.affected).unwrap_or(0),
+            released: u64::try_from(reached.released).unwrap_or(0),
+        }
+    }
 }
 
 /// Where a page of the register starts, as its columns hold it.
@@ -539,7 +550,7 @@ async fn reached_in_install(
     let (released, affected, feed, advisory) = cursor_columns(after);
     sqlx::query_as!(
         Reached,
-        r#"SELECT feed, advisory_id, affected, released
+        r#"SELECT feed, advisory_id, affected, released, severity, fixed
              FROM advisory_exposure_total
             WHERE $1::bigint IS NULL
                OR (released, affected) < ($1, $2)
@@ -566,9 +577,11 @@ async fn reached_under(
     let (released, affected, feed, advisory) = cursor_columns(after);
     sqlx::query_as!(
         Reached,
-        r#"SELECT feed, advisory_id, affected AS "affected!", released AS "released!"
+        r#"SELECT feed, advisory_id, affected AS "affected!", released AS "released!", severity,
+                  fixed AS "fixed!"
              FROM (SELECT feed, advisory_id, sum(affected)::bigint AS affected,
-                          sum(released)::bigint AS released
+                          sum(released)::bigint AS released, max(severity) AS severity,
+                          sum(fixed)::bigint AS fixed
                      FROM advisory_exposure
                     WHERE authority = ANY($1)
                     GROUP BY feed, advisory_id) AS reached
@@ -587,32 +600,4 @@ async fn reached_under(
     .fetch_all(connection)
     .await
     .map_err(findings_unavailable)
-}
-
-/// The advisory reached, with its severity and whether a fix is published.
-async fn described(
-    connection: &mut PgConnection,
-    reached: Reached,
-) -> Result<FoundAdvisory, FindingsUnavailable> {
-    let description = sqlx::query!(
-        r#"SELECT (SELECT severity FROM finding
-                    WHERE feed = $1 AND advisory_id = $2 AND severity IS NOT NULL
-                    LIMIT 1) AS severity,
-                  EXISTS (SELECT 1 FROM finding
-                           WHERE feed = $1 AND advisory_id = $2
-                             AND fixed_version IS NOT NULL) AS "is_fix_available!""#,
-        reached.feed,
-        reached.advisory_id,
-    )
-    .fetch_one(connection)
-    .await
-    .map_err(findings_unavailable)?;
-    Ok(FoundAdvisory {
-        feed: reached.feed,
-        advisory: reached.advisory_id,
-        severity: description.severity,
-        is_fix_available: description.is_fix_available,
-        affected: u64::try_from(reached.affected).unwrap_or(0),
-        released: u64::try_from(reached.released).unwrap_or(0),
-    })
 }
