@@ -36,7 +36,6 @@ mod served_registry;
 mod stalled_connections;
 mod telemetry;
 mod termination;
-mod the_policy;
 mod unaccounted;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
