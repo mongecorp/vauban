@@ -46,7 +46,22 @@ import { DenialPage } from './denial-page';
             <p class="font-medium" i18n>No verdict is held for this artefact now.</p>
           }
           @case ('stands') {
-            <p class="font-medium" i18n>This refusal still stands.</p>
+            <p class="font-medium">
+              <span i18n>This refusal still stands.</span>
+              @if (
+                denial.standing?.state === 'stands' &&
+                denial.standing.current.advisorySet !== denial.advisorySet
+              ) {
+                <span i18n>
+                  It now stands against
+                  <a
+                    class="underline"
+                    [routerLink]="['/supply/advisories', denial.standing.current.advisorySet]"
+                    >advisory set {{ denial.standing.current.advisorySet }}</a
+                  >.
+                </span>
+              }
+            </p>
           }
         }
         @let isSuperseded = denial.standing?.state === 'superseded';
