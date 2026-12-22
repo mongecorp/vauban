@@ -18,3 +18,16 @@ CREATE TABLE maven_file (
 );
 
 GRANT SELECT, INSERT, DELETE ON maven_file TO vauban_app;
+
+-- A Maven file references its blob too.
+CREATE OR REPLACE VIEW blob_reference AS
+SELECT manifest_reference.blob_digest AS digest, manifest_reference.repository_id
+FROM manifest_reference
+UNION ALL
+SELECT artefact.digest, package_version.repository_id
+FROM package_version
+JOIN artefact ON artefact.id = package_version.artefact_id
+UNION ALL
+SELECT artefact.digest, maven_file.repository_id
+FROM maven_file
+JOIN artefact ON artefact.id = maven_file.artefact_id;
