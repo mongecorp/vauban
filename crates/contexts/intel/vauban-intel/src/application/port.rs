@@ -127,6 +127,9 @@ pub trait AdvisorySetDeltas: Send + Sync {
     /// Committed sets never matched, or changed since they were, oldest first.
     fn unmatched(&self) -> impl Future<Output = Result<Vec<i64>, MatchingError>> + Send;
 
+    /// How many advisories `set` added or changed.
+    fn changed_count(&self, set: i64) -> impl Future<Output = Result<u64, MatchingError>> + Send;
+
     /// At most `limit` of the advisories `set` added or changed, the first ones after `after` by
     /// feed and id, with every range they now assert.
     fn changed_in(

@@ -33,6 +33,13 @@ pub async fn rematch_advisories(
     let page = page.max(1);
     let mut rematched = Vec::new();
     for set in deltas.unmatched().await? {
+        let changed = deltas.changed_count(set).await?;
+        tracing::info!(
+            set,
+            changed,
+            pages = changed.div_ceil(page as u64),
+            "matching an advisory set"
+        );
         let mut touched = BTreeSet::new();
         let mut after = None;
         let mut as_of = None;

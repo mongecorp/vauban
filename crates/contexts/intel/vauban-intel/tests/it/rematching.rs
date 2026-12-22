@@ -588,6 +588,10 @@ impl AdvisorySetDeltas for Paged {
         self.sets.unmatched().await
     }
 
+    async fn changed_count(&self, set: i64) -> Result<u64, MatchingError> {
+        self.sets.changed_count(set).await
+    }
+
     async fn changed_in(
         &self,
         set: i64,

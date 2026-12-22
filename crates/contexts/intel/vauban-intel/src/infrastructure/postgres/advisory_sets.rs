@@ -268,6 +268,17 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
         .map_err(unmatched)
     }
 
+    async fn changed_count(&self, set: i64) -> Result<u64, MatchingError> {
+        let count = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM advisory WHERE changed_in_set = $1"#,
+            set
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unmatched)?;
+        Ok(u64::try_from(count).unwrap_or_default())
+    }
+
     async fn changed_in(
         &self,
         set: i64,
