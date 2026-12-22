@@ -18,6 +18,10 @@ impl UploadId {
     pub fn as_uuid(&self) -> uuid::Uuid {
         self.0
     }
+
+    pub fn from_uuid(id: uuid::Uuid) -> Self {
+        Self(id)
+    }
 }
 
 impl Default for UploadId {

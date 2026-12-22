@@ -8,9 +8,9 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Upstream, UpstreamOutcome,
-    UpstreamPackument, UpstreamStanding,
+    HeldManifest, HeldVersion, KeptManifest, KeptVersion, PromotedImage, PushedManifest, Referrer,
+    Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable,
+    Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -383,6 +383,38 @@ pub enum RepositoriesError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// JSON documents the store holds, as they were pushed: manifests, and attestations.
+pub trait JsonDocuments: Send + Sync {
+    /// The bytes under `digest`; none when there are more than `at_most`.
+    fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, JsonDocumentError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("a document cannot be read back: {0}")]
+pub struct JsonDocumentError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// What an artefact's promotion is decided by.
+pub trait PromotedImages: Send + Sync {
+    /// The images promoting `digest` out of `source` is decided by, never none.
+    fn images_of(
+        &self,
+        source: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<PromotedImage>, PromotedImagesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PromotedImagesError {
+    #[error("the artefact cannot be judged: {0:?}")]
+    Unjudgeable(Unjudgeable),
+    #[error("what the artefact lists could not be read: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// Where pushed manifests and their tags are recorded.
 pub trait Manifests: Send + Sync {
     /// Records the manifest, its tag if it has one, and `artefact.ingested`: all of them or none.
@@ -441,6 +473,18 @@ pub trait Manifests: Send + Sync {
         repository: &RepositoryName,
         principal: PrincipalId,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Records that `upload` just received bytes.
+    fn touch_upload(
+        &self,
+        upload: UploadId,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// The uploads that have received no bytes for longer than `idle`, the longest idle first.
+    fn idle_uploads(
+        &self,
+        idle: std::time::Duration,
+    ) -> impl Future<Output = Result<Vec<UploadId>, ManifestsError>> + Send;
 
     /// Forgets who started `upload`, once it is finished or cancelled.
     fn end_upload(

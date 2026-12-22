@@ -4,10 +4,12 @@ mod declare_repositories;
 mod deprecate_package_versions;
 mod download_package_version;
 mod enforce_policy;
+mod expire_idle_uploads;
 mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
 mod promote_artefact;
+mod promoted_images;
 mod publish_package_version;
 mod pull_activity;
 mod pull_through_package;
@@ -25,9 +27,13 @@ pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
 };
+pub use expire_idle_uploads::{
+    IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
+};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
-pub use preview_promotion::{PromotionPreviewError, PromotionPreviews};
+pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
+pub use promoted_images::ListedImages;
 pub use publish_package_version::{PackagePublication, PublishRefused};
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};

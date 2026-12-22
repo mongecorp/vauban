@@ -234,7 +234,8 @@ async fn promoting_an_index_brings_its_platform_manifests_into_the_target() {
         registry.manifest_in(&target, &amd64_digest).await.body,
         amd64
     );
-    assert_eq!(gate.asked().len(), 1, "the index is what is judged");
+    let judged: Vec<String> = gate.asked().into_iter().map(|(_, _, one)| one).collect();
+    assert_eq!(judged, [amd64_digest], "its image is what is judged");
 }
 
 #[tokio::test]

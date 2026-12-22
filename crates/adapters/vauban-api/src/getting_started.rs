@@ -189,6 +189,7 @@ mod tests {
             Ok(PlatformHealth {
                 feed_age: None,
                 outbox_age: self.0,
+                parked_deliveries: 0,
                 unevaluated_pulls: 0,
                 first_unevaluated_pull_age: None,
             })

@@ -31,12 +31,17 @@ async function whileMatchingIsHeldBack(act: () => Promise<void>): Promise<void> 
   try {
     await act();
   } finally {
-    seeded(`DROP TRIGGER scenarios_matching_held_back ON outbox;
-      DROP FUNCTION scenarios_matching_held_back();
-      UPDATE outbox_delivery SET available_at = now()
-        WHERE subscriber = 'intel' AND topic = 'components.extracted' AND delivered_at IS NULL;`);
+    seeded(MATCHING_RELEASED);
   }
 }
+
+/** Drops the trigger and releases what it held back; changes nothing once done, so it can run twice. */
+const MATCHING_RELEASED = `DROP TRIGGER IF EXISTS scenarios_matching_held_back ON outbox;
+  DROP FUNCTION IF EXISTS scenarios_matching_held_back();
+  UPDATE outbox_delivery SET available_at = now()
+    WHERE subscriber = 'intel' AND topic = 'components.extracted' AND delivered_at IS NULL;`;
+
+test.afterEach(() => seeded(MATCHING_RELEASED));
 
 async function signedInWithEnforcedRepository(page: Page): Promise<void> {
   await page.goto('/login');

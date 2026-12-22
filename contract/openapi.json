@@ -7526,6 +7526,7 @@
           "rule",
           "ruleAuthor",
           "ruleModifiedAt",
+          "waivable",
           "links"
         ],
         "properties": {
@@ -7620,6 +7621,10 @@
                 "type": "null"
               }
             ]
+          },
+          "waivable": {
+            "type": "boolean",
+            "description": "Whether a waiver can clear the refusal: only one naming a finding can."
           }
         }
       },
@@ -7628,7 +7633,8 @@
         "description": "The packaging world an artefact or a repository belongs to.",
         "enum": [
           "oci",
-          "npm"
+          "npm",
+          "maven"
         ]
       },
       "EnforcementImpactView": {
@@ -8621,6 +8627,27 @@
           }
         }
       },
+      "ListedImageView": {
+        "type": "object",
+        "description": "The manifest of a multi-arch image that a refusal is about.",
+        "required": [
+          "digest"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:0d5f…"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent when the image names no platform for it.",
+            "example": "linux/arm64/v8"
+          }
+        }
+      },
       "MintToken": {
         "type": "object",
         "description": "A token to mint: it must expire, and may be narrowed to some repositories and actions.",
@@ -8812,7 +8839,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Null where it cannot be told, such as a feed that never synced.",
+            "description": "Null where it cannot be told, such as a feed that never synced or deliveries given up on.",
             "example": 3600,
             "minimum": 0
           },
@@ -8826,6 +8853,7 @@
         "required": [
           "feed",
           "outbox",
+          "parkedDeliveries",
           "unevaluatedPulls",
           "degraded"
         ],
@@ -8842,6 +8870,10 @@
           },
           "outbox": {
             "$ref": "#/components/schemas/OverviewSignal"
+          },
+          "parkedDeliveries": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Deliveries of events given up on after failing every retry, which the outbox's age leaves\nout."
           },
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
@@ -9493,6 +9525,17 @@
             "type": "string",
             "example": "team/app"
           },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedImageView",
+                "description": "The image a multi-arch image lists that is behind it; absent when it is the artefact\nitself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "refusal": {
             "oneOf": [
               {
@@ -9513,7 +9556,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
+            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
           }
         }
       },
@@ -9557,6 +9600,17 @@
           },
           "detail": {
             "type": "string"
+          },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedImageView",
+                "description": "The image a multi-arch image lists that is behind it; absent when it is the artefact\nitself."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "links": {
             "$ref": "#/components/schemas/PromotionRefusalLinks"
