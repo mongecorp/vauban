@@ -13,6 +13,7 @@ import { ArtefactQuality } from './components/artefact-quality';
 import { ArtefactRepositories } from './components/artefact-repositories';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { PromotionDialog } from './components/promotion-dialog';
+import { mediaTypeSaid } from './named';
 
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({
@@ -53,7 +54,7 @@ import { PromotionDialog } from './components/promotion-dialog';
           </p>
         </div>
         @if (page.artefact(); as artefact) {
-          <p class="text-muted-foreground text-sm">{{ artefact.mediaType }}</p>
+          <p class="text-muted-foreground text-sm">{{ mediaTypeSaid(artefact.mediaType) }}</p>
         }
       </header>
       @if (page.refusal(); as refusal) {
@@ -95,21 +96,23 @@ import { PromotionDialog } from './components/promotion-dialog';
             }
           </div>
         </hlm-tabs>
-        <section aria-labelledby="promotion" class="flex flex-col gap-2">
-          <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
-          @for (placement of artefact.placements; track placement.repository) {
-            @if (page.targets()[placement.repository]; as targets) {
-              <vb-artefact-promotion
-                [from]="placement.repository"
-                [targets]="targets"
-                [previews]="page.previews()[placement.repository] ?? {}"
-                [promoted]="page.promoted()[placement.repository] ?? {}"
-                (preview)="page.preview(placement.repository, $event)"
-                (promote)="page.askToPromote(placement.repository, $event)"
-              />
+        @if (page.isPromotable()) {
+          <section aria-labelledby="promotion" class="flex flex-col gap-2">
+            <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
+            @for (placement of artefact.placements; track placement.repository) {
+              @if (page.targets()[placement.repository]; as targets) {
+                <vb-artefact-promotion
+                  [from]="placement.repository"
+                  [targets]="targets"
+                  [previews]="page.previews()[placement.repository] ?? {}"
+                  [promoted]="page.promoted()[placement.repository] ?? {}"
+                  (preview)="page.preview(placement.repository, $event)"
+                  (promote)="page.askToPromote(placement.repository, $event)"
+                />
+              }
             }
-          }
-        </section>
+          </section>
+        }
         @if (page.promoting(); as asked) {
           <vb-promotion-dialog
             [from]="asked.from"
@@ -130,6 +133,7 @@ export class Artefact {
 
   protected readonly page = inject(ArtefactPage);
   protected readonly frame = inject(FrameState, { optional: true });
+  protected readonly mediaTypeSaid = mediaTypeSaid;
   protected readonly hasCopiedDigest = signal(false);
 
   public readonly digest = input.required<string>();

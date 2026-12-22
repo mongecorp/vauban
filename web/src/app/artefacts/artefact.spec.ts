@@ -123,6 +123,41 @@ describe('Artefact', () => {
     expect(heading(fixture)).toBe('web');
   });
 
+  /** An npm version's tarball: no promotion moves it, so none is offered. */
+  function tarball() {
+    return artefact({
+      mediaType: 'application/vnd.vauban.npm.tarball+gzip',
+      placements: [
+        placement('npm-released', {
+          tags: ['latest'],
+          package: { name: '@acme/ui', version: '2.3.1' },
+          links: {},
+        }),
+      ],
+    });
+  }
+
+  it('is titled by package and version when it is an npm version', async () => {
+    const fixture = await opened(tarball());
+
+    expect(heading(fixture)).toBe('@acme/ui@2.3.1');
+  });
+
+  it('says in words that an npm version is a package tarball', async () => {
+    const fixture = await opened(tarball());
+
+    expect([
+      page(fixture).includes('npm package tarball'),
+      page(fixture).includes('application/vnd.vauban.npm.tarball+gzip'),
+    ]).toEqual([true, false]);
+  });
+
+  it('says nothing of promotion for what no promotion moves', async () => {
+    const fixture = await opened(tarball());
+
+    expect(page(fixture)).not.toContain('Promotion');
+  });
+
   it('is titled Artefact when it cannot be read', async () => {
     const fixture = await opened(
       { type: 'about:blank', detail: 'No artefact you may read is known by this digest.' },
