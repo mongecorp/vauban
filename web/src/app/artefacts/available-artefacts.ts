@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { ecosystemSaid } from '@shared/ecosystem';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
@@ -64,7 +65,7 @@ export class AvailableArtefacts {
     const said = [
       filters.q && $localize`matching “${filters.q}:query:”`,
       filters.repository && $localize`in ${filters.repository}:repository:`,
-      filters.ecosystem && filters.ecosystem.toUpperCase(),
+      filters.ecosystem && ecosystemSaid(filters.ecosystem),
       filters.verdict && verdictFiltered(filters.verdict),
       filters.composition && $localize`of undetermined composition`,
     ].filter(Boolean);
@@ -85,7 +86,7 @@ export class AvailableArtefacts {
       },
       !!filters.ecosystem && {
         filter: 'ecosystem',
-        label: $localize`Clear ${filters.ecosystem.toUpperCase()}:ecosystem:`,
+        label: $localize`Clear ${ecosystemSaid(filters.ecosystem)}:ecosystem:`,
       },
       !!filters.verdict && {
         filter: 'verdict',
