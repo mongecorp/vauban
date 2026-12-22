@@ -18,6 +18,7 @@ axum  = { workspace = true }
 clap  = { version = "4", features = ["derive", "env"] }
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["migrate", "runtime-tokio", "postgres"] }
+thiserror.workspace = true
 time = "0.3"
 tokio = { workspace = true, features = ["net", "time"] }
 tracing.workspace = true

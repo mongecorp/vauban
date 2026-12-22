@@ -1,12 +1,97 @@
-//! One `vauban migrate` at a time, and what one interrupted left behind.
+//! One `vauban migrate` at a time, none holding others up for long, and what one interrupted left
+//! behind.
 
 use std::time::Duration;
 
-use sqlx::PgConnection;
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::{AssertSqlSafe, PgConnection};
 
 /// Whoever migrates holds this advisory lock for as long as the connection it took it on.
 const MIGRATING: i64 = 0x7661_7562_616e_0001;
 const NEXT_LOOK: Duration = Duration::from_millis(500);
+/// How long a migration waits for a table: every read of it that comes meanwhile waits behind.
+const HOLDING_OTHERS_UP: Duration = Duration::from_secs(2);
+/// How long the reads held up have to themselves before the next try.
+const LETTING_OTHERS_GO: Duration = Duration::from_secs(5);
+/// What PostgreSQL answers once a lock was waited for too long.
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+
+#[derive(Debug, thiserror::Error)]
+pub enum MigrationError {
+    #[error(
+        "{migration} was kept waiting, {waited} s in all, by transactions open on its tables, a \
+         database backup for instance; what came before it is applied and it changed nothing: \
+         migrate again once they end"
+    )]
+    KeptWaiting { migration: String, waited: u64 },
+    #[error(transparent)]
+    Migration(#[from] MigrateError),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+}
+
+/// Applies the migrations not in `applied`. One that waits for a table gives up soon and tries
+/// again, for `patience` over the whole run; one outside a transaction holds nobody up, and waits.
+pub async fn migrate(
+    connection: &mut PgConnection,
+    migrator: &Migrator,
+    applied: &[i64],
+    patience: Duration,
+) -> Result<(), MigrationError> {
+    let mut waited = Duration::ZERO;
+    for migration in migrator.iter() {
+        if applied.contains(&migration.version) {
+            continue;
+        }
+        let waiting = if migration.no_tx {
+            Duration::ZERO
+        } else {
+            HOLDING_OTHERS_UP
+        };
+        wait_for_a_table_at_most(connection, waiting).await?;
+        while let Err(error) = migrator.run_to(migration.version, &mut *connection).await {
+            if !is_kept_waiting(&error) {
+                return Err(error.into());
+            }
+            waited += waiting;
+            let migration = format!("{} {}", migration.version, migration.description);
+            if waited >= patience {
+                let waited = waited.as_secs();
+                return Err(MigrationError::KeptWaiting { migration, waited });
+            }
+            println!(
+                "vauban migrate: {migration} waits for a transaction open on its tables, a \
+                 database backup for instance; trying again"
+            );
+            tokio::time::sleep(LETTING_OTHERS_GO).await;
+            waited += LETTING_OTHERS_GO;
+        }
+    }
+    wait_for_a_table_at_most(connection, HOLDING_OTHERS_UP).await?;
+    Ok(migrator.run(&mut *connection).await?)
+}
+
+/// Zero waits to the end.
+async fn wait_for_a_table_at_most(
+    connection: &mut PgConnection,
+    waiting: Duration,
+) -> Result<(), sqlx::Error> {
+    let limit = format!("SET lock_timeout = {}", waiting.as_millis());
+    sqlx::raw_sql(AssertSqlSafe(limit))
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+fn is_kept_waiting(error: &MigrateError) -> bool {
+    let (MigrateError::ExecuteMigration(error, _) | MigrateError::Execute(error)) = error else {
+        return false;
+    };
+    error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .is_some_and(|code| code == LOCK_NOT_AVAILABLE)
+}
 
 /// Waits for every other run to end. It asks again and again rather than in one query left open: an
 /// index built concurrently waits for the queries open before it, and would never end.

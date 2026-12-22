@@ -20,6 +20,7 @@ mod lineage_reading;
 mod listed_manifests_backfill;
 mod maven_judged;
 mod migration_timings;
+mod migrations_beside_transactions;
 mod multi_arch_promotion;
 mod npm_findings;
 mod npm_findings_register;
