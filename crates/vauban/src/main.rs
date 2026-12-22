@@ -122,6 +122,7 @@ use vauban_policy_contract::{
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
+use vauban_provenance::application::{ProvenanceRecording, read_attached_before};
 use vauban_provenance::contract::PROVENANCE_CHANGED;
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -854,6 +855,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
+            read_what_was_attached_before(&durable).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
@@ -2419,6 +2421,35 @@ impl BlobReferences for RegistryReferences {
         let holders = self.0.holders(digest).await;
         holders.map_err(|error| BlobReferencesError(Box::new(error)))
     }
+}
+
+/// How many held manifests are looked at a time for what is attached to images.
+const ATTACHED_PER_BATCH: usize = 500;
+
+/// Reads the signatures and attestations held before Vauban read them on their push.
+async fn read_what_was_attached_before(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let recording = ProvenanceRecording::new(
+        StoredAttestations::new(
+            Arc::new(durable.store.clone().store()?),
+            PostgresPlacements::new(pool.clone()),
+        ),
+        PostgresProvenance::new(pool.clone()),
+        SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
+        PostgresPlacements::new(pool.clone()),
+    );
+    let read = read_attached_before(
+        &PostgresPlacements::new(pool.clone()),
+        &recording,
+        &PostgresProvenance::new(pool),
+        ATTACHED_PER_BATCH,
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!("vauban maintain: read {read} manifests attached to images before");
+    Ok(())
 }
 
 /// Raises the blob counts lower than what references them, before collection goes by them.

@@ -38,6 +38,7 @@ mod registry_references;
 mod repository_reading;
 mod same_origin;
 mod served_registry;
+mod signatures_held_before;
 mod stalled_connections;
 mod telemetry;
 mod termination;

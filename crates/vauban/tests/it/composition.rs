@@ -43,7 +43,7 @@ fn setting(name: &str, local: &str) -> String {
 }
 
 /// Garage from `just up`, as the justfile configures it.
-fn store_settings() -> [(&'static str, String); 5] {
+pub(crate) fn store_settings() -> [(&'static str, String); 5] {
     [
         ("VAUBAN_S3_ENDPOINT", "http://localhost:9000"),
         ("VAUBAN_S3_REGION", "garage"),
@@ -57,7 +57,7 @@ fn store_settings() -> [(&'static str, String); 5] {
     .map(|(name, local)| (name, setting(name, local)))
 }
 
-fn store() -> S3BlobStore {
+pub(crate) fn store() -> S3BlobStore {
     let [endpoint, region, bucket, access_key_id, secret_access_key] =
         store_settings().map(|(_, value)| value);
     S3BlobStore::connect(S3Settings {

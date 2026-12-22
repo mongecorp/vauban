@@ -1,6 +1,7 @@
 use std::future::Future;
 
-use vauban_registry::contract::{ArtefactIngested, PlacementsError};
+use time::OffsetDateTime;
+use vauban_registry::contract::{ArtefactIngested, ManifestCursor, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::domain::{
@@ -190,3 +191,34 @@ pub trait RepositoryAuthorities: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the repositories are unavailable: {0}")]
 pub struct RepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How far `maintain` has read what was attached to images before Vauban read it on its push.
+pub trait AttachedReadings: Send + Sync {
+    /// The reading under way or last done; none before the first.
+    fn reading(&self)
+    -> impl Future<Output = Result<Option<AttachedReading>, RecordsError>> + Send;
+
+    fn keep(
+        &self,
+        reading: &AttachedReading,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// One pass over every held manifest, and where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachedReading {
+    /// When the first pass began.
+    pub began_at: OffsetDateTime,
+    pub pass: Pass,
+    /// The last manifest looked at; none before the first.
+    pub after: Option<ManifestCursor>,
+    pub is_done: bool,
+}
+
+/// The first pass reads what was held before the upgrade; the second, what an older `work` still
+/// running beside it passed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    First,
+    Second,
+}
