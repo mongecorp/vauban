@@ -180,6 +180,7 @@ async fn pushed(pool: &PgPool, manifest: &Digest, layer: &Digest) -> RepositoryN
     .await
     .expect("the repository is declared");
     let pushed = PushedManifest {
+        lists: Vec::new(),
         repository: repository.clone(),
         digest: manifest.clone(),
         media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
