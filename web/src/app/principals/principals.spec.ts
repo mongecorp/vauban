@@ -215,6 +215,17 @@ describe('Principals', () => {
     );
   });
 
+  it('says the person’s API tokens keep working through a reset', async () => {
+    await served();
+    const fixture = await opened();
+
+    await resetIssued(fixture);
+
+    expect(text(fixture)).toContain(
+      'Their API tokens keep working. Revoke them if the account may have been misused.',
+    );
+  });
+
   it('asks before leaving while a reset link is on screen, naming it', async () => {
     await served();
     const fixture = await opened();

@@ -21,6 +21,8 @@ use crate::domain::{
 pub struct IssuedReset {
     pub principal: PrincipalId,
     pub secret: ResetSecret,
+    /// As the store keeps it, the time it is refused from.
+    pub expires_at: SystemTime,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -52,12 +54,16 @@ pub async fn issue_reset_link(
     let decision = administering(authorisation, caller).await?;
     refuse_unless_fresh(session, &decision, audit).await?;
     let secret = ResetSecret::generate();
-    let principal = resets
+    let (principal, expires_at) = resets
         .issue(name, caller, &secret.hash(), RESET_LINK_LIFETIME)
         .await?
         .ok_or(ResetLinkError::NoPasswordToReset)?;
     record(audit, &decision, AuditCode::PasswordResetIssued, principal).await;
-    Ok(IssuedReset { principal, secret })
+    Ok(IssuedReset {
+        principal,
+        secret,
+        expires_at,
+    })
 }
 
 /// The reset links not yet used; only an install administrator may see them.
@@ -174,8 +180,8 @@ pub async fn look_up_reset_link(
 }
 
 /// Uses a reset link: sets the chosen password and signs the person out everywhere, leaving their
-/// second factors as they are. It holds only while whoever issued it still administers the
-/// install.
+/// second factors and API tokens as they are; recorded as the person setting their own password.
+/// It holds only while whoever issued it still administers the install.
 pub async fn reset_password(
     resets: &impl PasswordResets,
     choice: &PasswordChoice<'_, impl Passwords, impl BreachedPasswords>,
@@ -207,19 +213,28 @@ pub async fn reset_password(
         return Err(PasswordResetError::Invalid);
     }
     throttle.refund(&address).await?;
+    let own = authorisation
+        .check(
+            reset.principal,
+            Action::Write,
+            Resource::principal(reset.principal),
+        )
+        .await?;
+    if own.outcome() != Outcome::Permitted {
+        return Err(PasswordResetError::Invalid);
+    }
     let name = reset.name.to_string();
     let own_words = [name.as_str(), request.host];
     let hash = choice.accept(request.password, &own_words).await?;
     if !resets.reset(&secret.hash(), &hash).await? {
         return Err(PasswordResetError::Invalid);
     }
-    record(
-        audit,
-        &decision,
-        AuditCode::PasswordResetUsed,
-        reset.principal,
-    )
-    .await;
+    record(audit, &own, AuditCode::PasswordResetUsed, reset.principal).await;
+    tracing::info!(
+        principal = %reset.principal.as_uuid(),
+        client = %request.address,
+        "a password was set through a reset link"
+    );
     Ok(())
 }
 

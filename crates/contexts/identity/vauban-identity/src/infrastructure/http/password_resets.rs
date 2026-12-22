@@ -22,7 +22,7 @@ use crate::application::{
     PasswordResets, Passwords, PendingReset, ResetLinkError, ResetRequest, Sessions,
     SignInThrottle,
 };
-use crate::domain::{Password, PrincipalName, RESET_LINK_LIFETIME};
+use crate::domain::{Password, PrincipalName};
 
 pub const PASSWORD_RESETS: &str = "/api/password-resets";
 pub const PASSWORD_RESET: &str = "/api/password-resets/{name}";
@@ -196,7 +196,7 @@ pub async fn issue<S: Sessions, R: PasswordResets, H, T, Z: Authorisation, A: Au
                     .as_ref()
                     .map(|public_url| format!("{public_url}/reset#{}", issued.secret.to_text())),
                 secret: issued.secret.to_text(),
-                expires_at: epoch_seconds(SystemTime::now() + RESET_LINK_LIFETIME),
+                expires_at: epoch_seconds(issued.expires_at),
             }),
         )
             .into_response(),

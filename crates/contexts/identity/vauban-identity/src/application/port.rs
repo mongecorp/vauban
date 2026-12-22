@@ -609,14 +609,15 @@ pub struct OpenInvitation {
 /// Where reset links are kept, one per person who signs in with a password.
 pub trait PasswordResets: Send + Sync {
     /// Keeps a reset link for the active person of that name who signs in with a password here,
-    /// replacing any earlier one; answers `None` for anyone else.
+    /// replacing any earlier one; answers whom it is for and when it expires, `None` for anyone
+    /// else.
     fn issue(
         &self,
         name: &PrincipalName,
         issued_by: PrincipalId,
         secret: &ResetHash,
         lifetime: Duration,
-    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<(PrincipalId, SystemTime)>, IdentityStoreError>> + Send;
 
     /// The reset links that may still be used.
     fn pending(&self)

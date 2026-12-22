@@ -658,3 +658,93 @@ async fn looking_reset_links_up_counts_against_the_same_guesses_as_using_them() 
 
     assert_eq!(used.status, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn two_uses_of_one_reset_link_sent_together_set_one_password() {
+    let install = install().await;
+    let (name, secret, _) = install.issued().await;
+    let other = "another sentence nobody guesses";
+
+    let (first, second) = tokio::join!(
+        install.reset(&secret, CHOSEN),
+        install.reset(&secret, other)
+    );
+
+    let mut statuses = [first.status, second.status];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND]);
+    let winner = if first.status == StatusCode::NO_CONTENT {
+        CHOSEN
+    } else {
+        other
+    };
+    assert_eq!(
+        install.sign_in(&name, winner).await.status,
+        StatusCode::CREATED
+    );
+}
+
+#[tokio::test]
+async fn using_a_reset_link_is_recorded_as_the_person_setting_their_own_password() {
+    let install = install().await;
+    let (name, secret, _) = install.issued().await;
+    install.reset(&secret, CHOSEN).await;
+    let person = install.principal_named(&name).await;
+
+    let (actor, principal): (uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "SELECT actor, principal FROM audit_record
+         WHERE principal = $1 AND code = 'password_reset_used'",
+    )
+    .bind(person)
+    .fetch_one(&install.audit)
+    .await
+    .unwrap();
+
+    assert_eq!((actor, principal), (person, person));
+}
+
+#[tokio::test]
+async fn using_a_reset_link_leaves_the_person_s_api_tokens_working() {
+    let install = install().await;
+    let (name, secret, _) = install.issued().await;
+    let person = install.principal_named(&name).await;
+    sqlx::query(
+        "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
+         VALUES ($1, $2, 'ci', 'personal', $3, now() + interval '1 day')",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(person)
+    .bind(uuid::Uuid::now_v7().as_bytes().to_vec())
+    .execute(&install.pool)
+    .await
+    .unwrap();
+
+    install.reset(&secret, CHOSEN).await;
+
+    let live: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM token WHERE owner_id = $1 AND revoked_at IS NULL")
+            .bind(person)
+            .fetch_one(&install.pool)
+            .await
+            .unwrap();
+    assert_eq!(live, 1);
+}
+
+#[tokio::test]
+async fn a_reset_link_says_when_it_expires_as_the_database_keeps_it() {
+    let install = install().await;
+    let (_, administrator) = install.administrator().await;
+    let (name, _) = install.signed_in().await;
+
+    let issued = install.issue(&administrator, &name).await;
+
+    let kept: f64 = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM expires_at)::float8 FROM password_reset
+         WHERE principal_id = (SELECT id FROM principal WHERE name = $1)",
+    )
+    .bind(&name)
+    .fetch_one(&install.pool)
+    .await
+    .unwrap();
+    assert_eq!(issued.body["expiresAt"], json!(kept as u64));
+}

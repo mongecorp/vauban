@@ -35,9 +35,9 @@ impl PasswordResets for PostgresPasswordResets {
         issued_by: PrincipalId,
         secret: &ResetHash,
         lifetime: Duration,
-    ) -> Result<Option<PrincipalId>, IdentityStoreError> {
-        let issued = sqlx::query_scalar!(
-            "INSERT INTO password_reset (principal_id, secret_hash, issued_by, expires_at)
+    ) -> Result<Option<(PrincipalId, SystemTime)>, IdentityStoreError> {
+        let issued = sqlx::query!(
+            r#"INSERT INTO password_reset (principal_id, secret_hash, issued_by, expires_at)
              SELECT principal.id, $2, $3, now() + make_interval(secs => $4::bigint)
              FROM principal
              JOIN password_credential ON password_credential.principal_id = principal.id
@@ -48,7 +48,8 @@ impl PasswordResets for PostgresPasswordResets {
              ON CONFLICT (principal_id) DO UPDATE
              SET secret_hash = EXCLUDED.secret_hash, issued_by = EXCLUDED.issued_by,
                  expires_at = EXCLUDED.expires_at
-             RETURNING principal_id",
+             RETURNING principal_id,
+                       EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!""#,
             name.to_string(),
             &secret.0[..],
             issued_by.as_uuid(),
@@ -57,7 +58,7 @@ impl PasswordResets for PostgresPasswordResets {
         .fetch_optional(&self.pool)
         .await
         .map_err(store_error)?;
-        Ok(issued.map(PrincipalId::from_uuid))
+        Ok(issued.map(|row| (PrincipalId::from_uuid(row.principal_id), at(row.expires))))
     }
 
     async fn pending(&self) -> Result<Vec<PendingReset>, IdentityStoreError> {

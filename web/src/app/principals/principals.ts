@@ -143,6 +143,9 @@ type Problem = components['schemas']['Problem'];
                 {{ issued.name }} yourself: Vauban sends no mail. Using it signs
                 {{ issued.name }} out everywhere else; their second factors stay.
               </p>
+              <p class="text-muted-foreground text-sm" i18n>
+                Their API tokens keep working. Revoke them if the account may have been misused.
+              </p>
             </div>
           }
           @if (resetRefusal(); as refusal) {
