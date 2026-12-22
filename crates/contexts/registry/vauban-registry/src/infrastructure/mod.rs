@@ -4,6 +4,7 @@ mod bounded_json;
 pub mod http;
 mod joined;
 pub mod npm_upstream;
+mod paced;
 pub mod postgres;
 mod public_address;
 pub mod repository_access;
