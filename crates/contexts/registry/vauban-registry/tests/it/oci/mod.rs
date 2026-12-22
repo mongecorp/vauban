@@ -258,6 +258,45 @@ pub async fn upstream_serving_indexes_nested(depth: usize) -> Served {
     .await
 }
 
+/// An upstream serving, as `wide`, one index that lists `count` indexes of its own.
+pub async fn upstream_serving_an_index_listing(count: usize) -> Served {
+    let mut by_reference = HashMap::new();
+    let mut listed = Vec::new();
+    for child in 0..count {
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": OCI_INDEX,
+            "manifests": [],
+            "annotations": { "child": child.to_string() },
+        })
+        .to_string();
+        let digest = blob_digest(index.as_bytes());
+        listed.push(
+            serde_json::json!({ "mediaType": OCI_INDEX, "digest": digest, "size": index.len() }),
+        );
+        by_reference.insert(digest, index);
+    }
+    let top = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": listed,
+    })
+    .to_string();
+    by_reference.insert("wide".to_owned(), top);
+    let by_reference = std::sync::Arc::new(by_reference);
+    serve(Router::new().fallback(move |uri: axum::http::Uri| {
+        let by_reference = by_reference.clone();
+        async move {
+            let reference = uri.path().rsplit('/').next().unwrap_or_default().to_owned();
+            match by_reference.get(&reference) {
+                Some(index) => ([("content-type", OCI_INDEX)], index.clone()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }))
+    .await
+}
+
 pub fn base64(text: &str) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::new();
