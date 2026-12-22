@@ -1,6 +1,6 @@
 # ── the binary ──────────────────────────────────────────────────────────────────────────────
 # Keep in step with rust-toolchain.toml.
-FROM mirror.gcr.io/library/rust:1.100-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS chef
+FROM mirror.gcr.io/library/rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS chef
 WORKDIR /src
 COPY rust-toolchain.toml ./
 RUN cargo install cargo-chef --locked --version 0.1.78
