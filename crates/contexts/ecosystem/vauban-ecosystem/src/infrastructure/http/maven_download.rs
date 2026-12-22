@@ -75,6 +75,10 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
             StatusCode::FORBIDDEN,
             &format!("The download is refused by policy: rule `{rule}`, denial {denial}"),
         ),
+        MavenFileDownload::Unjudgeable => plain(
+            StatusCode::FORBIDDEN,
+            "This release's packaging is not judged yet; an enforced repository refuses it",
+        ),
         MavenFileDownload::BeingEvaluated { retry_after } => undecided(
             "The release is being evaluated by policy; retry shortly",
             retry_after,

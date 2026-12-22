@@ -402,8 +402,9 @@ or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
 
 In a Maven repository, `enforce` judges every file of a release by the release's main jar. A
-release whose main file is a war or an aar is served unjudged until composition reads those
-archives; a release of a pom alone holds nothing to judge and is served.
+release with no main jar that holds anything besides its pom and the pom's signature (a war, an
+aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
+those files; a release of a pom alone holds nothing to judge and is served.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A

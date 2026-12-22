@@ -123,6 +123,20 @@ async fn refuses_a_file_policy_refuses_naming_the_rule_and_the_denial() {
 }
 
 #[tokio::test]
+async fn refuses_a_file_of_a_release_policy_cannot_judge_saying_why() {
+    let download = get(Holding::Unjudgeable, "app-1.0.war").await;
+
+    assert_eq!(
+        (download.status, download.text()),
+        (
+            StatusCode::FORBIDDEN,
+            "This release's packaging is not judged yet; an enforced repository refuses it\n"
+                .to_owned()
+        )
+    );
+}
+
+#[tokio::test]
 async fn answers_a_file_policy_is_still_evaluating_as_unavailable_until_its_retry() {
     let download = get(Holding::BeingEvaluated, "app-1.0.jar").await;
 

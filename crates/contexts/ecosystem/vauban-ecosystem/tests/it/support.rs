@@ -443,6 +443,7 @@ pub enum Holding {
     Nothing,
     Served,
     Refused,
+    Unjudgeable,
     BeingEvaluated,
     CompositionGivenUp,
     PolicyUnavailable,
@@ -486,6 +487,7 @@ impl MavenDownloads for Downloads {
                 rule: "no-critical".to_owned(),
                 denial: "dn_0000".to_owned(),
             },
+            Holding::Unjudgeable => MavenFileDownload::Unjudgeable,
             Holding::BeingEvaluated => MavenFileDownload::BeingEvaluated {
                 retry_after: Some(Duration::from_secs(5)),
             },

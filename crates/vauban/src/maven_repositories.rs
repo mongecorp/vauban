@@ -159,6 +159,7 @@ where
                 rule: refusal.rule,
                 denial: refusal.reference.as_str().to_owned(),
             },
+            MavenDownloaded::Unjudgeable => MavenFileDownload::Unjudgeable,
             MavenDownloaded::NotKept => MavenFileDownload::NotKept,
             MavenDownloaded::Undecided(undecided) => undecided_file(undecided),
         })
