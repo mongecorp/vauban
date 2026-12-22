@@ -27,7 +27,7 @@ in_work() {
 
 echo "→ copying ${ARTEFACT} and its referrers"
 digest="$(in_work --network host "${ORAS_IMAGE}" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "${ARTEFACT}")"
-in_work --network host "${ORAS_IMAGE}" copy --recursive ${RELEASE_PLAIN_HTTP:+--from-plain-http} \
+in_work --network host "${ORAS_IMAGE}" copy --include-referrers ${RELEASE_PLAIN_HTTP:+--from-plain-http} \
   "${ARTEFACT%:*}@${digest}" --to-oci-layout "layout@${digest}" >/dev/null
 
 docker network create --internal "${OFFLINE}" >/dev/null
@@ -41,15 +41,15 @@ offline() {
   in_work --network "container:${OFFLINE}" -v "${PWD}/${TRUSTED_ROOT}:/trusted_root.json:ro" "$@"
 }
 copy="localhost:5000/artefact@${digest}"
-offline "${ORAS_IMAGE}" copy --recursive --from-oci-layout "layout@${digest}" --to-plain-http "${copy}" >/dev/null
+offline "${ORAS_IMAGE}" copy --include-referrers --from-oci-layout "layout@${digest}" --to-plain-http "${copy}" >/dev/null
 
 if [[ -n "${VERIFY_KEY:-}" ]]; then
   cp "${VERIFY_KEY}" "${WORK}/verify.pub"
-  signer=(--key verify.pub --insecure-ignore-tlog)
+  signer=(--key verify.pub --rekor-threshold=0)
 else
   signer=(--certificate-identity-regexp "${IDENTITY}" --certificate-oidc-issuer "${ISSUER}")
 fi
-verified=(--offline --trusted-root /trusted_root.json "${signer[@]}")
+verified=(--trusted-root /trusted_root.json "${signer[@]}")
 
 echo "→ verifying ${digest} with egress blocked"
 offline "${COSIGN_IMAGE}" verify "${verified[@]}" "${copy}" >/dev/null

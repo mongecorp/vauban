@@ -308,7 +308,7 @@ repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as O
 Each verifies with egress blocked, as `just release-verify` checks after every publish:
 
 ```sh
-cosign verify --offline --trusted-root tests/release/trusted_root.json \
+cosign verify --trusted-root tests/release/trusted_root.json \
   --certificate-identity-regexp '^https://github\.com/mongecorp/vauban/\.github/workflows/ci\.yml@refs/(heads/main|tags/v[0-9].*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/mongecorp/vauban@sha256:…
@@ -316,7 +316,7 @@ cosign verify --offline --trusted-root tests/release/trusted_root.json \
 
 `cosign verify-attestation`, with the same flags and `--type cyclonedx` or
 `--type slsaprovenance1`, checks the SBOM and the provenance. Offline, cosign still reads the
-referrers from a registry: copy the artefact with them (`oras copy --recursive`) into the mirror.
+referrers from a registry: copy the artefact with them (`oras copy --include-referrers`) into the mirror.
 
 `tests/release/trusted_root.json` is Sigstore's public-good trusted root, as published in
 `sigstore/root-signing` (`targets/trusted_root.json`) on 2026-12-06, sha256 `6494e21e…6bc0b66`.
