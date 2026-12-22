@@ -94,7 +94,7 @@ pub async fn declare_trust(
     if declared.trusts_alike(&in_force) {
         return Ok(in_force.version);
     }
-    policies.keep(&declared).await?;
+    policies.keep(&declared, name).await?;
     let event = AuditEvent {
         code: AuditCode::TrustPolicyDeclared,
         artefact: None,

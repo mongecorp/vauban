@@ -65,7 +65,7 @@ impl TrustPolicies for Kept {
             .unwrap_or_else(|| TrustPolicy::none(repository)))
     }
 
-    async fn keep(&self, policy: &TrustPolicy) -> Result<(), TrustPoliciesError> {
+    async fn keep(&self, policy: &TrustPolicy, _: &str) -> Result<(), TrustPoliciesError> {
         let mut kept = self.0.lock().expect("unpoisoned");
         let in_force = kept.get(&policy.repository).map_or(0, |kept| kept.version);
         if in_force + 1 != policy.version {

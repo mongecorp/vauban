@@ -1,6 +1,8 @@
 mod provenance_changed;
+mod repository_trust_changed;
 
 pub use provenance_changed::{PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions};
+pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
 
 use std::future::Future;
 
