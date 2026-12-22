@@ -4,7 +4,9 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::ExposureRefresh;
-use vauban_intel::application::port::{Findings, FindingsRegister, RefreshExposure, RegisterScope};
+use vauban_intel::application::port::{
+    Findings, FindingsRegister, RefreshExposure, RegisterFilter, RegisterScope,
+};
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
@@ -71,7 +73,12 @@ async fn an_advisory_found_in_a_published_npm_version_reaches_the_repository_hol
     .expect("what the version reaches is kept");
 
     let page = findings
-        .page(&RegisterScope::Authorities(vec![repository]), None, 50)
+        .page(
+            &RegisterScope::Authorities(vec![repository]),
+            &RegisterFilter::default(),
+            None,
+            50,
+        )
         .await
         .expect("the register is readable");
     assert_eq!(

@@ -2,7 +2,6 @@
 //! alone: no transparency-log or certificate-authority call is ever made. Everything checked is
 //! read from the one parsed bundle the verifier is handed.
 
-use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -10,13 +9,11 @@ use base64::engine::general_purpose::STANDARD;
 use sigstore::bundle::Bundle;
 use sigstore::bundle::verify::policy::{Identity, PolicyResult};
 use sigstore::bundle::verify::{
-    ArtifactDigest, SignatureErrorKind, VerificationError, VerificationPolicy, Verifier,
+    ArtifactDigest, SignatureErrorKind, VerificationError, VerificationPolicy,
 };
 use sigstore::crypto::{CosignVerificationKey, Signature};
 use sigstore::rekor::models::InclusionProof;
 use sigstore::rekor::models::checkpoint::SignedCheckpoint;
-use sigstore::trust::TrustRoot as _;
-use sigstore::trust::sigstore::SigstoreTrustRoot;
 use sigstore_protobuf_specs::dev::sigstore::bundle::v1::bundle::Content;
 use sigstore_protobuf_specs::dev::sigstore::rekor::v1::TransparencyLogEntry;
 use vauban_storage::contract::Digest;
@@ -26,6 +23,7 @@ use x509_cert::der::asn1::Utf8StringRef;
 use x509_cert::ext::pkix::SubjectAltName;
 use x509_cert::ext::pkix::name::GeneralName;
 
+use super::trust_root::{TrustRoot, milliseconds};
 use crate::domain::{
     Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
     is_cosign_signature, names_each_field_once_in_either_spelling,
@@ -33,43 +31,6 @@ use crate::domain::{
 
 /// The largest bundle read: a Sigstore bundle is a few kilobytes.
 pub const MAX_BUNDLE_BYTES: usize = 4 * 1024 * 1024;
-
-/// The certificate authorities and transparency logs a signature is checked against, and each
-/// log's key by the id a log entry names it by.
-pub struct TrustRoot {
-    verifier: Verifier,
-    log_keys: BTreeMap<String, CosignVerificationKey>,
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("the trusted root is unusable: {0}")]
-pub struct UnusableTrustRoot(String);
-
-impl TrustRoot {
-    pub fn from_json(json: &[u8]) -> Result<Self, UnusableTrustRoot> {
-        let unusable =
-            |error: sigstore::errors::SigstoreError| UnusableTrustRoot(error.to_string());
-        let log_keys = SigstoreTrustRoot::from_trusted_root_json_unchecked(json)
-            .map_err(unusable)?
-            .rekor_keys()
-            .map_err(unusable)?
-            .into_iter()
-            .map(|(id, der)| {
-                CosignVerificationKey::try_from_der(der)
-                    .map(|key| (id.clone(), key))
-                    .map_err(|error| UnusableTrustRoot(format!("the key of log {id}: {error}")))
-            })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
-        if log_keys.is_empty() {
-            return Err(UnusableTrustRoot(
-                "it names no transparency log in force".to_owned(),
-            ));
-        }
-        let root = SigstoreTrustRoot::from_trusted_root_json_unchecked(json).map_err(unusable)?;
-        let verifier = Verifier::new(Default::default(), root).map_err(unusable)?;
-        Ok(Self { verifier, log_keys })
-    }
-}
 
 pub async fn verify_signature(
     bundle: &[u8],
@@ -170,17 +131,28 @@ async fn signed_by(
     trusted: &[Signer],
     root: &TrustRoot,
 ) -> Result<Signer, SignatureRefusal> {
-    if !root.has_logged(only_log_entry(&parsed)?) {
+    let entry = only_log_entry(&parsed)?;
+    if !has_logged(root, entry) {
         return Err(SignatureRefusal::NotInTheLog);
     }
+    let in_force = root
+        .verifier_at(recorded_at(entry))
+        .map_err(|error| SignatureRefusal::Invalid(error.to_string()))?;
     let verified = VerifiedCertificate::default();
     root.verifier
-        .verify_digest_with(sha256(artefact), parsed, &verified, true)
+        .verify_digest_with(sha256(artefact), parsed.clone(), &verified, true)
         .await
         .map_err(refusal)?;
+    in_force
+        .verify_digest_with(sha256(artefact), parsed, &verified, true)
+        .await
+        .map_err(|_| out_of_force("authority"))?;
     let certificate = verified
         .certificate()
         .ok_or_else(|| SignatureRefusal::Invalid("no certificate was verified".to_owned()))?;
+    if !root.was_certified_in_time(&certificate) {
+        return Err(out_of_force("log"));
+    }
     trusted
         .iter()
         .find(|signer| {
@@ -247,6 +219,12 @@ fn refusal(error: VerificationError) -> SignatureRefusal {
     }
 }
 
+fn out_of_force(voucher: &str) -> SignatureRefusal {
+    SignatureRefusal::Invalid(format!(
+        "the {voucher} that vouches for its certificate was not in force when it did"
+    ))
+}
+
 fn sha256(artefact: &Digest) -> ArtifactDigest {
     let mut bytes = [0; 32];
     for (byte, pair) in bytes
@@ -299,22 +277,24 @@ fn oidc_issuer(certificate: &Certificate) -> Option<String> {
         .or_else(|| value(OIDC_ISSUER_V1).and_then(|raw| String::from_utf8(raw.to_vec()).ok()))
 }
 
-impl TrustRoot {
-    /// Whether the log the entry names vouches for it: its signed entry timestamp, over the
-    /// entry's body, time and index, and its inclusion proof, from the checkpoint the log signed
-    /// down to the entry's leaf.
-    fn has_logged(&self, entry: &TransparencyLogEntry) -> bool {
-        let Some(log_id) = entry.log_id.as_ref() else {
-            return false;
-        };
-        let id = hex(&log_id.key_id);
-        let Some(key) = self.log_keys.get(&id) else {
-            return false;
-        };
-        has_signed_timestamp(entry, &id, key)
-            && inclusion_proof(entry)
-                .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok())
-    }
+/// Whether the log the entry names was in force and vouches for it: its signed entry timestamp,
+/// over the entry's body, time and index, and its inclusion proof, from the checkpoint the log
+/// signed down to the entry's leaf.
+fn has_logged(root: &TrustRoot, entry: &TransparencyLogEntry) -> bool {
+    let Some(log_id) = entry.log_id.as_ref() else {
+        return false;
+    };
+    let Some(key) = root.log_key_at(&log_id.key_id, recorded_at(entry)) else {
+        return false;
+    };
+    has_signed_timestamp(entry, &hex(&log_id.key_id), key)
+        && inclusion_proof(entry)
+            .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok())
+}
+
+/// When the log says it recorded the entry, in milliseconds since the epoch.
+fn recorded_at(entry: &TransparencyLogEntry) -> i64 {
+    milliseconds(entry.integrated_time, 0)
 }
 
 /// Whether the log signed the entry's body, integration time, index and its own id together.

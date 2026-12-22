@@ -115,9 +115,10 @@ registry:
   upstreamCredentialsSecret:
     name: ""
     key: config.json
-  # How many layers each serve downloads at once from one upstream registry, shared by every pull and
-  # promotion. Several upstreams share these, but for one place kept for each beyond the first. Each takes at least 8 MiB of memory on S3: raise serve's memory
-  # limit with it.
+  # How many layers each serve downloads at once from one upstream registry, shared by every pull
+  # and promotion. Several upstreams share these, but for one place kept for each: each upstream
+  # beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on
+  # S3: raise serve's memory limit with it.
   upstreamDownloads: 8
   # The .npmrc whose `//host/:_authToken=` lines remote npm repositories send their upstreams,
   # each token only to its host and only over HTTPS, from an existing Secret. Mounted read-only

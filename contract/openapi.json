@@ -1365,6 +1365,33 @@
         "operationId": "read_findings_register",
         "parameters": [
           {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -1387,6 +1414,85 @@
           },
           "400": {
             "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/findings/total": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_total",
+        "parameters": [
+          {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the register the caller may read counts across every page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsTotalView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3062,6 +3168,211 @@
           },
           "503": {
             "description": "Repositories cannot be changed for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repository-trust/{name}": {
+      "get": {
+        "tags": [
+          "repository trust"
+        ],
+        "operationId": "read_repository_trust",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whom the repository trusts to sign; its version is the ETag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryTrustView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read goes by this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The trust policy cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "repository trust"
+        ],
+        "operationId": "declare_repository_trust",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The repository's name, slashes and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The ETag of the trust policy the declaration was read over",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareTrust"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The declaration is in force; the ETag is its version"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not set the repository's policy",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No repository the caller may read goes by this name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The trust policy changed since it was read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The declaration is larger than any trust policy"
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The declaration names something a trust policy does not, or is not a trust policy Vauban can keep",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "The request names no version the declaration was read over",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The trust policy cannot be declared for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8091,6 +8402,44 @@
           }
         }
       },
+      "DeclareTrust": {
+        "type": "object",
+        "description": "Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public\nkeys. Either may be left out, and nothing else may be named.",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclaredSigner"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeclaredSigner": {
+        "type": "object",
+        "description": "A signer to trust: nothing but an identity and the issuer that vouches for it.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        },
+        "additionalProperties": false
+      },
       "DegradedLayer": {
         "type": "string",
         "description": "The layer of the platform a breaching signal measures.",
@@ -8504,7 +8853,9 @@
         "description": "A page of the register, and how to read the next.",
         "required": [
           "advisorySet",
-          "advisories"
+          "advisories",
+          "severities",
+          "total"
         ],
         "properties": {
           "advisories": {
@@ -8536,6 +8887,44 @@
             ],
             "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
             "example": "2026-12-10T11:46:00Z"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The severities the register may be read by: those the feeds state of its advisories.",
+            "example": [
+              "CRITICAL",
+              "HIGH"
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the register counts across every page, through the same filters."
+          }
+        }
+      },
+      "FindingsTotalView": {
+        "type": "object",
+        "description": "What the register counts across every page.",
+        "required": [
+          "advisories",
+          "holdings"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "integer",
+            "format": "int64",
+            "example": 128,
+            "minimum": 0
+          },
+          "holdings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings any of them reaches, each once; only the released when `releasedOnly`.",
+            "example": 412,
+            "minimum": 0
           }
         }
       },
@@ -10633,7 +11022,7 @@
           },
           "isFixAvailable": {
             "type": "boolean",
-            "description": "A version that fixes it is published."
+            "description": "A version that fixes it is published for a component the caller may read of."
           },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
@@ -10816,6 +11205,7 @@
           "ecosystem",
           "isEnforcementEnabled",
           "isRetired",
+          "resolutionOrder",
           "links"
         ],
         "properties": {
@@ -10839,6 +11229,91 @@
           "name": {
             "type": "string",
             "example": "released/app"
+          },
+          "resolutionOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remote repository's upstream.",
+            "example": "registry-1.docker.io/library"
+          },
+          "upstreamStanding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpstreamStandingView",
+                "description": "A remote's upstream standing; absent for another kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RepositoryTrustLinks": {
+        "type": "object",
+        "required": [
+          "self"
+        ],
+        "properties": {
+          "declare": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Declaring another trust policy over the version read: offered to who may set the\nrepository's policy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self": {
+            "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "RepositoryTrustView": {
+        "type": "object",
+        "description": "Whom a repository trusts to sign. Its version is also the answer's `ETag`, which a declaration\nnames in `If-Match`; a repository that declared none is at version 0 and trusts nobody.",
+        "required": [
+          "repository",
+          "version",
+          "signers",
+          "keys",
+          "links"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "PEM public keys, kept as declared; none yet trusts a signature."
+          },
+          "links": {
+            "$ref": "#/components/schemas/RepositoryTrustLinks"
+          },
+          "repository": {
+            "type": "string",
+            "example": "acme/app"
+          },
+          "signers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrustedSignerView"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -11866,6 +12341,24 @@
           }
         }
       },
+      "TrustedSignerView": {
+        "type": "object",
+        "description": "A signer trusted: the identity its keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        }
+      },
       "TypedRecoveryCode": {
         "type": "object",
         "required": [
@@ -12391,6 +12884,10 @@
     {
       "name": "policy",
       "description": "The policy in force, read and replaced over the version read."
+    },
+    {
+      "name": "repository trust",
+      "description": "Whom a repository trusts to sign, read and declared over the version read."
     },
     {
       "name": "advisory-feeds",
