@@ -152,3 +152,30 @@ async fn maintain_fails_visibly_when_the_declaration_turns_a_kept_repository_int
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[tokio::test]
+async fn maintain_refuses_credentials_in_an_upstream_saying_where_they_go_and_repeating_none() {
+    let pool = pool().await;
+    let remote = unique("remote");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .args(["maintain", "--apply-declaration"])
+        .env("DATABASE_URL", database_url())
+        .env(
+            "VAUBAN_REPOSITORIES",
+            format!("{remote}=https://robot:hunter;two,three@registry.example"),
+        )
+        .output()
+        .expect("vauban maintain runs");
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        (
+            said.contains("the file VAUBAN_UPSTREAM_CREDENTIALS names"),
+            ["robot", "hunter", "two", "three"].map(|piece| said.contains(piece)),
+            standing(&pool, &remote).await
+        ),
+        (true, [false; 4], None),
+        "{said}"
+    );
+}

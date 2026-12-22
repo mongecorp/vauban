@@ -18,6 +18,18 @@ impl Upstream {
         &self.registry
     }
 
+    /// The upstream as a reader sees it, without the credentials an address kept may state.
+    pub fn shown(&self) -> String {
+        let kept = self.to_string();
+        if !states_credentials(&kept) {
+            return kept;
+        }
+        match (kept.split_once("://"), kept.rsplit_once('@')) {
+            (Some((scheme, _)), Some((_, address))) => format!("{scheme}://{address}"),
+            _ => kept,
+        }
+    }
+
     /// Whether `url` is served by this upstream's own scheme, host and port.
     pub fn is_origin_of(&self, url: &str) -> bool {
         url.strip_prefix(&self.registry)
@@ -48,6 +60,24 @@ impl Upstream {
             "https://registry-1.docker.io" | "https://docker.io" | "https://index.docker.io"
         )
     }
+}
+
+/// Whether `address` holds an `@` that opens no npm scope in its path. An `@` after a port that is
+/// no number opens none: a password holding a `/` puts one there.
+pub(super) fn states_credentials(address: &str) -> bool {
+    let address = address
+        .split_once("://")
+        .map_or(address, |(_, address)| address);
+    let (host, path) = address.split_once('/').unwrap_or((address, ""));
+    let is_host = !host.contains('@')
+        && host
+            .split_once(':')
+            .is_none_or(|(_, port)| port.bytes().all(|digit| digit.is_ascii_digit()));
+    address.contains('@')
+        && !(is_host
+            && path
+                .split('/')
+                .all(|segment| matches!(segment.rfind('@'), None | Some(0))))
 }
 
 fn joined(path: &str, below: &str) -> String {
@@ -134,6 +164,27 @@ mod tests {
         assert_eq!(
             upstream("nexus.corp/docker-hosted").to_string(),
             "https://nexus.corp/docker-hosted"
+        );
+    }
+
+    #[test]
+    fn is_shown_without_the_credentials_its_address_states() {
+        assert_eq!(
+            [
+                "https://robot:hunter2@nexus.corp:8443/docker-hosted",
+                "http://robot@nexus.corp",
+                "https://robot:hun/ter2@nexus.corp",
+                "https://nexus.corp/docker-hosted",
+                "https://nexus.corp/npm/@acme",
+            ]
+            .map(|text| upstream(text).shown()),
+            [
+                "https://nexus.corp:8443/docker-hosted",
+                "http://nexus.corp",
+                "https://nexus.corp",
+                "https://nexus.corp/docker-hosted",
+                "https://nexus.corp/npm/@acme",
+            ]
         );
     }
 

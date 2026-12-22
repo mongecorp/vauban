@@ -5,6 +5,7 @@ use vauban_identity_contract::Action;
 
 use super::{
     InvalidRepositoryName, InvalidUpstream, RepositoryName, RepositoryRules, UnknownRule, Upstream,
+    upstream,
 };
 
 /// A repository as configuration declares it: `name` for a local one, `name=upstream` for a
@@ -36,6 +37,12 @@ pub enum InvalidDeclaration {
     Name(#[from] InvalidRepositoryName),
     #[error(transparent)]
     Upstream(#[from] InvalidUpstream),
+    #[error(
+        "entry {position} of the declaration holds an `@` outside a grant: credentials go only in \
+         the file VAUBAN_UPSTREAM_CREDENTIALS names, or VAUBAN_NPM_UPSTREAM_CREDENTIALS for an npm \
+         repository, never in an upstream's address"
+    )]
+    CredentialsInUpstream { position: usize },
     #[error("a virtual repository groups at least one member")]
     EmptyGroup,
     #[error(transparent)]
@@ -51,12 +58,36 @@ const ECOSYSTEM: &str = "ecosystem=";
 pub fn declarations(
     entries: &[impl AsRef<str>],
 ) -> Result<Vec<RepositoryDeclaration>, InvalidDeclaration> {
+    if let Some(index) = entries
+        .iter()
+        .position(|entry| states_credentials(entry.as_ref()))
+    {
+        return Err(InvalidDeclaration::CredentialsInUpstream {
+            position: index + 1,
+        });
+    }
     entries
         .iter()
         .map(|entry| entry.as_ref().trim())
         .filter(|entry| !entry.is_empty())
         .map(str::parse)
         .collect()
+}
+
+/// Whether `entry` holds an `@` that neither a grant nor an npm scope explains.
+fn states_credentials(entry: &str) -> bool {
+    let (repository, rules) = entry.split_once(';').unwrap_or((entry, ""));
+    let (name, address) = repository.split_once('=').unwrap_or((repository, ""));
+    name.contains('@')
+        || upstream::states_credentials(address)
+        || rules
+            .split(';')
+            .any(|rule| rule.contains('@') && !is_grant(rule))
+}
+
+fn is_grant(rule: &str) -> bool {
+    rule.split_once('=')
+        .is_some_and(|(key, _)| GRANTABLE.iter().any(|(spelled, _)| *spelled == key))
 }
 
 impl FromStr for RepositoryDeclaration {
@@ -293,6 +324,57 @@ mod tests {
                 .is_err()
         );
         assert!("dockerhub=".parse::<RepositoryDeclaration>().is_err());
+    }
+
+    #[test]
+    fn refuses_an_upstream_stating_credentials_whatever_its_ecosystem_naming_its_position() {
+        assert_eq!(
+            [
+                "https://robot:hunter2@registry.example/library",
+                "robot@registry.example",
+                "https://robot:hunter2@registry.example/npm;ecosystem=npm",
+                "https://robot:hunter2@registry.example/maven2;ecosystem=maven",
+                "ftp://robot:hunter2@registry.example",
+                "https://robot:hun/ter2@registry.example",
+                "https://robot:hunter2/@registry.example",
+            ]
+            .map(|upstream| declarations(&["team/app".to_owned(), format!("remote={upstream}")])),
+            [const { Err(InvalidDeclaration::CredentialsInUpstream { position: 2 }) }; 7]
+        );
+    }
+
+    #[test]
+    fn refuses_credentials_holding_what_separates_entries_or_rules_before_reading_any_piece() {
+        assert_eq!(
+            [
+                declarations(&["remote=https://robot:hunter2;immutable;4@registry.example"]),
+                declarations(&[
+                    "remote=https://robot:hunter2",
+                    "UNREADABLE",
+                    "4@registry.example"
+                ]),
+                declarations(&["remote=https://robot:hunter2", "a=b4@registry.example"]),
+            ],
+            [1, 3, 2].map(|position| Err(InvalidDeclaration::CredentialsInUpstream { position }))
+        );
+    }
+
+    #[test]
+    fn a_remote_may_cover_one_npm_scope_of_its_upstream() {
+        assert_eq!(
+            declarations(&["acme=https://registry.example:8443/npm/@acme;ecosystem=npm"]).unwrap()
+                [0]
+            .kind,
+            DeclaredKind::Remote("https://registry.example:8443/npm/@acme".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn a_grant_may_name_a_principal_holding_an_at_sign() {
+        assert_eq!(
+            declarations(&["team/app;read=jordan@corp.example"]).unwrap()[0].grants,
+            [(Action::Read, vec!["jordan@corp.example".to_owned()])]
+        );
     }
 
     #[test]
