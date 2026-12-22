@@ -43,6 +43,7 @@ mod promotion;
 mod promotion_preview_api;
 mod pull_activity;
 mod reference_counts;
+mod referenced_blobs;
 mod repositories;
 mod repositories_api;
 mod retention;

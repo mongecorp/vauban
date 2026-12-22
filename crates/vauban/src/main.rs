@@ -141,7 +141,7 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
-    REPOSITORY_HOLDINGS_CHANGED, UPSTREAM_PACKUMENT_STALE,
+    REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -154,12 +154,13 @@ use vauban_registry::infrastructure::http::{
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresPlacements, PostgresPullLog, PostgresReferencedBlobs, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
-use vauban_storage::application::port::CacheSignalLog;
+use vauban_storage::application::port::{BlobReferences, BlobReferencesError, CacheSignalLog};
 use vauban_storage::application::{CacheSignals, HourlyCacheSignals, keep_flushing_cache_signals};
 use vauban_storage::contract::Digest;
 use vauban_storage::domain::collect_garbage;
@@ -828,6 +829,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
+            raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
             collected.and(synced)
@@ -2283,6 +2285,29 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
+/// The registry's references, as collection asks for them before it deletes.
+struct RegistryReferences(PostgresReferencedBlobs);
+
+impl BlobReferences for RegistryReferences {
+    async fn holders(&self, digest: &Digest) -> Result<Vec<String>, BlobReferencesError> {
+        let holders = self.0.holders(digest).await;
+        holders.map_err(|error| BlobReferencesError(Box::new(error)))
+    }
+}
+
+/// Raises the blob counts lower than what references them, before collection goes by them.
+async fn raise_low_blob_counts(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let references = PostgresReferencedBlobs::new(durable.pool().await?);
+    let raised = references.raise_low_counts().await?;
+    println!("vauban maintain: corrected {} blob counts", raised.len());
+    for digest in raised {
+        println!("vauban maintain: {digest} was counted lower than it is referenced");
+    }
+    Ok(())
+}
+
 /// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
 /// the CronJob's failure pages.
 async fn maintain(
@@ -2299,8 +2324,9 @@ async fn maintain(
     for (upload, reason) in &sweep.failures {
         eprintln!("vauban maintain: could not cancel the idle upload {upload}: {reason}");
     }
-    let ledger = PostgresBlobLedger::new(pool);
-    let collection = collect_garbage(&ledger, &store, grace).await;
+    let ledger = PostgresBlobLedger::new(pool.clone());
+    let references = RegistryReferences(PostgresReferencedBlobs::new(pool));
+    let collection = collect_garbage(&ledger, &references, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
         collection.collected.len()

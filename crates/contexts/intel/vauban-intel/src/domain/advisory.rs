@@ -55,6 +55,7 @@ struct OsvRecord {
     #[serde(default)]
     affected: Vec<OsvAffected>,
     database_specific: Option<OsvDatabaseSpecific>,
+    withdrawn: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -95,7 +96,11 @@ impl Advisory {
     pub fn from_osv(document: &[u8]) -> Result<Self, InvalidAdvisory> {
         let record: OsvRecord =
             serde_json::from_slice(document).map_err(|error| InvalidAdvisory(error.to_string()))?;
-        let ranges = record.affected.iter().flat_map(ranges_of).collect();
+        let ranges = if record.withdrawn.is_some() {
+            vec![]
+        } else {
+            record.affected.iter().flat_map(ranges_of).collect()
+        };
         Ok(Self {
             id: record.id,
             aliases: record.aliases,
