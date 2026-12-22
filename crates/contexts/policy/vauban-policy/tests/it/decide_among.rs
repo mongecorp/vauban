@@ -8,7 +8,8 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, CompositionQuality, Occurrence, PartialReason, ReadModelError,
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, PartialReason,
+    ReadModelError,
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
@@ -266,10 +267,20 @@ impl ProvenanceEvidence for Unsigned {
     }
 }
 
+/// A draft counts every artefact without a composition alike, so it never asks which will have one.
+struct NeverAsked;
+
+impl AwaitedCompositions for NeverAsked {
+    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
+        unreachable!("a draft asks nothing of an artefact without a composition")
+    }
+}
+
 type Judging<'a> = ArtefactJudging<
     &'a Corpus,
     Untouched,
     &'a Corpus,
+    NeverAsked,
     &'a Corpus,
     &'a Corpus,
     Untouched,
@@ -282,6 +293,7 @@ fn judging(corpus: &Corpus) -> Judging<'_> {
         keys: corpus,
         cache: Untouched,
         compositions: corpus,
+        awaited: NeverAsked,
         findings: corpus,
         advisory_set: corpus,
         policies: Untouched,

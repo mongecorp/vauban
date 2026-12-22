@@ -41,6 +41,8 @@ struct DenialRow {
     fixed_version: Option<String>,
 }
 
+const COMPOSITION_NOT_RECORDED: &str = "composition_not_recorded";
+
 impl CachedVerdictStates for PostgresVerdictCache {
     async fn states(
         &self,
@@ -78,14 +80,16 @@ impl CachedVerdictStates for PostgresVerdictCache {
     }
 }
 
-/// None for a reason only a newer version knows.
+/// None for a reason only a newer version knows. An artefact whose composition is not recorded yet
+/// waits for its verdict: it has none to show.
 fn state_of(text: &str, reason: Option<&str>) -> Result<Option<VerdictState>, VerdictCacheError> {
     match text {
         "compliant" => Ok(Some(VerdictState::Compliant)),
         "non_compliant" => Ok(Some(VerdictState::NonCompliant)),
-        "unevaluable" => Ok(reason
-            .and_then(reason_of)
-            .map(|_| VerdictState::Unevaluable)),
+        "unevaluable" => Ok(reason.and_then(reason_of).map(|reason| match reason {
+            UnevaluableReason::CompositionNotRecorded => VerdictState::Pending,
+            _ => VerdictState::Unevaluable,
+        })),
         _ => Err(malformed("a verdict state")),
     }
 }
@@ -234,6 +238,7 @@ fn reason(verdict: &Verdict) -> Option<UnevaluableReason> {
 fn reason_text(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
+        UnevaluableReason::CompositionNotRecorded => COMPOSITION_NOT_RECORDED,
         UnevaluableReason::CompositionPartial => "composition_partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance_unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy_inputs_unavailable",
@@ -243,6 +248,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
 fn reason_of(text: &str) -> Option<UnevaluableReason> {
     match text {
         "composition_unknown" => Some(UnevaluableReason::CompositionUnknown),
+        COMPOSITION_NOT_RECORDED => Some(UnevaluableReason::CompositionNotRecorded),
         "composition_partial" => Some(UnevaluableReason::CompositionPartial),
         "provenance_unverifiable" => Some(UnevaluableReason::ProvenanceUnverifiable),
         "policy_inputs_unavailable" => Some(UnevaluableReason::PolicyInputsUnavailable),

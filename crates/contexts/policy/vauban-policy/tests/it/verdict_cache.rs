@@ -169,6 +169,18 @@ async fn found_after_keeping(reason: UnevaluableReason) -> Option<Verdict> {
 }
 
 #[tokio::test]
+async fn keeps_a_composition_not_recorded_yet_as_the_reason() {
+    let found = found_after_keeping(UnevaluableReason::CompositionNotRecorded).await;
+    assert!(matches!(
+        found,
+        Some(Verdict::Unevaluable {
+            reason: UnevaluableReason::CompositionNotRecorded,
+            ..
+        })
+    ));
+}
+
+#[tokio::test]
 async fn keeps_a_partial_composition_as_the_reason() {
     let found = found_after_keeping(UnevaluableReason::CompositionPartial).await;
     assert!(matches!(
@@ -606,4 +618,20 @@ async fn reads_no_state_for_a_verdict_whose_reason_is_unknown_to_this_version() 
     let cache = PostgresVerdictCache::new(pool);
 
     assert_eq!(cache.states(&[key]).await.expect("the states read"), [None]);
+}
+
+#[tokio::test]
+async fn reads_an_artefact_whose_composition_is_not_recorded_yet_as_pending() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let waiting = Verdict::Unevaluable {
+        key: key.clone(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    };
+    cache.keep(&waiting, None).await.unwrap();
+    assert_eq!(
+        cache.states(&[key]).await.unwrap(),
+        [Some(VerdictState::Pending)]
+    );
 }

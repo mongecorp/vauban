@@ -104,7 +104,7 @@ async fn held_by_a_repository_of_its_own(
         .expect("the artefact is kept");
     sqlx::query(
         "INSERT INTO manifest (repository_id, artefact_id, media_type)
-         VALUES ($1, $2, 'application/vnd.oci.image.manifest.v1+json')",
+         VALUES ($1, $2, 'application/vnd.oci.image.index.v1+json')",
     )
     .bind(repository_id)
     .bind(artefact_id)
