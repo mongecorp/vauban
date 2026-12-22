@@ -384,7 +384,7 @@ impl ArtefactFindings for PostgresFindings {
     }
 
     async fn is_matching_awaited(&self, digest: &str) -> Result<bool, FindingsUnavailable> {
-        vauban_outbox::is_owed(&self.pool, COMPONENTS_EXTRACTED, INTEL, "digest", digest)
+        vauban_outbox::is_owed(&self.pool, COMPONENTS_EXTRACTED, INTEL, digest)
             .await
             .map_err(|error| FindingsUnavailable(Box::new(error)))
     }
