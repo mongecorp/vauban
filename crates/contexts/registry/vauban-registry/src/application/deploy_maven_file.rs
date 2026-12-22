@@ -150,10 +150,10 @@ where
         if stated == Some(kept.checksums.by(algorithm)) {
             return Ok(());
         }
-        let is_the_deploy_going = stated.is_some()
+        let may_withdraw = stated.is_some()
             && kept.deployed_by == caller.principal()
             && OffsetDateTime::now_utc() - kept.deployed_at <= self.withdrawal_window;
-        if !is_the_deploy_going {
+        if !may_withdraw {
             return Err(ChecksumRefused::Mismatch);
         }
         self.files
