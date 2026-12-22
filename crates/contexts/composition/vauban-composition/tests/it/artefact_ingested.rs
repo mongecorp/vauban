@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use sqlx::PgPool;
 use support::{
-    DPKG_STATUS, Entry, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, jar, layer,
-    manifest, position_digest,
+    DPKG_STATUS, Entry, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM,
+    image_manifest, jar, layer, manifest_with_config, position_digest,
 };
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
@@ -431,10 +431,33 @@ async fn an_image_index_is_not_composed_itself() {
 }
 
 #[tokio::test]
+async fn an_image_has_its_components_recorded_whatever_its_config_declares() {
+    let pool = pool().await;
+    let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
+    let config = store.hold_manifest(
+        br#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#
+            .to_vec(),
+    );
+    let image = manifest_with_config("application/vnd.example.settings+json", &config, &layers);
+    let digest = store.hold_manifest(image);
+    let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+    deliver(&pushed, &pool).await;
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Complete)
+    );
+}
+
+#[tokio::test]
 async fn an_artefact_that_is_not_an_image_is_not_composed() {
     let pool = pool().await;
     let (store, layers) = MemoryStore::of(&[b"{\"bomFormat\":\"CycloneDX\"}".to_vec()]);
-    let digest = store.hold_manifest(manifest("application/vnd.cyclonedx+json", &layers));
+    let config = store.hold_manifest(NO_ROOT_FILESYSTEM.to_vec());
+    let sbom = manifest_with_config("application/vnd.cyclonedx+json", &config, &layers);
+    let digest = store.hold_manifest(sbom);
     let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
     deliver(&pushed, &pool).await;
     assert_eq!(
