@@ -2639,6 +2639,14 @@ export interface components {
             links: components["schemas"]["RepositoryLinks"];
             /** @example released/app */
             name: string;
+            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            resolutionOrder: string[];
+            /**
+             * @description A remote repository's upstream.
+             * @example registry-1.docker.io/library
+             */
+            upstream?: string | null;
+            upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
         };
         /**
          * @description The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
