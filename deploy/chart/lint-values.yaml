@@ -25,6 +25,7 @@ serve:
   session:
     idleSeconds: 3600
     absoluteSeconds: 86400
+  stalledConnectionSeconds: 120
   autoscaling:
     enabled: true
 
