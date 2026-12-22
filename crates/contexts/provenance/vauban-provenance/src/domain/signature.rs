@@ -1,0 +1,75 @@
+//! What verifying a signature over an artefact concludes, and what counts as one.
+
+use serde::{Deserialize, Serialize};
+
+/// The in-toto payload type of a DSSE envelope.
+const IN_TOTO: &str = "application/vnd.in-toto+json";
+/// The predicate cosign signs an artefact under; any other is an attestation, not a signature.
+const COSIGN_SIGNATURE: &str = "https://sigstore.dev/cosign/sign/v1";
+
+/// Who signed, as their keyless certificate names them: an identity and the issuer that vouched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signer {
+    pub identity: String,
+    pub issuer: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignatureVerdict {
+    Verified(Signer),
+    Refused(SignatureRefusal),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignatureRefusal {
+    NotABundle(String),
+    NotASignature,
+    NotInTheLog,
+    OverAnotherArtefact,
+    UntrustedSigner(Signer),
+    Invalid(String),
+}
+
+/// Whether a DSSE envelope's payload is cosign's signature statement, not another attestation.
+pub fn is_cosign_signature(payload_type: &str, payload: &[u8]) -> bool {
+    payload_type == IN_TOTO
+        && serde_json::from_slice::<serde_json::Value>(payload)
+            .is_ok_and(|statement| statement["predicateType"] == COSIGN_SIGNATURE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn statement(predicate_type: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "_type": "https://in-toto.io/Statement/v1",
+            "predicateType": predicate_type,
+        }))
+        .expect("JSON serialises")
+    }
+
+    #[test]
+    fn takes_cosign_s_signature_statement_as_a_signature() {
+        assert!(is_cosign_signature(
+            IN_TOTO,
+            &statement("https://sigstore.dev/cosign/sign/v1")
+        ));
+    }
+
+    #[test]
+    fn takes_no_other_attestation_as_a_signature() {
+        assert!(!is_cosign_signature(
+            IN_TOTO,
+            &statement("https://cosign.sigstore.dev/attestation/vuln/v1")
+        ));
+    }
+
+    #[test]
+    fn takes_no_envelope_of_another_payload_type_as_a_signature() {
+        assert!(!is_cosign_signature(
+            "text/plain",
+            &statement("https://sigstore.dev/cosign/sign/v1")
+        ));
+    }
+}
