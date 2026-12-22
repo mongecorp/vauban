@@ -18,8 +18,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver, Verdict,
-    VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver,
+    UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -355,6 +355,27 @@ impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
             .judge(repository, authority, digest, pushed_at, now)
             .await
     }
+}
+
+/// How far an artefact's evaluation is, read without judging it.
+pub trait ArtefactEvaluation: Send + Sync {
+    /// Why the artefact cannot be judged on its findings yet, or ever; none once it can be.
+    fn lacking(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<UnevaluableReason>, JudgingError>> + Send;
+}
+
+impl<J: ArtefactEvaluation> ArtefactEvaluation for std::sync::Arc<J> {
+    async fn lacking(&self, digest: &Digest) -> Result<Option<UnevaluableReason>, JudgingError> {
+        (**self).lacking(digest).await
+    }
+}
+
+/// Tells when an artefact's evaluation is worth reading again.
+pub trait EvaluationProgress: Send + Sync {
+    /// Completes at the first progress made since this was called, not since it was awaited.
+    fn next(&self, digest: &Digest) -> impl Future<Output = ()> + Send + 'static;
 }
 
 /// A verdict, the findings it was judged on, and whether it is kept: only a kept refusal's denial
