@@ -591,8 +591,8 @@ crates/
 ├─ adapters/             vauban-api (axum + utoipa) · vauban-federation.
 │                        Only the binary may depend on either
 ├─ architecture/         the rules below, as tests
-└─ vauban/src/main.rs    the binary and the composition root: the four subcommands, and the
-                         only file that chooses an adapter
+└─ vauban/src/           the binary and the composition root, the only crate that chooses an
+                         adapter: one file per subcommand, one module per context
 contract/                openapi.json generated from the axum handlers, plus the generated
                          TypeScript client. Committed, diff-checked, never hand-edited
 migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary
