@@ -325,7 +325,7 @@ async fn a_denial_stands_while_the_artefact_s_current_verdict_is_still_it() {
         }),
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
-    assert_eq!(body["standing"], serde_json::json!({ "state": "stands" }));
+    assert_eq!(body["standing"]["state"], "stands");
 }
 
 #[tokio::test]
@@ -347,7 +347,8 @@ async fn a_denial_is_superseded_once_the_artefact_s_current_verdict_has_changed(
 }
 
 #[tokio::test]
-async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
+async fn a_denial_still_stands_once_judged_again_into_the_same_refusal_noting_the_newer_advisory_set()
+ {
     let denial = judged();
     let reference = denial.reference.as_str().to_owned();
     let current = Current {
@@ -355,6 +356,69 @@ async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
         verdict: Some(|key| Verdict::NonCompliant {
             key,
             denial: Box::new(kept()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        (
+            &body["standing"]["state"],
+            &body["standing"]["current"]["advisorySet"]
+        ),
+        (&serde_json::json!("stands"), &serde_json::json!(8))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_that_still_stands_links_the_refusal_now_in_force() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(kept()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert!(
+        body["standing"]["current"]["denial"]["href"]
+            .as_str()
+            .is_some_and(|href| href.starts_with("/api/denials/dn_") && !href.ends_with(&reference))
+    );
+}
+
+/// A refusal of the same finding by another rule.
+fn by_another_rule() -> Denial {
+    Denial {
+        rule: "no-high".to_owned(),
+        ..kept()
+    }
+}
+
+#[tokio::test]
+async fn a_denial_is_superseded_once_another_rule_refuses_the_artefact() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(by_another_rule()),
+        }),
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["standing"]["state"], "superseded");
+}
+
+#[tokio::test]
+async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(by_another_rule()),
         }),
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
