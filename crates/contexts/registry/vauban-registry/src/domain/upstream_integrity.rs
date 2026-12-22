@@ -88,6 +88,14 @@ impl UpstreamIntegrity {
         ))
     }
 
+    /// The sha512 it lists, as an integrity; none when it lists none.
+    pub fn sha512(&self) -> Option<String> {
+        self.hashes
+            .iter()
+            .find(|(algorithm, _)| *algorithm == Algorithm::Sha512)
+            .map(|(_, hash)| format!("sha512-{}", STANDARD.encode(hash)))
+    }
+
     /// The integrity a client checks the tarball against before this registry keeps it.
     pub fn served(&self) -> Option<String> {
         if let Some(integrity) = &self.integrity {
@@ -205,6 +213,25 @@ mod tests {
         assert_eq!(
             UpstreamIntegrity::listed(None, Some(&shasum(TARBALL))).served(),
             Some(sri::<Sha1>("sha1", TARBALL))
+        );
+    }
+
+    #[test]
+    fn names_the_sha512_an_integrity_lists_among_its_hashes() {
+        let sha512 = sri::<Sha512>("sha512", TARBALL);
+        let integrity = format!("{} {sha512}", sri::<Sha256>("sha256", TARBALL));
+
+        assert_eq!(
+            UpstreamIntegrity::listed(Some(&integrity), None).sha512(),
+            Some(sha512)
+        );
+    }
+
+    #[test]
+    fn names_no_sha512_for_a_version_listing_only_a_shasum() {
+        assert_eq!(
+            UpstreamIntegrity::listed(None, Some(&shasum(TARBALL))).sha512(),
+            None
         );
     }
 }

@@ -36,6 +36,17 @@ const PENDING = {
   verdict: 'pending',
 };
 
+/** An npm version, its dist-tag where an image's tags are. */
+const NPM = {
+  ...RELEASED,
+  digest: `sha256:${'e5b2'.repeat(16)}`,
+  ecosystem: 'npm',
+  mediaType: 'application/vnd.vauban.npm.tarball+gzip',
+  package: { name: '@acme/ui', version: '2.3.1' },
+  repository: 'npm-released',
+  tags: ['latest'],
+};
+
 function page(overrides: object = {}) {
   return { artefacts: [RELEASED], next: null, ...overrides };
 }
@@ -112,6 +123,15 @@ describe('Artefacts', () => {
       expect.stringMatching(
         /released\/app.*1\.4\.2.*stable.*sha256:4f2a9c0e4f2a.*2026-12-01 09:00 UTC/,
       ),
+    ]);
+  });
+
+  it('names an npm version by package and version, with its dist-tags and the repository holding it', async () => {
+    await opened(page({ artefacts: [NPM] }));
+
+    expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
+      '@acme/ui@2.3.1',
+      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-released2026-12-01 09:00 UTCCompliant',
     ]);
   });
 

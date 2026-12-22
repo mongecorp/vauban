@@ -686,6 +686,52 @@ pub trait UpstreamPackuments: Send + Sync {
         package: &str,
         packument: &UpstreamPackument,
     ) -> impl Future<Output = Result<(), UpstreamPackumentsError>> + Send;
+
+    /// Asks a worker to read `package`'s document again, once per `interval` however many ask,
+    /// when the one kept was read longer ago than that; whether this ask was the one.
+    fn ask_refresh(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        interval: std::time::Duration,
+    ) -> impl Future<Output = Result<bool, UpstreamPackumentsError>> + Send;
+
+    /// Claims reading `package`'s document again, while it is older than `interval` and no
+    /// other worker has held the claim for less than `lease`; when the kept one was read, which
+    /// the refresh is made against.
+    fn claim_refresh(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        interval: std::time::Duration,
+        lease: std::time::Duration,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, UpstreamPackumentsError>> + Send;
+
+    /// Keeps `packument` as read again, if the kept one is still the one read at `claimed`, and
+    /// gives the claim up; whether it was kept.
+    fn refreshed(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        packument: &UpstreamPackument,
+        claimed: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, UpstreamPackumentsError>> + Send;
+
+    /// Gives a claim up without keeping anything.
+    fn release_refresh(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> impl Future<Output = Result<(), UpstreamPackumentsError>> + Send;
+
+    /// Records that the upstream lists `upstream_integrity` for a version held with another.
+    fn record_divergence(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        upstream_integrity: &str,
+    ) -> impl Future<Output = Result<(), UpstreamPackumentsError>> + Send;
 }
 
 /// A package's upstream document, and when it was read.

@@ -6,6 +6,7 @@ import { expanded } from '@core/api-home/uri-template';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
+import { packageVersion } from './named';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
@@ -57,16 +58,24 @@ export class ArtefactPage {
   /** The tag each promotion made took, by its source, then its target. */
   readonly promoted = signal<Readonly<Record<string, Record<string, string>>>>({});
 
-  /** The first tag where it is held, as the repository's last segment and the tag. */
+  /** Its package and version, or an image's first tag after its repository's last segment. */
   readonly title = computed(() => {
     const held = this.artefact()?.placements[0];
     if (!held) {
       return undefined;
     }
+    if (held.package) {
+      return packageVersion(held.package);
+    }
     const name = held.repository.split('/').at(-1) ?? held.repository;
     const tag = held.tags[0];
     return tag ? `${name}:${tag}` : name;
   });
+
+  /** A repository holding it says where it may be promoted. */
+  readonly isPromotable = computed(
+    () => this.artefact()?.placements.some((held) => !!held.links.promotionTargets) ?? false,
+  );
 
   /** Each repository holding it, with the verdict a pull from it would meet once read. */
   readonly holdings = computed(() =>

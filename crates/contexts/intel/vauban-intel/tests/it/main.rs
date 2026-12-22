@@ -25,6 +25,7 @@ mod mirror_import;
 mod ordering_properties;
 mod osv_download;
 mod osv_normalisation;
+mod package_advisories;
 mod package_naming;
 mod rematching;
 mod version_ordering;

@@ -9360,7 +9360,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`."
+            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
           }
         }
       },
@@ -9915,11 +9915,11 @@
               "string",
               "null"
             ],
-            "description": "Why it could not be judged, when unevaluable: `composition-unknown`,\n`composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`."
+            "description": "Why it could not be judged, when unevaluable: `composition-unknown`,\n`composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant` or `unevaluable`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not recorded.",
             "example": "non-compliant"
           }
         }

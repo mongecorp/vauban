@@ -1463,7 +1463,27 @@ impl Registry {
         PackagePullThrough {
             upstream: HttpPackageUpstream::new(),
             packuments: PostgresUpstreamPackuments::new(self.pool.clone()),
+            refresh_after: std::time::Duration::from_secs(600),
         }
+    }
+
+    /// Reads `package`'s upstream document again for this registry's remote repository, as the
+    /// worker does once a read asked it to.
+    pub async fn refreshed_packument(&self, package: &str) {
+        let repository = PostgresRepositories::new(self.pool.clone())
+            .find(&self.repository())
+            .await
+            .expect("the repositories answer")
+            .expect("a declared repository");
+        self.pull_through()
+            .refresh(
+                &PostgresRepositories::new(self.pool.clone()),
+                &PostgresPackageVersions::new(self.pool.clone()),
+                &repository,
+                package,
+            )
+            .await
+            .expect("the refresh answers");
     }
 
     /// The tarball of `package` at `version`, downloaded from this registry's repository by the

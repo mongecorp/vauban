@@ -1,7 +1,7 @@
 //! Rebuilds of the finding projection, as the role that holds the DDL to build its next table;
 //! queries are checked at run time, since the compile-time checker connects as the app role.
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use crate::application::port::{AffectedVersion, FindingsRebuilds, MatchingError};
 use crate::contract::{
@@ -83,38 +83,30 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
     }
 
     async fn swap(&self, request: i64) -> Result<(), MatchingError> {
+        let mut building = self.pool.acquire().await.map_err(unavailable)?;
+        index_next_as(&mut building, "finding").await?;
         sqlx::raw_sql(
-            "ALTER TABLE finding_next ADD CONSTRAINT finding_next_pkey
-                 PRIMARY KEY (artefact_digest, component_purl, path, feed, advisory_id);
-             CREATE INDEX finding_next_feed_advisory_id_idx ON finding_next (feed, advisory_id);
-             DROP TABLE IF EXISTS advisory_summary_next;
+            "DROP TABLE IF EXISTS advisory_summary_next;
              CREATE TABLE advisory_summary_next
                  (LIKE advisory_summary INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
              INSERT INTO advisory_summary_next (feed, advisory_id, affected)
                  SELECT feed, advisory_id, count(DISTINCT artefact_digest)
-                 FROM finding_next GROUP BY feed, advisory_id;
-             ALTER TABLE advisory_summary_next ADD CONSTRAINT advisory_summary_next_pkey
-                 PRIMARY KEY (feed, advisory_id);
-             CREATE INDEX advisory_summary_next_widest
-                 ON advisory_summary_next (affected DESC, feed, advisory_id);",
+                 FROM finding_next GROUP BY feed, advisory_id;",
         )
-        .execute(&self.pool)
+        .execute(&mut *building)
         .await
         .map_err(unavailable)?;
+        index_next_as(&mut building, "advisory_summary").await?;
+        drop(building);
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::raw_sql(
             "LOCK TABLE finding IN ACCESS EXCLUSIVE MODE;
              DROP TABLE finding;
              ALTER TABLE finding_next RENAME TO finding;
-             ALTER TABLE finding RENAME CONSTRAINT finding_next_pkey TO finding_pkey;
-             ALTER INDEX finding_next_feed_advisory_id_idx RENAME TO finding_advisory;
              GRANT SELECT, INSERT, DELETE ON finding TO vauban_app;
              LOCK TABLE advisory_summary IN ACCESS EXCLUSIVE MODE;
              DROP TABLE advisory_summary;
              ALTER TABLE advisory_summary_next RENAME TO advisory_summary;
-             ALTER TABLE advisory_summary
-                 RENAME CONSTRAINT advisory_summary_next_pkey TO advisory_summary_pkey;
-             ALTER INDEX advisory_summary_next_widest RENAME TO advisory_summary_widest;
              GRANT SELECT, INSERT, UPDATE, DELETE ON advisory_summary TO vauban_app;
              INSERT INTO findings_matched (artefact_digest, facts_version)
              SELECT artefact_digest, nextval('findings_revision')
@@ -125,6 +117,8 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        name_indexes_as_before(&mut transaction, "finding").await?;
+        name_indexes_as_before(&mut transaction, "advisory_summary").await?;
         vauban_outbox::enqueue(&mut transaction, FINDINGS_REBUILT, &FindingsRebuilt {})
             .await
             .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
@@ -146,6 +140,62 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         .map_err(|error| MatchingError::Unavailable(Box::new(error)))?;
         transaction.commit().await.map_err(unavailable)
     }
+}
+
+/// Builds on the table that will replace `table` every index `table` has, as the catalogue defines
+/// it, so a migration stays the only place an index is declared.
+async fn index_next_as(connection: &mut PgConnection, table: &str) -> Result<(), MatchingError> {
+    let statements = sqlx::query_scalar(
+        r"SELECT CASE WHEN keyed.oid IS NOT NULL
+                 THEN format('ALTER TABLE %I ADD CONSTRAINT %I %s', $1 || '_next',
+                             named.relname || '_next', pg_get_constraintdef(keyed.oid))
+                 ELSE regexp_replace(pg_get_indexdef(indexed.indexrelid),
+                                     ' INDEX \S+ ON \S+ USING ',
+                                     format(' INDEX %I ON %I USING ', named.relname || '_next',
+                                            $1 || '_next'))
+                 END
+            FROM pg_index AS indexed
+            JOIN pg_class AS named ON named.oid = indexed.indexrelid
+            LEFT JOIN pg_constraint AS keyed
+              ON keyed.conindid = indexed.indexrelid AND keyed.conrelid = indexed.indrelid
+           WHERE indexed.indrelid = $1::regclass
+           ORDER BY indexed.indisprimary DESC, named.relname",
+    )
+    .bind(table)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(unavailable)?;
+    run(connection, statements).await
+}
+
+/// Gives the indexes of `table`, built while it was the next one, the names they are known by.
+async fn name_indexes_as_before(
+    connection: &mut PgConnection,
+    table: &str,
+) -> Result<(), MatchingError> {
+    let statements = sqlx::query_scalar(
+        "SELECT format('ALTER INDEX %I RENAME TO %I', named.relname,
+                       regexp_replace(named.relname, '_next$', ''))
+           FROM pg_index AS indexed
+           JOIN pg_class AS named ON named.oid = indexed.indexrelid
+          WHERE indexed.indrelid = $1::regclass",
+    )
+    .bind(table)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(unavailable)?;
+    run(connection, statements).await
+}
+
+/// Runs statements the catalogue wrote, every name in them quoted by it.
+async fn run(connection: &mut PgConnection, statements: Vec<String>) -> Result<(), MatchingError> {
+    for statement in statements {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
+            .execute(&mut *connection)
+            .await
+            .map_err(unavailable)?;
+    }
+    Ok(())
 }
 
 /// `affected` as `COPY` reads CSV: every text quoted, an absent one left empty, which reads NULL.

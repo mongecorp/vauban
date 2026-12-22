@@ -18,6 +18,12 @@ describe('the verdict vocabulary', () => {
     expect(unevaluableBecause('composition-unknown')).toBe('sa composition est inconnue');
   });
 
+  it('says an artefact whose composition is not recorded yet could not be judged for that reason', () => {
+    expect(unevaluableBecause('composition-not-recorded')).toBe(
+      'its composition is not recorded yet',
+    );
+  });
+
   it('says an untranslated verdict in English, the source language', () => {
     expect(verdictSaid('compliant').said).toBe('Compliant');
   });

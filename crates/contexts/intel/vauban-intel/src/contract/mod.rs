@@ -20,3 +20,7 @@ pub use findings::{ArtefactFindings, FindingsCount, FindingsUnavailable, Publish
 pub use findings_changed::{FINDINGS_CHANGED, FindingsChanged, MatchedFactsVersions};
 pub use findings_matched::{FINDINGS_MATCHED, FindingsMatched};
 pub use findings_rebuilt::{FINDINGS_REBUILT, FindingsRebuilt};
+pub use vauban_intel_contract::{
+    AffectedRange, AffectedUpTo, AskedPackage, PackageAdvisories, PackageAdvisoriesUnavailable,
+    PackageAdvisory,
+};
