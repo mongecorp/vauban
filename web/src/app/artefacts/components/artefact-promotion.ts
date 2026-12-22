@@ -51,19 +51,21 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               </button>
             }
           </div>
-          @if (promoted()[target.repository]; as tag) {
-            <p role="status" i18n>Promoted into {{ target.repository }} as {{ tag }}.</p>
-          }
-          @if (previews()[target.repository]; as foreseen) {
-            <p role="status">
+          <p role="status">
+            @if (promoted()[target.repository]; as tag) {
+              <ng-container i18n>Promoted into {{ target.repository }} as {{ tag }}.</ng-container>
+            }
+          </p>
+          <p role="status">
+            @if (previews()[target.repository]; as foreseen) {
               {{ foreseenSaid(foreseen) }}
               @if (foreseen.image; as image) {
                 <span [title]="image.digest">{{
                   listedImageSaid(image, foreseen.unevaluable)
                 }}</span>
               }
-            </p>
-          }
+            }
+          </p>
         </div>
       } @empty {
         <p class="text-muted-foreground" i18n>Nowhere you may promote into.</p>

@@ -447,6 +447,60 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('Waiver granted.');
   });
 
+  /** Grants the waiver reviewed, the server answering as it creates it. */
+  async function granted(fixture: ComponentFixture<Denial>) {
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: '/api/waivers' })
+      .flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+  }
+
+  it('says a waiver is granted where a screen reader was already listening', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    const listening = waiverRoute(fixture)!.querySelector('[role="status"]');
+    expect(listening?.textContent?.trim()).toBe('');
+
+    await granted(fixture);
+
+    expect(listening?.isConnected).toBe(true);
+    expect(listening?.textContent?.trim()).toBe('Waiver granted.');
+  });
+
+  it('keeps focus with the waiver once it is granted', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.focus();
+
+    await granted(fixture);
+
+    expect(document.activeElement).toBe(waiverRoute(fixture)!.querySelector('summary'));
+  });
+
+  it('leaves focus where it is when the waiver is refused', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    const grant = button(fixture, 'Grant waiver')!;
+    grant.focus();
+
+    grant.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: '/api/waivers' })
+      .flush(
+        { type: 'about:blank', detail: 'It outlasts the longest waiver.', status: 422 },
+        { status: 422, statusText: 'Unprocessable Entity' },
+      );
+    await settled(fixture);
+
+    expect(document.activeElement).not.toBe(waiverRoute(fixture)!.querySelector('summary'));
+  });
+
   it('shows the server refusing to resolve the reference, in place', async () => {
     const fixture = TestBed.createComponent(Denial);
     fixture.componentRef.setInput('reference', REFERENCE);
