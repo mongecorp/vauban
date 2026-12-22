@@ -218,3 +218,25 @@ async fn an_image_pulled_before_it_is_evaluated_is_decided_by_its_verdict_once_i
 
     assert!(is_refused_by_the_default_policy(&answer), "{answer}");
 }
+
+#[tokio::test]
+async fn an_image_is_judged_and_its_pull_decided_whatever_its_config_declares() {
+    let database = OwnDatabase::migrated().await;
+    let serve = serving(&database);
+    let (repository, docker) = enforcing(&database, "oci", &serve).await;
+    let config =
+        r#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#;
+    let config_digest = digest_of(config);
+    let manifest = format!(
+        r#"{{"schemaVersion":2,"mediaType":"{IMAGE_MANIFEST}","config":{{"mediaType":"application/vnd.example.settings+json","digest":"{config_digest}","size":{}}},"layers":[]}}"#,
+        config.len()
+    );
+    let uploads = format!("/v2/{repository}/blobs/uploads/?digest={config_digest}");
+    docker.sends("POST", &uploads, "application/octet-stream", config);
+    let pulled = format!("/v2/{repository}/manifests/1.0.0");
+    docker.sends("PUT", &pulled, IMAGE_MANIFEST, &manifest);
+
+    let answer = docker.pulls_before_work_starts(&pulled, &database);
+
+    assert!(is_refused_by_the_default_policy(&answer), "{answer}");
+}
