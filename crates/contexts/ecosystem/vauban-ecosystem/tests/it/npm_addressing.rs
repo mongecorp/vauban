@@ -104,6 +104,18 @@ async fn asks_an_anonymous_tagger_to_sign_in_to_a_repository_only_tokens_read() 
 }
 
 #[tokio::test]
+async fn asks_an_anonymous_auditor_to_sign_in_to_a_repository_only_tokens_read() {
+    let answer = request(
+        Method::POST,
+        "/npm/open/js/-/npm/v1/security/advisories/bulk",
+        None,
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn never_serves_a_tarball_from_a_shorter_repository_than_its_path_names() {
     let answer = request(Method::GET, "/npm/team/js/-/js-1.0.0.tgz", Some(TOKEN)).await;
 
