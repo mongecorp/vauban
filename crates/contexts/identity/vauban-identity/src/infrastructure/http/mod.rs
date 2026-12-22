@@ -5,6 +5,7 @@ mod cookie;
 mod enrolment;
 mod invitations;
 mod passkey_sign_in;
+mod password_resets;
 mod principals;
 mod provider_sign_in;
 mod recovery_code;
@@ -32,6 +33,11 @@ pub use invitations::{
     InvitationsView, Invite, IssuedInvitationView, WeakPasswordProblem,
 };
 pub use passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
+pub use password_resets::{
+    IssueResetLink, IssuedResetLinkView, LookUpResetLink, PASSWORD_RESET_LOOKUPS,
+    PASSWORD_RESET_USES, PASSWORD_RESETS, ResetLinkFoundView, ResetLinkView, ResetLinksView,
+    ResetPassword,
+};
 pub use principals::{PATH as PRINCIPALS, PrincipalAffordances, PrincipalView, PrincipalsView};
 pub use provider_sign_in::CALLBACK as PROVIDER_SIGN_IN_CALLBACK;
 pub use recovery_code::TypedRecoveryCode;
@@ -64,10 +70,10 @@ pub use vauban_public_origin::{InvalidTrustedProxy, TrustedProxies};
 
 use crate::application::{
     AuditNames, AuditRecords, BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations,
-    NoSecondFactors, PasskeyCeremonies, Passkeys, Passwords, PendingSessions, PrincipalDirectory,
-    Principals, ProviderPrincipals, ProviderSignIns, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions, SignInThrottle,
-    SignUpSwitch, SignUps, Tokens, TotpFactors,
+    NoSecondFactors, PasskeyCeremonies, Passkeys, PasswordResets, Passwords, PendingSessions,
+    PrincipalDirectory, Principals, ProviderPrincipals, ProviderSignIns, RecoveryCodes,
+    RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, RegistryHost, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -993,6 +999,111 @@ where
         .with_state(Arc::new(api))
 }
 
+/// What the reset routes need: whose session asks, where reset links and attempts are kept, who
+/// administers the install, where events are recorded, and which proxies name the client.
+pub struct PasswordResetsApi<S, R, H, T, Z, A, B = NoBreachCheck> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    resets: R,
+    passwords: H,
+    throttle: T,
+    authorisation: Z,
+    audit: A,
+    proxies: TrustedProxies,
+    breaches: B,
+    /// Where people reach Vauban, under which a reset link leads.
+    public_url: Option<String>,
+}
+
+impl<S, R, H, T, Z, A> PasswordResetsApi<S, R, H, T, Z, A> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        resets: R,
+        passwords: H,
+        throttle: T,
+        authorisation: Z,
+        audit: A,
+        proxies: TrustedProxies,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            resets,
+            passwords,
+            throttle,
+            authorisation,
+            audit,
+            proxies,
+            breaches: NoBreachCheck,
+            public_url: None,
+        }
+    }
+
+    /// Asks `breaches` about every password chosen through a reset link.
+    pub fn checking_breaches<B>(self, breaches: B) -> PasswordResetsApi<S, R, H, T, Z, A, B> {
+        PasswordResetsApi {
+            sessions: self.sessions,
+            lifetime: self.lifetime,
+            resets: self.resets,
+            passwords: self.passwords,
+            throttle: self.throttle,
+            authorisation: self.authorisation,
+            audit: self.audit,
+            proxies: self.proxies,
+            breaches,
+            public_url: self.public_url,
+        }
+    }
+}
+
+impl<S, R, H, T, Z, A, B> PasswordResetsApi<S, R, H, T, Z, A, B> {
+    /// The same routes, answering each reset link with the page that opens it under `public_url`.
+    pub fn linking_at(self, public_url: &str) -> Self {
+        Self {
+            public_url: Some(public_url.trim_end_matches('/').to_owned()),
+            ..self
+        }
+    }
+}
+
+/// The reset routes. The server must be run with `ConnectInfo<SocketAddr>`, which using a link
+/// throttles by.
+pub fn password_resets_router<S, R, H, T, Z, A, B>(
+    api: PasswordResetsApi<S, R, H, T, Z, A, B>,
+) -> Router
+where
+    S: Sessions + 'static,
+    R: PasswordResets + 'static,
+    H: Passwords + 'static,
+    T: SignInThrottle + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+    B: BreachedPasswords + 'static,
+{
+    Router::new()
+        .route(
+            password_resets::PASSWORD_RESETS,
+            get(password_resets::list::<S, R, H, T, Z, A, B>)
+                .post(password_resets::issue::<S, R, H, T, Z, A, B>),
+        )
+        .route(
+            password_resets::PASSWORD_RESET,
+            delete(password_resets::withdraw::<S, R, H, T, Z, A, B>),
+        )
+        .route(
+            password_resets::PASSWORD_RESET_LOOKUPS,
+            post(password_resets::look_up::<S, R, H, T, Z, A, B>),
+        )
+        .route(
+            password_resets::PASSWORD_RESET_USES,
+            post(password_resets::reset::<S, R, H, T, Z, A, B>),
+        )
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_LIMIT))
+        .with_state(Arc::new(api))
+}
+
 /// What the sign-up routes need: whose session asks, where sign-ups and attempts are kept, who
 /// administers the install, where events are recorded, and which proxies name the client.
 pub struct SignUpApi<S, U, H, T, Z, A, B = NoBreachCheck> {
@@ -1340,6 +1451,11 @@ where
         invitations::list,
         invitations::withdraw,
         invitations::accept,
+        password_resets::issue,
+        password_resets::list,
+        password_resets::withdraw,
+        password_resets::look_up,
+        password_resets::reset,
         sign_up::switch,
         sign_up::list,
         sign_up::approve,
@@ -1353,6 +1469,7 @@ where
         (name = "second-factors", description = "The second factors a principal signs in with after its password."),
         (name = "tokens", description = "What registry clients sign in with, and the service accounts that hold them."),
         (name = "invitations", description = "Joining by an administrator's invitation."),
+        (name = "password-resets", description = "A forgotten password reset through a link an administrator issues."),
         (name = "principals", description = "The install's principals, for an administrator to act on."),
         (name = "sign-up", description = "Joining by a request an administrator approves."),
         (name = "audit", description = "The audit record, read and exported as it stands.")

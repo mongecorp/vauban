@@ -9,6 +9,7 @@ mod no_second_factors;
 mod own_credentials;
 mod passkey_enrolment;
 mod password_choice;
+mod password_resets;
 mod port;
 mod principal_listing;
 mod provider_sign_in;
@@ -51,16 +52,22 @@ pub use passkey_enrolment::{
     close_ended_passkey_ceremonies, finish_passkey_enrolment, remove_passkey, rename_passkey,
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
+pub use password_resets::{
+    IssuedReset, PasswordResetError, ResetLinkError, ResetLinkFound, ResetRequest,
+    forget_expired_reset_links, issue_reset_link, look_up_reset_link, pending_reset_links,
+    reset_password, withdraw_reset_link,
+};
 pub use port::{
     AuditNames, AuditRecords, BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential,
     HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
     HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal,
-    LiveToken, OpenInvitation, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, Passwords,
-    PasswordsBusy, PendingInvitation, PendingRequest, PendingSessions, PrincipalDirectory,
-    Principals, ProviderCreation, ProviderError, ProviderPrincipal, ProviderPrincipals,
-    ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace, RecordTarget, RecoveryCodes,
-    RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset,
-    SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
+    PasswordResets, Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingReset,
+    PendingSessions, PrincipalDirectory, Principals, ProviderCreation, ProviderError,
+    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace,
+    RecordTarget, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
+    TotpFactors,
 };
 pub use principal_listing::{
     PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,

@@ -40,6 +40,7 @@ fn key(digest: &str, advisory_set_version: i64) -> VerdictKey {
         artefact_digest: digest.to_owned(),
         artefact_facts_version: 1,
         matched_facts_version: 0,
+        provenance_revision: 0,
         policy_version: 1,
         advisory_set_version,
         waiver_set_version: 1,

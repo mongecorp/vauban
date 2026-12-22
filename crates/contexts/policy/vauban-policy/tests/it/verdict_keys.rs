@@ -1,17 +1,16 @@
-use time::{Duration, OffsetDateTime};
-use uuid::Uuid;
+use time::OffsetDateTime;
 use vauban_composition::contract::{
     ArtefactCompositions, CompositionQuality, Occurrence, ReadModelError,
 };
-use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
     AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable, MatchedFactsVersions,
 };
 use vauban_policy::application::CurrentVerdictKeys;
 use vauban_policy::application::port::{
-    Policies, PoliciesError, VerdictKeys, Waivers, WaiversError,
+    InForce, VerdictKeys, VersionsInForce, VersionsInForceError,
 };
-use vauban_policy::domain::{Policy, VerdictKey, Waiver};
+use vauban_policy::domain::VerdictKey;
+use vauban_provenance::contract::ProvenanceRevisions;
 use vauban_storage::contract::Digest;
 
 const NEVER: &str = "the verdict key reads versions only";
@@ -78,50 +77,27 @@ impl CurrentAdvisorySet for AdvisorySet {
     }
 }
 
-struct Versions;
+/// Every artefact's provenance at revision 13.
+struct Provenance;
 
-impl Policies for Versions {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        unreachable!("{NEVER}")
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        Ok(7)
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl ProvenanceRevisions for Provenance {
+    async fn provenance_revisions(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<i64>, vauban_provenance::contract::ReadModelError> {
+        Ok(vec![13; digests.len()])
     }
 }
 
-impl Waivers for Versions {
-    async fn current_version(&self) -> Result<i64, WaiversError> {
-        Ok(11)
-    }
-    async fn keep(&self, _: &Waiver, _: PrincipalId) -> Result<i64, WaiversError> {
-        unreachable!("{NEVER}")
-    }
-    async fn revoke(
-        &self,
-        _: Uuid,
-        _: PrincipalId,
-        _: OffsetDateTime,
-    ) -> Result<i64, WaiversError> {
-        unreachable!("{NEVER}")
-    }
-    async fn current(&self, _: OffsetDateTime) -> Result<(i64, Vec<Waiver>), WaiversError> {
-        unreachable!("only judging reads the waivers with their version")
-    }
-    async fn live(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
-        unreachable!("{NEVER}")
-    }
-    async fn lapse(&self, _: OffsetDateTime) -> Result<Vec<Waiver>, WaiversError> {
-        unreachable!("{NEVER}")
-    }
-    async fn expiring_within(
-        &self,
-        _: OffsetDateTime,
-        _: Duration,
-    ) -> Result<Vec<Waiver>, WaiversError> {
-        unreachable!("{NEVER}")
+/// The policy at version 7 and the waiver set at version 11.
+struct Versions;
+
+impl VersionsInForce for Versions {
+    async fn in_force(&self) -> Result<InForce, VersionsInForceError> {
+        Ok(InForce {
+            policy_version: 7,
+            waiver_set_version: 11,
+        })
     }
 }
 
@@ -130,8 +106,8 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
     let keys = CurrentVerdictKeys::new(
         Compositions,
         Matched,
+        Provenance,
         AdvisorySet { is_available: true },
-        Versions,
         Versions,
     );
     assert_eq!(
@@ -141,6 +117,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
             artefact_digest: digest().to_string(),
             artefact_facts_version: 3,
             matched_facts_version: 2,
+            provenance_revision: 13,
             policy_version: 7,
             advisory_set_version: 5,
             waiver_set_version: 11,
@@ -153,10 +130,10 @@ async fn the_key_cannot_be_read_while_an_input_is_unavailable() {
     let keys = CurrentVerdictKeys::new(
         Compositions,
         Matched,
+        Provenance,
         AdvisorySet {
             is_available: false,
         },
-        Versions,
         Versions,
     );
     assert!(keys.current("team/app", &digest()).await.is_err());

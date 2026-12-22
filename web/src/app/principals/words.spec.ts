@@ -3,6 +3,10 @@ import {
   approveSaid,
   declineSaid,
   invitationLinkSaid,
+  issueResetLinkSaid,
+  resetLinkLeavingQuestion,
+  resetLinkSaid,
+  withdrawResetLinkSaid,
   invitationLinkLeavingQuestion,
   policyChangeSaid,
   policySaid,
@@ -122,6 +126,20 @@ describe('the principals vocabulary', () => {
       'Refuser robin',
       'Réinitialiser les seconds facteurs de jordan',
       'le lien d’invitation de alex',
+    ]);
+  });
+
+  it('names the reset link actions on a principal, in English, the source language', () => {
+    expect([
+      issueResetLinkSaid('jordan'),
+      withdrawResetLinkSaid('jordan'),
+      resetLinkSaid('jordan'),
+      resetLinkLeavingQuestion('jordan'),
+    ]).toEqual([
+      'Issue a password reset link for jordan',
+      'Withdraw the reset link for jordan',
+      'the reset link for jordan',
+      'Leave? The reset link for jordan is shown only here, and leaving loses it.',
     ]);
   });
 

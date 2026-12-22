@@ -132,11 +132,12 @@ pub struct PromotionPreviewView {
     /// The rule and finding a promotion would be refused for.
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<ForeseenRefusalView>,
-    /// Why it would be refused when it cannot be judged yet: `composition-unknown`,
+    /// Why it would be refused when it cannot be judged: `composition-unknown`,
     /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
     /// `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
     /// `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
-    /// `lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
+    /// `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,
+    /// `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
     /// The image a multi-arch image lists that is behind it; absent when it is the artefact
@@ -146,6 +147,10 @@ pub struct PromotionPreviewView {
     /// Every image it lists that its repository does not hold.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missing: Vec<ListedImageView>,
+    /// How large what is too large may be, in bytes: one attestation, or all of them together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 268_435_456)]
+    read_at_most: Option<u64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -196,6 +201,7 @@ fn preview_view(from: String, to: String, foreseen: Foreseen) -> PromotionPrevie
         unevaluable: None,
         image: None,
         missing: Vec::new(),
+        read_at_most: None,
     };
     match foreseen {
         Foreseen::Promotable => PromotionPreviewView {
@@ -211,6 +217,7 @@ fn preview_view(from: String, to: String, foreseen: Foreseen) -> PromotionPrevie
             unevaluable: Some(reason_said(why.reason)),
             image: why.listed.map(Into::into),
             missing: why.missing.into_iter().map(Into::into).collect(),
+            read_at_most: why.reason.read_at_most(),
             ..view
         },
     }

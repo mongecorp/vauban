@@ -38,10 +38,7 @@ impl OwnDatabase {
         command
             .arg(name)
             .env("DATABASE_URL", self.app_url())
-            .env(
-                "VAUBAN_MIGRATION_DATABASE_URL",
-                self.url("vauban_migration:migration_pw"),
-            )
+            .env("VAUBAN_MIGRATION_DATABASE_URL", self.migration_url())
             .env(
                 "VAUBAN_AUDIT_DATABASE_URL",
                 self.url("vauban_audit_writer:audit_pw"),
@@ -63,6 +60,11 @@ impl OwnDatabase {
     /// The address the application reaches this database at.
     pub fn app_url(&self) -> String {
         self.url("vauban_app:app_pw")
+    }
+
+    /// The address migrations reach this database at.
+    pub fn migration_url(&self) -> String {
+        self.url("vauban_migration:migration_pw")
     }
 
     fn url(&self, credentials: &str) -> String {

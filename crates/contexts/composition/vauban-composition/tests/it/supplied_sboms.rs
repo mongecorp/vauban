@@ -82,6 +82,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool, digest: &Digest, pushed_by: &st
         digest: digest.to_string(),
         media_type: IMAGE_MANIFEST.to_owned(),
         pushed_by: Some(pushed_by.to_owned()),
+        held_as: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(composer)

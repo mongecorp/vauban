@@ -208,6 +208,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             digest,
             media_type: MAVEN_JAR.to_owned(),
             pushed_by: Some(file.deployed_by.as_uuid().to_string()),
+            held_as: None,
         };
         vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
             .await

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT coalesce(max(version), 0) FROM policy) AS \"policy_version!\",\n                      (SELECT coalesce(max(version), 0) FROM waiver_set) AS \"waiver_set_version!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "policy_version!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "waiver_set_version!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "f0aed31c933d3ac57cc48d59a8fe232e5f876e316c973b852515bdbc5ebda02d"
+}
