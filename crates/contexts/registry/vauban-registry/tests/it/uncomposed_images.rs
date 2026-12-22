@@ -2,6 +2,7 @@
 //! pushed before composition read them as images.
 
 use std::collections::HashSet;
+use std::sync::Mutex;
 
 use crate::oci::Registry;
 
@@ -140,4 +141,38 @@ async fn reaches_an_image_held_behind_more_uncomposed_manifests_than_a_run_takes
     }
 
     assert_eq!(registry.ingested(&digests[2]).await.len(), 2);
+}
+
+/// Compositions recorded for every artefact, noting each one it is asked about.
+#[derive(Default)]
+struct AllComposedNoting(Mutex<Vec<String>>);
+
+impl RecordedCompositions for AllComposedNoting {
+    async fn recorded_among(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        self.0
+            .lock()
+            .expect("an unpoisoned note")
+            .extend(digests.iter().cloned());
+        Ok(vec![true; digests.len()])
+    }
+}
+
+#[tokio::test]
+async fn a_second_run_examines_none_of_the_images_a_first_found_composed() {
+    let (registry, digests) = holding_long_ago(&["v1", "v2"]).await;
+    let manifests = PostgresManifests::new(registry.pool());
+    ingest_uncomposed_images(&manifests, &AllComposedNoting::default(), 500)
+        .await
+        .expect("the first run");
+    let second = AllComposedNoting::default();
+
+    ingest_uncomposed_images(&manifests, &second, 500)
+        .await
+        .expect("the second run");
+
+    let asked = second.0.into_inner().expect("an unpoisoned note");
+    assert!(
+        digests.iter().all(|digest| !asked.contains(digest)),
+        "{asked:?}"
+    );
 }

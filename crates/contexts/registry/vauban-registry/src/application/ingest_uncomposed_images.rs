@@ -17,8 +17,8 @@ pub enum ImageBackfillError {
     Compositions(#[from] ReadModelError),
 }
 
-/// Ingests again, oldest first and at most `limit` of them, the image manifests held longer than
-/// the normal path takes that have no composition recorded and were never ingested again;
+/// Examines, oldest first, the image manifests held longer than the normal path takes and never
+/// examined: each found composed is noted, and at most `limit` found uncomposed are ingested again;
 /// answers how many.
 pub async fn ingest_uncomposed_images(
     manifests: &impl UncomposedManifests,
@@ -26,31 +26,27 @@ pub async fn ingest_uncomposed_images(
     limit: usize,
 ) -> Result<usize, ImageBackfillError> {
     let pushed_before = OffsetDateTime::now_utc() - NORMAL_PATH;
-    let mut uncomposed = Vec::new();
-    let mut skipped = 0;
-    while uncomposed.len() < limit {
-        let page = manifests
-            .images_never_ingested_again(pushed_before, skipped, PAGE)
-            .await?;
+    let mut ingested = 0;
+    while ingested < limit {
+        let page = manifests.images_never_examined(pushed_before, PAGE).await?;
         if page.is_empty() {
             break;
         }
-        skipped += page.len() as u64;
         let digests: Vec<String> = page
             .iter()
             .map(|ingested| ingested.digest.clone())
             .collect();
         let recorded = compositions.recorded_among(&digests).await?;
-        uncomposed.extend(
-            page.into_iter()
-                .zip(recorded)
-                .filter(|(_, is_recorded)| !is_recorded)
-                .map(|(ingested, _)| ingested),
-        );
+        let (composed, uncomposed): (Vec<_>, Vec<_>) = page
+            .into_iter()
+            .zip(recorded)
+            .partition(|(_, is_recorded)| *is_recorded);
+        let composed: Vec<_> = composed.into_iter().map(|(ingested, _)| ingested).collect();
+        manifests.examined(&composed).await?;
+        for (uncomposed, _) in uncomposed.into_iter().take(limit - ingested) {
+            manifests.ingest_again(&uncomposed).await?;
+            ingested += 1;
+        }
     }
-    uncomposed.truncate(limit);
-    for ingested in &uncomposed {
-        manifests.ingest_again(ingested).await?;
-    }
-    Ok(uncomposed.len())
+    Ok(ingested)
 }

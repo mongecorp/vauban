@@ -685,10 +685,9 @@ fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> Manifes
 }
 
 impl UncomposedManifests for PostgresManifests {
-    async fn images_never_ingested_again(
+    async fn images_never_examined(
         &self,
         pushed_before: time::OffsetDateTime,
-        skipped: u64,
         limit: u64,
     ) -> Result<Vec<ArtefactIngested>, ManifestsError> {
         let rows = sqlx::query!(
@@ -696,13 +695,12 @@ impl UncomposedManifests for PostgresManifests {
              FROM manifest
              JOIN repository ON repository.id = manifest.repository_id
              JOIN artefact ON artefact.id = manifest.artefact_id
-             WHERE manifest.ingested_again_at IS NULL
-               AND manifest.pushed_at < $3
+             WHERE manifest.examined_at IS NULL
+               AND manifest.pushed_at < $2
                AND manifest.media_type IN ('application/vnd.oci.image.manifest.v1+json',
                                            'application/vnd.docker.distribution.manifest.v2+json')
              ORDER BY manifest.pushed_at, manifest.repository_id, manifest.artefact_id
-             OFFSET $1 LIMIT $2",
-            i64::try_from(skipped).map_err(unavailable)?,
+             LIMIT $1",
             i64::try_from(limit).map_err(unavailable)?,
             pushed_before,
         )
@@ -720,14 +718,34 @@ impl UncomposedManifests for PostgresManifests {
             .collect())
     }
 
+    async fn examined(&self, composed: &[ArtefactIngested]) -> Result<(), ManifestsError> {
+        let (repositories, digests): (Vec<String>, Vec<String>) = composed
+            .iter()
+            .map(|ingested| (ingested.repository.clone(), ingested.digest.clone()))
+            .unzip();
+        sqlx::query!(
+            "UPDATE manifest SET examined_at = now()
+             FROM repository, artefact, unnest($1::text[], $2::text[]) AS examined(name, digest)
+             WHERE repository.id = manifest.repository_id AND repository.name = examined.name
+               AND artefact.id = manifest.artefact_id AND artefact.digest = examined.digest
+               AND manifest.examined_at IS NULL",
+            &repositories,
+            &digests,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), ManifestsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let marked = sqlx::query!(
-            "UPDATE manifest SET ingested_again_at = now()
+            "UPDATE manifest SET examined_at = now()
              FROM repository, artefact
              WHERE repository.id = manifest.repository_id AND repository.name = $1
                AND artefact.id = manifest.artefact_id AND artefact.digest = $2
-               AND manifest.ingested_again_at IS NULL",
+               AND manifest.examined_at IS NULL",
             ingested.repository,
             ingested.digest,
         )
