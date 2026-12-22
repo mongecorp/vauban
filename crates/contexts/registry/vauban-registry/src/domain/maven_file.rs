@@ -44,9 +44,12 @@ impl FileChecksums {
     }
 }
 
-/// A held file: its checksums, who deployed it and when.
+/// A held file: its bytes, their checksums, who deployed it and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptMavenFile {
+    /// The blob its bytes are stored as.
+    pub digest: Digest,
+    pub size: u64,
     pub checksums: FileChecksums,
     pub deployed_by: PrincipalId,
     pub deployed_at: time::OffsetDateTime,
@@ -67,5 +70,14 @@ impl MavenCoordinates {
     /// Whether the file is a release's main jar, the one whose composition is the release's.
     pub fn is_main_jar(&self) -> bool {
         self.classifier.is_none() && self.extension == "jar"
+    }
+
+    /// The main jar of the release this file belongs to.
+    pub fn main_jar(&self) -> Self {
+        Self {
+            classifier: None,
+            extension: "jar".to_owned(),
+            ..self.clone()
+        }
     }
 }

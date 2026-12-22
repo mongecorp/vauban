@@ -22,8 +22,8 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    ChecksumRefused, DeployRefused, Downloaded, MavenDeployment, PackageDeprecation,
-    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    ChecksumRefused, DeployRefused, Downloaded, MavenDeployment, MavenDownload, MavenDownloaded,
+    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
     PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
     WITHDRAWAL_WINDOW, apply_retention, declare_repositories, flush_pulls, keep_flushing,
 };
@@ -1605,6 +1605,76 @@ impl Registry {
         self.maven(u64::MAX, window)
             .verify(&caller, &self.repository(), coordinates, algorithm, stated)
             .await
+    }
+
+    /// The download of Maven files from this registry's repository, judged by `enforcement`.
+    fn maven_download_by<E: Enforcement>(
+        &self,
+        enforcement: E,
+    ) -> MavenDownload<PostgresRepositories, DecidedAccess, PostgresMavenFiles, MemoryStore, E>
+    {
+        MavenDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            files: PostgresMavenFiles::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+        }
+    }
+
+    /// The Maven file `coordinates` names, downloaded from this registry's repository.
+    pub async fn maven_downloaded(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> MavenDownloaded {
+        self.maven_download(bearer, coordinates, enforcement)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// As [`Registry::maven_downloaded`], however the download comes out.
+    pub async fn maven_download(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Result<MavenDownloaded, PackageReadingUnavailable> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .file(&caller, &self.repository(), coordinates)
+            .await
+    }
+
+    /// The size of the Maven file `coordinates` names, as a HEAD tells it.
+    pub async fn maven_size(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<u64> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .head(&caller, &self.repository(), coordinates)
+            .await
+            .expect("the Maven files answer")
+            .map(|kept| kept.size)
+    }
+
+    /// The checksum by `algorithm` of the Maven file `coordinates` names.
+    pub async fn maven_checksum(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        enforcement: impl Enforcement,
+    ) -> Option<String> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .checksum(&caller, &self.repository(), coordinates, algorithm)
+            .await
+            .expect("the Maven files answer")
     }
 
     /// The checksums of the Maven file `coordinates` names, held in this registry's repository.

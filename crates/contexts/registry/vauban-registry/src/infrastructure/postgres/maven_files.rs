@@ -6,6 +6,7 @@ use super::usage::{quota_held, usage_of};
 use crate::application::port::{MavenFiles, MavenFilesError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, MAVEN_JAR};
 use vauban_identity_contract::PrincipalId;
+use vauban_storage::contract::Digest;
 
 use crate::domain::{
     FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
@@ -28,7 +29,7 @@ impl MavenFiles for PostgresMavenFiles {
         coordinates: &MavenCoordinates,
     ) -> Result<Option<KeptMavenFile>, MavenFilesError> {
         let row = sqlx::query!(
-            r#"SELECT f.sha1, f.md5, a.digest AS sha256, f.sha512, f.deployed_by, f.deployed_at
+            r#"SELECT f.sha1, f.md5, a.digest, f.size, f.sha512, f.deployed_by, f.deployed_at
                FROM maven_file f
                JOIN repository r ON r.id = f.repository_id
                JOIN artefact a ON a.id = f.artefact_id
@@ -44,17 +45,23 @@ impl MavenFiles for PostgresMavenFiles {
         .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(row.map(|row| KeptMavenFile {
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let digest: Digest = row.digest.parse().map_err(unavailable)?;
+        Ok(Some(KeptMavenFile {
             checksums: FileChecksums {
                 sha1: row.sha1,
                 md5: row.md5,
                 sha256: row
-                    .sha256
+                    .digest
                     .strip_prefix("sha256:")
-                    .unwrap_or(&row.sha256)
+                    .unwrap_or(&row.digest)
                     .to_owned(),
                 sha512: row.sha512,
             },
+            digest,
+            size: u64::try_from(row.size).unwrap_or_default(),
             deployed_by: PrincipalId::from_uuid(row.deployed_by),
             deployed_at: row.deployed_at,
         }))
