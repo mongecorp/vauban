@@ -100,6 +100,7 @@ impl VerdictKeys for Current {
     async fn current(
         &self,
         repository: &str,
+        _: uuid::Uuid,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
         Ok(VerdictKey {
@@ -120,7 +121,11 @@ impl VerdictCache for Current {
         Ok(self.verdict.map(|verdict| verdict(key.clone())))
     }
 
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        _: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
         panic!("reading a denial judges nothing, so it keeps no verdict");
     }
 }

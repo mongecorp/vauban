@@ -63,6 +63,10 @@ impl SigstoreSignatures {
 }
 
 impl SignatureChecks for SigstoreSignatures {
+    fn trusted_root(&self) -> &str {
+        &self.root.digest
+    }
+
     async fn checked(&self, bundle: &[u8], subject: &Digest) -> Option<SignatureCheck> {
         match verified_signature(bundle, subject, &self.root).await {
             Err(SignatureRefusal::NotABundle(_) | SignatureRefusal::NotASignature) => None,

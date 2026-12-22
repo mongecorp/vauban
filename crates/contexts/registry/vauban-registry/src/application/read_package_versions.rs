@@ -238,25 +238,22 @@ pub(super) async fn answering(
         .collect())
 }
 
-/// Whether any local member of `order` holds `package`.
+/// Whether any local member of `order` holds `package`, asked once for all of them.
 async fn is_held_locally(
     versions: &impl PackageVersions,
     order: &ResolutionOrder,
     package: &str,
 ) -> Result<bool, PackageReadingUnavailable> {
-    for member in order.repositories() {
-        if member.kind() != RepositoryKind::Local {
-            continue;
-        }
-        let held = versions
-            .of(member.name(), package)
-            .await
-            .map_err(unavailable)?;
-        if !held.is_empty() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let locals: Vec<RepositoryName> = order
+        .repositories()
+        .iter()
+        .filter(|member| member.kind() == RepositoryKind::Local)
+        .map(|member| member.name().clone())
+        .collect();
+    versions
+        .is_held_in_any(&locals, package)
+        .await
+        .map_err(unavailable)
 }
 
 /// The repository `caller` reads `repository` as; none alike when nobody declared it and when

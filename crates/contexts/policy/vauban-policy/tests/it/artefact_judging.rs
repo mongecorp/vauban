@@ -16,15 +16,16 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, Judgement, Policies,
-    PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache, VerdictCacheError,
-    VerdictKeys, VerdictKeysError, Waivers, WaiversError,
+    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement,
+    Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache,
+    VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
     AuthoredRule, Decision, Denial, Finding, JudgedFinding, Policy, Rule, Severity,
     UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
@@ -55,7 +56,12 @@ fn key() -> VerdictKey {
 struct Keys;
 
 impl VerdictKeys for Keys {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         Ok(key())
     }
 }
@@ -76,7 +82,7 @@ impl VerdictCache for Cache {
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
@@ -85,7 +91,7 @@ impl VerdictCache for Cache {
             .lock()
             .expect("the cache is not poisoned")
             .push(valid_until);
-        Ok(())
+        Ok(verdict.clone())
     }
 }
 
@@ -575,6 +581,21 @@ async fn a_verdict_no_waiver_made_pass_is_kept_until_its_inputs_change() {
 }
 
 #[tokio::test]
+async fn a_verdict_under_a_maximum_age_is_kept_until_the_artefact_reaches_it() {
+    let cache = Cache::default();
+    let within_30_days = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    });
+
+    judged(&judging(&cache, within_30_days, vec![])).await;
+
+    assert_eq!(
+        *cache.kept_until.lock().expect("the cache is not poisoned"),
+        [Some(PUSHED_AT + Duration::days(30))]
+    );
+}
+
+#[tokio::test]
 async fn a_live_waiver_covers_the_finding_it_names() {
     let verdict = judged_under(granted_on(AUTHORITY, this_repository())).await;
     assert_eq!(verdict, Verdict::Compliant { key: key() });
@@ -904,10 +925,69 @@ impl VerdictCache for &Watched {
         *self.reads.lock().expect("unpoisoned") += 1;
         Ok(None)
     }
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        kept: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
         *self.kept.lock().expect("unpoisoned") += 1;
-        Ok(())
+        Ok(kept.clone())
     }
+}
+
+/// A cache where another judgement keeps its own verdict first.
+struct KeptMeanwhile(Verdict);
+
+impl VerdictCache for &KeptMeanwhile {
+    async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+        Ok(None)
+    }
+    async fn keep(
+        &self,
+        _: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_judged_twice_at_once_is_answered_the_verdict_kept() {
+    let kept = Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(Denial::mint(
+            "kept-first".to_owned(),
+            "alice".to_owned(),
+            NOW,
+        )),
+    };
+    let cache = KeptMeanwhile(kept.clone());
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(above_high()),
+        waivers: Register(vec![]),
+        provenance: Unsigned,
+    };
+    let held = Holding {
+        digest: digest(),
+        repository: REPOSITORY.to_owned(),
+        authority: AUTHORITY,
+        is_released: false,
+        pushed_at: PUSHED_AT,
+    };
+
+    let alone = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await;
+    let in_a_page = judging.judge_among(&[held], NOW).await.remove(0);
+
+    let answered = [alone, in_a_page].map(|judged| judged.expect("every input is readable"));
+    assert_eq!(answered, [kept.clone(), kept]);
 }
 
 #[tokio::test]

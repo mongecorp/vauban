@@ -41,6 +41,7 @@ spec:
             - name: VAUBAN_NPM_UPSTREAM_CREDENTIALS
               value: /var/run/vauban/npm-upstream/.npmrc
             {{- end }}
+            {{- include "vauban.trustedRootEnv" $ | nindent 12 }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
           ports:
             - name: metrics
@@ -53,18 +54,24 @@ spec:
             {{- include "vauban.containerSecurityContext" $ | nindent 12 }}
           resources:
             {{- toYaml $.Values.work.resources | nindent 12 }}
-          {{- with $.Values.registry.npmUpstreamCredentialsSecret.name }}
+          {{- if or $.Values.registry.npmUpstreamCredentialsSecret.name $.Values.registry.trustedRootConfigMap.name }}
           volumeMounts:
+            {{- if $.Values.registry.npmUpstreamCredentialsSecret.name }}
             - name: npm-upstream-credentials
               mountPath: /var/run/vauban/npm-upstream
               readOnly: true
+            {{- end }}
+            {{- include "vauban.trustedRootMount" $ | nindent 12 }}
       volumes:
+        {{- with $.Values.registry.npmUpstreamCredentialsSecret.name }}
         - name: npm-upstream-credentials
           secret:
             secretName: {{ . }}
             items:
               - key: {{ $.Values.registry.npmUpstreamCredentialsSecret.key }}
                 path: .npmrc
+        {{- end }}
+        {{- include "vauban.trustedRootVolume" $ | nindent 8 }}
           {{- end }}
 {{- end }}
 {{- end }}

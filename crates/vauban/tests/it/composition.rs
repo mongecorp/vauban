@@ -57,7 +57,7 @@ fn store_settings() -> [(&'static str, String); 5] {
     .map(|(name, local)| (name, setting(name, local)))
 }
 
-fn store() -> S3BlobStore {
+pub(crate) fn store() -> S3BlobStore {
     let [endpoint, region, bucket, access_key_id, secret_access_key] =
         store_settings().map(|(_, value)| value);
     S3BlobStore::connect(S3Settings {
