@@ -172,8 +172,9 @@ fn advisory(id: &str, package: &str, fixed: &str) -> String {
     )
 }
 
-/// `maintain` importing `records` as the OSV `feed` publishes them, then matching them.
-fn maintained_with(feed: &str, records: &[String]) {
+/// `maintain` importing `records` as the OSV `feed` publishes them, then matching them: what it
+/// printed.
+fn maintained_with(feed: &str, records: &[String]) -> String {
     let root = tempfile::tempdir().expect("a temporary directory");
     std::fs::create_dir(root.path().join(feed)).expect("a feed directory");
     let file = std::fs::File::create(root.path().join(feed).join("all.zip")).expect("an archive");
@@ -197,6 +198,7 @@ fn maintained_with(feed: &str, records: &[String]) {
         .output()
         .expect("vauban maintain runs");
     assert!(maintained.status.success(), "{maintained:?}");
+    String::from_utf8_lossy(&maintained.stdout).into_owned()
 }
 
 /// A session holding the feed sync to this spec alone, until it is dropped.
@@ -338,7 +340,11 @@ async fn a_rebuild_finds_in_an_npm_tarball_what_the_incremental_match_found() {
         .await
         .expect("a rebuild is requested");
 
-    maintained_with(&feed, &records);
+    let rebuilding = maintained_with(&feed, &records);
 
+    assert!(
+        rebuilding.contains("vauban maintain: findings rebuilt"),
+        "{rebuilding}"
+    );
     assert_eq!(findings_of(&pool, &tarball).await, incremental);
 }
