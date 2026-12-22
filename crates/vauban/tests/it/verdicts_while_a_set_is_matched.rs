@@ -28,6 +28,9 @@ use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
 
+/// The authority these specs judge under: none of them declares a trust policy.
+const NO_TRUST_DECLARED: uuid::Uuid = uuid::Uuid::nil();
+
 const REPOSITORY: &str = "paged/app";
 
 type Keys = CurrentVerdictKeys<
@@ -115,7 +118,7 @@ impl JudgedBetweenPages {
             return;
         }
         let key = keys(&self.pool)
-            .current(REPOSITORY, &self.artefact)
+            .current(REPOSITORY, NO_TRUST_DECLARED, &self.artefact)
             .await
             .expect("the key is readable");
         PostgresVerdictCache::new(self.pool.clone())
@@ -187,7 +190,7 @@ async fn a_verdict_judged_between_two_pages_is_not_served_once_the_set_is_matche
 
     let judged_on = deltas.judged_on.lock().expect("unpoisoned").clone();
     let now = keys(&pool)
-        .current(REPOSITORY, &artefact)
+        .current(REPOSITORY, NO_TRUST_DECLARED, &artefact)
         .await
         .expect("the key is readable");
     assert_eq!(

@@ -67,6 +67,8 @@ fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
     )
 }
 
+const NO_TRUST_DECLARED: Uuid = Uuid::nil();
+
 /// An artefact of its own, as the registry keeps one.
 pub(crate) async fn an_artefact(pool: &PgPool) -> Digest {
     let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
@@ -82,7 +84,7 @@ pub(crate) async fn an_artefact(pool: &PgPool) -> Digest {
 /// Judges the artefact non-compliant under the key every input gives it now.
 async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
     let key = keys(pool)
-        .current(repository, digest)
+        .current(repository, NO_TRUST_DECLARED, digest)
         .await
         .expect("every input is readable");
     let denial = Denial::mint(

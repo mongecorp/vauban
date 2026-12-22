@@ -100,6 +100,7 @@ impl VerdictKeys for Current {
     async fn current(
         &self,
         repository: &str,
+        _: uuid::Uuid,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
         Ok(VerdictKey {

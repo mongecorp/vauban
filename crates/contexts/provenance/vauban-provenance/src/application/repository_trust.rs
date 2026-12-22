@@ -82,10 +82,14 @@ pub async fn declare_trust(
     read: i64,
 ) -> Result<i64, RepositoryTrustError> {
     let repository = readable(repositories, authorisation, caller, name).await?;
-    let Some(decision) = permitted(authorisation, caller, Action::SetPolicy, repository).await?
+    let Some(decision) = decided(authorisation, caller, Action::SetPolicy, repository).await?
     else {
         return Err(RepositoryTrustError::Refused);
     };
+    if decision.outcome() != Outcome::Permitted {
+        audit.record(&decision, declared_event(caller)).await?;
+        return Err(RepositoryTrustError::Refused);
+    }
     let in_force = policies.current(repository).await?;
     if in_force.version != read {
         return Err(RepositoryTrustError::Stale);
@@ -94,18 +98,8 @@ pub async fn declare_trust(
     if declared.trusts_alike(&in_force) {
         return Ok(in_force.version);
     }
-    policies.keep(&declared).await?;
-    let event = AuditEvent {
-        code: AuditCode::TrustPolicyDeclared,
-        artefact: None,
-        principal: None,
-        waiver: None,
-        token: caller.token(),
-        package: None,
-        tag: None,
-        version: None,
-    };
-    audit.record(&decision, event).await?;
+    policies.keep(&declared, name).await?;
+    audit.record(&decision, declared_event(caller)).await?;
     Ok(declared.version)
 }
 
@@ -133,12 +127,38 @@ async fn permitted(
     action: Action,
     repository: Uuid,
 ) -> Result<Option<Decision>, RepositoryTrustError> {
+    let decision = decided(authorisation, caller, action, repository).await?;
+    Ok(decision.filter(|decision| decision.outcome() == Outcome::Permitted))
+}
+
+/// The decision on the caller doing `action` on `repository`, whichever it is; none when their
+/// credential does not reach it.
+async fn decided(
+    authorisation: &impl Authorisation,
+    caller: &Caller,
+    action: Action,
+    repository: Uuid,
+) -> Result<Option<Decision>, RepositoryTrustError> {
     let resource = Resource::repository(repository);
     if !caller.reaches(action, resource) {
         return Ok(None);
     }
-    let decision = authorisation
-        .check(caller.principal(), action, resource)
-        .await?;
-    Ok((decision.outcome() == Outcome::Permitted).then_some(decision))
+    Ok(Some(
+        authorisation
+            .check(caller.principal(), action, resource)
+            .await?,
+    ))
+}
+
+fn declared_event(caller: &Caller) -> AuditEvent {
+    AuditEvent {
+        code: AuditCode::TrustPolicyDeclared,
+        artefact: None,
+        principal: None,
+        waiver: None,
+        token: caller.token(),
+        package: None,
+        tag: None,
+        version: None,
+    }
 }

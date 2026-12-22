@@ -198,7 +198,7 @@ where
     ) -> Result<Verdict, Undecided> {
         let key = self
             .keys
-            .current(pull.repository, pull.digest)
+            .current(pull.repository, pull.authority, pull.digest)
             .await
             .map_err(|_| Undecided::Unavailable)?;
         if let Some(cached) = self

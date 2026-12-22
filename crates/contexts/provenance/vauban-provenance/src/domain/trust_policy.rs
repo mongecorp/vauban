@@ -151,6 +151,24 @@ mod tests {
     }
 
     #[test]
+    fn withdrawing_every_signer_is_the_next_version_and_trusts_nobody() {
+        let trusting = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
+        let nobody = TrustDeclaration {
+            signers: Vec::new(),
+            keys: Vec::new(),
+        };
+
+        let withdrawn = trusting
+            .declared(nobody)
+            .expect("a trustworthy declaration");
+
+        assert_eq!(
+            (withdrawn.version, withdrawn.trusts(&release())),
+            (2, false)
+        );
+    }
+
+    #[test]
     fn is_one_version_on_from_the_policy_it_replaces() {
         let policy = declared(&[], &[KEY]).expect("a usable key");
 

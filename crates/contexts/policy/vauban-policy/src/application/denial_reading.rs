@@ -125,7 +125,8 @@ async fn standing(
     let Ok(digest) = judged.artefact.parse::<Digest>() else {
         return Ok(None);
     };
-    let key = keys.current(&judged.repository, &digest).await?;
+    let authority = denied.authority.unwrap_or_default();
+    let key = keys.current(&judged.repository, authority, &digest).await?;
     let advisory_set = key.advisory_set_version;
     let Some(current) = cache.find(&key).await? else {
         return Ok(Some(Standing::Unknown));

@@ -183,6 +183,7 @@ impl VerdictKeys for &Corpus {
     async fn current(
         &self,
         repository: &str,
+        _: uuid::Uuid,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
         self.reads.count("key");

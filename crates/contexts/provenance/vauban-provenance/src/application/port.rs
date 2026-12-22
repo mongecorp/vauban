@@ -163,10 +163,12 @@ pub trait TrustPolicies: Send + Sync {
         repository: uuid::Uuid,
     ) -> impl Future<Output = Result<TrustPolicy, TrustPoliciesError>> + Send;
 
-    /// Keeps `policy` as the version after the one in force; superseded if that is not its version.
+    /// Keeps `policy` as the version after the one in force, and says the repository named
+    /// `repository` trusts anew; superseded if that is not its version.
     fn keep(
         &self,
         policy: &TrustPolicy,
+        repository: &str,
     ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
 }
 

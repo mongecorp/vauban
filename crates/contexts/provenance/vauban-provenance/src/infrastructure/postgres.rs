@@ -6,8 +6,8 @@ use vauban_storage::contract::Digest;
 
 use crate::application::port::{ProvenanceRecords, RecordsError, SignatureCheck, SignatureRecords};
 use crate::contract::{
-    ClaimedLevels, ClaimedProvenance, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims,
-    ProvenanceRevisions, ReadModelError,
+    ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
+    ProvenanceClaims, ProvenanceRevisions, ReadModelError,
 };
 use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal};
 
@@ -163,7 +163,7 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
     sqlx::query!(
         "INSERT INTO provenance_recorded (artefact_digest, revision)
          VALUES ($1, nextval('provenance_revision'))
-         ON CONFLICT (artefact_digest) DO UPDATE SET revision = EXCLUDED.revision",
+         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')",
         digest,
     )
     .execute(&mut *transaction)
@@ -178,13 +178,19 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
 }
 
 impl ProvenanceRevisions for PostgresProvenance {
-    async fn provenance_revisions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+    /// What is kept of the artefact, plus the version of the trust its authority declares.
+    async fn provenance_revisions(&self, held: &[HeldUnder]) -> Result<Vec<i64>, ReadModelError> {
+        let artefacts: Vec<String> = held.iter().map(|held| held.artefact.clone()).collect();
+        let authorities: Vec<uuid::Uuid> = held.iter().map(|held| held.authority).collect();
         sqlx::query_scalar!(
             r#"SELECT coalesce((SELECT r.revision FROM provenance_recorded r
-                                 WHERE r.artefact_digest = asked.digest), 0) AS "revision!"
-                 FROM unnest($1::text[]) WITH ORDINALITY AS asked(digest, n)
+                                 WHERE r.artefact_digest = asked.artefact), 0)
+                    + coalesce((SELECT max(t.version) FROM trust_policy t
+                                 WHERE t.repository = asked.authority), 0) AS "revision!"
+                 FROM unnest($1::text[], $2::uuid[]) WITH ORDINALITY AS asked(artefact, authority, n)
                 ORDER BY asked.n"#,
-            digests,
+            &artefacts,
+            &authorities,
         )
         .fetch_all(&self.pool)
         .await

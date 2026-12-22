@@ -114,7 +114,7 @@ use vauban_policy::infrastructure::{
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
     NothingVerified, PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
-    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    RepositoryTrustChangedHandler, VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
@@ -122,7 +122,7 @@ use vauban_policy_contract::{
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
-use vauban_provenance::contract::PROVENANCE_CHANGED;
+use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
 };
@@ -230,6 +230,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 PROVENANCE_CHANGED.to_owned(),
                 RELEASED_JUDGING.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
+                REPOSITORY_TRUST_CHANGED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
@@ -1200,6 +1201,14 @@ async fn work(
             ENFORCEMENT_ENABLED,
             POLICY,
             EnforcementEnabledHandler::new(newly_enforced_judging(pool.clone(), manifests.clone())),
+        )
+        .subscribe(
+            REPOSITORY_TRUST_CHANGED,
+            POLICY,
+            RepositoryTrustChangedHandler::new(newly_enforced_judging(
+                pool.clone(),
+                manifests.clone(),
+            )),
         )
         .subscribe(
             ENFORCED_REPOSITORY_JUDGING,

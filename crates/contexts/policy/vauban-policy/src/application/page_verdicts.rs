@@ -4,7 +4,7 @@
 use vauban_composition::contract::FactsVersions;
 use vauban_intel::contract::{CurrentAdvisorySet, MatchedFactsVersions};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
-use vauban_provenance::contract::ProvenanceRevisions;
+use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions};
 
 use super::port::{CachedVerdictStates, Policies, Waivers};
 use crate::domain::VerdictKey;
@@ -70,9 +70,16 @@ where
             .matched_facts_versions(&digests)
             .await
             .map_err(unavailable)?;
+        let under: Vec<HeldUnder> = held
+            .iter()
+            .map(|held| HeldUnder {
+                artefact: held.digest.clone(),
+                authority: held.authority,
+            })
+            .collect();
         let provenance_revisions = self
             .provenance
-            .provenance_revisions(&digests)
+            .provenance_revisions(&under)
             .await
             .map_err(unavailable)?;
         let keys: Vec<VerdictKey> = held

@@ -1,5 +1,5 @@
 //! After a waiver or policy change, a change to an artefact's findings or its provenance, a matching
-//! or an unknown composition, or a repository beginning to enforce policy, `vauban work` judges again what
+//! or an unknown composition, a repository beginning to enforce policy or declaring whom it trusts, `vauban work` judges again what
 //! repositories that enforce policy hold, and a released artefact whose findings changed, and
 //! judging it again changes nothing.
 
@@ -10,9 +10,10 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
 use vauban_provenance::application::port::ProvenanceRecords;
-use vauban_provenance::contract::ProvenanceRevisions;
-use vauban_provenance::domain::ProvenanceClaim;
-use vauban_provenance::infrastructure::PostgresProvenance;
+use vauban_provenance::application::port::TrustPolicies;
+use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions};
+use vauban_provenance::domain::{ProvenanceClaim, Signer, TrustPolicy};
+use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 use crate::own_database::OwnDatabase;
 
@@ -774,7 +775,10 @@ async fn provenance_kept_of(pool: &PgPool, digest: &str) -> i64 {
         .await
         .expect("the provenance is kept");
     provenance
-        .provenance_revisions(&[digest.to_string()])
+        .provenance_revisions(&[HeldUnder {
+            artefact: digest.to_string(),
+            authority: uuid::Uuid::now_v7(),
+        }])
         .await
         .expect("the revision is readable")[0]
 }
@@ -829,6 +833,14 @@ async fn composition_unreadable_of(pool: &PgPool, digest: &str) {
     .expect("the composition is kept");
 }
 
+async fn composition_readable_again_of(pool: &PgPool, digest: &str) {
+    sqlx::query("UPDATE artefact_composition SET reasons = '[]' WHERE artefact_digest = $1")
+        .bind(digest)
+        .execute(pool)
+        .await
+        .expect("the composition is kept");
+}
+
 /// Why judging `digest` later failed, once it did, or none in time.
 async fn failure_to_judge_later(pool: &PgPool, digest: &str) -> Option<String> {
     let started = Instant::now();
@@ -868,11 +880,141 @@ async fn work_judges_later_what_it_could_not_judge_with_no_other_change() {
         Some("held artefacts that still cannot be judged: 1")
     );
 
-    sqlx::query("UPDATE artefact_composition SET reasons = '[]' WHERE artefact_digest = $1")
-        .bind(&digest)
-        .execute(&pool)
-        .await
-        .expect("the composition is readable again");
+    composition_readable_again_of(&pool, &digest).await;
 
     first_verdict_judged(&pool, &repository, &digest).await;
+}
+
+/// The authority `repository` is declared as.
+async fn authority_of(pool: &PgPool, repository: &str) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
+        .bind(repository)
+        .fetch_one(pool)
+        .await
+        .expect("the repository is declared")
+}
+
+/// `repository` declares the next version of whom it trusts to sign, and the revision `digest`
+/// is then at there.
+async fn trust_declared_by(pool: &PgPool, repository: &str, digest: &str) -> i64 {
+    let authority = authority_of(pool, repository).await;
+    let policies = PostgresTrustPolicies::new(pool.clone());
+    let in_force = policies
+        .current(authority)
+        .await
+        .expect("the trust is readable");
+    let next = TrustPolicy {
+        version: in_force.version + 1,
+        signers: vec![Signer {
+            identity: format!("release-{}", in_force.version + 1),
+            issuer: "https://token.actions.githubusercontent.com".to_owned(),
+        }],
+        ..in_force
+    };
+    policies
+        .keep(&next, repository)
+        .await
+        .expect("the trust is kept");
+    PostgresProvenance::new(pool.clone())
+        .provenance_revisions(&[HeldUnder {
+            artefact: digest.to_owned(),
+            authority,
+        }])
+        .await
+        .expect("the revision is readable")[0]
+}
+
+/// How many verdicts are kept for `digest` in `repository`.
+async fn verdicts_kept(pool: &PgPool, repository: &str, digest: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM verdict WHERE repository = $1 AND artefact_digest = $2",
+    )
+    .bind(repository)
+    .bind(digest)
+    .fetch_one(pool)
+    .await
+    .expect("the verdicts are readable")
+}
+
+#[tokio::test]
+async fn work_judges_what_an_enforcing_repository_holds_once_it_declares_whom_it_trusts() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let _work = start_work(&database);
+    findings_matched_of(&pool, &digest).await;
+    first_verdict_judged(&pool, &repository, &digest).await;
+
+    let revision = trust_declared_by(&pool, &repository, &digest).await;
+
+    assert!(is_judged_at(&pool, &repository, &digest, revision).await);
+}
+
+#[tokio::test]
+async fn a_trust_declared_delivered_twice_keeps_no_verdict_more() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let _work = start_work(&database);
+    findings_matched_of(&pool, &digest).await;
+    first_verdict_judged(&pool, &repository, &digest).await;
+    let revision = trust_declared_by(&pool, &repository, &digest).await;
+    assert!(is_judged_at(&pool, &repository, &digest, revision).await);
+    let kept = verdicts_kept(&pool, &repository, &digest).await;
+
+    let replayed = trust_changed_of(&pool, &repository).await;
+
+    assert!(
+        is_delivered(&pool, replayed).await,
+        "work delivered replayed within {JUDGED_WITHIN:?}"
+    );
+    assert_eq!(verdicts_kept(&pool, &repository, &digest).await, kept);
+}
+
+/// `repository.trust_changed` for `repository` again, as a replay delivers it.
+async fn trust_changed_of(pool: &PgPool, repository: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO outbox (id, topic, payload, available_at)
+         VALUES ($1, 'repository_trust.changed', jsonb_build_object('repository', $2::text),
+                 '-infinity')",
+    )
+    .bind(id)
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("the event is enqueued");
+    id
+}
+
+#[tokio::test]
+async fn what_a_repository_holds_is_judged_under_the_trust_it_declared_before_enforcing_policy() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let revision = trust_declared_by(&pool, &repository, &digest).await;
+
+    enforcement_enabled_on(&pool, &repository).await;
+    let _work = start_work(&database);
+
+    assert!(is_judged_at(&pool, &repository, &digest, revision).await);
+}
+
+#[tokio::test]
+async fn work_judges_later_what_it_could_not_judge_under_a_trust_declared() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    composition_unreadable_of(&pool, &digest).await;
+    let revision = trust_declared_by(&pool, &repository, &digest).await;
+    let _work = start_work(&database);
+    let failure = failure_to_judge_later(&pool, &digest).await;
+    assert_eq!(
+        failure.as_deref(),
+        Some("held artefacts that still cannot be judged: 1")
+    );
+
+    composition_readable_again_of(&pool, &digest).await;
+
+    assert!(is_judged_at(&pool, &repository, &digest, revision).await);
 }

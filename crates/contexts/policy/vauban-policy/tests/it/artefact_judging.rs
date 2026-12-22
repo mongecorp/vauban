@@ -55,7 +55,12 @@ fn key() -> VerdictKey {
 struct Keys;
 
 impl VerdictKeys for Keys {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         Ok(key())
     }
 }

@@ -4,6 +4,8 @@ use std::future::Future;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldArtefact {
     pub repository: String,
+    /// The declared repository whose trust the artefact is judged by there.
+    pub authority: uuid::Uuid,
     pub digest: String,
 }
 
