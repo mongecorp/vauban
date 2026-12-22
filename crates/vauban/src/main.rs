@@ -129,7 +129,8 @@ use vauban_provenance::infrastructure::{
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
+    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, Repositories,
+    RepositoriesError,
 };
 use vauban_registry::application::{
     FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
@@ -713,6 +714,20 @@ impl JsonDocuments for InstalledManifests {
             .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
         StoredJsonDocuments(store).read(digest, at_most).await
     }
+
+    async fn declared_type(
+        &self,
+        digest: &Digest,
+        at_most: u64,
+    ) -> Result<ReadThrough, JsonDocumentError> {
+        let store = self
+            .0
+            .clone()
+            .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
+        StoredJsonDocuments(store)
+            .declared_type(digest, at_most)
+            .await
+    }
 }
 
 impl StoreSettings {
@@ -782,7 +797,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             repositories,
             ..
         } => {
-            let declared = declarations(&repositories)?;
+            let declared = declarations(&repositories).map_err(|error| error.to_string())?;
             let pool = durable.pool().await?;
             let audit = PostgresAudit::new(
                 PgPoolOptions::new()
@@ -1257,7 +1272,7 @@ async fn oci_registry(
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
     let repositories = PostgresRepositories::new(pool.clone());
-    let names = declarations(&settings.repositories)?;
+    let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     let grants = PostgresGrants::new(pool.clone());
