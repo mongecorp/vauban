@@ -50,8 +50,8 @@ where
 {
     /// Every version of `package` in `repository`, in the order they were published, or a
     /// remote's upstream lists them; none alike for a package never published, a repository
-    /// nobody declared and one the caller may not read. A read is served when authorisation
-    /// cannot answer, as a pull is.
+    /// nobody declared and one the caller may not read. Unavailable when authorisation cannot
+    /// answer, as a pull is.
     pub async fn versions(
         &self,
         caller: &Caller,

@@ -4,6 +4,7 @@ mod audit_record;
 mod draft_preview;
 mod findings_register;
 mod matching;
+mod npm_remote;
 mod pull_enforcement;
 mod waiver_register;
 mod work_resilience;
