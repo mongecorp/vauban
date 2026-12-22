@@ -65,6 +65,18 @@ pub struct ArtefactIngested {
     pub held_as: Option<HeldAs>,
 }
 
+/// The outbox topic of [`ArtefactHeldAs`].
+pub const ARTEFACT_HELD_AS: &str = "artefact.held_as";
+
+/// Bytes ingested before the package they are held as was named with them: composition adds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtefactHeldAs {
+    pub repository: String,
+    pub digest: String,
+    pub media_type: String,
+    pub held_as: HeldAs,
+}
+
 /// A package as a repository holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldAs {

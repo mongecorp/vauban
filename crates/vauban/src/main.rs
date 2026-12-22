@@ -21,9 +21,9 @@ use vauban_composition::contract::{
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, AuthorisedReading, COMPOSITION, CompositionRecordedHandler,
-    PostgresCompositionRecords, PostgresLineage, StoredAwaitedCompositions, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
+    CompositionRecordedHandler, PostgresCompositionRecords, PostgresLineage,
+    StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
@@ -140,8 +140,8 @@ use vauban_registry::application::{
     retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
-    ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
-    UPSTREAM_PACKUMENT_STALE,
+    ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
+    REPOSITORY_HOLDINGS_CHANGED, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -199,6 +199,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
             COMPOSITION,
             vec![
                 ARTEFACT_INGESTED.to_owned(),
+                ARTEFACT_HELD_AS.to_owned(),
                 COMPOSITION_RECORDED.to_owned(),
             ],
         ),
@@ -988,6 +989,7 @@ async fn work(
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(audit_database_url).await?);
     let manifests = durable.manifests();
     let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
+    let held_as_composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let matching = ArtefactMatching {
         compositions: PostgresCompositionRecords::new(pool.clone()),
@@ -1000,6 +1002,11 @@ async fn work(
             ARTEFACT_INGESTED,
             COMPOSITION,
             ArtefactIngestedHandler::new(composer),
+        )
+        .subscribe(
+            ARTEFACT_HELD_AS,
+            COMPOSITION,
+            ArtefactHeldAsHandler::new(held_as_composer),
         )
         .subscribe(
             ARTEFACT_INGESTED,

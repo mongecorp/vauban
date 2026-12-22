@@ -21,11 +21,11 @@ use vauban_composition::contract::{
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactHeldAsHandler, ArtefactIngestedHandler, PostgresCompositionRecords,
+    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::{ArtefactIngested, HeldAs, NPM_TARBALL};
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, HeldAs, NPM_TARBALL};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const ONE_PACKAGE: &[u8] =
@@ -880,5 +880,55 @@ async fn a_scoped_package_is_held_under_its_scope() {
             "pkg:npm/%40acme/left-pad@1.0.0".to_owned(),
             pushed.digest.clone()
         )]
+    );
+}
+
+/// What `maintain` publishes for bytes held as `package@1.0.0`, delivered once.
+async fn held_as_delivered(pushed: &Pushed, pool: &PgPool, package: &str) -> Result<(), String> {
+    let payload = serde_json::to_value(ArtefactHeldAs {
+        repository: "npm/team".to_owned(),
+        digest: pushed.digest.clone(),
+        media_type: NPM_TARBALL.to_owned(),
+        held_as: HeldAs::npm(package, "1.0.0"),
+    })
+    .expect("a serialisable event");
+    let traversal = StoredLayerTraversal::new(pushed.store.clone(), TraversalLimits::default());
+    let composer = Composer::new(
+        StoredImageManifests::new(pushed.store.clone()),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
+        PostgresCompositionRecords::new(pool.clone()),
+    );
+    ArtefactHeldAsHandler::new(composer)
+        .handle(&payload)
+        .await
+        .map_err(|failure| format!("{failure:?}"))
+}
+
+#[tokio::test]
+async fn a_name_held_before_its_bytes_are_composed_is_added_once_they_are() {
+    let pool = pool().await;
+    let unnamed = tarball_held_as_left_pad(&[]);
+    let mut pushed = again_as(&unnamed, "left-pad");
+    pushed.payload["held_as"] = serde_json::Value::Null;
+
+    let early = held_as_delivered(&pushed, &pool, "left-pad").await;
+    deliver(&pushed, &pool).await;
+    let retried = held_as_delivered(&pushed, &pool, "left-pad").await;
+
+    assert_eq!(
+        (
+            early.is_err(),
+            retried,
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            true,
+            Ok(()),
+            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            1
+        )
     );
 }

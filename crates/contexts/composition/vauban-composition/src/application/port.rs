@@ -2,7 +2,7 @@ use std::future::Future;
 use std::io;
 
 use vauban_identity_contract::Caller;
-use vauban_registry::contract::{ArtefactIngested, AttachError};
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{CompositionRecorded, Limit, ReadModelError};
@@ -13,6 +13,12 @@ pub trait ComposeArtefact: Send + Sync {
     fn compose(
         &self,
         ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
+
+    /// Adds the package bytes already composed are held as; refused until they are composed.
+    fn hold_as(
+        &self,
+        held: &ArtefactHeldAs,
     ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
 }
 
@@ -27,6 +33,8 @@ pub enum CompositionFailure {
     Extraction(#[from] ExtractionError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+    #[error("the bytes held as a package are not composed yet")]
+    NotComposedYet,
 }
 
 impl CompositionFailure {

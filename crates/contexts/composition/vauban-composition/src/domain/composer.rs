@@ -1,7 +1,9 @@
 //! From `artefact.ingested` to a recorded composition: the analysis ingest never waits for.
 
 use vauban_identity_contract::PrincipalId;
-use vauban_registry::contract::{ArtefactIngested, HeldAs, HeldEcosystem, NPM_TARBALL};
+use vauban_registry::contract::{
+    ArtefactHeldAs, ArtefactIngested, HeldAs, HeldEcosystem, NPM_TARBALL,
+};
 use vauban_storage::contract::Digest;
 
 use super::{Component, Occurrence, Package, PackageType, SuppliedClaims};
@@ -72,6 +74,19 @@ where
                 held_as.as_ref(),
             )
             .await?;
+        Ok(())
+    }
+
+    async fn hold_as(&self, held: &ArtefactHeldAs) -> Result<(), CompositionFailure> {
+        let digest: Digest = held.digest.parse()?;
+        let occurrence = held_as_occurrence(&held.held_as, &digest);
+        let is_composed = self
+            .records
+            .add_held_as(&held.repository, &held.media_type, &digest, &occurrence)
+            .await?;
+        if !is_composed {
+            return Err(CompositionFailure::NotComposedYet);
+        }
         Ok(())
     }
 }
