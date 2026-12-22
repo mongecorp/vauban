@@ -132,6 +132,7 @@ async fn ingest(pool: &PgPool, digest: &Digest) {
         digest: digest.to_string(),
         media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
         pushed_by: None,
+        held_as: None,
     };
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)
         .await
@@ -179,6 +180,7 @@ async fn pushed(pool: &PgPool, manifest: &Digest, layer: &Digest) -> RepositoryN
     .await
     .expect("the repository is declared");
     let pushed = PushedManifest {
+        lists: Vec::new(),
         repository: repository.clone(),
         digest: manifest.clone(),
         media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
