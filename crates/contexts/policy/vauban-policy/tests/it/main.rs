@@ -10,6 +10,7 @@ mod draft_preview;
 mod enforced_repository_judging;
 mod enforcement_preview;
 mod held_rejudging;
+mod judge_among;
 mod judging;
 mod judging_after_matching;
 mod live_waivers;
