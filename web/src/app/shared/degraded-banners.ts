@@ -33,7 +33,7 @@ function degradation(degraded: OverviewDegradation): Degradation {
         title: span
           ? $localize`Degraded: event delivery, for ${span}:for:`
           : $localize`Degraded: event delivery`,
-        stillWorks: $localize`Pulls and pushes are served. What is pushed is composed and judged once delivery catches up; until then, a pull of it is served without a verdict.`,
+        stillWorks: $localize`Pulls and pushes are served. What is pushed is composed and judged once its delivery succeeds: when delivery catches up, or when one given up on is released. Until then, a pull of it is refused in an enforced repository, and served without a verdict elsewhere.`,
       };
     case 'pullEnforcement':
       return {

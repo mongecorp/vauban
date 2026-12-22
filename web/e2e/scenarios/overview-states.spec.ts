@@ -7,6 +7,7 @@ import {
   expect,
   expectAccessible,
   test,
+  whileADeliveryIsGivenUpOn,
   whileAWaiverIsInForce,
   whileServeIsStopped,
   whileWorkIsStopped,
@@ -102,6 +103,23 @@ test('delivery behind past its threshold says to check work, and event delivery 
       'Degraded: event delivery',
     );
     await expectAccessible(page, 'Overview, delivery behind');
+  });
+});
+
+test('a delivery given up on is said to be, with how to release it, and event delivery to be degraded', async ({
+  page,
+}) => {
+  await signedIn(page);
+  await page.goto('/supply/start');
+  await whileADeliveryIsGivenUpOn(async () => {
+    await openOverview(page);
+    await expect(page.getByRole('list', { name: 'Health' })).toContainText(
+      /Outbox .+ behind; .+ given up on: release .+ README’s steps for VaubanOutboxParked/,
+    );
+    await expect(page.getByRole('main').getByRole('status')).toContainText(
+      'Degraded: event delivery',
+    );
+    await expectAccessible(page, 'Overview, a delivery given up on');
   });
 });
 

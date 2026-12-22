@@ -9,6 +9,7 @@ import {
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
+  whileADeliveryIsGivenUpOn,
 } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
@@ -203,6 +204,19 @@ test('an artefact’s verdict is said in words', async ({ page }) => {
   await expect(page.getByRole('main')).toContainText(
     /Compliant|Non-compliant|Not evaluated|Pending/,
   );
+});
+
+test('deliveries given up on are said in words, with how to release them', async ({ page }) => {
+  await signedIn(page);
+
+  await whileADeliveryIsGivenUpOn(async () => {
+    await page.goto('/supply');
+
+    await expect(page.getByRole('list', { name: 'Health' })).toMatchAriaSnapshot(`
+      - list "Health":
+        - listitem: /Outbox .+ behind; .+ given up on. release .+ README’s steps for VaubanOutboxParked/
+    `);
+  });
 });
 
 test('the promotion dialog takes focus, and gives it back to Promote… once cancelled', async ({

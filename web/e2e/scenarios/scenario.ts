@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -218,6 +219,21 @@ export async function whileWorkIsStopped(act: () => Promise<void>): Promise<void
     await act();
   } finally {
     execFileSync('docker', ['unpause', 'scenarios-work']);
+  }
+}
+
+/** Runs `act` with an event parked, as one is after failing every retry, then removes it. */
+export async function whileADeliveryIsGivenUpOn(act: () => Promise<void>): Promise<void> {
+  const id = randomUUID();
+  const seeded = (statement: string) =>
+    execFileSync('psql', [process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '', '-qc', statement]);
+  seeded(
+    `INSERT INTO outbox (id, topic, payload, parked_at) VALUES ('${id}', 'artefact.holdings_changed', '{}', now())`,
+  );
+  try {
+    await act();
+  } finally {
+    seeded(`DELETE FROM outbox WHERE id = '${id}'`);
   }
 }
 
