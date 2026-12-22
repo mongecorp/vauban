@@ -32,8 +32,9 @@ use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
     close_ended_pending_sessions, close_ended_provider_sign_ins, close_ended_sessions,
-    declare_repository_grants, forget_expired_invitations, forget_expired_sign_up_requests,
-    forget_quiet_attempts, require_second_factors_from_install, reseal_totp_secrets,
+    declare_repository_grants, forget_expired_invitations, forget_expired_reset_links,
+    forget_expired_sign_up_requests, forget_quiet_attempts, require_second_factors_from_install,
+    reseal_totp_secrets,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
@@ -45,18 +46,18 @@ use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::http::{
     self as session, AuditApi, EnrolmentApi, InvitationsApi, PROVIDER_SIGN_IN_CALLBACK,
-    PasskeySignInApi, PrincipalsApi, ProviderSignInApi, RecoveryApi, RegistryTokenApi,
-    SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi, SessionCaller,
-    SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
+    PasskeySignInApi, PasswordResetsApi, PrincipalsApi, ProviderSignInApi, RecoveryApi,
+    RegistryTokenApi, SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi, SessionApi,
+    SessionCaller, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresAuditNames, PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies,
-    PostgresPasskeys, PostgresPendingSessions, PostgresPrincipals, PostgresProviderPrincipals,
-    PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSecondFactorPolicy,
-    PostgresSecondFactorReset, PostgresSessions, PostgresSignInThrottle, PostgresSignUps,
-    PostgresTokens, PostgresTotpFactors,
+    PostgresPasskeys, PostgresPasswordResets, PostgresPendingSessions, PostgresPrincipals,
+    PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes,
+    PostgresSecondFactorPolicy, PostgresSecondFactorReset, PostgresSessions,
+    PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
     InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
@@ -1900,6 +1901,21 @@ async fn web_session(
         Some(public_url) => invitations.linking_at(public_url),
         None => invitations,
     };
+    let password_resets = PasswordResetsApi::new(
+        PostgresSessions::new(pool.clone()),
+        lifetime,
+        PostgresPasswordResets::new(pool.clone()),
+        passwords.clone(),
+        PostgresSignInThrottle::new(pool.clone()),
+        authorisation(),
+        audit.clone(),
+        settings.trusted_proxies.clone(),
+    )
+    .checking_breaches(corpus());
+    let password_resets = match settings.public_url.as_deref() {
+        Some(public_url) => password_resets.linking_at(public_url),
+        None => password_resets,
+    };
     let sign_up = SignUpApi::new(
         PostgresSessions::new(pool.clone()),
         lifetime,
@@ -1915,6 +1931,7 @@ async fn web_session(
         .merge(session::tokens_router(tokens))
         .merge(session::session_proof_router(session_proof))
         .merge(session::invitations_router(invitations))
+        .merge(session::password_resets_router(password_resets))
         .merge(session::sign_up_router(sign_up))
         .merge(session::second_factors_router(second_factors))
         .merge(session::enrolment_router(enrolment))
@@ -2486,12 +2503,13 @@ async fn tidy_sign_in(
         close_ended_provider_sign_ins(&PostgresProviderSignIns::new(pool.clone())).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
     let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
+    let unused = forget_expired_reset_links(&PostgresPasswordResets::new(pool.clone())).await?;
     let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
         "vauban maintain: closed {closed} ended sessions, {unfinished} unfinished sign-ins and \
          {unanswered} unanswered passkey ceremonies and {unreturned} provider sign-ins never \
-         returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations and {unreviewed} \
-         unreviewed sign-up requests"
+         returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations, \
+         {unused} expired reset links and {unreviewed} unreviewed sign-up requests"
     );
     Ok(())
 }

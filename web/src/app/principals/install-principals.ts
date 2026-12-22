@@ -10,9 +10,12 @@ type Affordance = components['schemas']['Affordance'];
 type InvitationView = components['schemas']['InvitationView'];
 type InvitationsView = components['schemas']['InvitationsView'];
 type IssuedInvitationView = components['schemas']['IssuedInvitationView'];
+type IssuedResetLinkView = components['schemas']['IssuedResetLinkView'];
 type PrincipalView = components['schemas']['PrincipalView'];
 type PrincipalsView = components['schemas']['PrincipalsView'];
 type Problem = components['schemas']['Problem'];
+type ResetLinkView = components['schemas']['ResetLinkView'];
+type ResetLinksView = components['schemas']['ResetLinksView'];
 type SecondFactorPolicyView = components['schemas']['SecondFactorPolicyView'];
 type SignUpRequestView = components['schemas']['SignUpRequestView'];
 type SignUpRequestsView = components['schemas']['SignUpRequestsView'];
@@ -33,6 +36,9 @@ export class InstallPrincipals {
   readonly invitations = signal<InvitationsView | undefined>(undefined);
   /** The invitation just issued, with its link: held here only, shown once. */
   readonly issued = signal<IssuedInvitationView | undefined>(undefined);
+  readonly resetLinks = signal<ResetLinksView | undefined>(undefined);
+  /** The reset link just issued: held here only, shown once. */
+  readonly issuedReset = signal<IssuedResetLinkView | undefined>(undefined);
   readonly signUp = signal<SignUpRequestsView | undefined>(undefined);
   readonly policy = signal<SecondFactorPolicyView | undefined>(undefined);
   readonly principals = signal<PrincipalView[] | undefined>(undefined);
@@ -47,6 +53,7 @@ export class InstallPrincipals {
     return (
       !!(
         offered.invitations ||
+        offered.passwordResets ||
         offered.signUpRequests ||
         offered.secondFactorPolicy ||
         offered.principals
@@ -62,6 +69,7 @@ export class InstallPrincipals {
     const offered = this.home.affordances();
     await Promise.all([
       this.read(offered.invitations, this.invitations),
+      this.read(offered.passwordResets, this.resetLinks),
       this.read(offered.signUpRequests, this.signUp),
       this.read(offered.secondFactorPolicy, this.policy),
       this.readPrincipals(offered.principals),
@@ -86,6 +94,29 @@ export class InstallPrincipals {
       invitation.withdraw,
       `To withdraw the invitation for ${invitation.name}.`,
       () => this.read(this.home.affordances().invitations, this.invitations),
+    );
+  }
+
+  async issueResetLink(principal: PrincipalView): Promise<Problem | undefined> {
+    const offered = principal.affordances.issueResetLink;
+    if (!offered) {
+      return undefined;
+    }
+    const issued = await this.change<IssuedResetLinkView>(
+      offered,
+      `To issue a password reset link for ${principal.name}.`,
+      { name: principal.name },
+    );
+    if ('answer' in issued) {
+      this.issuedReset.set(issued.answer);
+      await this.read(this.home.affordances().passwordResets, this.resetLinks);
+    }
+    return 'problem' in issued ? issued.problem : undefined;
+  }
+
+  withdrawResetLink(link: ResetLinkView): Promise<Problem | undefined> {
+    return this.changeThenRead(link.withdraw, `To withdraw the reset link for ${link.name}.`, () =>
+      this.read(this.home.affordances().passwordResets, this.resetLinks),
     );
   }
 
