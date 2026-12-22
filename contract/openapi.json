@@ -9874,6 +9874,17 @@
               }
             ]
           },
+          "repositoryTrust": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "Whom one repository trusts to sign, by its name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "secondFactorPolicy": {
             "oneOf": [
               {

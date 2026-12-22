@@ -5,7 +5,9 @@ mod repository_trust;
 
 use utoipa::OpenApi;
 
-pub use repository_trust::{REPOSITORY_TRUST, RepositoryTrustApi, repository_trust_router};
+pub use repository_trust::{
+    REPOSITORY_TRUST, REPOSITORY_TRUST_OF, RepositoryTrustApi, repository_trust_router,
+};
 
 /// Provenance's routes as the API document describes them.
 pub fn openapi() -> utoipa::openapi::OpenApi {
