@@ -149,6 +149,16 @@ mod tests {
     }
 
     #[test]
+    fn reads_a_statement_whose_predicate_names_a_field_in_two_spellings() {
+        let payload = br#"{"_type":"https://in-toto.io/Statement/v1",
+            "subject":[{"digest":{"sha256":"aa"}}],
+            "predicateType":"https://example.com/unread/v1",
+            "predicate":{"env":{"http_proxy":"a","HTTP_PROXY":"b"}}}"#;
+
+        assert!(InTotoStatement::read(IN_TOTO, payload).is_some());
+    }
+
+    #[test]
     fn names_no_more_subjects_than_a_refusal_shows() {
         let subjects: Vec<serde_json::Value> = (0..100)
             .map(|at| serde_json::json!({"digest": {"sha256": format!("{at:064x}")}}))

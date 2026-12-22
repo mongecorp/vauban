@@ -28,7 +28,7 @@ use x509_cert::ext::pkix::name::GeneralName;
 
 use crate::domain::{
     Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
-    is_cosign_signature, names_each_field_once,
+    is_cosign_signature, names_each_field_once_in_either_spelling,
 };
 
 /// The largest bundle read: a Sigstore bundle is a few kilobytes.
@@ -140,7 +140,7 @@ fn parsed(bundle: &[u8]) -> Result<Bundle, SignatureRefusal> {
         )));
     }
     let not_a_bundle = |error: serde_json::Error| SignatureRefusal::NotABundle(error.to_string());
-    names_each_field_once(bundle).map_err(not_a_bundle)?;
+    names_each_field_once_in_either_spelling(bundle).map_err(not_a_bundle)?;
     serde_json::from_slice(bundle).map_err(not_a_bundle)
 }
 
