@@ -11,7 +11,7 @@ use sqlx::PgPool;
 use vauban_outbox::Handler;
 use vauban_provenance::application::port::{SignatureCheck, SignatureRecords};
 use vauban_provenance::contract::ProvenanceClaims;
-use vauban_provenance::domain::SignatureRefusal;
+use vauban_provenance::domain::{Assurance, SignatureRefusal};
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
@@ -241,6 +241,7 @@ async fn a_refused_signature_is_kept_with_the_trusted_root_it_was_refused_agains
 async fn refused_signature_kept(pool: PgPool, subject: Digest) {
     let check = SignatureCheck {
         trusted_root: "sha256:root".to_owned(),
+        assurance: Assurance::InclusionProof,
         outcome: Err(SignatureRefusal::NotInTheLog),
     };
     let signature: Digest = another_image().parse().expect("a well-formed digest");
