@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { Page, request as requests } from '@playwright/test';
 import { clientBearer, pulledManifest, pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, expectAccessible, test } from './scenario';
+import { applyDeclaration, expect, expectAccessible, test, untilWorkHasCaughtUp } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** Where serve answers the registry API, as the fixtures reach it. */
@@ -113,4 +113,17 @@ test('an artefact whose matching was given up on is refused for good, and says a
       timeout: 60_000,
     })
     .toBe(200);
+});
+
+test('waiting for work names at once a delivery it gave up on', async ({ page }) => {
+  test.setTimeout(30_000);
+  await signedIn(page);
+
+  await whileMatchingIsGivenUp(async () => {
+    await pushedImage(page.request, OPERATOR, ENFORCED, `given-up-${Date.now()}`, [CLEAN]);
+
+    await expect(untilWorkHasCaughtUp()).rejects.toThrow(
+      /intel gave up on components\.extracted: given up by the scenario/,
+    );
+  });
 });
