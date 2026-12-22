@@ -3,9 +3,9 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_provenance::application::port::{TrustPolicies, TrustPoliciesError};
-use vauban_provenance::contract::REPOSITORY_TRUST_CHANGED;
+use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::domain::{Signer, TrustPolicy};
-use vauban_provenance::infrastructure::PostgresTrustPolicies;
+use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const NAME: &str = "team/app";
@@ -119,4 +119,61 @@ async fn a_declaration_superseded_meanwhile_says_nothing() {
 
     assert!(kept.is_err());
     assert_eq!(said_to_trust_anew(&name).await, 0);
+}
+
+/// The revision of an artefact nothing is kept of, as `authority` holds it.
+async fn revision_under(authority: Uuid) -> i64 {
+    let held = HeldUnder {
+        artefact: format!("sha256:{}", "0".repeat(64)),
+        authority,
+    };
+    PostgresProvenance::new(pool().await)
+        .provenance_revisions(&[held])
+        .await
+        .expect("the read model is readable")[0]
+}
+
+#[tokio::test]
+async fn a_trust_declared_moves_the_revision_of_what_its_repository_holds() {
+    let (policies, repository) = (trust_policies().await, Uuid::now_v7());
+    let before = revision_under(repository).await;
+
+    policies
+        .keep(&declared(repository, 1, "first"), NAME)
+        .await
+        .unwrap();
+
+    assert!(revision_under(repository).await > before);
+}
+
+#[tokio::test]
+async fn a_trust_declared_leaves_the_revision_another_repository_holds_it_at() {
+    let (policies, repository, another) = (trust_policies().await, Uuid::now_v7(), Uuid::now_v7());
+    let before = revision_under(another).await;
+
+    policies
+        .keep(&declared(repository, 1, "first"), NAME)
+        .await
+        .unwrap();
+
+    assert_eq!(revision_under(another).await, before);
+}
+
+#[tokio::test]
+async fn a_trust_withdrawn_moves_the_revision_on_again() {
+    let (policies, repository) = (trust_policies().await, Uuid::now_v7());
+    policies
+        .keep(&declared(repository, 1, "first"), NAME)
+        .await
+        .unwrap();
+    let trusting = revision_under(repository).await;
+    let nobody = TrustPolicy {
+        signers: Vec::new(),
+        keys: Vec::new(),
+        ..declared(repository, 2, "")
+    };
+
+    policies.keep(&nobody, NAME).await.unwrap();
+
+    assert!(revision_under(repository).await > trusting);
 }

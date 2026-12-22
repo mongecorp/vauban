@@ -20,8 +20,8 @@ pub struct HeldUnder {
     pub authority: uuid::Uuid,
 }
 
-/// Each artefact's provenance revision, which moves whenever something is kept of its provenance,
-/// as verdicts are keyed on it.
+/// Each artefact's provenance revision where it is held, which moves whenever something is kept of
+/// its provenance or its authority declares whom it trusts anew, as verdicts are keyed on it.
 pub trait ProvenanceRevisions: Send + Sync {
     /// One revision per artefact held, in the order asked; 0 for an artefact nothing is kept of.
     fn provenance_revisions(
