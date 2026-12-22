@@ -4,7 +4,7 @@ use vauban_registry::contract::{ArtefactIngested, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::domain::{
-    LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
+    Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -33,6 +33,29 @@ pub trait Attestations: Send + Sync {
         digest: &Digest,
         media_type: &str,
     ) -> impl Future<Output = Result<Option<AttachedBundle>, AttestationError>> + Send;
+
+    /// Each signature the manifest carries under a tag cosign 2 stores an image's signatures
+    /// under, for each such tag it has been pushed in `repository` under; none for any other.
+    fn signed_under_tags(
+        &self,
+        repository: &str,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Vec<TagSignature>, AttestationError>> + Send;
+}
+
+/// One signature cosign 2 stored under an image's tag, as its manifest carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagSignature {
+    /// The image the tag names: only a claim until the signature's payload names it too.
+    pub image: Digest,
+    /// The manifest the tag points at.
+    pub manifest: Digest,
+    /// What tells this signature apart from every other the manifest carries.
+    pub signature: Digest,
+    /// The manifest as pushed, and the payload its signatures sign.
+    pub manifest_content: Vec<u8>,
+    pub payload: Vec<u8>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +73,8 @@ pub enum AttestationError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignatureCheck {
     pub trusted_root: String,
+    /// What the form the signature came in offers to vouch that it was logged.
+    pub assurance: Assurance,
     pub outcome: Result<VerifiedSignature, SignatureRefusal>,
 }
 
@@ -62,6 +87,12 @@ pub trait SignatureChecks: Send + Sync {
         bundle: &[u8],
         subject: &Digest,
     ) -> impl Future<Output = Option<SignatureCheck>> + Send;
+
+    /// What a signature cosign 2 stored under an image's tag comes to.
+    fn checked_under_tag(
+        &self,
+        signed: &TagSignature,
+    ) -> impl Future<Output = SignatureCheck> + Send;
 }
 
 /// Where claims are kept, with the revision they move.
