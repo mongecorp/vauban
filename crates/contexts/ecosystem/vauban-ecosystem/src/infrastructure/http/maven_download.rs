@@ -60,7 +60,7 @@ pub(super) async fn download(
                 Err(failed) => unavailable(&failed),
             }
         }
-        MavenWrite::ArtifactMetadata => not_found(),
+        MavenWrite::ArtifactMetadata { .. } => not_found(),
     }
 }
 

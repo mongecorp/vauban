@@ -12,7 +12,11 @@ pub enum MavenWrite {
         file: MavenPath,
         algorithm: ChecksumAlgorithm,
     },
-    ArtifactMetadata,
+    ArtifactMetadata {
+        group: String,
+        artifact: String,
+        checksum: Option<ChecksumAlgorithm>,
+    },
 }
 
 /// The checksums Maven writes beside a file, by their extension.
@@ -26,8 +30,8 @@ pub enum ChecksumAlgorithm {
 
 impl MavenWrite {
     pub fn read(path: &str) -> Result<Self, MalformedMavenPath> {
-        if is_artifact_metadata(path) {
-            return Ok(Self::ArtifactMetadata);
+        if let Some(metadata) = artifact_metadata(path) {
+            return Ok(metadata);
         }
         let read: MavenPath = path.parse()?;
         let checksum = ChecksumAlgorithm::ALL.into_iter().find_map(|algorithm| {
@@ -84,18 +88,29 @@ impl MavenPath {
 }
 
 /// `<groupId as directories>/<artifactId>/maven-metadata.xml`, or one of its checksums.
-fn is_artifact_metadata(path: &str) -> bool {
+fn artifact_metadata(path: &str) -> Option<MavenWrite> {
     let segments: Vec<&str> = path.split('/').collect();
-    let [directories @ .., file] = segments.as_slice() else {
-        return false;
+    let [group @ .., artifact, file] = segments.as_slice() else {
+        return None;
     };
-    let is_metadata = *file == METADATA
-        || ChecksumAlgorithm::ALL
-            .into_iter()
-            .any(|algorithm| *file == format!("{METADATA}.{}", algorithm.extension()));
-    is_metadata
-        && directories.len() >= 2
-        && directories.iter().all(|segment| is_coordinate(segment))
+    let checksum = match file.strip_prefix(METADATA)? {
+        "" => None,
+        suffix => Some(
+            ChecksumAlgorithm::ALL
+                .into_iter()
+                .find(|algorithm| suffix == format!(".{}", algorithm.extension()))?,
+        ),
+    };
+    let is_coordinates = !group.is_empty()
+        && group
+            .iter()
+            .chain([artifact])
+            .all(|segment| is_coordinate(segment));
+    is_coordinates.then(|| MavenWrite::ArtifactMetadata {
+        group: group.join("."),
+        artifact: (*artifact).to_owned(),
+        checksum,
+    })
 }
 
 #[cfg(test)]
@@ -138,16 +153,20 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_artifact_s_metadata_and_its_checksums() {
+    fn reads_the_artifact_s_metadata_and_its_checksums_as_naming_group_and_artifact() {
+        let metadata = |checksum| {
+            Ok(MavenWrite::ArtifactMetadata {
+                group: "com.acme".to_owned(),
+                artifact: "app".to_owned(),
+                checksum,
+            })
+        };
         assert_eq!(
             [
                 MavenWrite::read("com/acme/app/maven-metadata.xml"),
                 MavenWrite::read("com/acme/app/maven-metadata.xml.sha1"),
             ],
-            [
-                Ok(MavenWrite::ArtifactMetadata),
-                Ok(MavenWrite::ArtifactMetadata)
-            ]
+            [metadata(None), metadata(Some(ChecksumAlgorithm::Sha1))]
         );
     }
 
