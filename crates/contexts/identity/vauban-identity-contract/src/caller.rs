@@ -1,4 +1,6 @@
 use std::future::Future;
+use std::net::IpAddr;
+use std::time::Duration;
 
 use crate::{Action, PrincipalId, Resource};
 
@@ -67,6 +69,30 @@ pub trait Identity: Send + Sync {
         &self,
         bearer: &str,
     ) -> impl Future<Output = Result<Option<Caller>, IdentityError>> + Send;
+}
+
+/// What a name and a Vauban token sent as Basic credentials come to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BasicSignIn {
+    Caller(Caller),
+    /// Alike for an unknown name, a token its owner is not named so, an account's password and a
+    /// token revoked or expired.
+    Refused,
+    /// Too many refusals for the name or the client; asked again after the wait.
+    Throttled(Duration),
+}
+
+/// *Who is this?*, from a name and a Vauban token a registry client sends as Basic credentials
+/// after a challenge.
+pub trait BasicCredentials: Send + Sync {
+    /// Only a token, never a password, signs in, within its own expiry, revocation and scope;
+    /// refusals are counted per name and per client `address`.
+    fn sign_in(
+        &self,
+        name: &str,
+        token: &str,
+        address: IpAddr,
+    ) -> impl Future<Output = Result<BasicSignIn, IdentityError>> + Send;
 }
 
 /// *Who is this?*, from the cookies a browser sent with a request to `/api`.
