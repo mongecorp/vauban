@@ -338,21 +338,60 @@ async fn the_projection_keeps_its_indexes_after_a_rebuild() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
     recorded(&app, &unique("pkg")).await;
-    let indexes = || async {
-        sqlx::query_scalar::<_, String>(
-            "SELECT indexdef FROM pg_indexes
-             WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
-        )
-        .fetch_all(&app)
-        .await
-        .expect("the catalogue is readable")
-    };
-    let before = indexes().await;
     requested(&migration).await;
 
     rebuilt(&app, &migration).await;
 
-    assert_eq!(indexes().await, before);
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, schemaname || '.', '') FROM pg_indexes
+         WHERE tablename IN ('finding', 'advisory_summary') ORDER BY indexname",
+    )
+    .fetch_all(&app)
+    .await
+    .expect("the catalogue is readable");
+    assert_eq!(
+        indexes,
+        [
+            "CREATE UNIQUE INDEX advisory_summary_pkey ON advisory_summary USING btree (feed, advisory_id)",
+            "CREATE INDEX advisory_summary_widest ON advisory_summary USING btree (affected DESC, feed, advisory_id)",
+            "CREATE INDEX finding_advisory ON finding USING btree (feed, advisory_id)",
+            "CREATE UNIQUE INDEX finding_pkey ON finding USING btree (artefact_digest, component_purl, path, feed, advisory_id)",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_rebuild_keeps_an_index_a_later_migration_adds() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    sqlx::raw_sql(
+        "DROP INDEX IF EXISTS finding_added_later;
+         CREATE INDEX finding_added_later ON finding (component_purl DESC) WHERE path <> '';",
+    )
+    .execute(&migration)
+    .await
+    .expect("the index is added");
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    let kept: Option<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, schemaname || '.', '') FROM pg_indexes
+         WHERE tablename = 'finding' AND indexname = 'finding_added_later'",
+    )
+    .fetch_optional(&app)
+    .await
+    .expect("the catalogue is readable");
+    sqlx::raw_sql("DROP INDEX IF EXISTS finding_added_later")
+        .execute(&migration)
+        .await
+        .expect("the index is dropped");
+    assert_eq!(
+        kept.as_deref(),
+        Some(
+            "CREATE INDEX finding_added_later ON finding USING btree (component_purl DESC) WHERE (path <> ''::text)"
+        )
+    );
 }
 
 /// Composition's record of one artefact, read by matching at ingest.
