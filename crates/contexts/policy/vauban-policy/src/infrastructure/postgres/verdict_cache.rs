@@ -327,7 +327,7 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         fixed_version: denial.fixed_version.clone(),
         signature: denial
             .signature
-            .map(|shortfall| shortfall_text(shortfall).to_owned()),
+            .map(|shortfall| shortfall.as_str().to_owned()),
     })?;
     row["ref"] = Value::from(denial.reference.as_str());
     Ok(row)
@@ -445,25 +445,10 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             .as_deref()
             .map(|stated| Severity::as_stated(Some(stated))),
         fixed_version: row.fixed_version,
-        signature: row.signature.as_deref().and_then(shortfall_of),
-    }
-}
-
-fn shortfall_text(shortfall: SignatureShortfall) -> &'static str {
-    match shortfall {
-        SignatureShortfall::Unsigned => "unsigned",
-        SignatureShortfall::SignedByUntrusted => "signed-by-untrusted",
-        SignatureShortfall::KeysNotVerified => "keys-not-verified",
-    }
-}
-
-/// None for a shortfall only a newer version knows.
-fn shortfall_of(stated: &str) -> Option<SignatureShortfall> {
-    match stated {
-        "unsigned" => Some(SignatureShortfall::Unsigned),
-        "signed-by-untrusted" => Some(SignatureShortfall::SignedByUntrusted),
-        "keys-not-verified" => Some(SignatureShortfall::KeysNotVerified),
-        _ => None,
+        signature: row
+            .signature
+            .as_deref()
+            .and_then(SignatureShortfall::from_stated),
     }
 }
 

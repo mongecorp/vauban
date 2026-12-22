@@ -24,6 +24,27 @@ pub enum SignatureShortfall {
     KeysNotVerified,
 }
 
+impl SignatureShortfall {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unsigned => "unsigned",
+            Self::SignedByUntrusted => "signed-by-untrusted",
+            Self::KeysNotVerified => "keys-not-verified",
+        }
+    }
+
+    /// None for a shortfall only a newer version knows.
+    pub fn from_stated(stated: &str) -> Option<Self> {
+        [
+            Self::Unsigned,
+            Self::SignedByUntrusted,
+            Self::KeysNotVerified,
+        ]
+        .into_iter()
+        .find(|shortfall| shortfall.as_str() == stated)
+    }
+}
+
 /// Where the standing of an artefact's signatures is read.
 pub trait SignatureStandings: Send + Sync {
     fn standing(

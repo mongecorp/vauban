@@ -9025,6 +9025,14 @@
             ],
             "example": "critical"
           },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\nor `keys-not-verified` where the repository trusts keys alone.",
+            "example": "signed-by-untrusted"
+          },
           "standing": {
             "oneOf": [
               {

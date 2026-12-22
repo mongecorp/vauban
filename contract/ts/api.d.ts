@@ -1891,6 +1891,12 @@ export interface components {
             ruleModifiedAt: string;
             /** @example critical */
             severity?: string | null;
+            /**
+             * @description Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
+             *     or `keys-not-verified` where the repository trusts keys alone.
+             * @example signed-by-untrusted
+             */
+            signature?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
             /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
             waivable: boolean;
