@@ -236,6 +236,7 @@ mod database_pool;
 mod frame;
 mod home;
 mod maven_repositories;
+mod migration_runs;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
@@ -2596,8 +2597,9 @@ async fn migrate(
         .max_connections(1)
         .connect(database_url)
         .await?;
+    let mut connection = pool.acquire().await?;
     let mut gaps = database_gaps(
-        &mut *pool.acquire().await?,
+        &mut connection,
         REQUIRED_ROLES,
         database_storage_bytes.map(NonZeroU64::get),
     )
@@ -2608,10 +2610,22 @@ async fn migrate(
         return Err("the install's prerequisites are not met; nothing was migrated".into());
     }
 
-    let before = migration_timings::applied_versions(&pool).await?;
+    migration_runs::wait_for_the_others(&mut connection).await?;
+    let clearing = migration_runs::clearing_unfinished_indexes(&mut connection).await?;
+    if !clearing.is_empty() {
+        return Err(format!(
+            "an index was left unfinished, so nothing was migrated; as vauban_migration, run \
+             `{}`, then migrate again",
+            clearing.join("; ")
+        )
+        .into());
+    }
+    let before = migration_timings::applied_versions(&mut connection).await?;
     let started = Instant::now();
-    sqlx::migrate!("../../migrations").run(&pool).await?;
-    let applied = migration_timings::applied_since(&pool, &before).await?;
+    sqlx::migrate!("../../migrations")
+        .run(&mut *connection)
+        .await?;
+    let applied = migration_timings::applied_since(&mut connection, &before).await?;
     for line in migration_timings::report(&applied, started.elapsed()) {
         println!("{line}");
     }
