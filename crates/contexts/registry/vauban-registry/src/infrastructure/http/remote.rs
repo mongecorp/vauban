@@ -13,14 +13,10 @@ use vauban_policy_contract::Enforcement;
 use super::error::OciError;
 use super::{Oci, manifests};
 use crate::application::port::{AuditTrail, Manifests, Repositories, RepositoryAccess};
-use crate::domain::{Repository, TagName, Upstream, UpstreamOutcome};
+use crate::domain::{
+    DEEPEST_INDEX, MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome,
+};
 use crate::infrastructure::upstream::UpstreamError;
-
-/// How many indexes deep an upstream's index may nest, itself counted.
-const DEEPEST_INDEX: usize = 4;
-
-/// How many manifests one pull-through may fetch below the one asked for, at every depth.
-const MOST_FETCHED_MANIFESTS: usize = 1000;
 
 /// Fetches what `reference` names from the upstream, layers and platform manifests first,
 /// then records it as a push would, and answers its digest.
@@ -78,7 +74,7 @@ where
         }
         for child in listed(&document, &["manifests"], false) {
             *fetched_below += 1;
-            if depth == DEEPEST_INDEX || *fetched_below > MOST_FETCHED_MANIFESTS {
+            if depth == DEEPEST_INDEX || *fetched_below > MOST_LISTED_MANIFESTS {
                 return Err(OciError::ManifestInvalid);
             }
             let child = child.to_string();
