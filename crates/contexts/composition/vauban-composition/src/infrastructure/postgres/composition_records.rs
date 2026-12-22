@@ -76,12 +76,16 @@ impl CompositionRecords for PostgresCompositionRecords {
         media_type: &str,
         digest: &Digest,
         composition: &Composition,
+        held_as: Option<&domain::Occurrence>,
     ) -> Result<(), RecordsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let digest = digest.to_string();
         lock_subject(&mut transaction, &digest).await?;
         if !claim(&mut transaction, &digest, &composition.quality).await? {
-            return Ok(());
+            if let Some(held_as) = held_as {
+                add_if_absent(&mut transaction, repository, media_type, &digest, held_as).await?;
+            }
+            return transaction.commit().await.map_err(unavailable);
         }
         for occurrence in &composition.occurrences {
             record_occurrence(&mut transaction, &digest, occurrence).await?;
@@ -101,47 +105,20 @@ impl CompositionRecords for PostgresCompositionRecords {
         transaction.commit().await.map_err(unavailable)
     }
 
-    async fn add_declared(
+    async fn add_held_as(
         &self,
         repository: &str,
         media_type: &str,
         digest: &Digest,
-        declared: &domain::Occurrence,
-    ) -> Result<(), RecordsError> {
+        held_as: &domain::Occurrence,
+    ) -> Result<bool, RecordsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let digest = digest.to_string();
         lock_subject(&mut transaction, &digest).await?;
-        let recorded = sqlx::query!(
-            r#"SELECT composition.quality, composition.reasons,
-                      EXISTS (SELECT 1 FROM artefact_component held
-                              JOIN component ON component.id = held.component_id
-                              WHERE held.artefact_digest = composition.artefact_digest
-                                AND component.purl = $2) AS "is_named!"
-               FROM artefact_composition composition
-               WHERE composition.artefact_digest = $1"#,
-            digest,
-            declared.component.purl(),
-        )
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(unavailable)?;
-        let Some(recorded) = recorded.filter(|recorded| !recorded.is_named) else {
-            return Ok(());
-        };
-        let quality = read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
-        record_occurrence(&mut transaction, &digest, declared).await?;
-        let facts_version = bump_facts_version(&mut transaction, &digest).await?;
-        publish(
-            &mut transaction,
-            repository,
-            media_type,
-            &digest,
-            facts_version,
-            &quality,
-            true,
-        )
-        .await?;
-        transaction.commit().await.map_err(unavailable)
+        let is_recorded =
+            add_if_absent(&mut transaction, repository, media_type, &digest, held_as).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_recorded)
     }
 
     async fn record_supplied(
@@ -250,6 +227,51 @@ async fn claim(
     .await
     .map_err(unavailable)?;
     Ok(inserted.rows_affected() == 1)
+}
+
+/// Adds `held_as` to the composition recorded for `digest` unless it holds that package, bumping
+/// its facts and asking for it to be matched; false when nothing is recorded for `digest`.
+async fn add_if_absent(
+    transaction: &mut PgConnection,
+    repository: &str,
+    media_type: &str,
+    digest: &str,
+    held_as: &domain::Occurrence,
+) -> Result<bool, RecordsError> {
+    let recorded = sqlx::query!(
+        r#"SELECT composition.quality, composition.reasons,
+                  EXISTS (SELECT 1 FROM artefact_component held
+                          JOIN component ON component.id = held.component_id
+                          WHERE held.artefact_digest = composition.artefact_digest
+                            AND component.purl = $2) AS "is_named!"
+           FROM artefact_composition composition
+           WHERE composition.artefact_digest = $1"#,
+        digest,
+        held_as.component.purl(),
+    )
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let Some(recorded) = recorded else {
+        return Ok(false);
+    };
+    if recorded.is_named {
+        return Ok(true);
+    }
+    let quality = read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
+    record_occurrence(transaction, digest, held_as).await?;
+    let facts_version = bump_facts_version(transaction, digest).await?;
+    publish(
+        transaction,
+        repository,
+        media_type,
+        digest,
+        facts_version,
+        &quality,
+        true,
+    )
+    .await?;
+    Ok(true)
 }
 
 async fn record_occurrence(

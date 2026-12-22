@@ -111,24 +111,26 @@ pub trait CompositionRecords: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
-    /// All of it in one transaction; recording a digest already recorded changes nothing.
+    /// All of it in one transaction; recording a digest already recorded only adds `held_as` to
+    /// it, as [`CompositionRecords::add_held_as`] does.
     fn record(
         &self,
         repository: &str,
         media_type: &str,
         digest: &Digest,
         composition: &Composition,
+        held_as: Option<&Occurrence>,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 
-    /// Adds `declared` to the composition recorded for `digest` unless it holds that package, and
-    /// asks for it to be matched.
-    fn add_declared(
+    /// Adds `held_as` to the composition recorded for `digest` unless it holds that package, and
+    /// asks for it to be matched; false when nothing is recorded for `digest` yet.
+    fn add_held_as(
         &self,
         repository: &str,
         media_type: &str,
         digest: &Digest,
-        declared: &Occurrence,
-    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+        held_as: &Occurrence,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
     /// Records what `sbom` claims of `subject`, once, reconciled with the subject's composition
     /// if it is already recorded.

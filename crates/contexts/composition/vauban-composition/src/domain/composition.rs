@@ -26,12 +26,12 @@ impl Composition {
         }
     }
 
-    /// The same, holding `declared` too unless a component it holds is that package already.
-    pub fn declaring(mut self, declared: Option<Occurrence>) -> Self {
-        if let Some(declared) = declared
-            && !self.names(&declared.component)
+    /// The same, holding `held_as` too unless a component it holds is that package already.
+    pub fn holding_as(mut self, held_as: Option<Occurrence>) -> Self {
+        if let Some(held_as) = held_as
+            && !self.names(&held_as.component)
         {
-            self.occurrences.push(declared);
+            self.occurrences.push(held_as);
         }
         self
     }

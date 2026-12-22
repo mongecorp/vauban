@@ -59,18 +59,44 @@ pub struct ArtefactIngested {
     /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
     #[serde(default)]
     pub pushed_by: Option<String>,
-    /// The package it is held as, named as its ecosystem names it; none for an image.
+    /// The package the registry holds these bytes as, from the name they were published, deployed
+    /// or fetched under, not what they say of themselves; none for an image.
     #[serde(default)]
-    pub declared: Option<DeclaredPackage>,
+    pub held_as: Option<HeldAs>,
 }
 
-/// A package as a repository holds it: the name and version it was published or fetched under.
+/// A package as a repository holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeclaredPackage {
-    /// `npm`, or `maven` with the name as `group:artifact`.
-    pub ecosystem: String,
+pub struct HeldAs {
+    pub ecosystem: HeldEcosystem,
+    /// An npm scope with its `@`, or a Maven group.
+    pub namespace: Option<String>,
     pub name: String,
     pub version: String,
+}
+
+/// The ecosystems a repository holds packages of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HeldEcosystem {
+    Npm,
+    Maven,
+}
+
+impl HeldAs {
+    /// An npm package, its scope taken from a scoped name.
+    pub fn npm(package: &str, version: &str) -> Self {
+        let (namespace, name) = match package.split_once('/') {
+            Some((scope, name)) => (Some(scope.to_owned()), name.to_owned()),
+            None => (None, package.to_owned()),
+        };
+        Self {
+            ecosystem: HeldEcosystem::Npm,
+            namespace,
+            name,
+            version: version.to_owned(),
+        }
+    }
 }
 
 /// The outbox topic of [`UpstreamPackumentStale`].

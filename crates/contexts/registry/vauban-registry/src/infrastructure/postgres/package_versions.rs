@@ -6,7 +6,7 @@ use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, DeclaredPackage, NPM_TARBALL};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HeldAs, NPM_TARBALL};
 use crate::domain::{HeldVersion, KeptVersion, RepositoryName};
 
 pub struct PostgresPackageVersions {
@@ -356,11 +356,7 @@ fn ingested_tarball(
         digest: tarball,
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: Some(published_by.to_string()),
-        declared: Some(DeclaredPackage {
-            ecosystem: "npm".to_owned(),
-            name: package,
-            version,
-        }),
+        held_as: Some(HeldAs::npm(&package, &version)),
     }
 }
 

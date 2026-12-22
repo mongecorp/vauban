@@ -328,9 +328,9 @@ async fn ingests_a_published_version_as_the_package_it_is_published_under() {
     assert_eq!(
         ingested
             .iter()
-            .map(|event| event["declared"].clone())
+            .map(|event| event["held_as"].clone())
             .collect::<Vec<_>>(),
-        [json!({ "ecosystem": "npm", "name": "left-pad", "version": "1.0.0" })]
+        [json!({ "ecosystem": "npm", "namespace": null, "name": "left-pad", "version": "1.0.0" })]
     );
 }
 

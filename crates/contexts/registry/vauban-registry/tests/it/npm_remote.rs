@@ -256,9 +256,9 @@ async fn ingests_a_tarball_it_pulled_through_as_the_package_it_fetched_it_under(
         ingested
             .iter()
             .filter(|event| event["repository"] == json!(registry.name))
-            .map(|event| event["declared"].clone())
+            .map(|event| event["held_as"].clone())
             .collect::<Vec<_>>(),
-        [json!({ "ecosystem": "npm", "name": "left-pad", "version": "1.0.0" })]
+        [json!({ "ecosystem": "npm", "namespace": null, "name": "left-pad", "version": "1.0.0" })]
     );
 }
 

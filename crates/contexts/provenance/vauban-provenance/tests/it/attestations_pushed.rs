@@ -138,7 +138,7 @@ async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_t
         digest: digest.to_string(),
         media_type: media_type.to_owned(),
         pushed_by: None,
-        declared: None,
+        held_as: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(

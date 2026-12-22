@@ -1,7 +1,7 @@
 //! From `artefact.ingested` to a recorded composition: the analysis ingest never waits for.
 
 use vauban_identity_contract::PrincipalId;
-use vauban_registry::contract::{ArtefactIngested, DeclaredPackage, NPM_TARBALL};
+use vauban_registry::contract::{ArtefactIngested, HeldAs, HeldEcosystem, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 use super::{Component, Occurrence, Package, PackageType, SuppliedClaims};
@@ -35,10 +35,10 @@ where
 {
     async fn compose(&self, ingested: &ArtefactIngested) -> Result<(), CompositionFailure> {
         let digest: Digest = ingested.digest.parse()?;
-        let declared = ingested
-            .declared
+        let held_as = ingested
+            .held_as
             .as_ref()
-            .and_then(|declared| declared_occurrence(declared, &digest));
+            .map(|held_as| held_as_occurrence(held_as, &digest));
         let supplied = self
             .manifests
             .supplied_sbom(&digest, &ingested.media_type)
@@ -47,14 +47,9 @@ where
             return self.record_supplied(ingested, &digest, document).await;
         }
         if self.records.is_recorded(&digest).await? {
-            if let Some(declared) = &declared {
+            if let Some(held_as) = &held_as {
                 self.records
-                    .add_declared(
-                        &ingested.repository,
-                        &ingested.media_type,
-                        &digest,
-                        declared,
-                    )
+                    .add_held_as(&ingested.repository, &ingested.media_type, &digest, held_as)
                     .await?;
             }
             return Ok(());
@@ -67,44 +62,18 @@ where
             },
         };
         let composition = self.extractor.extract(&layers).await?;
-        let composition = composition.declaring(declared);
+        let composition = composition.holding_as(held_as.clone());
         self.records
             .record(
                 &ingested.repository,
                 &ingested.media_type,
                 &digest,
                 &composition,
+                held_as.as_ref(),
             )
             .await?;
         Ok(())
     }
-}
-
-/// The package an artefact is held as, found at its own digest; none for an ecosystem not read.
-fn declared_occurrence(declared: &DeclaredPackage, digest: &Digest) -> Option<Occurrence> {
-    let (package_type, separator) = match declared.ecosystem.as_str() {
-        "npm" => (PackageType::Npm, '/'),
-        "maven" => (PackageType::Maven, ':'),
-        _ => return None,
-    };
-    let (namespace, name) = match declared.name.split_once(separator) {
-        Some((namespace, name)) => (Some(namespace.to_owned()), name.to_owned()),
-        None => (None, declared.name.clone()),
-    };
-    let package = Package {
-        package_type,
-        namespace,
-        name,
-        version: declared.version.clone(),
-        architecture: None,
-        licence: Licence::Undetermined,
-        source: None,
-    };
-    Some(Occurrence {
-        component: Component::of(package, None),
-        path: digest.to_string(),
-        layer: digest.clone(),
-    })
 }
 
 impl<M, E, R: CompositionRecords> Composer<M, E, R> {
@@ -127,5 +96,27 @@ impl<M, E, R: CompositionRecords> Composer<M, E, R> {
             .record_supplied(&document.subject, sbom, supplier, &claims)
             .await?;
         Ok(())
+    }
+}
+
+/// The package an artefact is held as, found at its own digest.
+fn held_as_occurrence(held_as: &HeldAs, digest: &Digest) -> Occurrence {
+    let package_type = match held_as.ecosystem {
+        HeldEcosystem::Npm => PackageType::Npm,
+        HeldEcosystem::Maven => PackageType::Maven,
+    };
+    let package = Package {
+        package_type,
+        namespace: held_as.namespace.clone(),
+        name: held_as.name.clone(),
+        version: held_as.version.clone(),
+        architecture: None,
+        licence: Licence::Undetermined,
+        source: None,
+    };
+    Occurrence {
+        component: Component::of(package, None),
+        path: digest.to_string(),
+        layer: digest.clone(),
     }
 }

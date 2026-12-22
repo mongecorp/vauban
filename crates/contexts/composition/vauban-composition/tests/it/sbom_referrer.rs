@@ -87,7 +87,7 @@ async fn composed(pool: &PgPool, layers: &[Vec<u8>]) -> String {
         digest: digest.clone(),
         media_type: support::IMAGE_MANIFEST.to_owned(),
         pushed_by: None,
-        declared: None,
+        held_as: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(composer)
@@ -119,7 +119,7 @@ async fn composed_tarball(pool: &PgPool) -> String {
         digest: digest.clone(),
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: None,
-        declared: None,
+        held_as: None,
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(composer)
