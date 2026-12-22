@@ -21,7 +21,7 @@ use vauban_registry::application::port::{
     RepositoriesError, RepositoryReading,
 };
 use vauban_registry::contract::{
-    HeldPackage, NPM_TARBALL, Placement, PlacementsError, PulledPlacements,
+    HeldPackage, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
 };
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
@@ -250,6 +250,19 @@ impl Repositories for Declared {
     ) -> Result<(), RepositoriesError> {
         unreachable!("no members are declared here")
     }
+}
+
+/// `repository`, enforcing policy on every pull.
+fn enforcing(repository: Repository) -> Repository {
+    Repository::restore(
+        repository.id(),
+        repository.name().clone(),
+        repository.kind(),
+        repository.ecosystem(),
+        true,
+        repository.upstream().cloned(),
+        repository.members().to_vec(),
+    )
 }
 
 fn declared(n: u128, name: &str, kind: RepositoryKind, members: &[&str]) -> Repository {
@@ -730,16 +743,17 @@ async fn resolves_a_tag_at_a_path_below_a_virtual_repository_as_a_pull_does() {
 }
 
 /// What a pull of `reference` from `repository` reads, for a caller who may read `readable`,
-/// with the repositories of [`grouped`] declared and `held` where each digest is held.
-async fn pulled(
+/// with `declared` declared and `held` where each digest is held.
+async fn pulled_among(
+    declared: Vec<Repository>,
     held: Vec<Placement>,
     readable: &[u128],
     repository: &str,
     reference: &str,
-) -> Option<(Digest, Placement)> {
+) -> Option<Pulled> {
     let placements = ReadablePlacements::new(
         Held(HashMap::from([(DIGEST.to_owned(), held)])),
-        Declared(grouped()),
+        Declared(declared),
         Readable::of(readable.iter().map(|n| authority(*n)).collect()),
     );
     let caller = Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)));
@@ -749,8 +763,31 @@ async fn pulled(
         .expect("placements read")
 }
 
-fn digest() -> Digest {
-    DIGEST.parse().expect("a digest")
+/// As [`pulled_among`], with the repositories of [`grouped`] declared.
+async fn pulled(
+    held: Vec<Placement>,
+    readable: &[u128],
+    repository: &str,
+    reference: &str,
+) -> Option<Pulled> {
+    pulled_among(grouped(), held, readable, repository, reference).await
+}
+
+/// `held` as a pull reads it, judged in the places given.
+fn judged_in(judged_in: Vec<Placement>) -> Option<Pulled> {
+    Some(Pulled {
+        digest: DIGEST.parse().expect("a digest"),
+        judged_in,
+    })
+}
+
+/// `held`, named and authorised as the virtual repository `name` under authority 9.
+fn named(name: &str, held: &Placement) -> Placement {
+    Placement {
+        repository: name.to_owned(),
+        authority: authority(9),
+        ..held.clone()
+    }
 }
 
 #[tokio::test]
@@ -759,7 +796,7 @@ async fn reads_a_pull_by_tag_from_the_repository_holding_it() {
 
     let read = pulled(vec![held.clone()], &[1], "released/app", "1.4.2").await;
 
-    assert_eq!(read, Some((digest(), held)));
+    assert_eq!(read, judged_in(vec![held]));
 }
 
 #[tokio::test]
@@ -777,17 +814,7 @@ async fn reads_a_pull_through_a_virtual_repository_from_the_member_answering_in_
 
     let read = pulled(vec![held.clone()], &[9, 1], "all", "1.4.2").await;
 
-    assert_eq!(
-        read,
-        Some((
-            digest(),
-            Placement {
-                repository: "all".to_owned(),
-                authority: authority(9),
-                ..held
-            }
-        ))
-    );
+    assert_eq!(read, judged_in(vec![named("all", &held)]));
 }
 
 #[tokio::test]
@@ -806,17 +833,21 @@ async fn reads_a_pull_at_a_path_below_a_virtual_repository_from_the_member_answe
 
     let read = pulled(vec![held.clone()], &[9, 2], "all/library/nginx", "1.27").await;
 
-    assert_eq!(
-        read,
-        Some((
-            digest(),
-            Placement {
-                repository: "all/library/nginx".to_owned(),
-                authority: authority(9),
-                ..held
-            }
-        ))
-    );
+    assert_eq!(read, judged_in(vec![named("all/library/nginx", &held)]));
+}
+
+#[tokio::test]
+async fn judges_a_pull_through_a_virtual_repository_in_the_member_answering_while_it_enforces_policy()
+ {
+    let declared = vec![
+        declared(9, "all", RepositoryKind::Virtual, &["released/app"]),
+        enforcing(declared(1, "released/app", RepositoryKind::Local, &[])),
+    ];
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled_among(declared, vec![held.clone()], &[9, 1], "all", "1.4.2").await;
+
+    assert_eq!(read, judged_in(vec![named("all", &held), held]));
 }
 
 #[tokio::test]

@@ -14,7 +14,7 @@ use super::port::{
 };
 use super::reached;
 use crate::contract::{
-    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, PulledPlacements,
+    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, Pulled, PulledPlacements,
 };
 use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
 
@@ -133,7 +133,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactTags
     ) -> Result<Option<Digest>, PlacementsError> {
         let readable = self.readable_authorities(caller).await?;
         let pulled = self.pulled_under(&readable, repository, tag).await?;
-        Ok(pulled.map(|(digest, _)| digest))
+        Ok(pulled.map(|pulled| pulled.digest))
     }
 }
 
@@ -145,7 +145,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> PulledPlacements
         caller: &Caller,
         repository: &str,
         reference: &str,
-    ) -> Result<Option<(Digest, Placement)>, PlacementsError> {
+    ) -> Result<Option<Pulled>, PlacementsError> {
         let readable = self.readable_authorities(caller).await?;
         self.pulled_under(&readable, repository, reference).await
     }
@@ -244,9 +244,12 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         readable: &HashSet<uuid::Uuid>,
         repository: &str,
         reference: &str,
-    ) -> Result<Option<(Digest, Placement)>, PlacementsError> {
-        if let Some(held) = self.held_in(readable, repository, reference).await? {
-            return Ok(Some(held));
+    ) -> Result<Option<Pulled>, PlacementsError> {
+        if let Some((digest, placement)) = self.held_in(readable, repository, reference).await? {
+            return Ok(Some(Pulled {
+                digest,
+                judged_in: vec![placement],
+            }));
         }
         self.pulled_through_members(readable, repository, reference)
             .await
@@ -279,13 +282,14 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
 
     /// Under a virtual repository under `readable`, what the first of its members under
     /// `readable` holding `reference` holds, in the order a pull resolves through them, named
-    /// and authorised as the virtual repository; none under any other name.
+    /// and authorised as the virtual repository, then as the member if it enforces policy; none
+    /// under any other name.
     async fn pulled_through_members(
         &self,
         readable: &HashSet<uuid::Uuid>,
         repository: &str,
         reference: &str,
-    ) -> Result<Option<(Digest, Placement)>, PlacementsError> {
+    ) -> Result<Option<Pulled>, PlacementsError> {
         let Ok(name) = repository.parse::<RepositoryName>() else {
             return Ok(None);
         };
@@ -318,9 +322,13 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                 let answered = Placement {
                     repository: repository.to_owned(),
                     authority,
-                    ..placement
+                    ..placement.clone()
                 };
-                return Ok(Some((digest, answered)));
+                let mut judged_in = vec![answered];
+                if member.is_enforcement_enabled() {
+                    judged_in.push(placement);
+                }
+                return Ok(Some(Pulled { digest, judged_in }));
             }
         }
         Ok(None)

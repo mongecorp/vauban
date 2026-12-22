@@ -18,15 +18,23 @@ pub trait ArtefactPlacements: Send + Sync {
 
 /// What a pull reads, as far as a caller may read.
 pub trait PulledPlacements: Send + Sync {
-    /// The digest a pull of `reference`, a tag or a digest, from `repository` reads, and where it
-    /// reads it from, named `repository` and on its authority; none alike when nothing answers
-    /// and when the caller may not read what does.
+    /// What a pull of `reference`, a tag or a digest, from `repository` reads; none alike when
+    /// nothing answers and when the caller may not read what does.
     fn pulled(
         &self,
         caller: &Caller,
         repository: &str,
         reference: &str,
-    ) -> impl Future<Output = Result<Option<(Digest, Placement)>, PlacementsError>> + Send;
+    ) -> impl Future<Output = Result<Option<Pulled>, PlacementsError>> + Send;
+}
+
+/// The digest a pull reads, and where it is judged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pulled {
+    pub digest: Digest,
+    /// Where the pull reads it, named and authorised as the repository asked; then, through a
+    /// virtual repository, the member answering, while that member enforces policy.
+    pub judged_in: Vec<Placement>,
 }
 
 /// What an artefact is held as, whoever asks: for a context deciding about it, never for an answer
