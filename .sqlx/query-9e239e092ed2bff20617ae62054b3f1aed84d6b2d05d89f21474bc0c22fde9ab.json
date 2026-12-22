@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO package_version\n           (repository_id, package, version, artefact_id, integrity, metadata, published_by,\n            published_at)\n         SELECT repository.id, $2, $3, artefact.id, $5, $6, $7, coalesce($8, now())\n         FROM repository, artefact\n         WHERE repository.name = $1 AND artefact.digest = $4\n         ON CONFLICT (repository_id, package, version) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e239e092ed2bff20617ae62054b3f1aed84d6b2d05d89f21474bc0c22fde9ab"
+}

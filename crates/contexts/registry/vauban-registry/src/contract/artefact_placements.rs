@@ -28,6 +28,22 @@ pub struct Placement {
     /// Held by a repository declared `immutable`.
     pub is_released: bool,
     pub pushed_at: OffsetDateTime,
+    /// The package version it is held as; none for an image.
+    pub package: Option<HeldPackage>,
+}
+
+/// A package's version, as the ecosystem names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldPackage {
+    pub name: String,
+    pub version: String,
+}
+
+impl Placement {
+    /// Held as an OCI manifest, the only artefact a promotion moves.
+    pub fn is_manifest(&self) -> bool {
+        super::OCI_MANIFEST_TYPES.contains(&self.media_type.as_str())
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

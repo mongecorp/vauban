@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.pushed_at AS \"pushed_at!\"\n               FROM repository r\n               JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE r.name > $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, m.artefact_id\n              LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pushed_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holding",
+            "name": "pushed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e7f81014adcd2e15664f1b190dcba429b34035395918d7a7e141f7ee3ad52d16"
+}

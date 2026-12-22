@@ -1,9 +1,11 @@
-//! The files that say which application packages an image installed: npm's `package.json` under
-//! `node_modules`, and Java archives.
+//! The files that say which application packages an artefact holds: npm's `package.json` under
+//! `node_modules`, the one an npm tarball packs, and Java archives.
 
 use super::{Reading, jar, npm_package};
 
 const NODE_MODULES: &str = "node_modules";
+/// Where npm packs a package's own manifest in its tarball.
+const PACKED_PACKAGE_JSON: &str = "package/package.json";
 const JAVA_ARCHIVES: [&str; 3] = [".jar", ".war", ".ear"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +23,7 @@ impl LanguageManifest {
         {
             return Some(Self::JavaArchive);
         }
-        is_installed_package_json(path).then_some(Self::NpmPackage)
+        (path == PACKED_PACKAGE_JSON || is_installed_package_json(path)).then_some(Self::NpmPackage)
     }
 
     pub fn read(self, path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
@@ -45,4 +47,33 @@ fn is_installed_package_json(path: &str) -> bool {
         return true;
     }
     parent.starts_with('@') && segments.next() == Some(NODE_MODULES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn takes_the_package_an_npm_tarball_packs() {
+        assert_eq!(
+            LanguageManifest::at("package/package.json"),
+            Some(LanguageManifest::NpmPackage)
+        );
+    }
+
+    #[test]
+    fn takes_a_dependency_an_npm_tarball_bundles() {
+        assert_eq!(
+            LanguageManifest::at("package/node_modules/@acme/pad-core/package.json"),
+            Some(LanguageManifest::NpmPackage)
+        );
+    }
+
+    #[test]
+    fn takes_no_other_package_json_a_tarball_carries() {
+        assert_eq!(
+            LanguageManifest::at("package/test/fixtures/package.json"),
+            None
+        );
+    }
 }

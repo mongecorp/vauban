@@ -50,15 +50,7 @@ async fn npm_registry() -> Registry {
 }
 
 async fn tags_of(registry: &Registry) -> BTreeMap<String, String> {
-    registry
-        .tagging()
-        .tags(
-            &registry.caller(None).await,
-            &registry.repository(),
-            "left-pad",
-        )
-        .await
-        .expect("the tags are read")
+    registry.read_tags(None, "left-pad").await
 }
 
 #[tokio::test]
@@ -96,6 +88,8 @@ async fn a_publication_accounts_for_each_tag_it_points() {
         registry.accounted(),
         [Accounted::PackageTagSet {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tag: "latest".to_owned(),
             tarball: digest_of(&tarball),
         }]
     );
@@ -128,6 +122,8 @@ async fn points_a_tag_at_a_version_the_repository_holds_and_accounts_for_it() {
         registry.accounted(),
         [Accounted::PackageTagSet {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tag: "stable".to_owned(),
             tarball: digest_of(&tarball),
         }]
     );
@@ -206,6 +202,8 @@ async fn removes_a_tag_and_accounts_for_the_version_it_pointed_at() {
         registry.accounted().last(),
         Some(&Accounted::PackageTagRemoved {
             repository: registry.name.clone(),
+            package: "left-pad".to_owned(),
+            tag: "next".to_owned(),
             tarball: digest_of(&tarball),
         })
     );
@@ -273,15 +271,7 @@ async fn lists_no_tags_to_a_caller_who_may_not_read_the_repository() {
         .unwrap();
     let stranger = registry.holder(&[], &[]).await;
 
-    let listed = registry
-        .tagging()
-        .tags(
-            &registry.caller(Some(&stranger)).await,
-            &registry.repository(),
-            "left-pad",
-        )
-        .await
-        .unwrap();
+    let listed = registry.read_tags(Some(&stranger), "left-pad").await;
 
     assert!(listed.is_empty());
 }

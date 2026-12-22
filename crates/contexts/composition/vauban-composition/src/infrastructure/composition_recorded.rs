@@ -23,16 +23,13 @@ impl<A: AttachSbom> Handler for CompositionRecordedHandler<A> {
             let recorded = CompositionRecorded::deserialize(payload).map_err(|error| {
                 Failure::new(format!("not a composition.recorded event: {error}"))
             })?;
-            self.sbom
-                .attach(&recorded.repository, &recorded.digest)
-                .await
-                .map_err(|failure| {
-                    if failure.is_permanent() {
-                        Failure::permanent(failure.to_string())
-                    } else {
-                        Failure::new(failure.to_string())
-                    }
-                })
+            self.sbom.attach(&recorded).await.map_err(|failure| {
+                if failure.is_permanent() {
+                    Failure::permanent(failure.to_string())
+                } else {
+                    Failure::new(failure.to_string())
+                }
+            })
         })
     }
 }

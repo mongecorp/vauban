@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attestation_digest, builder, source FROM provenance_claim\n             WHERE artefact_digest = $1 ORDER BY attestation_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attestation_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "attestation_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "builder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "builder"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "source"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "baba82ee2dcf2beda82826ddb10c22dd3855ce8d61bb94767ad8908b3f7c8606"
+}

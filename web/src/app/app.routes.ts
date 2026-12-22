@@ -70,7 +70,7 @@ export const routes: Routes = [
       {
         path: 'findings',
         title: $localize`Findings`,
-        loadComponent: unbuilt,
+        loadComponent: () => import('./findings/findings').then((m) => m.Findings),
         data: { trail: $localize`Findings`, heading: $localize`Findings` },
       },
       {

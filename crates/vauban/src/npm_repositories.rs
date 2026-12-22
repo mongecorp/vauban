@@ -3,19 +3,21 @@
 use std::collections::BTreeMap;
 
 use vauban_ecosystem::application::port::{
-    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{NpmVersion, Publication, TagName};
+use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_policy_contract::Enforcement;
+use vauban_policy_contract::{Enforcement, Undecided};
 use vauban_registry::application::port::{
-    AuditTrail, PackageVersions, Repositories, RepositoryAccess, RepositoryReading,
+    AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
+    RepositoryReading, UpstreamPackuments,
 };
 use vauban_registry::application::{
-    Downloaded, PackageDownload, PackagePublication, PackageReading, PackageTagging,
-    PublishRefused as Refused, TaggingRefused,
+    DeprecationRefused, Downloaded, PackageDeprecation, PackageDownload, PackagePublication,
+    PackageReading, PackageReadingUnavailable, PackageTagging, PublishRefused as Refused,
+    TaggingRefused,
 };
 use vauban_registry::domain::PublishedVersion;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
@@ -62,14 +64,15 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
 }
 
 /// npm packages, published, read and tagged as the registry does it for any package version.
-pub struct RegistryNpmPackages<R, G, S, V, E, T> {
+pub struct RegistryNpmPackages<R, G, S, V, E, T, U, K> {
     pub publication: PackagePublication<R, G, S, V, T>,
-    pub reading: PackageReading<R, G, V>,
-    pub download: PackageDownload<R, G, V, S, E>,
+    pub reading: PackageReading<R, G, V, U, K>,
+    pub download: PackageDownload<R, G, V, S, E, U, K>,
     pub tagging: PackageTagging<R, G, V, T>,
+    pub deprecation: PackageDeprecation<R, G, V, T>,
 }
 
-impl<R, G, S, V, E, T> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T>
+impl<R, G, S, V, E, T, U, K> NpmPackages for RegistryNpmPackages<R, G, S, V, E, T, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -77,6 +80,8 @@ where
     V: PackageVersions,
     E: Enforcement,
     T: AuditTrail,
+    U: PackageUpstream,
+    K: UpstreamPackuments,
 {
     async fn publish(
         &self,
@@ -102,6 +107,7 @@ where
             .map_err(|refused| match refused {
                 Refused::NotPermitted(_) => PublishRefused::NotPermitted,
                 Refused::Retired(_) => PublishRefused::Retired,
+                Refused::NotLocal(_) => PublishRefused::NotLocal,
                 Refused::VersionTaken { .. } => PublishRefused::VersionTaken,
                 Refused::QuotaExceeded => PublishRefused::QuotaExceeded,
                 other => PublishRefused::Unavailable(Box::new(other)),
@@ -117,12 +123,12 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         let kept = self
             .reading
             .versions(caller, &repository, package)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(npm_unavailable)?;
         Ok(kept
             .into_iter()
             .map(|kept| NpmVersion {
@@ -130,6 +136,7 @@ where
                 metadata: kept.metadata,
                 integrity: kept.integrity,
                 published_at: kept.published_at,
+                deprecated: kept.deprecated,
             })
             .collect())
     }
@@ -144,12 +151,12 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
         let downloaded = self
             .download
             .tarball(caller, &repository, package, version)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
+            .map_err(npm_unavailable)?;
         Ok(match downloaded {
             Downloaded::Served(blob) => NpmTarball::Served {
                 size: blob.size,
@@ -160,11 +167,7 @@ where
                 denial: refusal.reference.as_str().to_owned(),
             },
             Downloaded::NotKept => NpmTarball::NotKept,
-            Downloaded::Undecided => {
-                return Err(NpmPackagesUnavailable(
-                    "policy has not decided the download yet".into(),
-                ));
-            }
+            Downloaded::Undecided(undecided) => undecided_tarball(undecided),
         })
     }
 
@@ -177,11 +180,32 @@ where
         let repository = repository
             .name
             .parse()
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))?;
-        self.tagging
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
+        self.reading
             .tags(caller, &repository, package)
             .await
-            .map_err(|error| NpmPackagesUnavailable(Box::new(error)))
+            .map_err(npm_unavailable)
+    }
+
+    async fn deprecate(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        deprecation: &Deprecation,
+    ) -> Result<(), DeprecateRefused> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| DeprecateRefused::Unavailable(Box::new(error)))?;
+        self.deprecation
+            .deprecate(
+                caller,
+                &repository,
+                &deprecation.package,
+                &deprecation.versions,
+            )
+            .await
+            .map_err(deprecate_refused)
     }
 
     async fn set_tag(
@@ -220,13 +244,33 @@ where
     }
 }
 
+/// The registry's reading failure as npm answers it: an upstream's apart from Vauban's own.
+fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable {
+    match failed {
+        PackageReadingUnavailable::UpstreamFailed(upstream) => {
+            NpmPackagesUnavailable::UpstreamFailed(Box::new(upstream))
+        }
+        unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
+    }
+}
+
 fn tag_refused(refused: TaggingRefused) -> TagRefused {
     match refused {
         TaggingRefused::NotPermitted(_) => TagRefused::NotPermitted,
         TaggingRefused::Retired(_) => TagRefused::Retired,
+        TaggingRefused::NotLocal(_) => TagRefused::NotLocal,
         TaggingRefused::VersionNotKept => TagRefused::VersionNotKept,
         TaggingRefused::TagNotKept => TagRefused::TagNotKept,
         other => TagRefused::Unavailable(Box::new(other)),
+    }
+}
+
+fn deprecate_refused(refused: DeprecationRefused) -> DeprecateRefused {
+    match refused {
+        DeprecationRefused::NotPermitted(_) => DeprecateRefused::NotPermitted,
+        DeprecationRefused::Retired(_) => DeprecateRefused::Retired,
+        DeprecationRefused::NotLocal(_) => DeprecateRefused::NotLocal,
+        other => DeprecateRefused::Unavailable(Box::new(other)),
     }
 }
 
@@ -234,6 +278,18 @@ fn unavailable(
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> NpmRepositoriesUnavailable {
     NpmRepositoriesUnavailable(Box::new(error))
+}
+
+/// The tarball npm is answered while policy has not decided it, asked again when policy says.
+fn undecided_tarball(undecided: Undecided) -> NpmTarball {
+    match undecided {
+        Undecided::BeingEvaluated => NpmTarball::BeingEvaluated {
+            retry_after: undecided.retry_after(),
+        },
+        Undecided::PolicyUnavailable => NpmTarball::PolicyUnavailable {
+            retry_after: undecided.retry_after(),
+        },
+    }
 }
 
 #[cfg(test)]
@@ -321,5 +377,21 @@ mod tests {
             ),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn maps_being_evaluated_to_a_tarball_being_evaluated_with_its_retry_after() {
+        assert!(matches!(
+            undecided_tarball(Undecided::BeingEvaluated),
+            NpmTarball::BeingEvaluated { retry_after } if retry_after == std::time::Duration::from_secs(5)
+        ));
+    }
+
+    #[test]
+    fn maps_policy_unavailable_to_a_tarball_policy_unavailable_with_its_retry_after() {
+        assert!(matches!(
+            undecided_tarball(Undecided::PolicyUnavailable),
+            NpmTarball::PolicyUnavailable { retry_after } if retry_after == std::time::Duration::from_secs(30)
+        ));
     }
 }

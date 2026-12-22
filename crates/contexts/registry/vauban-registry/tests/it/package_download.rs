@@ -10,9 +10,9 @@ use serde_json::json;
 use time::macros::datetime;
 use vauban_identity_contract::Action;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind, Undecided,
 };
-use vauban_registry::application::Downloaded;
+use vauban_registry::application::{Downloaded, PackageReadingUnavailable};
 use vauban_registry::domain::PublishedVersion;
 use vauban_storage::contract::Digest;
 
@@ -170,7 +170,10 @@ async fn leaves_undecided_a_tarball_policy_is_still_judging_in_a_repository_that
         )
         .await;
 
-    assert!(matches!(downloaded, Downloaded::Undecided));
+    assert!(matches!(
+        downloaded,
+        Downloaded::Undecided(Undecided::BeingEvaluated)
+    ));
 }
 
 #[tokio::test]
@@ -188,7 +191,10 @@ async fn leaves_undecided_a_tarball_policy_cannot_be_asked_about_in_a_repository
         )
         .await;
 
-    assert!(matches!(downloaded, Downloaded::Undecided));
+    assert!(matches!(
+        downloaded,
+        Downloaded::Undecided(Undecided::PolicyUnavailable)
+    ));
 }
 
 #[tokio::test]
@@ -221,4 +227,24 @@ async fn serves_a_tarball_no_verdict_judges_yet() {
         .await;
 
     assert_eq!(bytes_of(downloaded).await, Some(tarball));
+}
+
+#[tokio::test]
+async fn serves_no_tarball_when_authorisation_cannot_answer_as_no_pull_is_served() {
+    let (open, _) = holding_left_pad().await;
+    let undecided = open.deciding(crate::oci::Readable::Undecidable);
+
+    let downloaded = undecided
+        .download(
+            None,
+            "left-pad",
+            "1.0.0",
+            Deciding::always(PullDecision::Serve),
+        )
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        Err(PackageReadingUnavailable::Unavailable(_))
+    ));
 }

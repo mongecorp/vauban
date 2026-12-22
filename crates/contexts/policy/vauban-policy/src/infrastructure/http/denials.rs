@@ -149,12 +149,13 @@ pub struct DenialView {
     links: DenialLinks,
 }
 
-/// Whether the refusal still stands, or the artefact's verdict has since changed.
+/// Whether the refusal still stands, refused alike under its current verdict, or the outcome has
+/// since changed.
 /// `unknown`: no verdict is cached for the artefact now.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum DenialStandingView {
-    Stands,
+    Stands { current: DenialCurrentVerdictView },
     Superseded { current: DenialCurrentVerdictView },
     Unknown,
 }
@@ -181,7 +182,9 @@ pub enum DenialCurrentOutcomeView {
 impl From<Standing> for DenialStandingView {
     fn from(standing: Standing) -> Self {
         match standing {
-            Standing::Stands => Self::Stands,
+            Standing::Stands(current) => Self::Stands {
+                current: current.into(),
+            },
             Standing::Superseded(current) => Self::Superseded {
                 current: current.into(),
             },

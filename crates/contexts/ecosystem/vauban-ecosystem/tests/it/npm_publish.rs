@@ -255,48 +255,166 @@ async fn refuses_to_publish_a_name_npm_no_longer_allows_for_a_new_package() {
     assert!(packages.kept().is_empty());
 }
 
-#[tokio::test]
-async fn refuses_a_deprecation_plainly_and_keeps_nothing() {
-    let mut deprecated = left_pad();
-    deprecated["versions"]["1.0.0"]["deprecated"] = json!("use right-pad");
-    deprecated
-        .as_object_mut()
-        .expect("a document")
-        .remove("_attachments");
+const IMMUTABLE: &str = "this registry changes no published package through a revision: \
+                         a published version is immutable, and access is granted by \
+                         declaration, not by npm owner";
 
-    let (answer, packages) = published_at("/npm/team/js/left-pad", deprecated).await;
+/// `left-pad@1.0.0` kept, then `request` sent by the token holder.
+async fn after_publishing(request: Request<Body>) -> (Answer, Packages) {
+    let (_, packages) = published(Answering::Kept, left_pad()).await;
+    let answer = send(declared(), packages.clone(), request).await;
+    (answer, packages)
+}
 
-    assert_eq!(
-        (answer.status, answer.body),
-        (
-            StatusCode::BAD_REQUEST,
-            json!({ "error": "deprecating is not supported by this registry" })
-        )
-    );
-    assert!(packages.kept().is_empty());
+fn unpublishing(method: &str, path: &str, body: Body) -> Request<Body> {
+    Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Bearer {TOKEN}"))
+        .header("content-type", "application/json")
+        .body(body)
+        .expect("a request")
 }
 
 #[tokio::test]
-async fn an_unpublish_changes_nothing() {
-    let packages = Packages::answering(Answering::Kept);
-    put(
-        &packages,
-        "/npm/team/js/left-pad",
-        Some(TOKEN),
-        serde_json::to_vec(&left_pad()).unwrap(),
-    )
+async fn refuses_unpublishing_a_whole_package_as_npm_prints_it_and_keeps_its_versions() {
+    let (answer, packages) = after_publishing(unpublishing(
+        "DELETE",
+        "/npm/team/js/left-pad/-rev/1-abc",
+        Body::empty(),
+    ))
     .await;
+
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_unpublishing_one_version_by_the_packument_npm_sends_without_it() {
+    let mut without = left_pad();
+    without["versions"] = json!({});
+    without.as_object_mut().unwrap().remove("_attachments");
+
+    let (answer, packages) = after_publishing(unpublishing(
+        "PUT",
+        "/npm/team/js/left-pad/-rev/1-abc",
+        Body::from(serde_json::to_vec(&without).unwrap()),
+    ))
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_removing_a_published_version_s_tarball() {
+    let (answer, packages) = after_publishing(unpublishing(
+        "DELETE",
+        "/npm/team/js/left-pad/-/left-pad-1.0.0.tgz/-rev/1-abc",
+        Body::empty(),
+    ))
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_unpublishing_a_scoped_package_alike() {
+    let (answer, _) = after_publishing(unpublishing(
+        "DELETE",
+        "/npm/team/js/@acme%2fleft-pad/-rev/1-abc",
+        Body::empty(),
+    ))
+    .await;
+
+    assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn refuses_npm_owner_with_the_same_message_and_keeps_its_versions() {
+    let mut owned = left_pad();
+    owned["maintainers"] = json!([{ "name": "sam" }, { "name": "robin" }]);
+    owned.as_object_mut().unwrap().remove("_attachments");
+
+    let (answer, packages) = after_publishing(unpublishing(
+        "PUT",
+        "/npm/team/js/left-pad/-rev/1-abc",
+        Body::from(serde_json::to_vec(&owned).unwrap()),
+    ))
+    .await;
+
+    assert_eq!(
+        (answer.status, answer.body, packages.kept().len()),
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({ "error": IMMUTABLE }),
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_the_user_lookup_npm_owner_makes_first_with_the_same_message() {
+    for path in [
+        "/npm/-/user/org.couchdb.user:someone",
+        "/npm/team/js/-/user/org.couchdb.user:someone",
+    ] {
+        let (answer, _) = after_publishing(unpublishing("GET", path, Body::empty())).await;
+
+        assert_eq!(
+            (answer.status, answer.body),
+            (
+                StatusCode::METHOD_NOT_ALLOWED,
+                json!({ "error": IMMUTABLE })
+            ),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn refuses_the_user_lookup_alike_for_an_anonymous_caller() {
+    let packages = Packages::answering(Answering::Kept);
 
     let answer = send(
         declared(),
-        packages.clone(),
-        Request::delete("/npm/team/js/left-pad/-rev/1-abc")
-            .header("authorization", format!("Bearer {TOKEN}"))
+        packages,
+        Request::get("/npm/-/user/org.couchdb.user:someone")
             .body(Body::empty())
             .expect("a request"),
     )
     .await;
 
-    assert_eq!(answer.status, StatusCode::NOT_FOUND);
-    assert_eq!(packages.kept().len(), 1);
+    assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn answers_npm_login_s_put_to_the_user_path_with_no_owner_refusal() {
+    let (answer, _) = after_publishing(unpublishing(
+        "PUT",
+        "/npm/-/user/org.couchdb.user:someone",
+        Body::from(r#"{"name":"someone","password":"x"}"#),
+    ))
+    .await;
+
+    assert_ne!(answer.status, StatusCode::METHOD_NOT_ALLOWED);
 }

@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, NPM_TARBALL};
 use crate::domain::{HeldVersion, KeptVersion, RepositoryName};
 
 pub struct PostgresPackageVersions {
@@ -32,7 +34,8 @@ impl PackageVersions for PostgresPackageVersions {
     ) -> Result<Option<KeptVersion>, PackageVersionsError> {
         let Some(row) = sqlx::query!(
             "SELECT package_version.version, artefact.digest, package_version.integrity,
-                    package_version.metadata, package_version.published_at
+                    package_version.metadata, package_version.published_at,
+                    package_version.deprecated
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
@@ -54,6 +57,7 @@ impl PackageVersions for PostgresPackageVersions {
             integrity: row.integrity,
             metadata: row.metadata,
             published_at: row.published_at,
+            deprecated: row.deprecated,
         }))
     }
 
@@ -64,7 +68,8 @@ impl PackageVersions for PostgresPackageVersions {
     ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
         let rows = sqlx::query!(
             "SELECT package_version.version, artefact.digest, package_version.integrity,
-                    package_version.metadata, package_version.published_at
+                    package_version.metadata, package_version.published_at,
+                    package_version.deprecated
              FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
@@ -84,6 +89,7 @@ impl PackageVersions for PostgresPackageVersions {
                     integrity: row.integrity,
                     metadata: row.metadata,
                     published_at: row.published_at,
+                    deprecated: row.deprecated,
                 })
             })
             .collect()
@@ -123,6 +129,82 @@ impl PackageVersions for PostgresPackageVersions {
             version,
         )
         .await
+    }
+
+    async fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        let tarball = sqlx::query_scalar!(
+            "UPDATE package_version SET deprecated = $4
+             FROM repository, artefact
+             WHERE repository.id = package_version.repository_id AND repository.name = $1
+               AND package_version.package = $2 AND package_version.version = $3
+               AND package_version.deprecated IS DISTINCT FROM $4
+               AND artefact.id = package_version.artefact_id
+             RETURNING artefact.digest",
+            repository.to_string(),
+            package,
+            version,
+            message,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        tarball
+            .map(|tarball| tarball.parse().map_err(unavailable))
+            .transpose()
+    }
+
+    async fn tarballs_never_ingested_again(
+        &self,
+        published_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
+        let rows = sqlx::query!(
+            "SELECT repository.name, artefact.digest, package_version.published_by
+             FROM package_version
+             JOIN repository ON repository.id = package_version.repository_id
+             JOIN artefact ON artefact.id = package_version.artefact_id
+             WHERE package_version.ingested_again_at IS NULL
+               AND package_version.published_at < $3
+             ORDER BY package_version.published_at, package_version.repository_id,
+                      package_version.package, package_version.version
+             OFFSET $1 LIMIT $2",
+            i64::try_from(skipped).map_err(unavailable)?,
+            i64::try_from(limit).map_err(unavailable)?,
+            published_before,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ingested_tarball(row.name, row.digest, row.published_by))
+            .collect())
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "UPDATE package_version SET ingested_again_at = now()
+             FROM repository, artefact
+             WHERE repository.id = package_version.repository_id AND repository.name = $1
+               AND artefact.id = package_version.artefact_id AND artefact.digest = $2",
+            ingested.repository,
+            ingested.digest,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn remove_tag(
@@ -175,8 +257,9 @@ async fn hold(
     .map_err(unavailable)?;
     let inserted = sqlx::query!(
         "INSERT INTO package_version
-           (repository_id, package, version, artefact_id, integrity, metadata, published_by)
-         SELECT repository.id, $2, $3, artefact.id, $5, $6, $7
+           (repository_id, package, version, artefact_id, integrity, metadata, published_by,
+            published_at)
+         SELECT repository.id, $2, $3, artefact.id, $5, $6, $7, coalesce($8, now())
          FROM repository, artefact
          WHERE repository.name = $1 AND artefact.digest = $4
          ON CONFLICT (repository_id, package, version) DO NOTHING",
@@ -187,6 +270,7 @@ async fn hold(
         version.integrity,
         version.metadata,
         version.published_by.as_uuid(),
+        version.published_at,
     )
     .execute(&mut *transaction)
     .await
@@ -225,7 +309,36 @@ async fn hold(
         )
         .await?;
     }
-    Ok(())
+    ingest(transaction, version).await
+}
+
+/// The version's tarball, ingested so analysis may begin, in the same transaction it is held in.
+async fn ingest(
+    transaction: &mut PgConnection,
+    version: &HeldVersion,
+) -> Result<(), PackageVersionsError> {
+    let ingested = ingested_tarball(
+        version.repository.to_string(),
+        version.tarball.to_string(),
+        version.published_by.as_uuid(),
+    );
+    vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
+        .await
+        .map_err(unavailable)
+}
+
+/// A held version's tarball, ingested as an npm tarball on its publisher's account.
+fn ingested_tarball(
+    repository: String,
+    tarball: String,
+    published_by: uuid::Uuid,
+) -> ArtefactIngested {
+    ArtefactIngested {
+        repository,
+        digest: tarball,
+        media_type: NPM_TARBALL.to_owned(),
+        pushed_by: Some(published_by.to_string()),
+    }
 }
 
 /// Points `tag` at `version`, which must be held.

@@ -53,6 +53,23 @@ const PROMOTED = {
   artefact: DIGEST,
 };
 
+const TAGGED = {
+  ...DELETED,
+  id: '0190c8f0-0000-7000-8000-0000000000a4',
+  event: 'package_tag_set',
+  repository: { id: '0190c8f0-0000-7000-8000-0000000000b2', name: 'npm-local' },
+  package: '@acme/left-pad',
+  tag: 'next',
+};
+
+const DEPRECATED = {
+  ...TAGGED,
+  id: '0190c8f0-0000-7000-8000-0000000000a5',
+  event: 'package_deprecated',
+  tag: null,
+  version: '1.0.0',
+};
+
 const EXPORT = { method: 'GET', href: '/api/audit/export' };
 const NEXT = { method: 'GET', href: '/api/audit?after=eyJh' };
 
@@ -172,6 +189,31 @@ describe('Audit', () => {
     const artefact = link('sha256:4f2a9c0e4f2a');
     expect(artefact?.getAttribute('title')).toBe(DIGEST);
     expect(artefact?.getAttribute('href')).toBe(`/supply/artefacts/${DIGEST}`);
+  });
+
+  it('names the tag a refused tag move was about, after its repository', async () => {
+    await opened(page({ records: [{ ...REFUSED, tag: 'latest' }] }));
+
+    expect(rows()[0]).toMatch(/team-a\/api\s*tag latest/);
+    expect(rows()[0]).not.toContain('package');
+  });
+
+  it('names the package and the tag a package tag was set on, after its repository', async () => {
+    await opened(page({ records: [TAGGED] }));
+
+    expect(rows()[0]).toMatch(/npm-local\s*package @acme\/left-pad\s*tag next/);
+  });
+
+  it('names the package and the version a deprecation was about, after its repository', async () => {
+    await opened(page({ records: [DEPRECATED] }));
+
+    expect(rows()[0]).toMatch(/npm-local\s*package @acme\/left-pad\s*version 1\.0\.0/);
+  });
+
+  it('names neither package nor tag for a record about neither', async () => {
+    await opened();
+
+    expect(rows()[0]).not.toMatch(/package|tag /);
   });
 
   it('lays the record out in the table look every list shares', async () => {

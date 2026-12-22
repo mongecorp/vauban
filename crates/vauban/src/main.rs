@@ -54,7 +54,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
-    InvalidSigningKeys, SigningKeys, TokenIdentity,
+    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
@@ -110,12 +110,16 @@ use vauban_policy_contract::{
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::infrastructure::{
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
+};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    PackageDownload, PackagePublication, PackageReading, PackageTagging, PromotionPreviews,
-    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
-    expire_idle_uploads, keep_flushing, retire_undeclared_repositories,
+    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
+    apply_retention, declare_repositories, expire_idle_uploads, ingest_uncomposed_package_versions,
+    keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
@@ -126,9 +130,10 @@ use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as Re
 use vauban_registry::infrastructure::http::{
     self as oci, Oci, Promotions, RepositoriesApi, repositories_openapi, repositories_router,
 };
+use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresDeclarationTurns, PostgresManifests, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
@@ -151,6 +156,7 @@ const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 const COMPOSITION: &str = "composition";
 const INTEL: &str = "intel";
 const POLICY: &str = "policy";
+const PROVENANCE: &str = "provenance";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
 /// what serve reads the outbox age of.
@@ -174,6 +180,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 COMPOSITION_RECORDED.to_owned(),
             ],
         ),
+        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (
             POLICY,
             vec![
@@ -299,6 +306,9 @@ struct RegistrySettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// An `.npmrc` with the tokens remote npm repositories send their upstreams.
+    #[arg(long, env = "VAUBAN_NPM_UPSTREAM_CREDENTIALS")]
+    npm_upstream_credentials: Option<PathBuf>,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -648,6 +658,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
+            compose_uncomposed_package_versions(&durable).await?;
             sync_advisory_feeds(&durable, &advisories).await?;
             maintain(durable, Duration::from_secs(gc_grace_seconds)).await
         }
@@ -800,6 +811,14 @@ async fn work(
             ARTEFACT_INGESTED,
             COMPOSITION,
             ArtefactIngestedHandler::new(composer),
+        )
+        .subscribe(
+            ARTEFACT_INGESTED,
+            PROVENANCE,
+            ProvenanceRecordingHandler::new(
+                StoredAttestations::new(custody.clone()),
+                PostgresProvenance::new(pool.clone()),
+            ),
         )
         .subscribe(
             COMPONENTS_EXTRACTED,
@@ -1050,8 +1069,13 @@ async fn oci_registry(
     let reading_access = access();
     let download_access = access();
     let tagging_access = access();
+    let deprecation_access = access();
     let access = access();
-    let npm_identity = TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME);
+    let npm_identity = SecretBearerIdentity::new(
+        TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+        tokens.clone(),
+        DEFAULT_LIFETIME,
+    );
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1075,6 +1099,14 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
+    let npm_upstream = match &settings.npm_upstream_credentials {
+        Some(path) => HttpPackageUpstream::with_npmrc(&std::fs::read_to_string(path)?),
+        None => HttpPackageUpstream::new(),
+    };
+    let npm_pull_through = || PackagePullThrough {
+        upstream: npm_upstream.clone(),
+        packuments: PostgresUpstreamPackuments::new(pool.clone()),
+    };
     let enforcement = Arc::new(
         PullEnforcement::new(
             CurrentVerdictKeys::new(
@@ -1092,6 +1124,7 @@ async fn oci_registry(
     );
     let npm = Npm::new(
         npm_identity,
+        PostgresAuditNames::new(pool.clone()),
         RegistryNpmRepositories::new(
             PostgresRepositories::new(pool.clone()),
             CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
@@ -1108,6 +1141,7 @@ async fn oci_registry(
                 repositories: PostgresRepositories::new(pool.clone()),
                 access: reading_access,
                 versions: PostgresPackageVersions::new(pool.clone()),
+                pull_through: npm_pull_through(),
             },
             download: PackageDownload {
                 repositories: PostgresRepositories::new(pool.clone()),
@@ -1115,10 +1149,17 @@ async fn oci_registry(
                 versions: PostgresPackageVersions::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
+                pull_through: npm_pull_through(),
             },
             tagging: PackageTagging {
                 repositories: PostgresRepositories::new(pool.clone()),
                 access: tagging_access,
+                versions: PostgresPackageVersions::new(pool.clone()),
+                trail: trail(),
+            },
+            deprecation: PackageDeprecation {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: deprecation_access,
                 versions: PostgresPackageVersions::new(pool.clone()),
                 trail: trail(),
             },
@@ -1992,6 +2033,25 @@ async fn apply_repository_retention(
 
 /// How long the hourly counts of unevaluated pulls are kept: longer than the overview reads.
 const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
+
+/// How many held npm versions one maintain run ingests again, so a backlog drains over runs.
+const UNCOMPOSED_PER_RUN: usize = 500;
+
+/// Ingests again the npm versions held whose tarball has no composition: those published before
+/// composition read them, or acknowledged uncomposed by a worker of an earlier release.
+async fn compose_uncomposed_package_versions(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let ingested = ingest_uncomposed_package_versions(
+        &PostgresPackageVersions::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool),
+        UNCOMPOSED_PER_RUN,
+    )
+    .await?;
+    println!("vauban maintain: ingested {ingested} npm versions again for composition");
+    Ok(())
+}
 
 /// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
 async fn forget_old_unevaluated_pulls(
