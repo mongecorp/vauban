@@ -836,3 +836,20 @@ async fn leaves_an_event_nobody_subscribes_to_pending_until_its_grace_has_passed
 
     assert!(!is_parked(&pool, &unsubscribed).await);
 }
+
+#[tokio::test]
+async fn delivers_the_event_due_first_whatever_its_topic_or_subscriber() {
+    let pool = pool().await;
+    let (earlier, later) = (unique_topic(), unique_topic());
+    let (first, second) = (Recording::default(), Recording::default());
+    let worker = Worker::new(pool.clone(), LEASE)
+        .subscribe(&later, ANOTHER_SUBSCRIBER, second.clone())
+        .subscribe(&earlier, SUBSCRIBER, first.clone());
+    let now = time::OffsetDateTime::now_utc();
+    enqueue_at(&pool, &later, now - time::Duration::minutes(1)).await;
+    enqueue_at(&pool, &earlier, now - time::Duration::minutes(2)).await;
+
+    worker.deliver_next().await.unwrap();
+
+    assert_eq!((first.received().len(), second.received().len()), (1, 0));
+}

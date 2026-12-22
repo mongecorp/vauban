@@ -218,6 +218,8 @@ An outbox event is deleted only once every subscriber has settled it: a pull ask
 
 An outbox event on a topic no subscriber takes is parked once it has been due for an hour, with the failure `no subscriber takes its topic`, as is an event on a topic a new release subscribes to if that release's `work` does not run within the hour. No alert counts it. A subscriber added later finds it among its parked deliveries, and releases it as above.
 
+`work` delivers outbox events oldest due first, whatever their topic: a re-judging waits behind every event due before it. Each further `work` replica shares that wait out, which is what `VaubanOutboxFallingBehind` and `work.autoscaling` answer.
+
 Every process tells its events on stdout, at the level `RUST_LOG` names, `info` unless set. Named
 a collector in `telemetry.otlp.endpoint`, `serve`, `work`, `maintain` and `migrate` also export
 their spans to it over OTLP/HTTP: one per request, named by the route it matched, never the path
