@@ -65,9 +65,9 @@ struct Provenance;
 impl ProvenanceRevisions for Provenance {
     async fn provenance_revisions(
         &self,
-        digests: &[String],
+        held: &[vauban_provenance::contract::HeldUnder],
     ) -> Result<Vec<i64>, vauban_provenance::contract::ReadModelError> {
-        Ok(vec![13; digests.len()])
+        Ok(vec![13; held.len()])
     }
 }
 
@@ -93,7 +93,9 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
         Versions,
     );
     assert_eq!(
-        keys.current("team/app", &digest()).await.unwrap(),
+        keys.current("team/app", uuid::Uuid::nil(), &digest())
+            .await
+            .unwrap(),
         VerdictKey {
             repository: "team/app".to_owned(),
             artefact_digest: digest().to_string(),
@@ -118,7 +120,11 @@ async fn the_key_cannot_be_read_while_an_input_is_unavailable() {
         },
         Versions,
     );
-    assert!(keys.current("team/app", &digest()).await.is_err());
+    assert!(
+        keys.current("team/app", uuid::Uuid::nil(), &digest())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

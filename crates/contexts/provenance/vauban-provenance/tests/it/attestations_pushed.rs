@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use vauban_outbox::Handler;
 use vauban_provenance::contract::{
-    ClaimedLevels, PROVENANCE_CHANGED, ProvenanceClaims, ProvenanceRevisions,
+    ClaimedLevels, HeldUnder, PROVENANCE_CHANGED, ProvenanceClaims, ProvenanceRevisions,
 };
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
@@ -167,6 +167,14 @@ async fn handled(
     .await
 }
 
+/// An image as a repository nobody declared a trust policy for holds it.
+fn held(image: &Digest) -> HeldUnder {
+    HeldUnder {
+        artefact: image.to_string(),
+        authority: uuid::Uuid::now_v7(),
+    }
+}
+
 fn provenance(pool: &PgPool) -> PostgresProvenance {
     PostgresProvenance::new(pool.clone())
 }
@@ -273,7 +281,7 @@ async fn reads_each_image_s_revision_in_the_order_asked() {
     deliver(&with, &pool, &with.attestation).await;
 
     let revisions = provenance(&pool)
-        .provenance_revisions(&[without.image.to_string(), with.image.to_string()])
+        .provenance_revisions(&[held(&without.image), held(&with.image)])
         .await
         .expect("the read model is readable");
 

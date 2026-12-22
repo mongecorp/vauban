@@ -6,6 +6,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::application::port::{TrustPolicies, TrustPoliciesError};
+use crate::contract::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
 use crate::domain::{Signer, TrustPolicy};
 
 /// The unique violation a version already taken raises.
@@ -47,7 +48,8 @@ impl TrustPolicies for PostgresTrustPolicies {
         ))
     }
 
-    async fn keep(&self, policy: &TrustPolicy) -> Result<(), TrustPoliciesError> {
+    async fn keep(&self, policy: &TrustPolicy, repository: &str) -> Result<(), TrustPoliciesError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let kept = sqlx::query!(
             "INSERT INTO trust_policy (repository, version, signers, keys)
              SELECT $1, $2, $3, $4
@@ -58,15 +60,22 @@ impl TrustPolicies for PostgresTrustPolicies {
             Json(&policy.signers) as _,
             &policy.keys,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await;
         match kept {
-            Ok(kept) if kept.rows_affected() == 1 => Ok(()),
-            Ok(_) => Err(TrustPoliciesError::Superseded),
+            Ok(kept) if kept.rows_affected() == 1 => {}
+            Ok(_) => return Err(TrustPoliciesError::Superseded),
             Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some(VERSION_TAKEN) => {
-                Err(TrustPoliciesError::Superseded)
+                return Err(TrustPoliciesError::Superseded);
             }
-            Err(error) => Err(unavailable(error)),
+            Err(error) => return Err(unavailable(error)),
         }
+        let changed = RepositoryTrustChanged {
+            repository: repository.to_owned(),
+        };
+        vauban_outbox::enqueue(&mut transaction, REPOSITORY_TRUST_CHANGED, &changed)
+            .await
+            .map_err(|error| TrustPoliciesError::Unavailable(Box::new(error)))?;
+        transaction.commit().await.map_err(unavailable)
     }
 }

@@ -140,9 +140,11 @@ impl<C: VerdictCache> VerdictCache for &C {
 
 /// Where the key of an artefact's current verdict is read: every input's version as it stands.
 pub trait VerdictKeys: Send + Sync {
+    /// The key of `digest`'s verdict in `repository`, judged under `authority`'s trust.
     fn current(
         &self,
         repository: &str,
+        authority: uuid::Uuid,
         digest: &Digest,
     ) -> impl Future<Output = Result<VerdictKey, VerdictKeysError>> + Send;
 
@@ -155,7 +157,8 @@ pub trait VerdictKeys: Send + Sync {
         async move {
             let mut keys = Vec::with_capacity(holdings.len());
             for holding in holdings {
-                keys.push(self.current(&holding.repository, &holding.digest).await?);
+                let key = self.current(&holding.repository, holding.authority, &holding.digest);
+                keys.push(key.await?);
             }
             Ok(keys)
         }
