@@ -161,7 +161,7 @@ async fn answer<
     if is_revision_write(&method, addressed.request) {
         return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
     }
-    if method == Method::GET
+    if (method == Method::GET || method == Method::HEAD)
         && let Some((package, version)) = tarball_request(addressed.request)
     {
         let asked = Download {
