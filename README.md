@@ -1,8 +1,9 @@
 # Vauban — Supply Chain & Registry
 
 An artefact registry that knows what is inside every artefact, where it came from, and whether it
-may pass — and **refuses when it may not**. OCI, npm and Maven; local, remote and virtual
-repositories; policy enforced at promotion and on the pull path.
+may pass — and **refuses when it may not**. Container images, npm and Maven; local repositories
+for all three, remote and virtual ones for images and npm; policy enforced at promotion and on the
+pull path.
 
 It is EUPL-1.2, free permanently.
 
@@ -14,8 +15,10 @@ thousand artefacts this morning, with no blob re-read and no rescan queue.
 
 Two properties follow, and each is enforced rather than intended:
 
-- **Verified offline.** Signature and provenance verification completes with egress blocked; feeds
-  are a mirror the operator hosts. `just airgap-test` fails if anything reaches the network.
+- **Verified offline.** Signature and provenance verification completes against Sigstore's trusted
+  root, pinned in the release, with no call out; feeds are a mirror the operator hosts.
+  `just airgap-test` fails if `serve`, `work` or `maintain` reaches anything but the database and
+  the store.
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
   constructed without a `Denial`. An outage never looks like a policy refusal.
 
@@ -24,16 +27,53 @@ image as a referrer, and the layers cosign 2 stores under the image's tag, `sha2
 A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
 promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
 
-> **Status — scaffolded, empty, and gated.** Every gate below runs; almost nothing is
-> implemented behind them, which is the intended order. Twelve crates compile as stubs, one
-> route (`/health`) generates the contract, the migration engine runs with no migrations yet,
-> and the air-gap gate is real.
->
-> Each piece arrives with the first change that needs it, not before: the schema with the
-> first repository, the chart with the first deployment, the primitives with the first screen.
-> Work is sequenced by risk rather than by layer, and two questions gate 1.0 before anything
-> else commits to it — whether re-evaluation holds at corpus scale, and whether composition
-> extraction is tractable in Rust.
+> **Status — before the first release candidate.** Vauban installs from its published Helm chart
+> and works as a registry today. [Installing](#installing) walks through a first install;
+> [Try it on your machine](#try-it-on-your-machine) runs it from this repository.
+
+What it does, by ecosystem:
+
+| | Container images | npm | Maven |
+| --- | --- | --- | --- |
+| Push or publish to a repository of your own | Yes | Yes | Yes, releases only: a SNAPSHOT is refused |
+| Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Not yet |
+| One name over several repositories | Yes, your own images first | Yes, your own packages first | Not yet |
+| Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
+| Match against advisories | Debian, Alpine, npm and Maven packages | Yes | Yes |
+| Refuse a download that policy refuses | Yes | Yes | Yes |
+| Promote from one repository to another | Yes, one image or every platform of a multi-arch one | Not yet | Not yet |
+
+And across them:
+
+- **Policy.** Rules on a finding's severity or score, on a fix being available, on licences, on
+  how completely an artefact could be read, and on the age of the artefact or of the advisories.
+  A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
+  enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
+  outage never reads as a refusal.
+- **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
+  justification and an end date; waivers lapse on their own and every grant and revocation is
+  audited.
+- **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
+  advisory changes the verdict of every artefact already stored, without reading it again; one its
+  feed withdraws or no longer lists stops producing findings. Find affected answers which
+  artefacts an advisory reaches; the findings register lists every advisory found.
+- **Sign-in.** Passwords, an OIDC provider, TOTP, passkeys and recovery codes; invitations, sign-up
+  requests an administrator approves, and reset links. Access is granted per repository, and
+  clients sign in with tokens that expire.
+- **Operations.** The chart runs `serve`, `work`, `maintain` and the `migrate` hook, with garbage
+  collection, retention, an audit trail, metrics and alerts.
+
+What it does not do yet:
+
+- PyPI, or any ecosystem besides these three.
+- Maven proxy and virtual repositories, and SNAPSHOT versions.
+- Promotion of npm packages and Maven artefacts.
+- Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
+  provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
+  rule requiring either refuses every artefact.
+- Advisories for RPM-based distributions, Go modules, Rust crates and Python packages: their
+  packages are read inside images but matched against nothing.
+- Federation between installs.
 
 ## Getting started
 
@@ -90,6 +130,36 @@ Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migr
 DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
 
 The devcontainer in `.devcontainer/` has every tool the gates need.
+
+### Try it on your machine
+
+With Docker, Rust and pnpm installed, this runs Vauban from this repository, with a first operator
+and one repository:
+
+```bash
+just up
+export DATABASE_URL=postgres://vauban_app:app_pw@localhost:5432/vauban
+export VAUBAN_MIGRATION_DATABASE_URL=postgres://vauban_migration:migration_pw@localhost:5432/vauban
+export VAUBAN_AUDIT_DATABASE_URL=postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban
+export VAUBAN_S3_ENDPOINT=http://localhost:9000 VAUBAN_S3_REGION=garage VAUBAN_S3_BUCKET=vauban
+export VAUBAN_S3_ACCESS_KEY_ID=GK00000000000000000000000a
+export VAUBAN_S3_SECRET_ACCESS_KEY=0000000000000000000000000000000000000000000000000000000000000000
+export VAUBAN_PUBLIC_URL=http://localhost:4200
+export VAUBAN_BOOTSTRAP_PRINCIPAL=operator VAUBAN_BOOTSTRAP_PASSWORD=choose-a-long-password
+export VAUBAN_OCI_ENABLED=true
+export VAUBAN_TOKEN_SIGNING_KEYS="local=$(openssl rand -base64 32)"
+export VAUBAN_TOTP_KEYS="local=$(openssl rand -base64 32)"
+cargo run --bin vauban -- serve --listen 127.0.0.1:8080 &
+cargo run --bin vauban -- work --listen 127.0.0.1:0 &
+until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
+VAUBAN_REPOSITORIES="team/app;read=operator;write=operator" \
+  cargo run --bin vauban -- maintain --apply-declaration
+(cd web && pnpm install && pnpm start)
+```
+
+Then open `http://localhost:4200` and sign in as `operator`. The development server forwards only
+the API, so pushing and pulling with `docker`, `npm` or `mvn` needs an install behind one address:
+[Installing](#installing) covers that. These values are for your machine only.
 
 ## Installing
 
@@ -154,7 +224,7 @@ A principal may enrol a passkey once the ingress names its host: `serve` is then
 URL, `https://<ingress.host>`, which passkeys are bound to.
 
 Invitations and reset links need the audit writer's URL, in `registry.auditDatabaseSecret`.
-The registry at `/v2` is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
+The registry — `/v2` for images, `/npm` and `/maven` — is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
 `/v2/token` signs with in `registry.signingKeysSecret` (key `keys`), and the S3 store's
 credentials in `registry.store.credentialsSecret` (keys `access-key-id` and
 `secret-access-key`):
@@ -379,7 +449,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
 | `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
-| `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry at `/v2` on, off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
+| `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
@@ -390,7 +460,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS` | `serve` | How long a pull from a repository that enforces policy is held while its artefact is still being evaluated, 20 by default, before it is answered 503 with `Retry-After`. Keep it under what every client and proxy in front of `serve` waits for an answer: Docker and containerd give up after 30 seconds, and a proxy that gives up sooner needs its own timeout raised. `registry.pullEvaluationTimeoutSeconds` in the chart |
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
-| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A jar deployed to a Maven repository is read whole up to the package database size or 128 MiB, whichever is smaller; a larger one is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
+| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
@@ -409,7 +479,7 @@ declare one only then. A repository is declared as its name, then what it is, th
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
 A virtual npm repository answers for a package from its local members alone once any of them
-holds it, whoever asks: a caller who may read none of those local members finds no such package.
+holds it, whoever asks: a caller who may read none of the members holding it finds no such package.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
@@ -436,6 +506,11 @@ In a Maven repository, `enforce` judges every file of a release by the release's
 release with no main jar that holds anything besides its pom and the pom's signature (a war, an
 aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
 those files; a release of a pom alone holds nothing to judge and is served.
+
+A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
+pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
+the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,
+or ask for a waiver.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A
@@ -466,9 +541,9 @@ what its owner holds, and only the repositories and actions its scope names, if 
 ## Layout
 
 The tree carries the architecture twice. Read it from the top and it is the **system**: one
-image, four entry points by subcommand — `serve` (registry protocols, verdict API, static UI),
-`work` (outbox consumer — extraction, verification, matching), `maintain` (feed sync, GC,
-retention), `migrate` (forward-only, N-1 compatible, run as a Helm hook). Descend into a
+image, four entry points by subcommand — `serve` (registry protocols and the API; the SPA has an
+image of its own), `work` (outbox consumer — extraction, verification, matching), `maintain` (feed
+sync, GC, retention, lapsed waivers, sessions and audit partitions), `migrate` (forward-only, N-1 compatible, run as a Helm hook). Descend into a
 context and it is the **software**: four modules, one hexagon, no exceptions. A directory that
 does not answer to one of those two readings does not belong.
 
@@ -488,15 +563,14 @@ crates/
                          only file that chooses an adapter
 contract/                openapi.json generated from the axum handlers, plus the generated
                          TypeScript client. Committed, diff-checked, never hand-edited
-migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary; empty
-                         until a repository needs a table
+migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary
 web/                     the SPA — its own pnpm workspace and its own image
 ├─ src/styles.css        the design tokens, light and dark. The only place they are defined
 ├─ libs/ui/              vendored spartan primitives — never edited, regenerable
 └─ e2e/                  journeys, and AXE over every route. Mandatory
 tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
-├─ conformance/run.sh    the OCI suite. Turns itself on when /v2/ reaches the contract
+├─ conformance/run.sh    the OCI suite: pull, push, content discovery and content management
 ├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
 ├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
@@ -541,8 +615,8 @@ Inside a crate, from the source — `cargo test -p vauban-architecture`:
 ## The gates that are architecture, not hygiene
 
 All build logic lives in the justfile, so every gate runs locally exactly as it runs in CI, and
-migrating CI rewrites a thin invocation layer only. Six of them defend a property that would
-otherwise decay into a convention:
+migrating CI rewrites a thin invocation layer only. These defend a property that would otherwise
+decay into a convention:
 
 | Gate | Fails when |
 | --- | --- |
@@ -555,9 +629,9 @@ otherwise decay into a convention:
 | `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
 | `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
 
-AXE covers the colour half of WCAG AA as well as focus order, labels and roles, so `e2e` is the
-only gate standing behind the accessibility commitment. A separate contrast check belongs here
-once the tokens are a deliberate palette rather than the scaffold's.
+AXE covers the colour half of WCAG AA as well as focus order, labels and roles in `e2e`;
+`screen-reader` checks what a screen reader is told on each screen, and `theme-check`, in `lint`,
+that every colour pair meets WCAG AA in both modes.
 
 Two more are ordinary hygiene with teeth: `check-sql` re-prepares the committed `.sqlx/` metadata and
 fails on a diff, so a query that drifts from the schema fails the build rather than the deploy.

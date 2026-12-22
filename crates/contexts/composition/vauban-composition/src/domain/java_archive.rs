@@ -80,7 +80,7 @@ impl Inflated {
         match self {
             Self::Unreadable => "an entry is not readable",
             Self::PastTheEntryLimit | Self::Read(_) => {
-                "an entry inflates past the package database size limit"
+                "an entry inflates past the Java archive size limit"
             }
         }
     }
