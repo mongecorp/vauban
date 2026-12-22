@@ -16,12 +16,14 @@ use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncompos
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
-use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, PullEnforcement};
+use vauban_policy::application::{
+    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
+};
 use vauban_policy::domain::{Denial, Verdict};
-use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
+use vauban_policy::infrastructure::{AnnouncedProgress, NothingVerified};
 use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_storage::contract::Digest;
 
@@ -114,7 +116,11 @@ fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
         keys(pool),
         PostgresVerdictCache::new(pool.clone()),
         Arc::new(judging),
-        JUDGED_WITHIN,
+        AnnouncedProgress(Arc::default()),
+        PullLimits {
+            judging: JUDGED_WITHIN,
+            evaluation: Duration::ZERO,
+        },
     )
 }
 
