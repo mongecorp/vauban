@@ -9,7 +9,7 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    DeprecateRefused, FoundRepository, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
     NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
@@ -65,11 +65,17 @@ impl NpmRepositories for Declared {
         &self,
         caller: &Caller,
         name: &str,
-    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+    ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
+        if !self.anonymous.contains(&name) && !self.readers.contains(&name) {
+            return Ok(None);
+        }
         let is_readable = self.anonymous.contains(&name)
             || (caller.principal() != PrincipalId::ANONYMOUS && self.readers.contains(&name));
-        Ok(is_readable.then(|| NpmRepository {
-            name: name.to_owned(),
+        Ok(Some(match is_readable {
+            true => FoundRepository::Readable(NpmRepository {
+                name: name.to_owned(),
+            }),
+            false => FoundRepository::Unreadable,
         }))
     }
 }
@@ -82,7 +88,7 @@ impl NpmRepositories for Unreachable {
         &self,
         _: &Caller,
         _: &str,
-    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+    ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
         Err(NpmRepositoriesUnavailable("the database is down".into()))
     }
 }

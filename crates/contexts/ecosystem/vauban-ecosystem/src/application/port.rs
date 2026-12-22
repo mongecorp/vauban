@@ -14,15 +14,21 @@ pub struct NpmRepository {
     pub name: String,
 }
 
-/// The declared npm repositories a caller may read.
+/// The declared npm repositories, and whether a caller may read each.
 pub trait NpmRepositories: Send + Sync {
-    /// None alike for a repository nobody declared, one the caller may not read and one of
-    /// another ecosystem.
+    /// None alike for a repository nobody declared and one of another ecosystem.
     fn find(
         &self,
         caller: &Caller,
         name: &str,
-    ) -> impl Future<Output = Result<Option<NpmRepository>, NpmRepositoriesUnavailable>> + Send;
+    ) -> impl Future<Output = Result<Option<FoundRepository>, NpmRepositoriesUnavailable>> + Send;
+}
+
+/// A declared npm repository, as the caller asking for it may use it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FoundRepository {
+    Readable(NpmRepository),
+    Unreadable,
 }
 
 #[derive(Debug, thiserror::Error)]
