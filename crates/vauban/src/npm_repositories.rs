@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    DeprecateRefused, FoundRepository, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
     NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_policy_contract::{Enforcement, Undecided};
+use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
     AuditTrail, PackageUpstream, PackageVersions, Repositories, RepositoryAccess,
     RepositoryReading, UpstreamPackuments,
@@ -44,7 +44,7 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
         &self,
         caller: &Caller,
         name: &str,
-    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+    ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
         let Ok(name) = name.parse() else {
             return Ok(None);
         };
@@ -57,8 +57,11 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
             .may_read(caller, repository.authority())
             .await
             .map_err(unavailable)?;
-        Ok(may_read.then(|| NpmRepository {
-            name: name.to_string(),
+        Ok(Some(match may_read {
+            true => FoundRepository::Readable(NpmRepository {
+                name: name.to_string(),
+            }),
+            false => FoundRepository::Unreadable,
         }))
     }
 }
@@ -286,6 +289,8 @@ fn undecided_tarball(undecided: Undecided) -> NpmTarball {
         Undecided::BeingEvaluated => NpmTarball::BeingEvaluated {
             retry_after: undecided.retry_after(),
         },
+        Undecided::GivenUp(EvaluationStep::Composition) => NpmTarball::CompositionGivenUp,
+        Undecided::GivenUp(EvaluationStep::Matching) => NpmTarball::MatchingGivenUp,
         Undecided::PolicyUnavailable => NpmTarball::PolicyUnavailable {
             retry_after: undecided.retry_after(),
         },
@@ -347,7 +352,7 @@ mod tests {
         )
     }
 
-    async fn found(pool: &PgPool, name: &str) -> Option<NpmRepository> {
+    async fn found(pool: &PgPool, name: &str) -> Option<FoundRepository> {
         npm_repositories(pool)
             .find(&Caller::anonymous(), name)
             .await
@@ -359,23 +364,34 @@ mod tests {
         let pool = pool().await;
         let name = kept(&pool, "npm", true).await;
 
-        assert_eq!(found(&pool, &name).await, Some(NpmRepository { name }));
+        assert_eq!(
+            found(&pool, &name).await,
+            Some(FoundRepository::Readable(NpmRepository { name }))
+        );
     }
 
     #[tokio::test]
-    async fn finds_alike_no_repository_nobody_declared_none_the_caller_may_not_read_and_no_oci_one()
-    {
+    async fn finds_an_npm_repository_the_caller_may_not_read_as_unreadable() {
         let pool = pool().await;
         let unreadable = kept(&pool, "npm", false).await;
+
+        assert_eq!(
+            found(&pool, &unreadable).await,
+            Some(FoundRepository::Unreadable)
+        );
+    }
+
+    #[tokio::test]
+    async fn finds_alike_no_repository_nobody_declared_and_no_oci_one() {
+        let pool = pool().await;
         let oci = kept(&pool, "oci", true).await;
 
         assert_eq!(
             (
                 found(&pool, "npm/undeclared").await,
-                found(&pool, &unreadable).await,
-                found(&pool, &oci).await,
+                found(&pool, &oci).await
             ),
-            (None, None, None)
+            (None, None)
         );
     }
 
@@ -383,7 +399,19 @@ mod tests {
     fn maps_being_evaluated_to_a_tarball_being_evaluated_with_its_retry_after() {
         assert!(matches!(
             undecided_tarball(Undecided::BeingEvaluated),
-            NpmTarball::BeingEvaluated { retry_after } if retry_after == std::time::Duration::from_secs(5)
+            NpmTarball::BeingEvaluated { retry_after } if retry_after == Some(std::time::Duration::from_secs(5))
+        ));
+    }
+
+    #[test]
+    fn maps_an_evaluation_given_up_on_to_a_tarball_given_up_at_that_step() {
+        assert!(matches!(
+            undecided_tarball(Undecided::GivenUp(EvaluationStep::Composition)),
+            NpmTarball::CompositionGivenUp
+        ));
+        assert!(matches!(
+            undecided_tarball(Undecided::GivenUp(EvaluationStep::Matching)),
+            NpmTarball::MatchingGivenUp
         ));
     }
 
@@ -391,7 +419,7 @@ mod tests {
     fn maps_policy_unavailable_to_a_tarball_policy_unavailable_with_its_retry_after() {
         assert!(matches!(
             undecided_tarball(Undecided::PolicyUnavailable),
-            NpmTarball::PolicyUnavailable { retry_after } if retry_after == std::time::Duration::from_secs(30)
+            NpmTarball::PolicyUnavailable { retry_after } if retry_after == Some(std::time::Duration::from_secs(30))
         ));
     }
 }

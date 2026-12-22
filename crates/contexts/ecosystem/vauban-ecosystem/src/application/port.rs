@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
+use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 use crate::domain::{Deprecation, NpmVersion, Publication, TagName};
 
@@ -14,20 +15,38 @@ pub struct NpmRepository {
     pub name: String,
 }
 
-/// The declared npm repositories a caller may read.
+/// The declared npm repositories, and whether a caller may read each.
 pub trait NpmRepositories: Send + Sync {
-    /// None alike for a repository nobody declared, one the caller may not read and one of
-    /// another ecosystem.
+    /// None alike for a repository nobody declared and one of another ecosystem.
     fn find(
         &self,
         caller: &Caller,
         name: &str,
-    ) -> impl Future<Output = Result<Option<NpmRepository>, NpmRepositoriesUnavailable>> + Send;
+    ) -> impl Future<Output = Result<Option<FoundRepository>, NpmRepositoriesUnavailable>> + Send;
+}
+
+/// A declared npm repository, as the caller asking for it may use it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FoundRepository {
+    Readable(NpmRepository),
+    Unreadable,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("the npm repositories are unavailable: {0}")]
 pub struct NpmRepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The advisories filed against npm packages, as an audit asks of them.
+pub trait NpmAdvisories: Send + Sync {
+    /// Each asked package's advisories that affect one of its versions, by name; a package
+    /// absent from the answer has none.
+    fn affecting(
+        &self,
+        asked: &[AskedPackage],
+    ) -> impl Future<
+        Output = Result<HashMap<String, Vec<PackageAdvisory>>, PackageAdvisoriesUnavailable>,
+    > + Send;
+}
 
 /// Where a published npm version is kept, in the repository it was published to.
 pub trait NpmPackages: Send + Sync {
@@ -138,9 +157,13 @@ pub enum NpmTarball {
     Refused { rule: String, denial: String },
     /// Not decided by policy yet, as it is still evaluating the version; asked again after
     /// `retry_after`.
-    BeingEvaluated { retry_after: Duration },
+    BeingEvaluated { retry_after: Option<Duration> },
+    /// Never to be decided until an operator acts: reading the version's composition failed.
+    CompositionGivenUp,
+    /// The same, matching the version against the advisories having failed.
+    MatchingGivenUp,
     /// Not decided by policy yet, as it cannot be asked; asked again after `retry_after`.
-    PolicyUnavailable { retry_after: Duration },
+    PolicyUnavailable { retry_after: Option<Duration> },
     /// Alike for a repository the caller may not read and a version it does not hold.
     NotKept,
 }

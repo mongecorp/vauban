@@ -205,6 +205,98 @@ async fn realm_gate(
     next.run(request).await
 }
 
+/// An upstream answering every manifest request with a manifest `size` bytes long.
+pub async fn upstream_serving_a_manifest_of(size: usize) -> Served {
+    let manifest = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": [],
+        "annotations": { "padding": "x".repeat(size) },
+    })
+    .to_string();
+    serve(Router::new().fallback(move || {
+        let manifest = manifest.clone();
+        async move { ([("content-type", OCI_INDEX)], manifest) }
+    }))
+    .await
+}
+
+/// An upstream whose tag `deep` names an index of an index, `depth` indexes deep.
+pub async fn upstream_serving_indexes_nested(depth: usize) -> Served {
+    let mut by_reference = HashMap::new();
+    let mut inner: Option<(String, usize)> = None;
+    for _ in 0..depth {
+        let listed: Vec<serde_json::Value> = inner
+            .iter()
+            .map(|(digest, size)| {
+                serde_json::json!({ "mediaType": OCI_INDEX, "digest": digest, "size": size })
+            })
+            .collect();
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": OCI_INDEX,
+            "manifests": listed,
+        })
+        .to_string();
+        let digest = blob_digest(index.as_bytes());
+        inner = Some((digest.clone(), index.len()));
+        by_reference.insert(digest, index);
+    }
+    let (top, _) = inner.expect("at least one index");
+    by_reference.insert("deep".to_owned(), by_reference[&top].clone());
+    let by_reference = std::sync::Arc::new(by_reference);
+    serve(Router::new().fallback(move |uri: axum::http::Uri| {
+        let by_reference = by_reference.clone();
+        async move {
+            let reference = uri.path().rsplit('/').next().unwrap_or_default().to_owned();
+            match by_reference.get(&reference) {
+                Some(index) => ([("content-type", OCI_INDEX)], index.clone()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }))
+    .await
+}
+
+/// An upstream serving, as `wide`, one index that lists `count` indexes of its own.
+pub async fn upstream_serving_an_index_listing(count: usize) -> Served {
+    let mut by_reference = HashMap::new();
+    let mut listed = Vec::new();
+    for child in 0..count {
+        let index = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": OCI_INDEX,
+            "manifests": [],
+            "annotations": { "child": child.to_string() },
+        })
+        .to_string();
+        let digest = blob_digest(index.as_bytes());
+        listed.push(
+            serde_json::json!({ "mediaType": OCI_INDEX, "digest": digest, "size": index.len() }),
+        );
+        by_reference.insert(digest, index);
+    }
+    let top = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_INDEX,
+        "manifests": listed,
+    })
+    .to_string();
+    by_reference.insert("wide".to_owned(), top);
+    let by_reference = std::sync::Arc::new(by_reference);
+    serve(Router::new().fallback(move |uri: axum::http::Uri| {
+        let by_reference = by_reference.clone();
+        async move {
+            let reference = uri.path().rsplit('/').next().unwrap_or_default().to_owned();
+            match by_reference.get(&reference) {
+                Some(index) => ([("content-type", OCI_INDEX)], index.clone()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }))
+    .await
+}
+
 pub fn base64(text: &str) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::new();
@@ -1134,6 +1226,48 @@ impl Registry {
         }
     }
 
+    /// Sends `body` as a stream, its length declared nowhere.
+    pub async fn send_streamed(&self, method: Method, uri: &str, body: Vec<u8>) -> Response {
+        let chunk = futures_util::stream::once(async move {
+            Ok::<_, std::io::Error>(axum::body::Bytes::from(body))
+        });
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .body(Body::from_stream(chunk))
+            .expect("a request");
+        let response = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("a response");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body")
+            .to_vec();
+        Response {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    /// How many bytes the upload at `location` has received, as its progress tells.
+    pub async fn received_by(&self, location: &str) -> u64 {
+        let progress = self.send(Method::GET, location, &[], Vec::new()).await;
+        let range = progress
+            .header("range")
+            .expect("an upload's progress names its range");
+        let last = range
+            .rsplit('-')
+            .next()
+            .and_then(|end| end.parse::<u64>().ok());
+        last.expect("a range ends at a byte") + 1
+    }
+
     /// Starts an upload and returns where to send its bytes.
     pub async fn start_upload(&self) -> String {
         let uri = format!("/v2/{}/blobs/uploads/", self.name);
@@ -1211,6 +1345,14 @@ impl Registry {
         .fetch_one(&self.pool)
         .await
         .expect("the outbox is readable")
+    }
+
+    /// Bytes this registry's repository holds against its quota.
+    pub async fn usage(&self) -> u64 {
+        PostgresManifests::new(self.pool.clone())
+            .usage(&self.repository())
+            .await
+            .expect("the usage answers")
     }
 
     pub async fn holds_blob(&self, digest: &str) -> bool {
@@ -1671,6 +1813,42 @@ impl Registry {
             move |request: axum::extract::Request, next: axum::middleware::Next| {
                 let realm = realm.clone();
                 async move { realm_gate(request, next, &realm).await }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry behind a token service whose answer, granting the token, runs
+    /// `size` bytes long.
+    pub async fn serve_behind_a_token_answer_of(&self, size: usize) -> Served {
+        let answer =
+            serde_json::json!({ "token": "granted", "padding": "x".repeat(size) }).to_string();
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let answer = answer.clone();
+                async move {
+                    if request.uri().path() == "/token" {
+                        return ([("content-type", "application/json")], answer).into_response();
+                    }
+                    let host = request
+                        .headers()
+                        .get("host")
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    let is_granted = request
+                        .headers()
+                        .get("authorization")
+                        .is_some_and(|value| value == "Bearer granted");
+                    if !is_granted {
+                        let challenge = format!("Bearer realm=\"http://{host}/token\"");
+                        return (StatusCode::UNAUTHORIZED, [("www-authenticate", challenge)])
+                            .into_response();
+                    }
+                    let mut request = request;
+                    request.headers_mut().remove("authorization");
+                    next.run(request).await
+                }
             },
         );
         serve(self.router.clone().layer(gate)).await

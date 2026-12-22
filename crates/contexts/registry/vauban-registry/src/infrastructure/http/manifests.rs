@@ -16,11 +16,8 @@ use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
 use crate::domain::{
-    PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
+    LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
-
-/// The size registries commonly accept for one manifest.
-const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
 
 pub(super) async fn put<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
@@ -284,6 +281,10 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
         }
         PullDecision::RefuseUnjudged => Err(OciError::BeingEvaluated),
         PullDecision::RefuseCompositionNotRecorded => Err(OciError::CompositionNotRecorded),
+        PullDecision::RefuseGivenUp(step) => {
+            tracing::warn!(repository = %repository.name(), %digest, ?step, "pull refused as evaluating the artefact was given up on");
+            Err(OciError::CouldNotBeEvaluated(step))
+        }
         PullDecision::RefuseUnavailable => {
             tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
             Err(OciError::PolicyUnavailable)

@@ -19,10 +19,11 @@ use vauban_composition::contract::{
 use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalLimits};
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, AuthorisedReading, CompositionRecordedHandler,
+    ArtefactIngestedHandler, AuthorisedReading, COMPOSITION, CompositionRecordedHandler,
     PostgresCompositionRecords, PostgresLineage, StoredAwaitedCompositions, StoredImageManifests,
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
+use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -59,15 +60,15 @@ use vauban_identity::infrastructure::registry_token::{
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
-    AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age, rebuild_findings,
-    rematch_advisories, sync_advisories,
+    AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age,
+    rebuild_findings, rematch_advisories, sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
     REPOSITORY_EXPOSURE_PAGE,
 };
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
-use vauban_intel::infrastructure::components_extracted::ComponentsExtractedHandler;
+use vauban_intel::infrastructure::components_extracted::{ComponentsExtractedHandler, INTEL};
 use vauban_intel::infrastructure::exposure_events::{
     ExposureRebuildRequestedHandler, FindingsChangedExposureHandler, HoldingsChangedHandler,
     RepositoryExposurePageHandler, RepositoryHoldingsChangedHandler,
@@ -77,8 +78,8 @@ use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets,
-    PostgresExposurePages, PostgresExposures, PostgresFindings, PostgresFindingsRebuilds,
-    PostgresMatchingTurns,
+    PostgresExposurePages, PostgresExposures, PostgresFiledAdvisories, PostgresFindings,
+    PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::port::{
@@ -157,8 +158,6 @@ use vauban_telemetry::Sample;
 /// How long a delivery holds its event before another `work` replica may take it.
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
-const COMPOSITION: &str = "composition";
-const INTEL: &str = "intel";
 const POLICY: &str = "policy";
 const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
@@ -211,6 +210,7 @@ const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 
+mod database_pool;
 mod frame;
 mod home;
 mod migration_timings;
@@ -612,7 +612,9 @@ struct StoreSettings {
 impl DurableSettings {
     async fn pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
         let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
-        Ok(PgPoolOptions::new().connect(&database_url).await?)
+        Ok(database_pool::database_pool()
+            .connect(&database_url)
+            .await?)
     }
 
     fn store(self) -> Result<S3BlobStore, String> {
@@ -1268,6 +1270,9 @@ async fn oci_registry(
                 trail: trail(),
             },
         },
+        FeedAdvisories::new(AdvisoriesAffecting::new(PostgresFiledAdvisories::new(
+            pool.clone(),
+        ))),
     );
     let npm = npm::router(npm.reached_through(origin.clone()));
     let promotions = oci::promotions_router(
@@ -1335,7 +1340,7 @@ type Judging = ArtefactJudging<
     VerdictKeys,
     PostgresVerdictCache,
     PostgresCompositionRecords,
-    StoredAwaitedCompositions<PostgresPlacements, InstalledManifests>,
+    StoredAwaitedCompositions<PostgresPlacements, InstalledManifests, PostgresCompositionRecords>,
     PostgresFindings,
     PostgresAdvisorySets,
     PostgresPolicies,
@@ -1431,7 +1436,11 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         ),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
-        awaited: StoredAwaitedCompositions::new(PostgresPlacements::new(pool.clone()), manifests),
+        awaited: StoredAwaitedCompositions::new(
+            PostgresPlacements::new(pool.clone()),
+            manifests,
+            PostgresCompositionRecords::new(pool.clone()),
+        ),
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),

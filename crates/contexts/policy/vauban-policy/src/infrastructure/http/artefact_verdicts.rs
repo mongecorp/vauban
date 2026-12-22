@@ -107,15 +107,17 @@ pub struct VerdictRefusalView {
 pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
-    /// `compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not recorded.
+    /// `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
+    /// recorded or not matched, or `given-up` once either failed for good.
     #[schema(example = "non-compliant")]
     verdict: &'static str,
     as_of: VerdictAsOfView,
     /// Present when non-compliant.
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<VerdictRefusalView>,
-    /// Why it could not be judged, when unevaluable: `composition-unknown`,
-    /// `composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or
+    /// Why it could not be judged, when it was not: `composition-unknown`,
+    /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+    /// `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
     /// `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
@@ -148,6 +150,9 @@ fn reason(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition-unknown",
         UnevaluableReason::CompositionNotRecorded => "composition-not-recorded",
+        UnevaluableReason::FindingsNotMatched => "findings-not-matched",
+        UnevaluableReason::CompositionGivenUp => "composition-given-up",
+        UnevaluableReason::MatchingGivenUp => "matching-given-up",
         UnevaluableReason::CompositionPartial => "composition-partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance-unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy-inputs-unavailable",
@@ -179,12 +184,13 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 }),
                 None,
             ),
-            PullDecision::RefuseCompositionNotRecorded => {
+            PullDecision::RefuseCompositionNotRecorded | PullDecision::RefuseUnjudged => {
                 ("pending", None, unevaluable_reason(&judged.verdict))
             }
-            PullDecision::ServeUnevaluated
-            | PullDecision::RefuseUnjudged
-            | PullDecision::RefuseUnavailable => {
+            PullDecision::RefuseGivenUp(_) => {
+                ("given-up", None, unevaluable_reason(&judged.verdict))
+            }
+            PullDecision::ServeUnevaluated | PullDecision::RefuseUnavailable => {
                 ("unevaluable", None, unevaluable_reason(&judged.verdict))
             }
         };

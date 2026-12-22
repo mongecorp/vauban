@@ -9,12 +9,14 @@ use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
-    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, FoundRepository, NpmAdvisories, NpmPackages, NpmPackagesUnavailable,
+    NpmRepositories, NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused,
+    TagRefused,
 };
 use vauban_ecosystem::domain::{Deprecation, NpmVersion, Publication, TagName};
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
+use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 /// A reader's token: it may write `writable` too, and nothing else.
 pub const TOKEN: &str = "a-reader-s-token";
@@ -65,11 +67,17 @@ impl NpmRepositories for Declared {
         &self,
         caller: &Caller,
         name: &str,
-    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+    ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
+        if !self.anonymous.contains(&name) && !self.readers.contains(&name) {
+            return Ok(None);
+        }
         let is_readable = self.anonymous.contains(&name)
             || (caller.principal() != PrincipalId::ANONYMOUS && self.readers.contains(&name));
-        Ok(is_readable.then(|| NpmRepository {
-            name: name.to_owned(),
+        Ok(Some(match is_readable {
+            true => FoundRepository::Readable(NpmRepository {
+                name: name.to_owned(),
+            }),
+            false => FoundRepository::Unreadable,
         }))
     }
 }
@@ -82,7 +90,7 @@ impl NpmRepositories for Unreachable {
         &self,
         _: &Caller,
         _: &str,
-    ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+    ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
         Err(NpmRepositoriesUnavailable("the database is down".into()))
     }
 }
@@ -101,6 +109,9 @@ pub enum Answering {
     RefusedByPolicy,
     /// Kept, and every tarball still being evaluated by policy, to be asked again in 7 seconds.
     BeingEvaluated,
+    /// Kept, and every tarball's composition or matching given up on.
+    CompositionGivenUp,
+    MatchingGivenUp,
     /// Kept, and policy unable to be asked about any tarball, to be asked again in 31 seconds.
     PolicyUnavailable,
 }
@@ -158,6 +169,8 @@ impl NpmPackages for Packages {
             Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
             Answering::RefusedByPolicy
             | Answering::BeingEvaluated
+            | Answering::CompositionGivenUp
+            | Answering::MatchingGivenUp
             | Answering::PolicyUnavailable => PublishRefused::NotPermitted,
         };
         Err(refusal)
@@ -236,12 +249,14 @@ impl NpmPackages for Packages {
             }
             Answering::BeingEvaluated => {
                 return Ok(NpmTarball::BeingEvaluated {
-                    retry_after: Duration::from_secs(7),
+                    retry_after: Some(Duration::from_secs(7)),
                 });
             }
+            Answering::CompositionGivenUp => return Ok(NpmTarball::CompositionGivenUp),
+            Answering::MatchingGivenUp => return Ok(NpmTarball::MatchingGivenUp),
             Answering::PolicyUnavailable => {
                 return Ok(NpmTarball::PolicyUnavailable {
-                    retry_after: Duration::from_secs(31),
+                    retry_after: Some(Duration::from_secs(31)),
                 });
             }
             _ => {}
@@ -316,6 +331,36 @@ impl NpmPackages for Packages {
     }
 }
 
+/// The advisories filed against each package, whatever its versions; or none answering at all.
+#[derive(Clone, Default)]
+pub struct Advisories {
+    pub filed: HashMap<String, Vec<PackageAdvisory>>,
+    pub is_unavailable: bool,
+    /// What each audit asked, in order.
+    pub asked: Arc<Mutex<Vec<Vec<AskedPackage>>>>,
+}
+
+impl NpmAdvisories for Advisories {
+    async fn affecting(
+        &self,
+        asked: &[AskedPackage],
+    ) -> Result<HashMap<String, Vec<PackageAdvisory>>, PackageAdvisoriesUnavailable> {
+        self.asked.lock().expect("the asked").push(asked.to_vec());
+        if self.is_unavailable {
+            return Err(PackageAdvisoriesUnavailable(
+                "the advisories are down".into(),
+            ));
+        }
+        Ok(asked
+            .iter()
+            .filter_map(|package| {
+                let filed = self.filed.get(&package.name)?;
+                Some((package.name.clone(), filed.clone()))
+            })
+            .collect())
+    }
+}
+
 pub fn declared() -> Declared {
     Declared {
         anonymous: &["open/js"],
@@ -336,8 +381,18 @@ pub async fn send(
     packages: Packages,
     request: Request<Body>,
 ) -> Answer {
+    audited(repositories, packages, Advisories::default(), request).await
+}
+
+/// The protocol over `repositories`, `packages` and `advisories`, answering `request`.
+pub async fn audited(
+    repositories: impl NpmRepositories + 'static,
+    packages: Packages,
+    advisories: Advisories,
+    request: Request<Body>,
+) -> Answer {
     answered(
-        router(Npm::new(Tokens, Tokens, repositories, packages)),
+        router(Npm::new(Tokens, Tokens, repositories, packages, advisories)),
         request,
     )
     .await
