@@ -2812,7 +2812,10 @@ export interface components {
             links: components["schemas"]["RepositoryLinks"];
             /** @example released/app */
             name: string;
-            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            /**
+             * @description A virtual repository's members the caller may read, locals before remotes, as a pull
+             *     resolves through them.
+             */
             resolutionOrder: string[];
             /**
              * @description A remote repository's upstream.
@@ -2820,6 +2823,8 @@ export interface components {
              */
             upstream?: string | null;
             upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+            /** @description How many of a virtual repository's members the caller may not read, and so are not named. */
+            withheldMembers: number;
         };
         RepositoryTrustLinks: {
             declare?: components["schemas"]["Affordance"] | null;
@@ -2884,7 +2889,10 @@ export interface components {
             /** @example released/app */
             name: string;
             quota?: components["schemas"]["RepositoryQuotaView"] | null;
-            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            /**
+             * @description A virtual repository's members the caller may read, locals before remotes, as a pull
+             *     resolves through them.
+             */
             resolutionOrder: string[];
             retention: components["schemas"]["RepositoryRetentionView"];
             /**
@@ -2893,6 +2901,8 @@ export interface components {
              */
             upstream?: string | null;
             upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+            /** @description How many of a virtual repository's members the caller may not read, and so are not named. */
+            withheldMembers: number;
         };
         /** @description The waivers granted in one repository holding the artefact that cover some of its findings. */
         RepositoryWaiversView: {

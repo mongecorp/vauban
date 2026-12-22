@@ -4,21 +4,26 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use time::OffsetDateTime;
+use time::macros::datetime;
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::Value;
 use tower::ServiceExt;
 use vauban_ecosystem::application::port::{
-    DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployed, MavenDeployments,
-    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepository, NpmAdvisories,
-    NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepositoriesUnavailable,
-    NpmRepository, NpmTarball, PublishRefused, TagRefused,
+    ArtifactVersions, DeprecateRefused, FoundRepository, MavenDeployRefused, MavenDeployed,
+    MavenDeployments, MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload,
+    MavenRepository, NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{
     ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
 };
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
-use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
+use vauban_identity_contract::{
+    BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId, PrincipalNames,
+};
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 /// A reader's token: it may write `writable` too, and nothing else.
@@ -38,6 +43,23 @@ impl Identity for Tokens {
                 uuid::Uuid::from_u128(2),
             ))),
             _ => None,
+        })
+    }
+}
+
+/// Basic credentials: `sam` with the reader's token signs the reader in, `throttled` waits seven
+/// seconds, and anything else is refused.
+impl BasicCredentials for Tokens {
+    async fn sign_in(
+        &self,
+        name: &str,
+        token: &str,
+        _: std::net::IpAddr,
+    ) -> Result<BasicSignIn, IdentityError> {
+        Ok(match (name, token) {
+            ("sam", TOKEN) => BasicSignIn::Caller(reader()),
+            ("throttled", _) => BasicSignIn::Throttled(Duration::from_secs(7)),
+            _ => BasicSignIn::Refused,
         })
     }
 }
@@ -438,6 +460,12 @@ pub const FILE_BYTES: &[u8] = b"a jar's bytes";
 /// The SHA-1 [`Downloads`] states for the one file it holds.
 pub const FILE_SHA1: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
 
+/// The versions [`Downloads`] holds of any artifact it holds the file of, in deploy order.
+pub const HELD_VERSIONS: [&str; 2] = ["1.0", "1.1"];
+
+/// When [`Downloads`] last had a file of any artifact deployed.
+pub const LAST_UPDATED: OffsetDateTime = datetime!(2026-12-22 09:05:07 UTC);
+
 /// What [`Downloads`] answers for the one file it holds, whatever its path.
 #[derive(Clone, Copy, Default)]
 pub enum Holding {
@@ -519,6 +547,19 @@ impl MavenDownloads for Downloads {
     ) -> Result<Option<String>, MavenDownloadsUnavailable> {
         let is_sha1 = algorithm == ChecksumAlgorithm::Sha1;
         Ok((self.is_kept()? && is_sha1).then(|| FILE_SHA1.to_owned()))
+    }
+
+    async fn artifact_versions(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &str,
+        _: &str,
+    ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
+        Ok(self.is_kept()?.then(|| ArtifactVersions {
+            versions: HELD_VERSIONS.map(str::to_owned).to_vec(),
+            last_updated: LAST_UPDATED,
+        }))
     }
 }
 

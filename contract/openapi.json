@@ -11751,6 +11751,7 @@
           "isEnforcementEnabled",
           "isRetired",
           "resolutionOrder",
+          "withheldMembers",
           "links"
         ],
         "properties": {
@@ -11780,7 +11781,7 @@
             "items": {
               "type": "string"
             },
-            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+            "description": "A virtual repository's members the caller may read, locals before remotes, as a pull\nresolves through them."
           },
           "upstream": {
             "type": [
@@ -11800,6 +11801,11 @@
                 "type": "null"
               }
             ]
+          },
+          "withheldMembers": {
+            "type": "integer",
+            "description": "How many of a virtual repository's members the caller may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },
@@ -11928,6 +11934,7 @@
           "isImmutable",
           "retention",
           "resolutionOrder",
+          "withheldMembers",
           "links"
         ],
         "properties": {
@@ -11986,7 +11993,7 @@
             "items": {
               "type": "string"
             },
-            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+            "description": "A virtual repository's members the caller may read, locals before remotes, as a pull\nresolves through them."
           },
           "retention": {
             "$ref": "#/components/schemas/RepositoryRetentionView"
@@ -12009,6 +12016,11 @@
                 "type": "null"
               }
             ]
+          },
+          "withheldMembers": {
+            "type": "integer",
+            "description": "How many of a virtual repository's members the caller may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },

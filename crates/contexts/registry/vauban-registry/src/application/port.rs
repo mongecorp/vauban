@@ -8,10 +8,10 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile, KeptVersion,
-    MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository, RepositoryId,
-    RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream, UpstreamOutcome,
-    UpstreamPackument, UpstreamStanding,
+    ArtifactVersions, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile,
+    KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository,
+    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream,
+    UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -730,10 +730,11 @@ pub trait PackageVersions: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ArtefactIngested>, PackageVersionsError>> + Send;
 
     /// Publishes the package each of the next `limit` held versions not yet published so is held
-    /// as, marking each in the same transaction; how many it published.
+    /// as, to be told at `due`, marking each in the same transaction; how many it published.
     fn publish_held_as(
         &self,
         limit: u64,
+        due: OffsetDateTime,
     ) -> impl Future<Output = Result<u64, PackageVersionsError>> + Send;
 
     /// Ingests a held version's tarball again, as holding it did, once however often it is asked.
@@ -906,6 +907,15 @@ pub trait MavenFiles: Send + Sync {
         coordinates: &MavenCoordinates,
         digest: &Digest,
     ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
+
+    /// The versions of `group`'s `artifact` the repository holds, in the order they were first
+    /// deployed; none when it holds no file of it.
+    fn versions(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+    ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
 
     /// The files `repository` holds of the release `file` belongs to.
     fn release_files(

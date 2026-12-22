@@ -30,8 +30,9 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum, MavenCoordinates,
-    PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
+    ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
+    MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
+    RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -1850,6 +1851,22 @@ impl Registry {
             .expect("the Maven files answer")
     }
 
+    /// The versions of `group`'s `artifact` in this registry's repository, as its metadata lists
+    /// them.
+    pub async fn maven_versions(
+        &self,
+        bearer: Option<&str>,
+        group: &str,
+        artifact: &str,
+        enforcement: impl Enforcement,
+    ) -> Option<ArtifactVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
     /// When the Maven file `coordinates` names was deployed into this registry's repository.
     pub async fn deployed_at(
         &self,
@@ -2611,8 +2628,12 @@ impl PackageVersions for OvertakenVersions {
             .await
     }
 
-    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
-        self.kept.publish_held_as(limit).await
+    async fn publish_held_as(
+        &self,
+        limit: u64,
+        due: time::OffsetDateTime,
+    ) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit, due).await
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
