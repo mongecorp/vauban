@@ -5,7 +5,8 @@ use vauban_identity_contract::Caller;
 use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings, NamedRecord};
 
 use super::port::{RepositoryNames, WaiverAccess, WaiverRegister};
-use crate::domain::{RegisteredWaiver, WaiverScope};
+use super::waivers::named_advisories;
+use crate::domain::{InvalidWaiver, RegisteredWaiver, WaiverScope, named_whole};
 
 /// A registered waiver as its caller may see it: the repository it was granted in, by name, and
 /// whether the caller may take it back.
@@ -25,6 +26,8 @@ pub enum RegisterError {
     NotWaivable,
     #[error("no feed knows `{0}`")]
     UnknownAdvisory(String),
+    #[error(transparent)]
+    NotWhole(#[from] InvalidWaiver),
     #[error("the waiver register is unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -170,6 +173,7 @@ pub async fn suppressed_findings(
     if records.is_empty() {
         return Err(RegisterError::UnknownAdvisory(advisory.to_owned()));
     }
+    named_whole(advisory, &named_advisories(&records))?;
     let (artefact, component) = match scope {
         WaiverScope::Finding {
             artefact,
