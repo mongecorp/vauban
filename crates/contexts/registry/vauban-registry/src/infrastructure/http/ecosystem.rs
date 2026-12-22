@@ -8,6 +8,7 @@ use vauban_ecosystem::contract::Ecosystem;
 pub enum EcosystemView {
     Oci,
     Npm,
+    Maven,
 }
 
 impl From<Ecosystem> for EcosystemView {
@@ -15,6 +16,7 @@ impl From<Ecosystem> for EcosystemView {
         match ecosystem {
             Ecosystem::Oci => Self::Oci,
             Ecosystem::Npm => Self::Npm,
+            Ecosystem::Maven => Self::Maven,
         }
     }
 }

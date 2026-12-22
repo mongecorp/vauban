@@ -391,7 +391,7 @@ fn filter_invalid() -> Response {
     problem(
         StatusCode::BAD_REQUEST,
         "urn:vauban:problem:repository-filter-invalid",
-        "Filter by kind local, remote or virtual, ecosystem oci or npm, and enforcement enabled or disabled.",
+        "Filter by kind local, remote or virtual, ecosystem oci, npm or maven, and enforcement enabled or disabled.",
     )
 }
 

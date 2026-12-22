@@ -233,6 +233,7 @@ describe('Artefacts', () => {
       'Any',
       'OCI',
       'npm',
+      'Maven',
     ]);
   });
 

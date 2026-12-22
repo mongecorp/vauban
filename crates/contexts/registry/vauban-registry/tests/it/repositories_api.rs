@@ -58,6 +58,18 @@ fn npm(n: u128, text: &str) -> Repository {
     )
 }
 
+fn maven(n: u128, text: &str) -> Repository {
+    Repository::restore(
+        id(n),
+        name(text),
+        RepositoryKind::Local,
+        Ecosystem::Maven,
+        false,
+        None,
+        Vec::new(),
+    )
+}
+
 fn enforced(n: u128, text: &str) -> Repository {
     Repository::restore(
         id(n),
@@ -327,6 +339,19 @@ async fn an_npm_repository_s_settings_name_its_ecosystem() {
     .await;
 
     assert_eq!(repository["ecosystem"], "npm");
+}
+
+#[tokio::test]
+async fn a_maven_repository_s_settings_name_its_ecosystem() {
+    let (_, repository) = get(
+        vec![maven(1, "team/java")],
+        &[1],
+        "/api/repositories/team/java",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(repository["ecosystem"], "maven");
 }
 
 #[tokio::test]

@@ -1780,7 +1780,7 @@ export interface components {
          * @description The packaging world an artefact or a repository belongs to.
          * @enum {string}
          */
-        EcosystemView: "oci" | "npm";
+        EcosystemView: "oci" | "npm" | "maven";
         /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
          *     and `neither` split `refused`, each refused artefact counted once, in that order.

@@ -61,6 +61,7 @@
       - option "Any" [selected]
       - option "OCI"
       - option "npm"
+      - option "Maven"
     - text: Enforcement
     - combobox "Enforcement":
       - option "Any" [selected]

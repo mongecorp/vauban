@@ -63,6 +63,7 @@
         - option "Any" [selected]
         - option "OCI"
         - option "npm"
+        - option "Maven"
     - group:
       - text: Verdict
       - combobox "Verdict":
