@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH reached AS (\n               SELECT feed, advisory_id, released, severity, fixed FROM advisory_exposure_total\n                WHERE $1::uuid[] IS NULL\n                UNION ALL\n               SELECT feed, advisory_id, sum(released)::bigint, max(severity), sum(fixed)::bigint\n                 FROM advisory_exposure WHERE authority = ANY($1) GROUP BY feed, advisory_id),\n           passing AS MATERIALIZED (\n               SELECT feed, advisory_id FROM reached\n                WHERE ($2::text IS NULL OR severity = $2)\n                  AND ($3::boolean IS NULL OR (fixed > 0) = $3)\n                  AND (NOT $4::boolean OR released > 0))\n           SELECT (SELECT count(*) FROM passing) AS \"advisories!\",\n                  coalesce(sum(CASE WHEN $4 THEN held.released_holdings\n                                    ELSE held.holdings END), 0)::bigint AS \"holdings!\"\n             FROM held_digest AS held\n            WHERE ($1 IS NULL OR held.authority = ANY($1))\n              AND EXISTS (\n                  SELECT 1 FROM exposed_advisory AS exposed\n                   WHERE exposed.digest = held.digest\n                     AND (($2 IS NULL AND $3 IS NULL)\n                       OR (exposed.feed, exposed.advisory_id) IN (\n                          SELECT feed, advisory_id FROM passing)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "advisories!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "holdings!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a47b5b5432647ac8890379af4cc3094eaab27d6c73f10473b9bffc39a1221b54"
+}

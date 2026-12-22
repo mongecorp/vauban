@@ -303,6 +303,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/findings/total": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_findings_total"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frame": {
         parameters: {
             query?: never;
@@ -1866,6 +1882,30 @@ export interface components {
              * @example 2026-12-10T11:46:00Z
              */
             refreshedAt?: string | null;
+            /**
+             * @description The severities the register may be read by: those the feeds state of its advisories.
+             * @example [
+             *       "CRITICAL",
+             *       "HIGH"
+             *     ]
+             */
+            severities: string[];
+            /** @description What the register counts across every page, through the same filters. */
+            total: components["schemas"]["Affordance"];
+        };
+        /** @description What the register counts across every page. */
+        FindingsTotalView: {
+            /**
+             * Format: int64
+             * @example 128
+             */
+            advisories: number;
+            /**
+             * Format: int64
+             * @description The holdings any of them reaches, each once; only the released when `releasedOnly`.
+             * @example 412
+             */
+            holdings: number;
         };
         ForeseenRefusalView: {
             advisory?: string | null;
@@ -2536,7 +2576,7 @@ export interface components {
             affectedHoldings: number;
             /** @example GHSA */
             feed: string;
-            /** @description A version that fixes it is published. */
+            /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
@@ -4004,6 +4044,15 @@ export interface operations {
     read_findings_register: {
         parameters: {
             query?: {
+                /** @description Only the advisories a feed states this severity of, one of the page's `severities`. */
+                severity?: string;
+                /**
+                 * @description Only the advisories a fix is published for in what the caller may read, or only those none
+                 *     is published for there.
+                 */
+                fixAvailable?: boolean;
+                /** @description Only the advisories reaching a released holding. */
+                releasedOnly?: boolean;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };
@@ -4023,6 +4072,63 @@ export interface operations {
                 };
             };
             /** @description A page that was not offered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The register cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_findings_total: {
+        parameters: {
+            query?: {
+                /** @description Only the advisories a feed states this severity of, one of the page's `severities`. */
+                severity?: string;
+                /**
+                 * @description Only the advisories a fix is published for in what the caller may read, or only those none
+                 *     is published for there.
+                 */
+                fixAvailable?: boolean;
+                /** @description Only the advisories reaching a released holding. */
+                releasedOnly?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the register the caller may read counts across every page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingsTotalView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
             400: {
                 headers: {
                     [name: string]: unknown;
