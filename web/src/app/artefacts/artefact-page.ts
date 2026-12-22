@@ -60,12 +60,13 @@ export class ArtefactPage {
 
   /** Its package and version, or an image's first tag after its repository's last segment. */
   readonly title = computed(() => {
-    const held = this.artefact()?.placements[0];
+    const artefact = this.artefact();
+    const held = artefact?.placements[0];
     if (!held) {
       return undefined;
     }
     if (held.package) {
-      return packageVersion(held.package);
+      return packageVersion(held.package, artefact.mediaType);
     }
     const name = held.repository.split('/').at(-1) ?? held.repository;
     const tag = held.tags[0];

@@ -39,7 +39,9 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                   (keydown.arrowdown)="step($event, 1)"
                   (keydown.arrowup)="step($event, -1)"
                   >{{
-                    artefact.package ? packageVersion(artefact.package) : artefact.repository
+                    artefact.package
+                      ? packageVersion(artefact.package, artefact.mediaType)
+                      : artefact.repository
                   }}</a
                 >
                 @for (tag of artefact.tags; track tag) {

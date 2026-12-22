@@ -26,6 +26,7 @@ does yet.
 | Narrowed to npm                    | "Showing artefacts npm, newest push first.", kept when reloaded         | By hand, with an npm version published                                                                                       |
 | Each verdict in a row              | Compliant / Non-compliant / Not evaluated / Pending                     | `scenarios/artefacts-states.spec.ts` › "each row says its verdict in words…" (compliant, non-compliant, pending)             |
 | An npm version                     | "@acme/ui@2.3.1" with its dist-tags, then "npm · in npm-released"       | `scenarios/npm-journeys.spec.ts` › "a published version is listed and titled…"                                               |
+| A Maven release                    | "com.acme:billing-core:2.4.0", then "Maven · in maven-releases"         | `scenarios/maven-artefacts.spec.ts` › "a deployed release is listed and titled…"                                             |
 
 ## Checks
 
