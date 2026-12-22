@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
+use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 use crate::domain::{Deprecation, NpmVersion, Publication, TagName};
 
@@ -55,6 +56,18 @@ pub trait NpmRepositories: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the npm repositories are unavailable: {0}")]
 pub struct NpmRepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The advisories filed against npm packages, as an audit asks of them.
+pub trait NpmAdvisories: Send + Sync {
+    /// Each asked package's advisories that affect one of its versions, by name; a package
+    /// absent from the answer has none.
+    fn affecting(
+        &self,
+        asked: &[AskedPackage],
+    ) -> impl Future<
+        Output = Result<HashMap<String, Vec<PackageAdvisory>>, PackageAdvisoriesUnavailable>,
+    > + Send;
+}
 
 /// Where a published npm version is kept, in the repository it was published to.
 pub trait NpmPackages: Send + Sync {

@@ -53,7 +53,7 @@ fn is_semver_range(text: &str) -> bool {
 }
 
 /// A hyphen range `a - b`, or comparators separated by spaces.
-fn is_comparator_set(set: &str) -> bool {
+pub(super) fn is_comparator_set(set: &str) -> bool {
     if let Some((low, high)) = set.split_once(" - ") {
         return is_partial_version(low.trim()) && is_partial_version(high.trim());
     }
