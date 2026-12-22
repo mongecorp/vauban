@@ -181,7 +181,9 @@ With the registry on, `maintain` runs on `maintain.schedule` as every role it ne
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
 syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
-read-only, or from `maintain.advisories.source`, downloaded into scratch space. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+read-only, or from `maintain.advisories.source`, downloaded into scratch space. `npm audit` is
+answered from every feed synced, to anyone who may read an npm repository, so a private feed
+mirrored here is readable through it. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on
