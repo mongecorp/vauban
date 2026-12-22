@@ -122,11 +122,16 @@ install() {
 # what it resolved is what it locks.
 locked() {
   local client="$1" package="$2" directory="$3"
+  if [ "${client}" = yarn-berry ]; then
+    grep -qF "\"${package}@npm:1.0.0\"" "${directory}/yarn.lock"
+    return
+  fi
+  local integrity
+  integrity="$(served_integrity "${package}")" && [ -n "${integrity}" ] || return 1
   case "${client}" in
-    npm) grep -qF "$(served_integrity "${package}")" "${directory}/package-lock.json" ;;
-    pnpm) grep -qF "$(served_integrity "${package}")" "${directory}/pnpm-lock.yaml" ;;
-    yarn-classic) grep -qF "$(served_integrity "${package}")" "${directory}/yarn.lock" ;;
-    yarn-berry) grep -qF "\"${package}@npm:1.0.0\"" "${directory}/yarn.lock" ;;
+    npm) grep -qF "${integrity}" "${directory}/package-lock.json" ;;
+    pnpm) grep -qF "${integrity}" "${directory}/pnpm-lock.yaml" ;;
+    yarn-classic) grep -qF "${integrity}" "${directory}/yarn.lock" ;;
   esac
 }
 
