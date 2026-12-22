@@ -4,9 +4,12 @@
 use sqlx::{PgConnection, PgPool};
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{ProvenanceRecords, RecordsError};
-use crate::contract::{ClaimedLevels, ClaimedProvenance, ProvenanceClaims, ReadModelError};
-use crate::domain::{LevelsClaim, ProvenanceClaim};
+use crate::application::port::{ProvenanceRecords, RecordsError, SignatureCheck, SignatureRecords};
+use crate::contract::{
+    ClaimedLevels, ClaimedProvenance, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims,
+    ProvenanceRevisions, ReadModelError,
+};
+use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -80,8 +83,73 @@ impl ProvenanceRecords for PostgresProvenance {
     }
 }
 
+impl SignatureRecords for PostgresProvenance {
+    async fn keep_signature(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        bundle: &Digest,
+        check: &SignatureCheck,
+    ) -> Result<(), RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = subject.to_string();
+        let kept = sqlx::query!(
+            "INSERT INTO signature_fact
+                    (artefact_digest, signature_digest, bundle_digest, trusted_root, identity,
+                     issuer, log_id, integrated_at, refusal, detail)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10)
+             ON CONFLICT (artefact_digest, signature_digest) DO NOTHING",
+            subject,
+            signature.to_string(),
+            bundle.to_string(),
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
+            verified.map(|verified| verified.log_id.as_str()),
+            verified.map(|verified| verified.integrated_time),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if kept.rows_affected() == 1 {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
+    match refusal {
+        SignatureRefusal::NotABundle(_) => "not-a-bundle",
+        SignatureRefusal::NotASignature => "not-a-signature",
+        SignatureRefusal::NotAnAttestation => "not-an-attestation",
+        SignatureRefusal::NotInTheLog => "not-in-the-log",
+        SignatureRefusal::UntimedEntry => "untimed-entry",
+        SignatureRefusal::UnknownLog => "unknown-log",
+        SignatureRefusal::UnknownAuthority => "unknown-authority",
+        SignatureRefusal::OverAnotherArtefact(_) => "over-another-artefact",
+        SignatureRefusal::AmbiguousSigner => "ambiguous-signer",
+        SignatureRefusal::UntrustedSigner(_) => "untrusted-signer",
+        SignatureRefusal::Invalid(_) => "invalid",
+    }
+}
+
+fn refusal_detail(refusal: &SignatureRefusal) -> Option<String> {
+    match refusal {
+        SignatureRefusal::NotABundle(detail) | SignatureRefusal::Invalid(detail) => {
+            Some(detail.clone())
+        }
+        SignatureRefusal::OverAnotherArtefact(subjects) => Some(subjects.join(", ")),
+        _ => None,
+    }
+}
+
 /// Gives the artefact a fresh provenance revision, so a verdict judged on its claims before is
-/// not found again.
+/// not found again, and announces it.
 async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), RecordsError> {
     sqlx::query!(
         "INSERT INTO provenance_recorded (artefact_digest, revision)
@@ -91,8 +159,28 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
     )
     .execute(&mut *transaction)
     .await
-    .map(|_| ())
-    .map_err(unavailable)
+    .map_err(unavailable)?;
+    let changed = ProvenanceChanged {
+        artefact: digest.to_owned(),
+    };
+    vauban_outbox::enqueue(transaction, PROVENANCE_CHANGED, &changed)
+        .await
+        .map_err(unavailable)
+}
+
+impl ProvenanceRevisions for PostgresProvenance {
+    async fn provenance_revisions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+        sqlx::query_scalar!(
+            r#"SELECT coalesce((SELECT r.revision FROM provenance_recorded r
+                                 WHERE r.artefact_digest = asked.digest), 0) AS "revision!"
+                 FROM unnest($1::text[]) WITH ORDINALITY AS asked(digest, n)
+                ORDER BY asked.n"#,
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)
+    }
 }
 
 impl ProvenanceClaims for PostgresProvenance {

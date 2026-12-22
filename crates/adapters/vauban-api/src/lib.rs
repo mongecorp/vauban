@@ -18,6 +18,7 @@ mod home;
 mod malformed;
 mod overview;
 mod protocols;
+mod unreadable;
 
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
@@ -144,6 +145,15 @@ pub struct HomeAffordances {
     /// Every setting naming a destination Vauban connects to, and where each leads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outbound_destinations: Option<Affordance>,
+    /// Naming whom a reset link is for, by the secret it carries: offered to a signed-out visitor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password_reset_lookups: Option<Affordance>,
+    /// Using a reset link, by the secret it carries: offered to a signed-out visitor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password_reset_uses: Option<Affordance>,
+    /// The reset links waiting to be used, and issuing one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password_resets: Option<Affordance>,
     /// How the platform is working today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overview: Option<Affordance>,

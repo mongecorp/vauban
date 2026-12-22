@@ -4,6 +4,7 @@ mod levels_claim;
 mod provenance_claim;
 mod signature;
 mod statement;
+mod trust_policy;
 
 pub use attestation::{
     Attestation, AttestationVerdict, InTotoStatement, LONGEST_SUBJECT_NAMED, MOST_SUBJECTS_NAMED,
@@ -11,5 +12,8 @@ pub use attestation::{
 pub use fields_named_once::{names_each_field_once, names_each_field_once_in_either_spelling};
 pub use levels_claim::LevelsClaim;
 pub use provenance_claim::ProvenanceClaim;
-pub use signature::{SignatureRefusal, SignatureVerdict, Signer, is_cosign_signature};
+pub use signature::{
+    SignatureRefusal, SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature,
+};
 pub use statement::UnreadableProvenance;
+pub use trust_policy::{TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};

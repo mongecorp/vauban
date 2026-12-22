@@ -17,8 +17,8 @@ pub use artefact_findings::{
     artefact_findings_router,
 };
 pub use findings_register::{
-    FINDINGS_REGISTER, FindingsRegisterApi, FindingsRegisterView, RegisteredAdvisoryView,
-    findings_register_router,
+    FINDINGS_REGISTER, FindingsRegisterApi, FindingsRegisterView, FindingsTotalView,
+    RegisteredAdvisoryView, findings_register_router,
 };
 
 #[derive(OpenApi)]
@@ -27,7 +27,8 @@ pub use findings_register::{
         advisory_feeds::read,
         affected::read,
         artefact_findings::read,
-        findings_register::read
+        findings_register::read,
+        findings_register::total
     ),
     tags(
         (name = "advisory-feeds", description = "The advisory feeds the install syncs."),

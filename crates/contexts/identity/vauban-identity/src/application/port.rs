@@ -7,7 +7,7 @@ use vauban_identity_contract::{Action, PrincipalId, Resource};
 use super::{HeldFactorKinds, SignedInPrincipal};
 use crate::domain::{
     ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password, PasswordHash,
-    PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash,
+    PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash, ResetHash,
     SealedTotpSecret, SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep,
     TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
@@ -54,6 +54,8 @@ pub trait Principals: Send + Sync {
 pub struct ListedPrincipal {
     pub name: PrincipalName,
     pub is_service_account: bool,
+    /// A person who signs in here with a password, not through a provider.
+    pub signs_in_with_a_password: bool,
 }
 
 /// The install's active principals, read in name order.
@@ -602,6 +604,61 @@ pub struct OpenInvitation {
     pub principal: PrincipalId,
     pub name: PrincipalName,
     pub invited_by: PrincipalId,
+}
+
+/// Where reset links are kept, one per person who signs in with a password.
+pub trait PasswordResets: Send + Sync {
+    /// Keeps a reset link for the active person of that name who signs in with a password here,
+    /// replacing any earlier one; answers whom it is for and when it expires, `None` for anyone
+    /// else.
+    fn issue(
+        &self,
+        name: &PrincipalName,
+        issued_by: PrincipalId,
+        secret: &ResetHash,
+        lifetime: Duration,
+    ) -> impl Future<Output = Result<Option<(PrincipalId, SystemTime)>, IdentityStoreError>> + Send;
+
+    /// The reset links that may still be used.
+    fn pending(&self)
+    -> impl Future<Output = Result<Vec<PendingReset>, IdentityStoreError>> + Send;
+
+    /// Deletes the reset link issued for that name, if there is one.
+    fn withdraw(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+
+    /// The live reset link whose secret hashes to `secret`.
+    fn open(
+        &self,
+        secret: &ResetHash,
+    ) -> impl Future<Output = Result<Option<OpenReset>, IdentityStoreError>> + Send;
+
+    /// Consumes the live reset link, sets the password and ends every session of the person, at
+    /// once; answers `false` when the link was already used or has expired.
+    fn reset(
+        &self,
+        secret: &ResetHash,
+        password: &PasswordHash,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
+    /// Deletes every expired reset link; answers how many.
+    fn forget_expired(&self) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingReset {
+    pub name: PrincipalName,
+    pub expires_at: SystemTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenReset {
+    pub principal: PrincipalId,
+    pub name: PrincipalName,
+    pub issued_by: PrincipalId,
+    pub expires_at: SystemTime,
 }
 
 /// Whether sign-up is open, and who opened it.

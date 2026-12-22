@@ -22,6 +22,16 @@ pub enum ReadRepositoriesError {
     Usage(#[from] UsageError),
 }
 
+/// One repository as the list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedRepository {
+    pub repository: Repository,
+    /// A virtual repository's members, in the order a pull resolves through them.
+    pub resolution_order: Vec<RepositoryName>,
+    /// A remote's upstream standing; none for another kind.
+    pub upstream_standing: Option<UpstreamStanding>,
+}
+
 /// One repository as its settings page shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepositorySettings {
@@ -48,15 +58,31 @@ pub async fn readable_repositories(
     reading: &impl RepositoryReading,
     caller: &Caller,
     filter: &RepositoryFilter,
-) -> Result<Vec<Repository>, ReadRepositoriesError> {
+) -> Result<Vec<ListedRepository>, ReadRepositoriesError> {
     let readable: HashSet<_> = reading.readable(caller).await?.into_iter().collect();
-    Ok(repositories
-        .listed()
-        .await?
-        .into_iter()
+    let declared = repositories.listed().await?;
+    let standings = repositories.upstream_standings().await?;
+    Ok(declared
+        .iter()
         .filter(|repository| readable.contains(&repository.authority()))
         .filter(|repository| filter.admits(repository))
+        .map(|repository| ListedRepository {
+            resolution_order: resolved_among(&declared, repository),
+            upstream_standing: standings.get(&repository.id()).copied(),
+            repository: repository.clone(),
+        })
         .collect())
+}
+
+/// The members of `repository` found in `declared`, in the order a pull resolves through them.
+fn resolved_among(declared: &[Repository], repository: &Repository) -> Vec<RepositoryName> {
+    let members = repository
+        .members()
+        .iter()
+        .filter_map(|member| declared.iter().find(|kept| kept.name() == member))
+        .cloned()
+        .collect();
+    names_in(&ResolutionOrder::new(members))
 }
 
 /// One declared repository's settings, or none when it was never declared or the caller may
@@ -113,9 +139,13 @@ async fn resolution_order(
     for member in repository.members() {
         members.extend(repositories.find(member).await?);
     }
-    Ok(ResolutionOrder::new(members)
+    Ok(names_in(&ResolutionOrder::new(members)))
+}
+
+fn names_in(order: &ResolutionOrder) -> Vec<RepositoryName> {
+    order
         .repositories()
         .iter()
         .map(|member| member.name().clone())
-        .collect())
+        .collect()
 }

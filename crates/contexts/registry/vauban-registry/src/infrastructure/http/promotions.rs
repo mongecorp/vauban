@@ -120,8 +120,9 @@ pub struct PromotionRefusedProblem {
     links: PromotionRefusalLinks,
 }
 
-/// A promotion refused because the artefact cannot be judged yet.
+/// A promotion refused because the artefact cannot be judged.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PromotionUnevaluableProblem {
     #[serde(rename = "type")]
     #[schema(example = "urn:vauban:problem:promotion-unevaluable")]
@@ -137,6 +138,10 @@ pub struct PromotionUnevaluableProblem {
     /// Every image it lists that its repository does not hold.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missing: Vec<ListedImageView>,
+    /// How large what is too large may be, in bytes: one attestation, or all of them together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 268_435_456)]
+    read_at_most: Option<u64>,
 }
 
 #[utoipa::path(
@@ -264,7 +269,10 @@ fn refused(refusal: Refusal, listed: Option<ListedManifest>) -> Response {
 const FETCHED_SHORTLY: &str = "10";
 
 fn unjudgeable(why: Unjudgeable, source: &RepositoryName) -> Response {
-    let is_being_fetched = why.reason == UnjudgeableReason::BeingFetched;
+    let is_being_fetched = matches!(
+        why.reason,
+        UnjudgeableReason::BeingFetched | UnjudgeableReason::TooManyFetchesWaiting
+    );
     let detail = unjudgeable_said(&why, source);
     let (status, kind) = match is_being_fetched {
         true => (
@@ -283,6 +291,7 @@ fn unjudgeable(why: Unjudgeable, source: &RepositoryName) -> Response {
         reason: reason_said(why.reason),
         image: why.listed.map(Into::into),
         missing: why.missing.into_iter().map(Into::into).collect(),
+        read_at_most: why.reason.read_at_most(),
     };
     let mut response = problem_response(status, body);
     if is_being_fetched {
@@ -301,6 +310,9 @@ fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, 
         }
         (UnjudgeableReason::BeingFetched, false) => {
             "Images it lists are still being fetched from its upstream, so it is not promoted yet. Try again in a moment.".into()
+        }
+        (UnjudgeableReason::TooManyFetchesWaiting, _) => {
+            "Too many images are waiting to be fetched from upstreams, so it is not promoted yet. Try again in a moment.".into()
         }
         (UnjudgeableReason::CouldNotBeFetched, true) => {
             "An image it lists could not be fetched from its upstream, so it is not promoted.".into()
@@ -322,6 +334,12 @@ fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, 
             ),
             _,
         ) => "The artefact cannot be judged yet, so it is not promoted.".into(),
+        (UnjudgeableReason::AttestationTooLarge, _) => {
+            "An attestation it lists is too large to be read, so it is not promoted.".into()
+        }
+        (UnjudgeableReason::AttestationsTooLarge, _) => {
+            "Its attestations are too large to be read together, so it is not promoted.".into()
+        }
         _ => "The artefact cannot be judged, so it is not promoted.".into(),
     }
 }
@@ -412,4 +430,62 @@ struct PromotionsDocument;
 /// The promotion route as the API document describes it.
 pub fn openapi() -> utoipa::openapi::OpenApi {
     PromotionsDocument::openapi()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn says_to_try_again_when_too_much_waits_to_be_fetched() {
+        let why = Unjudgeable {
+            reason: UnjudgeableReason::TooManyFetchesWaiting,
+            listed: None,
+            missing: Vec::new(),
+        };
+
+        let response = unjudgeable(why, &"team/app".parse().expect("a repository name"));
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(response.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(
+            answered(UnjudgeableReason::TooManyFetchesWaiting).await["detail"],
+            "Too many images are waiting to be fetched from upstreams, so it is not promoted yet. Try again in a moment."
+        );
+    }
+
+    async fn answered(reason: UnjudgeableReason) -> serde_json::Value {
+        let why = Unjudgeable {
+            reason,
+            listed: None,
+            missing: Vec::new(),
+        };
+        let source = "team/app".parse().expect("a repository name");
+        let body = unjudgeable(why, &source).into_body();
+        let bytes = axum::body::to_bytes(body, usize::MAX).await;
+        serde_json::from_slice(&bytes.expect("a body")).expect("a problem")
+    }
+
+    #[tokio::test]
+    async fn says_how_large_attestations_too_large_to_be_read_may_be() {
+        for (reason, detail, read_at_most) in [
+            (
+                UnjudgeableReason::AttestationTooLarge,
+                "An attestation it lists is too large to be read, so it is not promoted.",
+                268_435_456,
+            ),
+            (
+                UnjudgeableReason::AttestationsTooLarge,
+                "Its attestations are too large to be read together, so it is not promoted.",
+                1_073_741_824_u64,
+            ),
+        ] {
+            let answer = answered(reason).await;
+
+            assert_eq!(
+                (&answer["detail"], &answer["readAtMost"]),
+                (&detail.into(), &read_at_most.into())
+            );
+        }
+    }
 }

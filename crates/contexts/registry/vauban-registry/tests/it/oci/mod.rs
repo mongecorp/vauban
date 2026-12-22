@@ -18,7 +18,7 @@ use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessi
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
+    Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
@@ -35,7 +35,7 @@ use vauban_registry::domain::{
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
-    Oci, Promotions, RemoteFetches, promotions_router, router,
+    Oci, Promotions, RemoteFetches, UpstreamDownloads, promotions_router, router,
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
@@ -119,11 +119,16 @@ impl HeldBack {
 
     /// Completes once a request is held back.
     pub async fn holds_one(&self) {
+        self.holds(1).await;
+    }
+
+    /// Completes once `count` requests are held back.
+    pub async fn holds(&self, count: usize) {
         let mut asked = self.asked.subscribe();
-        let held = asked.wait_for(|asked| *asked > 0);
+        let held = asked.wait_for(|asked| *asked >= count);
         tokio::time::timeout(std::time::Duration::from_secs(5), held)
             .await
-            .expect("a request is held back")
+            .expect("the requests are held back")
             .expect("the upstream goes on counting");
     }
 
@@ -947,6 +952,12 @@ pub fn referrer_manifest(
     .expect("a manifest serialises")
 }
 
+const DOWNLOADED_AT_ONCE: usize = 4;
+
+fn downloads() -> UpstreamDownloads {
+    UpstreamDownloads::new(HttpUpstream::new(), DOWNLOADED_AT_ONCE)
+}
+
 impl Registry {
     pub async fn start() -> Self {
         let name = format!("push/{}", uuid::Uuid::now_v7().simple());
@@ -964,6 +975,26 @@ impl Registry {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
         let client = HttpUpstream::new().giving_up_after(patience, patience);
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    /// The same, downloading `at_once` blobs at most from its upstreams.
+    pub async fn mirroring_at_most(upstream: &str, at_once: usize) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let downloads = UpstreamDownloads::new(HttpUpstream::new(), at_once);
+        let declaration = format!("{name}={upstream}");
+        Self::declaring_each(name, &[declaration], downloads).await
+    }
+
+    /// A registry declaring each of `declarations`, downloading `at_once` blobs at most from its
+    /// upstreams.
+    pub async fn declaring_at_most(declarations: &[String; 2], at_once: usize) -> Self {
+        let name = declarations[0]
+            .split('=')
+            .next()
+            .expect("a name")
+            .to_owned();
+        let downloads = UpstreamDownloads::new(HttpUpstream::new(), at_once);
+        Self::declaring_each(name, declarations, downloads).await
     }
 
     /// The same, signing in to the upstream with a Docker config's credentials.
@@ -985,11 +1016,12 @@ impl Registry {
             .next()
             .expect("a name")
             .to_owned();
-        Self::declaring_each(name, declarations, HttpUpstream::new()).await
+        Self::declaring_each(name, declarations, downloads()).await
     }
 
     async fn declaring_with(name: String, declaration: &str, upstream: HttpUpstream) -> Self {
-        Self::declaring_each(name, &[declaration.to_owned()], upstream).await
+        let downloads = UpstreamDownloads::new(upstream, DOWNLOADED_AT_ONCE);
+        Self::declaring_each(name, &[declaration.to_owned()], downloads).await
     }
 
     /// A registry declaring each of `declarations`, where only `readable` may be read.
@@ -1029,7 +1061,7 @@ impl Registry {
                 PostgresRepositories::new(self.pool.clone()),
                 PostgresManifests::new(self.pool.clone()),
                 self.store.clone(),
-                HttpUpstream::new(),
+                downloads(),
                 self.trail.clone(),
                 self.access.clone(),
             )
@@ -1055,7 +1087,7 @@ impl Registry {
                 PostgresRepositories::new(self.pool.clone()),
                 PostgresManifests::new(self.pool.clone()),
                 self.store.clone(),
-                HttpUpstream::new(),
+                downloads(),
                 self.trail.clone(),
                 access.clone(),
             )
@@ -1105,7 +1137,7 @@ impl Registry {
                 PostgresRepositories::new(self.pool.clone()),
                 PostgresManifests::new(self.pool.clone()),
                 self.store.clone(),
-                HttpUpstream::new(),
+                downloads(),
                 self.trail.clone(),
                 self.access.clone(),
             )
@@ -1122,7 +1154,7 @@ impl Registry {
                 PostgresRepositories::new(self.pool.clone()),
                 PostgresManifests::new(self.pool.clone()),
                 self.store.clone(),
-                HttpUpstream::new(),
+                downloads(),
                 self.trail.clone(),
                 self.access.clone(),
             )
@@ -1186,7 +1218,7 @@ impl Registry {
                         PostgresRepositories::new(self.pool.clone()),
                         PostgresManifests::new(self.pool.clone()),
                         self.store.clone(),
-                        HttpUpstream::new(),
+                        downloads(),
                     ),
                     patience,
                 },
@@ -1288,7 +1320,11 @@ impl Registry {
         self.access.asked.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    async fn declaring_each(name: String, declarations: &[String], upstream: HttpUpstream) -> Self {
+    async fn declaring_each(
+        name: String,
+        declarations: &[String],
+        downloads: UpstreamDownloads,
+    ) -> Self {
         let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
         let pool = PgPool::connect(&url)
             .await
@@ -1311,7 +1347,7 @@ impl Registry {
                 repositories,
                 manifests,
                 store.clone(),
-                upstream,
+                downloads,
                 trail.clone(),
                 access.clone(),
             )
@@ -2046,6 +2082,20 @@ impl Registry {
         Some(content)
     }
 
+    /// The fetches a promotion out of this registry's repository asks for.
+    pub fn fetches(&self) -> impl MissingManifests + use<> {
+        RemoteFetches::new(
+            PostgresRepositories::new(self.pool.clone()),
+            PostgresManifests::new(self.pool.clone()),
+            self.store.clone(),
+            downloads(),
+        )
+    }
+
+    pub fn documents(&self) -> StoredJsonDocuments<MemoryStore> {
+        StoredJsonDocuments(self.store.clone())
+    }
+
     pub fn manifests(&self) -> PostgresManifests {
         PostgresManifests::new(self.pool.clone())
     }
@@ -2070,6 +2120,29 @@ impl Registry {
             .await;
         assert_eq!(response.status, StatusCode::CREATED);
         (manifest, digest)
+    }
+
+    /// Pushes an image of `layers` layers under `tag`, and returns its digest and its layers'.
+    pub async fn pushed_image_of(&self, layers: usize, tag: &str) -> (String, Vec<String>) {
+        let mut stored = Vec::new();
+        for _ in 0..layers {
+            stored.push(self.stored_blob(64).await.0);
+        }
+        let (config, _) = self.stored_blob(64).await;
+        let listed: Vec<&str> = stored.iter().map(String::as_str).collect();
+        let manifest = image_manifest(&config, &listed);
+        let digest = blob_digest(&manifest);
+        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let headers = [("content-type", OCI_MANIFEST)];
+        let response = self.send(Method::PUT, &uri, &headers, manifest).await;
+        assert_eq!(response.status, StatusCode::CREATED);
+        (digest, stored)
+    }
+
+    /// Takes the blob out of this registry's store, whoever still lists it.
+    pub async fn lost_blob(&self, digest: &str) {
+        let digest = digest.parse().expect("a digest");
+        self.store.delete(&digest).await.expect("the blob is lost");
     }
 
     pub async fn deleted_manifest(&self, digest: &str) {
@@ -2109,12 +2182,26 @@ impl Registry {
 
     /// Serves this registry, able to hold back whoever asks for the manifest under `digest`.
     pub async fn serve_holding_back(&self, digest: &str) -> (Served, HeldBack) {
+        let path = format!("/manifests/{digest}");
+        self.serve_holding(move |asked| asked.ends_with(&path))
+            .await
+    }
+
+    /// The same, holding back whoever asks for a blob.
+    pub async fn serve_holding_blobs_back(&self) -> (Served, HeldBack) {
+        self.serve_holding(|asked| asked.contains("/blobs/")).await
+    }
+
+    async fn serve_holding(
+        &self,
+        is_held: impl Fn(&str) -> bool + Clone + Send + Sync + 'static,
+    ) -> (Served, HeldBack) {
         let held = HeldBack::default();
-        let (holding, path) = (held.clone(), format!("/manifests/{digest}"));
+        let holding = held.clone();
         let gate = axum::middleware::from_fn(
             move |request: axum::extract::Request, next: axum::middleware::Next| {
                 let holding = holding.clone();
-                let is_held = request.uri().path().ends_with(&path);
+                let is_held = is_held(request.uri().path());
                 async move {
                     if is_held {
                         holding.wait().await;
@@ -2522,6 +2609,10 @@ impl PackageVersions for OvertakenVersions {
         self.kept
             .tarballs_never_ingested_again(published_before, skipped, limit)
             .await
+    }
+
+    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit).await
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {

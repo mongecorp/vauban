@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO listed_manifest (repository_id, artefact_id, digest)\n         SELECT DISTINCT repository.id, artefact.id, listed\n         FROM repository, artefact, unnest($3::text[]) AS listed\n         WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1072662ea6ab02c8cd2b694d5542ddd2cd40a70fda92568505ac7c720126b18e"
+}

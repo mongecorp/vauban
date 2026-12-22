@@ -8,12 +8,14 @@ mod download_package_version;
 mod enforce_policy;
 mod expire_idle_uploads;
 mod fetched_images;
+mod ingest_uncomposed_images;
 mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
 mod promote_artefact;
 mod promoted_images;
 mod publish_package_version;
+mod publish_what_versions_are_held_as;
 mod pull_activity;
 mod pull_through_package;
 mod read_package_versions;
@@ -39,16 +41,19 @@ pub use expire_idle_uploads::{
     IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
 };
 pub use fetched_images::FetchedImages;
+pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use promoted_images::ListedImages;
 pub use publish_package_version::{PackagePublication, PublishRefused};
+pub use publish_what_versions_are_held_as::publish_what_versions_are_held_as;
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
-    ReadRepositoriesError, RepositorySettings, readable_repositories, readable_repository,
+    ListedRepository, ReadRepositoriesError, RepositorySettings, readable_repositories,
+    readable_repository,
 };
 pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, Narrowing, ReadablePlacements,

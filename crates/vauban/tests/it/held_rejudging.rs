@@ -1,5 +1,5 @@
-//! After a waiver or policy change, a change to an artefact's findings, a matching or an unknown
-//! composition, or a repository beginning to enforce policy, `vauban work` judges again what
+//! After a waiver or policy change, a change to an artefact's findings or its provenance, a matching
+//! or an unknown composition, or a repository beginning to enforce policy, `vauban work` judges again what
 //! repositories that enforce policy hold, and a released artefact whose findings changed, and
 //! judging it again changes nothing.
 
@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
+use vauban_provenance::application::port::ProvenanceRecords;
+use vauban_provenance::contract::ProvenanceRevisions;
+use vauban_provenance::domain::ProvenanceClaim;
+use vauban_provenance::infrastructure::PostgresProvenance;
 
 use crate::own_database::OwnDatabase;
 
@@ -755,4 +759,60 @@ async fn work_judges_a_released_npm_version_once_its_findings_change() {
             .is_empty(),
         "work judged {digest} in {repository} within {JUDGED_WITHIN:?}"
     );
+}
+
+/// Keeps a provenance attested for `digest`; answers the revision it moved it to.
+async fn provenance_kept_of(pool: &PgPool, digest: &str) -> i64 {
+    let provenance = PostgresProvenance::new(pool.clone());
+    let digest = digest.parse().expect("a digest");
+    let claim = ProvenanceClaim {
+        builder: "https://example.org/builder".to_owned(),
+        source: "git+https://example.org/app".to_owned(),
+    };
+    provenance
+        .keep(&digest, &digest, &claim)
+        .await
+        .expect("the provenance is kept");
+    provenance
+        .provenance_revisions(&[digest.to_string()])
+        .await
+        .expect("the revision is readable")[0]
+}
+
+/// Whether a verdict of `digest` judged at that provenance revision is kept in time.
+async fn is_judged_at(pool: &PgPool, repository: &str, digest: &str, revision: i64) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < JUDGED_WITHIN {
+        let is_kept: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM verdict
+                             WHERE repository = $1 AND artefact_digest = $2
+                               AND provenance_revision = $3)",
+        )
+        .bind(repository)
+        .bind(digest)
+        .bind(revision)
+        .fetch_one(pool)
+        .await
+        .expect("the verdicts are readable");
+        if is_kept {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn an_artefact_judged_before_its_attestation_arrived_is_judged_again_where_policy_is_enforced()
+ {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    let _work = start_work(&database);
+    findings_matched_of(&pool, &digest).await;
+    first_verdict_judged(&pool, &repository, &digest).await;
+
+    let revision = provenance_kept_of(&pool, &digest).await;
+
+    assert!(is_judged_at(&pool, &repository, &digest, revision).await);
 }

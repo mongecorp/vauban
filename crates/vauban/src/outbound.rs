@@ -126,6 +126,7 @@ const LOCAL: &[&str] = &[
     "VAUBAN_TOTP_KEYS",
     "VAUBAN_TRUSTED_PROXIES",
     "VAUBAN_UPSTREAM_CREDENTIALS",
+    "VAUBAN_UPSTREAM_DOWNLOADS",
 ];
 
 #[cfg(test)]
