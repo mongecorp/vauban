@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact_digest, signature_digest, bundle_digest, assurance FROM signature_fact\n             WHERE refusal IN ('unknown-log', 'unknown-authority') AND trusted_root <> $1\n               AND ($2::text IS NULL OR (artefact_digest, signature_digest) > ($2, $3))\n             ORDER BY artefact_digest, signature_digest\n             LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "signature_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "signature_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bundle_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "bundle_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "assurance",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "assurance"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a8ae5d3d95de1b4eb4928161c3fd397c03863c18a1201c9493035e76f8dd29d9"
+}

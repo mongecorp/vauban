@@ -106,7 +106,8 @@ expect "maintain reads the mirror bundle from its claim" \
   "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .persistentVolumeClaim.claimName" vauban-advisory-mirror
 expect "maintain cannot write to the mirror bundle" \
   "$maintain | .containers[0].volumeMounts[] | select(.name == \"advisory-mirror\") | .readOnly" true
-expect "maintain mounts no mirror without feeds" "$maintain | .volumes" null --set maintain.advisories.feeds=null
+expect "maintain mounts no mirror without feeds" \
+  "$maintain | .volumes[] | select(.name == \"advisory-mirror\") | .name" "" --set maintain.advisories.feeds=null
 refuses "maintain needs a mirror to sync feeds from" "maintain.advisories.mirrorClaim is required" \
   --set maintain.advisories.mirrorClaim=
 osv=https://osv-vulnerabilities.storage.googleapis.com
@@ -368,6 +369,20 @@ expect "work reads a kept npm package document again after that interval" \
   "$(env "$work" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
 expect "serve sends no npm upstream a token unless a Secret is named" \
   "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .name" "" --set registry.npmUpstreamCredentialsSecret.name=
+for checking in work maintain; do
+  expect "$checking checks signatures against the trusted root the operator gives" \
+    "$(env "${!checking}" VAUBAN_TRUSTED_ROOT) | .value" /etc/vauban/trusted-root/trusted_root.json
+  expect "$checking mounts that root's ConfigMap" \
+    "${!checking} | .volumes[] | select(.name == \"trusted-root\") | .configMap.name" vauban-trusted-root
+  expect "$checking finds the root under the name it reads, whatever its key" \
+    "${!checking} | .volumes[] | select(.name == \"trusted-root\") | .configMap.items[0] | .key + \" \" + .path" \
+    "private.json trusted_root.json" --set registry.trustedRootConfigMap.key=private.json
+  expect "$checking keeps the root built in unless a ConfigMap is named" \
+    "$(env "${!checking}" VAUBAN_TRUSTED_ROOT) | .name" "" --set registry.trustedRootConfigMap.name=
+  expect "$checking mounts nothing when it needs nothing" "${!checking} | .volumes" null \
+    --set registry.trustedRootConfigMap.name= --set registry.npmUpstreamCredentialsSecret.name= \
+    --set-json 'maintain.advisories.feeds=[]'
+done
 expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \
   "$(env "$maintain" VAUBAN_GC_GRACE_SECONDS) | .value" 3600
 expect "maintain keeps its own grace unless one is set" \

@@ -126,6 +126,13 @@ registry:
   npmUpstreamCredentialsSecret:
     name: ""
     key: .npmrc
+  # Sigstore's trusted root signatures are checked against, a `trusted_root.json` in an existing
+  # ConfigMap, in place of the one built in: a newer one than this release has, or a private
+  # Sigstore's. Mounted read-only into work and maintain, which refuse to start on one they cannot
+  # use. Empty, the one built in.
+  trustedRootConfigMap:
+    name: ""
+    key: trusted_root.json
   # Seconds a remote npm repository answers from a package's kept upstream document before work
   # reads it again; serve answers at once from the kept one meanwhile.
   npmPackumentRefreshSeconds: 600

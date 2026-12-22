@@ -8,8 +8,12 @@ use vauban_storage::contract::{BlobStore, Digest};
 
 use vauban_registry::contract::ManifestTags;
 
-use super::cosign_tag_signatures::{MOST_SIGNATURES_UNDER_A_TAG, signed_layers, signed_under};
-use crate::application::port::{AttachedBundle, AttestationError, Attestations, TagSignature};
+use super::cosign_tag_signatures::{
+    MOST_SIGNATURES_UNDER_A_TAG, signed_layer, signed_layers, signed_under,
+};
+use crate::application::port::{
+    AttachedBundle, AttestationError, Attestations, KeptDocuments, TagSignature,
+};
 use crate::domain::ProvenanceClaim;
 
 const IMAGE_MANIFESTS: [&str; 2] = [
@@ -134,6 +138,34 @@ impl<S: BlobStore, T: ManifestTags> Attestations for StoredAttestations<S, T> {
             }));
         }
         Ok(signed)
+    }
+}
+
+impl<S: BlobStore, T: Send + Sync> KeptDocuments for StoredAttestations<S, T> {
+    async fn bundle(&self, digest: &Digest) -> Result<Vec<u8>, AttestationError> {
+        self.read(digest, Some(Self::BUNDLE_SIZE_BOUND)).await
+    }
+
+    async fn signature_under_tag(
+        &self,
+        image: &Digest,
+        signature: &Digest,
+        manifest: &Digest,
+    ) -> Result<Option<TagSignature>, AttestationError> {
+        let manifest_content = self.read(manifest, Some(Self::BUNDLE_SIZE_BOUND)).await?;
+        let Some(layer) = signed_layer(&manifest_content, signature) else {
+            return Ok(None);
+        };
+        let payload = self
+            .read(&layer.payload, Some(Self::BUNDLE_SIZE_BOUND))
+            .await?;
+        Ok(Some(TagSignature {
+            image: image.clone(),
+            manifest: manifest.clone(),
+            signature: layer.signature,
+            manifest_content,
+            payload,
+        }))
     }
 }
 
