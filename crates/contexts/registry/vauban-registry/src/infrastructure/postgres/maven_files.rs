@@ -1,0 +1,194 @@
+//! The Maven files repositories hold, each with a reference on its blob.
+
+use sqlx::{PgConnection, PgPool};
+
+use super::usage::{quota_held, usage_of};
+use crate::application::port::{MavenFiles, MavenFilesError};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, MAVEN_JAR};
+use vauban_identity_contract::PrincipalId;
+use vauban_storage::contract::Digest;
+
+use crate::domain::{
+    FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
+};
+
+pub struct PostgresMavenFiles {
+    pool: PgPool,
+}
+
+impl PostgresMavenFiles {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+impl MavenFiles for PostgresMavenFiles {
+    async fn kept(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<KeptMavenFile>, MavenFilesError> {
+        let row = sqlx::query!(
+            r#"SELECT f.sha1, f.md5, a.digest AS sha256, f.sha512, f.deployed_by, f.deployed_at
+               FROM maven_file f
+               JOIN repository r ON r.id = f.repository_id
+               JOIN artefact a ON a.id = f.artefact_id
+               WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4
+                 AND f.classifier = $5 AND f.extension = $6"#,
+            repository.to_string(),
+            coordinates.group,
+            coordinates.artifact,
+            coordinates.version,
+            classifier(coordinates),
+            coordinates.extension,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(row.map(|row| KeptMavenFile {
+            checksums: FileChecksums {
+                sha1: row.sha1,
+                md5: row.md5,
+                sha256: row
+                    .sha256
+                    .strip_prefix("sha256:")
+                    .unwrap_or(&row.sha256)
+                    .to_owned(),
+                sha512: row.sha512,
+            },
+            deployed_by: PrincipalId::from_uuid(row.deployed_by),
+            deployed_at: row.deployed_at,
+        }))
+    }
+
+    async fn hold(&self, file: &HeldMavenFile) -> Result<(), MavenFilesError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        hold(&mut transaction, file).await?;
+        transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn withdraw(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+        digest: &Digest,
+    ) -> Result<(), MavenFilesError> {
+        sqlx::query!(
+            "WITH withdrawn AS (
+               DELETE FROM maven_file f USING repository r, artefact held
+               WHERE r.id = f.repository_id AND r.name = $1 AND f.group_id = $2
+                 AND f.artifact_id = $3 AND f.version = $4 AND f.classifier = $5
+                 AND f.extension = $6 AND held.id = f.artefact_id AND held.digest = $7
+               RETURNING f.artefact_id
+             )
+             UPDATE blob SET reference_count = reference_count - 1,
+                             unreferenced_since = CASE WHEN reference_count = 1 THEN now()
+                                                       ELSE unreferenced_since END
+             FROM artefact a, withdrawn w
+             WHERE a.id = w.artefact_id AND blob.digest = a.digest",
+            repository.to_string(),
+            coordinates.group,
+            coordinates.artifact,
+            coordinates.version,
+            classifier(coordinates),
+            coordinates.extension,
+            digest.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn usage(&self, repository: &RepositoryName) -> Result<u64, MavenFilesError> {
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        usage_of(&mut connection, &repository.to_string())
+            .await
+            .map_err(unavailable)
+    }
+}
+
+/// The file, its artefact and a reference on its blob; refused for a file already held.
+async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<(), MavenFilesError> {
+    let repository = file.repository.to_string();
+    let digest = file.digest.to_string();
+    let quota = quota_held(transaction, &repository)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query!(
+        "INSERT INTO artefact (id, digest) VALUES ($1, $2) ON CONFLICT (digest) DO NOTHING",
+        uuid::Uuid::now_v7(),
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    let inserted = sqlx::query!(
+        "INSERT INTO maven_file
+           (repository_id, group_id, artifact_id, version, classifier, extension, artefact_id,
+            size, sha1, md5, sha512, deployed_by)
+         SELECT repository.id, $2, $3, $4, $5, $6, artefact.id, $8, $9, $10, $11, $12
+         FROM repository, artefact
+         WHERE repository.name = $1 AND artefact.digest = $7
+         ON CONFLICT DO NOTHING",
+        repository,
+        file.coordinates.group,
+        file.coordinates.artifact,
+        file.coordinates.version,
+        classifier(&file.coordinates),
+        file.coordinates.extension,
+        digest,
+        i64::try_from(file.size).unwrap_or(i64::MAX),
+        file.checksums.sha1,
+        file.checksums.md5,
+        file.checksums.sha512,
+        file.deployed_by.as_uuid(),
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    if inserted.rows_affected() == 0 {
+        return Err(MavenFilesError::Taken);
+    }
+    let referenced = sqlx::query!(
+        "UPDATE blob SET reference_count = reference_count + 1, unreferenced_since = NULL
+         WHERE digest = $1 AND NOT is_deleting",
+        digest,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    if referenced.rows_affected() == 0 {
+        return Err(MavenFilesError::BlobNotHeld(file.digest.clone()));
+    }
+    if let Some(quota) = quota
+        && usage_of(transaction, &repository)
+            .await
+            .map_err(unavailable)?
+            > quota
+    {
+        return Err(MavenFilesError::QuotaExceeded);
+    }
+    if file.coordinates.is_main_jar() {
+        let ingested = ArtefactIngested {
+            repository,
+            digest,
+            media_type: MAVEN_JAR.to_owned(),
+            pushed_by: Some(file.deployed_by.as_uuid().to_string()),
+            held_as: None,
+        };
+        vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
+            .await
+            .map_err(unavailable)?;
+    }
+    Ok(())
+}
+
+/// The classifier as its column keeps it: empty for none.
+fn classifier(coordinates: &MavenCoordinates) -> &str {
+    coordinates.classifier.as_deref().unwrap_or_default()
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> MavenFilesError {
+    MavenFilesError::Unavailable(Box::new(error))
+}

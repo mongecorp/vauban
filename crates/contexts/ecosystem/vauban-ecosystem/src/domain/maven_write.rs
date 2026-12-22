@@ -1,0 +1,201 @@
+use super::maven_path::is_coordinate;
+use super::{MalformedMavenPath, MavenPath};
+
+const METADATA: &str = "maven-metadata.xml";
+
+/// What a write to a Maven repository's path is, as `mvn deploy` sends them: a file, a checksum
+/// vouching for one, or the artifact's `maven-metadata.xml` and its checksums.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MavenWrite {
+    File(MavenPath),
+    Checksum {
+        file: MavenPath,
+        algorithm: ChecksumAlgorithm,
+    },
+    ArtifactMetadata,
+}
+
+/// The checksums Maven writes beside a file, by their extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChecksumAlgorithm {
+    Sha1,
+    Md5,
+    Sha256,
+    Sha512,
+}
+
+impl MavenWrite {
+    pub fn read(path: &str) -> Result<Self, MalformedMavenPath> {
+        if is_artifact_metadata(path) {
+            return Ok(Self::ArtifactMetadata);
+        }
+        let read: MavenPath = path.parse()?;
+        let checksum = ChecksumAlgorithm::ALL.into_iter().find_map(|algorithm| {
+            let extension = read.extension.strip_suffix(algorithm.extension())?;
+            let extension = extension
+                .strip_suffix('.')
+                .filter(|base| !base.is_empty())?;
+            Some((algorithm, extension.to_owned()))
+        });
+        Ok(match checksum {
+            Some((algorithm, extension)) => Self::Checksum {
+                file: MavenPath { extension, ..read },
+                algorithm,
+            },
+            None => Self::File(read),
+        })
+    }
+}
+
+impl ChecksumAlgorithm {
+    /// The checksum a body states: its first word, hex of this algorithm's length, lowercased.
+    pub fn stated(self, body: &str) -> Option<String> {
+        let word = body.split_whitespace().next()?;
+        let is_hex = word.chars().all(|character| character.is_ascii_hexdigit());
+        (is_hex && word.len() == self.hex_length()).then(|| word.to_ascii_lowercase())
+    }
+
+    const ALL: [Self; 4] = [Self::Sha1, Self::Md5, Self::Sha256, Self::Sha512];
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Sha1 => "sha1",
+            Self::Md5 => "md5",
+            Self::Sha256 => "sha256",
+            Self::Sha512 => "sha512",
+        }
+    }
+
+    fn hex_length(self) -> usize {
+        match self {
+            Self::Sha1 => 40,
+            Self::Md5 => 32,
+            Self::Sha256 => 64,
+            Self::Sha512 => 128,
+        }
+    }
+}
+
+impl MavenPath {
+    /// Whether the version is a snapshot's, which a release repository does not take yet.
+    pub fn is_snapshot(&self) -> bool {
+        self.version.ends_with("-SNAPSHOT")
+    }
+}
+
+/// `<groupId as directories>/<artifactId>/maven-metadata.xml`, or one of its checksums.
+fn is_artifact_metadata(path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
+    let [directories @ .., file] = segments.as_slice() else {
+        return false;
+    };
+    let is_metadata = *file == METADATA
+        || ChecksumAlgorithm::ALL
+            .into_iter()
+            .any(|algorithm| *file == format!("{METADATA}.{}", algorithm.extension()));
+    is_metadata
+        && directories.len() >= 2
+        && directories.iter().all(|segment| is_coordinate(segment))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str) -> MavenPath {
+        path.parse().expect("a Maven path")
+    }
+
+    #[test]
+    fn reads_a_file() {
+        assert_eq!(
+            MavenWrite::read("com/acme/app/1.0/app-1.0.jar"),
+            Ok(MavenWrite::File(file("com/acme/app/1.0/app-1.0.jar")))
+        );
+    }
+
+    #[test]
+    fn reads_each_checksum_beside_a_file_as_vouching_for_it() {
+        let read = ["sha1", "md5", "sha256", "sha512"].map(|suffix| {
+            MavenWrite::read(&format!("com/acme/app/1.0/app-1.0-sources.jar.{suffix}"))
+        });
+
+        let vouching = |algorithm| {
+            Ok(MavenWrite::Checksum {
+                file: file("com/acme/app/1.0/app-1.0-sources.jar"),
+                algorithm,
+            })
+        };
+        assert_eq!(
+            read,
+            [
+                vouching(ChecksumAlgorithm::Sha1),
+                vouching(ChecksumAlgorithm::Md5),
+                vouching(ChecksumAlgorithm::Sha256),
+                vouching(ChecksumAlgorithm::Sha512),
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_the_artifact_s_metadata_and_its_checksums() {
+        assert_eq!(
+            [
+                MavenWrite::read("com/acme/app/maven-metadata.xml"),
+                MavenWrite::read("com/acme/app/maven-metadata.xml.sha1"),
+            ],
+            [
+                Ok(MavenWrite::ArtifactMetadata),
+                Ok(MavenWrite::ArtifactMetadata)
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_metadata_without_a_group() {
+        assert!(MavenWrite::read("app/maven-metadata.xml").is_err());
+    }
+
+    #[test]
+    fn refuses_metadata_with_a_segment_that_names_a_directory_relatively() {
+        assert!(MavenWrite::read("com/../app/maven-metadata.xml").is_err());
+    }
+
+    #[test]
+    fn refuses_a_path_maven_s_layout_does_not_name() {
+        assert!(MavenWrite::read("com/acme/app/1.0/other-1.0.jar").is_err());
+    }
+
+    #[test]
+    fn reads_a_checksum_s_first_word_lowercased() {
+        let sha1 = "A9993E364706816ABA3E25717850C26C9CD0D89D";
+
+        assert_eq!(
+            ChecksumAlgorithm::Sha1.stated(&format!("{sha1}  app-1.0.jar\n")),
+            Some(sha1.to_ascii_lowercase())
+        );
+    }
+
+    #[test]
+    fn states_no_checksum_of_another_length_or_not_hex() {
+        assert_eq!(
+            (
+                ChecksumAlgorithm::Md5.stated("a9993e364706816aba3e25717850c26c9cd0d89d"),
+                ChecksumAlgorithm::Md5.stated("zz000000000000000000000000000000"),
+                ChecksumAlgorithm::Md5.stated(""),
+            ),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_version_ending_in_snapshot_is_a_snapshot_s() {
+        assert_eq!(
+            (
+                file("com/acme/app/1.0-SNAPSHOT/app-1.0-SNAPSHOT.jar").is_snapshot(),
+                file("com/acme/app/1.0/app-1.0.jar").is_snapshot(),
+            ),
+            (true, false)
+        );
+    }
+}

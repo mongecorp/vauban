@@ -53,7 +53,7 @@ impl FromStr for MavenPath {
 }
 
 /// A non-empty segment of Maven's coordinate characters, never `.` or `..`.
-fn is_coordinate(segment: &str) -> bool {
+pub(super) fn is_coordinate(segment: &str) -> bool {
     !segment.is_empty()
         && segment != "."
         && segment != ".."

@@ -1,13 +1,21 @@
 //! The registry's declared repositories, as the Maven protocol reads them.
 
+use tokio::io::AsyncRead;
 use vauban_ecosystem::application::port::{
-    FoundMavenRepository, MavenRepositories, MavenRepositoriesUnavailable, MavenRepository,
+    FoundMavenRepository, MavenDeployRefused, MavenDeployments, MavenRepositories,
+    MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
+use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
-use vauban_registry::application::port::{Repositories, RepositoryReading};
+use vauban_registry::application::port::{
+    MavenFiles, Repositories, RepositoryAccess, RepositoryReading,
+};
+use vauban_registry::application::{ChecksumRefused, DeployRefused, MavenDeployment};
+use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
+use vauban_storage::contract::BlobUploads;
 
 /// The Maven repositories the registry declared, and whether a caller may read each.
 pub struct RegistryMavenRepositories<Z> {
@@ -48,6 +56,111 @@ impl<Z: Authorisation + Reach> MavenRepositories for RegistryMavenRepositories<Z
             }),
             false => FoundMavenRepository::Unreadable,
         }))
+    }
+}
+
+/// Maven files, deployed as the registry deploys any.
+pub struct RegistryMavenDeployments<R, G, U, F>(pub MavenDeployment<R, G, U, F>);
+
+impl<R, G, U, F> MavenDeployments for RegistryMavenDeployments<R, G, U, F>
+where
+    R: Repositories,
+    G: RepositoryAccess,
+    U: BlobUploads,
+    F: MavenFiles,
+{
+    async fn deploy(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        file: &MavenPath,
+        body: impl AsyncRead + Unpin + Send,
+    ) -> Result<(), MavenDeployRefused> {
+        self.0
+            .deploy(caller, &named(repository)?, coordinates(file), body)
+            .await
+            .map_err(refused)
+    }
+
+    async fn verify(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        file: &MavenPath,
+        algorithm: ChecksumAlgorithm,
+        stated: Option<String>,
+    ) -> Result<(), MavenDeployRefused> {
+        let verified = self
+            .0
+            .verify(
+                caller,
+                &named(repository)?,
+                &coordinates(file),
+                checksum(algorithm),
+                stated.as_deref(),
+            )
+            .await;
+        match verified {
+            Ok(()) => Ok(()),
+            Err(ChecksumRefused::Refused(refusal)) => Err(refused(refusal)),
+            Err(ChecksumRefused::NotDeployed) => Err(MavenDeployRefused::NotDeployed),
+            Err(ChecksumRefused::Mismatch | ChecksumRefused::Withdrawn) => {
+                Err(MavenDeployRefused::Mismatch)
+            }
+        }
+    }
+
+    async fn may_deploy(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+    ) -> Result<(), MavenDeployRefused> {
+        self.0
+            .may_deploy(caller, &named(repository)?)
+            .await
+            .map_err(refused)
+    }
+}
+
+fn named(repository: &MavenRepository) -> Result<RepositoryName, MavenDeployRefused> {
+    repository
+        .name
+        .parse()
+        .map_err(|error| MavenDeployRefused::Unavailable(Box::new(error)))
+}
+
+fn coordinates(file: &MavenPath) -> MavenCoordinates {
+    MavenCoordinates {
+        group: file.group.clone(),
+        artifact: file.artifact.clone(),
+        version: file.version.clone(),
+        classifier: file.classifier.clone(),
+        extension: file.extension.clone(),
+    }
+}
+
+fn checksum(algorithm: ChecksumAlgorithm) -> MavenChecksum {
+    match algorithm {
+        ChecksumAlgorithm::Sha1 => MavenChecksum::Sha1,
+        ChecksumAlgorithm::Md5 => MavenChecksum::Md5,
+        ChecksumAlgorithm::Sha256 => MavenChecksum::Sha256,
+        ChecksumAlgorithm::Sha512 => MavenChecksum::Sha512,
+    }
+}
+
+/// A refusal as the protocol answers it; a repository nobody declared, as one the caller may not
+/// deploy to.
+fn refused(refusal: DeployRefused) -> MavenDeployRefused {
+    match refusal {
+        DeployRefused::UnknownRepository(_) | DeployRefused::NotPermitted(_) => {
+            MavenDeployRefused::NotPermitted
+        }
+        DeployRefused::Retired(_) => MavenDeployRefused::Retired,
+        DeployRefused::NotLocal(_) => MavenDeployRefused::NotLocal,
+        DeployRefused::Taken => MavenDeployRefused::Taken,
+        DeployRefused::QuotaExceeded => MavenDeployRefused::QuotaExceeded,
+        DeployRefused::TooLarge => MavenDeployRefused::TooLarge,
+        DeployRefused::Unavailable(error) => MavenDeployRefused::Unavailable(error),
     }
 }
 
@@ -113,6 +226,35 @@ mod tests {
         .find(&Caller::anonymous(), name)
         .await
         .expect("the repositories answer")
+    }
+
+    #[test]
+    fn answers_each_refusal_of_a_deployment_as_the_protocol_names_it() {
+        let name: RepositoryName = "java/app".parse().expect("a name");
+        let answers = [
+            refused(DeployRefused::UnknownRepository(name.clone())),
+            refused(DeployRefused::NotPermitted(name.clone())),
+            refused(DeployRefused::Retired(name.clone())),
+            refused(DeployRefused::NotLocal(name)),
+            refused(DeployRefused::Taken),
+            refused(DeployRefused::QuotaExceeded),
+            refused(DeployRefused::TooLarge),
+        ]
+        .map(|answer| format!("{answer:?}"));
+
+        assert_eq!(
+            answers,
+            [
+                "NotPermitted",
+                "NotPermitted",
+                "Retired",
+                "NotLocal",
+                "Taken",
+                "QuotaExceeded",
+                "TooLarge",
+            ]
+            .map(str::to_owned)
+        );
     }
 
     #[tokio::test]

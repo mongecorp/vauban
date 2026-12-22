@@ -25,8 +25,8 @@ pub(super) async fn quota_held(
     Ok(quota.and_then(|bytes| u64::try_from(bytes).ok()))
 }
 
-/// Bytes the repository holds: its manifests, the blobs they reference and its package
-/// versions' tarballs, each counted once.
+/// Bytes the repository holds: its manifests, the blobs they reference, its package versions'
+/// tarballs and its Maven files, each counted once.
 pub(super) async fn usage_of(
     connection: &mut PgConnection,
     repository: &str,
@@ -46,6 +46,11 @@ pub(super) async fn usage_of(
              SELECT artefact.digest FROM package_version
              JOIN artefact ON artefact.id = package_version.artefact_id
              JOIN repository ON repository.id = package_version.repository_id
+             WHERE repository.name = $1
+             UNION
+             SELECT artefact.digest FROM maven_file
+             JOIN artefact ON artefact.id = maven_file.artefact_id
+             JOIN repository ON repository.id = maven_file.repository_id
              WHERE repository.name = $1
            )"#,
         repository

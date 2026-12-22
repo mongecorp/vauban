@@ -3,54 +3,60 @@
 use std::sync::Arc;
 
 use axum::Router;
+use axum::body::Body;
 use axum::extract::{OriginalUri, Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 
+use super::maven_deploy::deploy;
 use crate::application::addressed_maven;
-use crate::application::port::MavenRepositories;
-use crate::domain::MavenPath;
+use crate::application::port::{MavenDeployments, MavenRepositories};
+use crate::domain::MavenWrite;
 
 pub const PREFIX: &str = "/maven";
 
 /// The methods a Maven repository answers.
-const READING: &str = "GET, HEAD";
+const ANSWERED: &str = "GET, HEAD, PUT";
 
 /// What the protocol answers from: who a token names, and the Maven repositories they may read.
-pub struct Maven<I, R> {
+pub struct Maven<I, R, D> {
     identity: I,
     repositories: R,
+    deployments: D,
 }
 
-impl<I, R> Maven<I, R> {
-    pub fn new(identity: I, repositories: R) -> Self {
+impl<I, R, D> Maven<I, R, D> {
+    pub fn new(identity: I, repositories: R, deployments: D) -> Self {
         Self {
             identity,
             repositories,
+            deployments,
         }
     }
 }
 
-pub fn router<I, R>(maven: Maven<I, R>) -> Router
+pub fn router<I, R, D>(maven: Maven<I, R, D>) -> Router
 where
     I: Identity + 'static,
     R: MavenRepositories + 'static,
+    D: MavenDeployments + 'static,
 {
     Router::new()
-        .route("/maven/{*path}", any(answer::<I, R>))
+        .route("/maven/{*path}", any(answer::<I, R, D>))
         .with_state(Arc::new(maven))
 }
 
-async fn answer<I: Identity, R: MavenRepositories>(
-    State(maven): State<Arc<Maven<I, R>>>,
+async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
+    State(maven): State<Arc<Maven<I, R, D>>>,
     method: Method,
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Path(path): Path<String>,
+    body: Body,
 ) -> Response {
-    if method != Method::GET && method != Method::HEAD {
+    if ![Method::GET, Method::HEAD, Method::PUT].contains(&method) {
         return not_allowed();
     }
     let caller = match caller(&maven.identity, &headers).await {
@@ -74,13 +80,30 @@ async fn answer<I: Identity, R: MavenRepositories>(
             false => not_found(),
         };
     };
-    if has_encoded_slash(uri.path()) || addressed.request.parse::<MavenPath>().is_err() {
-        return plain(
-            StatusCode::BAD_REQUEST,
-            "Not a path of Maven's repository layout",
-        );
+    if has_encoded_slash(uri.path()) {
+        return malformed();
+    }
+    if method == Method::PUT {
+        return deploy(
+            &maven.deployments,
+            &caller,
+            &addressed.repository,
+            addressed.request,
+            body,
+        )
+        .await;
+    }
+    if MavenWrite::read(addressed.request).is_err() {
+        return malformed();
     }
     not_found()
+}
+
+pub(super) fn malformed() -> Response {
+    plain(
+        StatusCode::BAD_REQUEST,
+        "Not a path of Maven's repository layout",
+    )
 }
 
 /// The caller a request's bearer token names, anonymous without one; none for a token that
@@ -108,15 +131,15 @@ fn has_encoded_slash(raw: &str) -> bool {
     raw.to_ascii_lowercase().contains("%2f")
 }
 
-fn plain(status: StatusCode, message: &str) -> Response {
+pub(super) fn plain(status: StatusCode, message: &str) -> Response {
     (status, format!("{message}\n")).into_response()
 }
 
-fn not_found() -> Response {
+pub(super) fn not_found() -> Response {
     plain(StatusCode::NOT_FOUND, "Not found")
 }
 
-fn unauthorized() -> Response {
+pub(super) fn unauthorized() -> Response {
     let mut response = plain(StatusCode::UNAUTHORIZED, "Unauthorized");
     response
         .headers_mut()
@@ -128,6 +151,6 @@ fn not_allowed() -> Response {
     let mut response = plain(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     response
         .headers_mut()
-        .insert(header::ALLOW, HeaderValue::from_static(READING));
+        .insert(header::ALLOW, HeaderValue::from_static(ANSWERED));
     response
 }
