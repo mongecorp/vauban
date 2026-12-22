@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT feed, id FROM advisory\n             WHERE changed_in_set = $1 AND ($2::text IS NULL OR (feed, id) > ($2, $3))\n             ORDER BY feed, id\n             LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "636e599c24c8581d21132ab80ac373af6dcf6645190995965d6638a32b4af34d"
+}

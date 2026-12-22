@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
@@ -6,7 +6,9 @@ import { Refusal } from '@shared/refusal';
 import { TableImports } from '@shared/table';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { DeclaredRepositories } from './declared-repositories';
-import { ecosystemSaid, kindSaid } from './words';
+import { ECOSYSTEMS, ecosystemSaid } from '@shared/ecosystem';
+import { keepInAddress } from '@shared/filters-in-address';
+import { kindSaid } from './words';
 
 /** Repositories: one flat list, filtered rather than nested. */
 @Component({
@@ -40,7 +42,12 @@ import { ecosystemSaid, kindSaid } from './words';
         >
           <div class="flex flex-col gap-1">
             <label hlmLabel for="repository-kind" i18n>Kind</label>
-            <select hlmInput id="repository-kind" (change)="narrow('kind', $event)">
+            <select
+              hlmInput
+              id="repository-kind"
+              [value]="declared.filter().kind ?? ''"
+              (change)="narrow('kind', $event)"
+            >
               <option value="" i18n>Any</option>
               <option value="local" i18n>Local</option>
               <option value="remote" i18n>Remote</option>
@@ -51,12 +58,21 @@ import { ecosystemSaid, kindSaid } from './words';
             <label hlmLabel for="repository-ecosystem" i18n>Ecosystem</label>
             <select hlmInput id="repository-ecosystem" (change)="narrow('ecosystem', $event)">
               <option value="" i18n>Any</option>
-              <option value="oci" i18n>OCI</option>
+              @for (offered of ecosystems; track offered) {
+                <option [value]="offered" [selected]="offered === declared.filter().ecosystem">
+                  {{ ecosystemSaid(offered) }}
+                </option>
+              }
             </select>
           </div>
           <div class="flex flex-col gap-1">
             <label hlmLabel for="repository-enforcement" i18n>Enforcement</label>
-            <select hlmInput id="repository-enforcement" (change)="narrow('enforcement', $event)">
+            <select
+              hlmInput
+              id="repository-enforcement"
+              [value]="declared.filter().enforcement ?? ''"
+              (change)="narrow('enforcement', $event)"
+            >
               <option value="" i18n>Any</option>
               <option value="enabled" i18n>Enforced</option>
               <option value="disabled" i18n>Not enforced</option>
@@ -70,6 +86,7 @@ import { ecosystemSaid, kindSaid } from './words';
               id="repository-prefix"
               placeholder="released/"
               i18n-placeholder
+              [value]="declared.filter().prefix ?? ''"
               (input)="narrow('prefix', $event)"
             />
           </div>
@@ -140,9 +157,25 @@ export class Repositories implements OnInit {
   protected readonly placeholders = [1, 2, 3, 4];
   protected readonly kindSaid = kindSaid;
   protected readonly ecosystemSaid = ecosystemSaid;
+  protected readonly ecosystems = ECOSYSTEMS;
+
+  /** The filters the address names, so a link can open the list narrowed. */
+  readonly kind = input<string>();
+  readonly ecosystem = input<string>();
+  readonly enforcement = input<string>();
+  readonly prefix = input<string>();
+
+  constructor() {
+    keepInAddress(this.declared.filter);
+  }
 
   ngOnInit(): Promise<void> {
-    return this.declared.load();
+    return this.declared.load({
+      kind: this.kind(),
+      ecosystem: this.ecosystem(),
+      enforcement: this.enforcement(),
+      prefix: this.prefix(),
+    });
   }
 
   protected narrow(filter: 'kind' | 'ecosystem' | 'enforcement' | 'prefix', event: Event) {

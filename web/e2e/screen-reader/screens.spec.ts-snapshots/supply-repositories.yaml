@@ -60,6 +60,8 @@
     - combobox "Ecosystem":
       - option "Any" [selected]
       - option "OCI"
+      - option "npm"
+      - option "Maven"
     - text: Enforcement
     - combobox "Enforcement":
       - option "Any" [selected]
@@ -90,6 +92,13 @@
         - cell "Local"
         - cell "OCI"
         - cell "Enforced"
+      - row "journeys/npm Local npm Not enforced":
+        - cell "journeys/npm":
+          - link "journeys/npm":
+            - /url: /supply/repositories/journeys/npm
+        - cell "Local"
+        - cell "npm"
+        - cell "Not enforced"
       - row "journeys/robin Local OCI Not enforced":
         - cell "journeys/robin":
           - link "journeys/robin":

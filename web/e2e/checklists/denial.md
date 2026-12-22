@@ -23,6 +23,7 @@ does yet.
 | A fix known                   | "Upgrade {component} to {fixed}"                                    | `journeys/jordan.spec.ts`                                                                  |
 | No fix known                  | "No fixed version of {component} is known yet."                     | `scenarios/denial-states.spec.ts` › "a refusal whose finding no version fixes…"            |
 | Composition could not be read | "Its composition could not be read in full."                        | `scenarios/denial-states.spec.ts` › "a refusal because the composition could not be read…" |
+| No waiver can clear it        | no waiver route; "Or whoever may set the policy of {repository} can change it." | `scenarios/denial-states.spec.ts` › "a refusal no waiver can clear leads only…" |
 | May not waive                 | "A waiver can be granted by anyone who may waive in {repository}."  | `scenarios/denial-states.spec.ts` › "a person who may not waive a finding…"                |
 | A waiver refused              | the server's words in the form                                      | `scenarios/denial-states.spec.ts` › "a waiver beyond the longest one may last…"            |
 | Waived                        | "Waiver granted."                                                   | `journeys/jordan.spec.ts`                                                                  |

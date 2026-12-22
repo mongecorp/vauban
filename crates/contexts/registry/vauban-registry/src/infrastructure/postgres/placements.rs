@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 use vauban_storage::contract::Digest;
 
-use super::repositories::{ecosystem_from, ecosystem_text};
+use super::repositories::{ecosystem_text, known_ecosystem};
 use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
 use crate::contract::{HeldMediaTypes, HeldPackage, NPM_TARBALL, Placement, PlacementsError};
 
@@ -198,10 +198,14 @@ impl Placements for PostgresPlacements {
         .map_err(unavailable)?;
         transaction.commit().await.map_err(unavailable)?;
         rows.into_iter()
-            .map(|row| {
+            .filter_map(|row| {
+                let ecosystem = known_ecosystem(&row.repository, &row.ecosystem)?;
+                Some((row, ecosystem))
+            })
+            .map(|(row, ecosystem)| {
                 Ok(ListedPlacement {
                     digest: row.digest.parse().map_err(unavailable)?,
-                    ecosystem: ecosystem_from(&row.ecosystem).map_err(unavailable)?,
+                    ecosystem,
                     placement: Placement {
                         repository: row.repository,
                         authority: row.authority,
