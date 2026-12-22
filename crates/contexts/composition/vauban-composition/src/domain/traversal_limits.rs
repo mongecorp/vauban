@@ -35,3 +35,23 @@ impl Default for TraversalLimits {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_deployed_jar_up_to_128_mib_whatever_larger_file_a_layer_may_hold() {
+        assert_eq!(TraversalLimits::default().deployed_jar_bytes(), 128 << 20);
+    }
+
+    #[test]
+    fn reads_a_deployed_jar_no_larger_than_any_file_read_whole() {
+        let limits = TraversalLimits {
+            package_database_bytes: 1 << 20,
+            ..TraversalLimits::default()
+        };
+
+        assert_eq!(limits.deployed_jar_bytes(), 1 << 20);
+    }
+}
