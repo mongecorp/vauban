@@ -13,7 +13,8 @@ use vauban_storage::contract::{BlobUploads, Digest};
 
 use super::port::{Access, MavenFiles, MavenFilesError, Repositories, RepositoryAccess};
 use crate::domain::{
-    FileChecksums, HeldMavenFile, MavenChecksum, MavenCoordinates, RepositoryKind, RepositoryName,
+    FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates, RepositoryKind,
+    RepositoryName,
 };
 
 /// The largest Maven file a repository takes, in bytes: distributions and fat jars pass npm's cap.
@@ -35,6 +36,15 @@ pub struct MavenDeployment<R, G, U, F> {
     pub withdrawal_window: time::Duration,
 }
 
+/// What a deploy the repository took comes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deployed {
+    /// The file is held now.
+    Held,
+    /// The same bytes were already held under its coordinates, which nothing changes.
+    AlreadyHeld,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DeployRefused {
     #[error("no repository `{0}` is declared")]
@@ -45,7 +55,7 @@ pub enum DeployRefused {
     Retired(RepositoryName),
     #[error("`{0}` is not a local repository: it holds only what its upstream or members hold")]
     NotLocal(RepositoryName),
-    #[error("the file is already deployed")]
+    #[error("the file is already deployed with other bytes; a released file never changes")]
     Taken,
     #[error("the file would take its repository past its quota")]
     QuotaExceeded,
@@ -74,22 +84,19 @@ where
     U: BlobUploads,
     F: MavenFiles,
 {
-    /// Holds the file `body` carries under `coordinates`, its bytes stored by digest.
+    /// Holds the file `body` carries under `coordinates`, its bytes stored by digest. A file
+    /// already held takes again only its own bytes.
     pub async fn deploy(
         &self,
         caller: &Caller,
         repository: &RepositoryName,
         coordinates: MavenCoordinates,
         body: impl AsyncRead + Unpin + Send,
-    ) -> Result<(), DeployRefused> {
+    ) -> Result<Deployed, DeployRefused> {
         let room = self.writable(caller, repository).await?;
-        let taken = self
-            .files
-            .kept(repository, &coordinates)
-            .await
-            .map_err(unavailable)?;
-        if taken.is_some() {
-            return Err(DeployRefused::Taken);
+        let kept = self.kept(repository, &coordinates).await?;
+        if let Some(kept) = kept {
+            return self.deployed_again(&kept, body).await;
         }
         let mut digesting = Digesting::new(body, room.min(self.largest));
         let upload = self.uploads.start().await.map_err(unavailable)?;
@@ -119,8 +126,11 @@ where
             deployed_by: caller.principal(),
         };
         match self.files.hold(&held).await {
-            Ok(()) => Ok(()),
-            Err(MavenFilesError::Taken) => Err(DeployRefused::Taken),
+            Ok(()) => Ok(Deployed::Held),
+            Err(MavenFilesError::Taken) => {
+                let kept = self.kept(repository, &held.coordinates).await?;
+                again(kept.as_ref(), &held.checksums)
+            }
             Err(MavenFilesError::QuotaExceeded) => Err(DeployRefused::QuotaExceeded),
             Err(other) => Err(unavailable(other)),
         }
@@ -173,6 +183,34 @@ where
         repository: &RepositoryName,
     ) -> Result<(), DeployRefused> {
         self.writable(caller, repository).await.map(|_| ())
+    }
+
+    async fn kept(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<KeptMavenFile>, DeployRefused> {
+        self.files
+            .kept(repository, coordinates)
+            .await
+            .map_err(unavailable)
+    }
+
+    /// The bytes `body` carries, digested and never stored, against the file `kept` holds.
+    async fn deployed_again(
+        &self,
+        kept: &KeptMavenFile,
+        body: impl AsyncRead + Unpin + Send,
+    ) -> Result<Deployed, DeployRefused> {
+        let mut digesting = Digesting::new(body, self.largest);
+        if let Err(error) = tokio::io::copy(&mut digesting, &mut tokio::io::sink()).await {
+            return Err(match digesting.is_crossed {
+                true => DeployRefused::Taken,
+                false => unavailable(error),
+            });
+        }
+        let (_, checksums) = digesting.digested();
+        again(Some(kept), &checksums)
     }
 
     /// The bytes `repository` has room for, once the caller may write it.
@@ -267,6 +305,18 @@ impl<B: AsyncRead + Unpin> AsyncRead for Digesting<B> {
         this.sha256.update(read);
         this.sha512.update(read);
         Poll::Ready(Ok(()))
+    }
+}
+
+/// A deploy of bytes digested as `checksums` under coordinates that hold `kept`, compared by the
+/// SHA-256 the repository computed when it held them.
+fn again(
+    kept: Option<&KeptMavenFile>,
+    checksums: &FileChecksums,
+) -> Result<Deployed, DeployRefused> {
+    match kept {
+        Some(kept) if kept.checksums.sha256 == checksums.sha256 => Ok(Deployed::AlreadyHeld),
+        _ => Err(DeployRefused::Taken),
     }
 }
 

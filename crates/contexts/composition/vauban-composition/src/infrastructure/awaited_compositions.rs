@@ -1,7 +1,7 @@
 //! Why an artefact is not composed, told from what it is held as, its stored manifest, and what
 //! became of composing it.
 
-use vauban_registry::contract::{HeldMediaTypes, NPM_TARBALL};
+use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{GivenUpCompositions, ImageManifests};
@@ -43,7 +43,8 @@ where
 impl<H: HeldMediaTypes, M: ImageManifests, G> StoredAwaitedCompositions<H, M, G> {
     async fn is_composable(&self, digest: &Digest) -> Result<bool, ReadModelError> {
         for media_type in self.held.media_types_of(digest).await.map_err(unread)? {
-            if media_type == NPM_TARBALL || self.is_image(digest, &media_type).await? {
+            let is_composed_whole = media_type == NPM_TARBALL || media_type == MAVEN_JAR;
+            if is_composed_whole || self.is_image(digest, &media_type).await? {
                 return Ok(true);
             }
         }

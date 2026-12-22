@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.sha1, f.md5, a.digest AS sha256, f.sha512, f.deployed_by, f.deployed_at\n               FROM maven_file f\n               JOIN repository r ON r.id = f.repository_id\n               JOIN artefact a ON a.id = f.artefact_id\n               WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4\n                 AND f.classifier = $5 AND f.extension = $6",
+  "query": "SELECT f.sha1, f.md5, a.digest, f.size, f.sha512, f.deployed_by, f.deployed_at\n               FROM maven_file f\n               JOIN repository r ON r.id = f.repository_id\n               JOIN artefact a ON a.id = f.artefact_id\n               WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4\n                 AND f.classifier = $5 AND f.extension = $6",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "sha256",
+        "name": "digest",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "sha512",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "deployed_by",
         "type_info": "Uuid",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "deployed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -86,8 +97,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "128b092a5f22a2c621745ef2ec34bbbde824de566854a4d641fa498f4dc60c6c"
+  "hash": "15957521ef036c04ff5039a9cb64db7ae0e3ba76a846414e17c9d9d41e8313e8"
 }
