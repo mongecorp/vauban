@@ -1,5 +1,6 @@
 mod artefact_ingested;
 mod postgres;
+mod signing_certificate;
 mod sigstore_bundles;
 mod stored_attestations;
 

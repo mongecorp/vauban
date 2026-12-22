@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use sigstore::bundle::Bundle;
-use sigstore::bundle::verify::policy::{Identity, PolicyResult};
+use sigstore::bundle::verify::policy::PolicyResult;
 use sigstore::bundle::verify::{
     ArtifactDigest, CertificateErrorKind, SignatureErrorKind, VerificationError,
     VerificationPolicy, Verifier,
@@ -22,11 +22,8 @@ use sigstore_protobuf_specs::dev::sigstore::bundle::v1::bundle::Content;
 use sigstore_protobuf_specs::dev::sigstore::rekor::v1::TransparencyLogEntry;
 use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
-use x509_cert::der::Decode as _;
-use x509_cert::der::asn1::Utf8StringRef;
-use x509_cert::ext::pkix::SubjectAltName;
-use x509_cert::ext::pkix::name::GeneralName;
 
+use super::signing_certificate::signer_named;
 use crate::domain::{
     Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
     is_cosign_signature, names_each_field_once,
@@ -180,15 +177,12 @@ async fn signed_by(
     let certificate = verified
         .certificate()
         .ok_or_else(|| SignatureRefusal::Invalid("no certificate was verified".to_owned()))?;
-    trusted
-        .iter()
-        .find(|signer| {
-            Identity::new(&signer.identity, &signer.issuer)
-                .verify(&certificate)
-                .is_ok()
-        })
-        .cloned()
-        .ok_or_else(|| SignatureRefusal::UntrustedSigner(signer_of(&certificate)))
+    let signer = signer_named(&certificate)?;
+    if trusted.contains(&signer) {
+        Ok(signer)
+    } else {
+        Err(SignatureRefusal::UntrustedSigner(signer))
+    }
 }
 
 /// A bare message signature, or a DSSE envelope of cosign's signature statement.
@@ -271,46 +265,6 @@ fn sha256(artefact: &Digest) -> ArtifactDigest {
         *byte = u8::from_str_radix(pair, 16).expect("a digest is 64 hex digits");
     }
     ArtifactDigest::Sha256(bytes)
-}
-
-/// The certificate's first subject alternative name and the OIDC issuer Fulcio recorded.
-fn signer_of(certificate: &Certificate) -> Signer {
-    Signer {
-        identity: subject_alternative_name(certificate).unwrap_or_default(),
-        issuer: oidc_issuer(certificate).unwrap_or_default(),
-    }
-}
-
-fn subject_alternative_name(certificate: &Certificate) -> Option<String> {
-    let (_, names) = certificate
-        .tbs_certificate()
-        .get_extension::<SubjectAltName>()
-        .ok()??;
-    names.0.into_iter().find_map(|name| match name {
-        GeneralName::Rfc822Name(email) => Some(email.to_string()),
-        GeneralName::UniformResourceIdentifier(uri) => Some(uri.to_string()),
-        _ => None,
-    })
-}
-
-const OIDC_ISSUER_V2: &str = "1.3.6.1.4.1.57264.1.8";
-const OIDC_ISSUER_V1: &str = "1.3.6.1.4.1.57264.1.1";
-
-fn oidc_issuer(certificate: &Certificate) -> Option<String> {
-    let extensions = certificate.tbs_certificate().extensions()?;
-    let value = |oid: &str| {
-        extensions
-            .iter()
-            .find(|extension| extension.extn_id.to_string() == oid)
-            .map(|extension| extension.extn_value.as_bytes())
-    };
-    value(OIDC_ISSUER_V2)
-        .and_then(|der| {
-            Utf8StringRef::from_der(der)
-                .ok()
-                .map(|text| text.to_string())
-        })
-        .or_else(|| value(OIDC_ISSUER_V1).and_then(|raw| String::from_utf8(raw.to_vec()).ok()))
 }
 
 impl TrustRoot {

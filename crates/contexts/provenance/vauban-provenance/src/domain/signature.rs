@@ -32,6 +32,8 @@ pub enum SignatureRefusal {
     UnknownAuthority,
     /// Over another artefact: the subjects it claims, unverified and bounded.
     OverAnotherArtefact(Vec<String>),
+    /// Its certificate does not name exactly one identity and one issuer.
+    AmbiguousSigner,
     UntrustedSigner(Signer),
     Invalid(String),
 }
