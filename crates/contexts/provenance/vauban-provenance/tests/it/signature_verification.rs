@@ -148,7 +148,7 @@ async fn refuses_a_document_that_is_not_a_sigstore_bundle() {
 }
 
 #[tokio::test]
-async fn judges_the_signer_on_the_certificate_the_signature_was_verified_with() {
+async fn refuses_a_bundle_that_spells_its_certificate_twice() {
     let bundle = edited(|bundle| {
         bundle["verificationMaterial"]["certificate"] = serde_json::json!({
             "rawBytes": STANDARD.encode(IMPOSTOR_CERTIFICATE),
@@ -158,14 +158,14 @@ async fn judges_the_signer_on_the_certificate_the_signature_was_verified_with() 
 
     let verdict = verify_signature(&bundle, &image(SIGNED_IMAGE), &[someone_else()], &root()).await;
 
-    assert_eq!(
+    assert!(matches!(
         verdict,
-        SignatureVerdict::Refused(SignatureRefusal::UntrustedSigner(cosign_release()))
-    );
+        SignatureVerdict::Refused(SignatureRefusal::NotABundle(_))
+    ));
 }
 
 #[tokio::test]
-async fn checks_the_log_entry_the_signature_was_verified_with() {
+async fn refuses_a_bundle_that_spells_its_log_entries_twice() {
     let bundle = edited(|bundle| {
         let mut entry = bundle["verificationMaterial"]["tlogEntries"][0].clone();
         entry["inclusionProof"]["rootHash"] =
@@ -176,10 +176,34 @@ async fn checks_the_log_entry_the_signature_was_verified_with() {
     let verdict =
         verify_signature(&bundle, &image(SIGNED_IMAGE), &[cosign_release()], &root()).await;
 
-    assert_eq!(
+    assert!(matches!(
         verdict,
-        SignatureVerdict::Refused(SignatureRefusal::NotInTheLog)
+        SignatureVerdict::Refused(SignatureRefusal::NotABundle(_))
+    ));
+}
+
+#[tokio::test]
+async fn refuses_a_bundle_that_repeats_a_field() {
+    let impostor = format!(
+        r#""certificate":{{"rawBytes":"{}","#,
+        STANDARD.encode(IMPOSTOR_CERTIFICATE)
     );
+    let bundle = String::from_utf8(BUNDLE.to_vec())
+        .expect("the bundle is UTF-8")
+        .replacen(r#""certificate":{"#, &impostor, 1);
+
+    let verdict = verify_signature(
+        bundle.as_bytes(),
+        &image(SIGNED_IMAGE),
+        &[someone_else()],
+        &root(),
+    )
+    .await;
+
+    assert!(matches!(
+        verdict,
+        SignatureVerdict::Refused(SignatureRefusal::NotABundle(_))
+    ));
 }
 
 #[tokio::test]
