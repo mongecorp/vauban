@@ -16,10 +16,11 @@ use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_public_origin::PublicOrigin;
 
+use super::npm_audit::audit;
 use crate::application::addressed;
 use crate::application::port::{
-    DeprecateRefused, NpmPackages, NpmPackagesUnavailable, NpmRepositories, NpmRepository,
-    NpmTarball, PublishRefused, TagRefused,
+    DeprecateRefused, NpmAdvisories, NpmPackages, NpmPackagesUnavailable, NpmRepositories,
+    NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use crate::domain::{
     Deprecation, InvalidPublication, PackageName, Publication, TagName, abbreviated_packument,
@@ -32,6 +33,9 @@ pub const PREFIX: &str = "/npm";
 pub const MAX_PUBLICATION_BYTES: usize = 64 * 1024 * 1024 / 3 * 4 + 1024 * 1024;
 
 const PING: &str = "-/ping";
+
+/// What `npm audit` asks: the advisories affecting the versions it names.
+const BULK_ADVISORIES: &str = "-/npm/v1/security/advisories/bulk";
 
 /// What `npm whoami` asks.
 const WHOAMI: &str = "-/whoami";
@@ -61,23 +65,26 @@ const IMMUTABLE: &str = "this registry changes no published package through a re
 
 /// What the protocol answers from: who a token names, the npm repositories they may read, and
 /// where what they publish is kept.
-pub struct Npm<I, N, R, P> {
+pub struct Npm<I, N, R, P, A> {
     identity: I,
     /// What each principal is called now, as `npm whoami` answers it.
     names: N,
     repositories: R,
     packages: P,
+    /// What `npm audit` is answered from.
+    advisories: A,
     /// Where a client reached this install, as the tarballs it is pointed at are addressed.
     origin: PublicOrigin,
 }
 
-impl<I, N, R, P> Npm<I, N, R, P> {
-    pub fn new(identity: I, names: N, repositories: R, packages: P) -> Self {
+impl<I, N, R, P, A> Npm<I, N, R, P, A> {
+    pub fn new(identity: I, names: N, repositories: R, packages: P, advisories: A) -> Self {
         Self {
             identity,
             names,
             repositories,
             packages,
+            advisories,
             origin: PublicOrigin::default(),
         }
     }
@@ -88,20 +95,30 @@ impl<I, N, R, P> Npm<I, N, R, P> {
     }
 }
 
-pub fn router<I, N, R, P>(npm: Npm<I, N, R, P>) -> Router
+/// The protocol, as each request shares it.
+type Shared<I, N, R, P, A> = Arc<Npm<I, N, R, P, A>>;
+
+pub fn router<I, N, R, P, A>(npm: Npm<I, N, R, P, A>) -> Router
 where
     I: Identity + 'static,
     N: PrincipalNames + 'static,
     R: NpmRepositories + 'static,
     P: NpmPackages + 'static,
+    A: NpmAdvisories + 'static,
 {
     Router::new()
-        .route("/npm/{*path}", any(answer::<I, N, R, P>))
+        .route("/npm/{*path}", any(answer::<I, N, R, P, A>))
         .with_state(Arc::new(npm))
 }
 
-async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackages>(
-    State(npm): State<Arc<Npm<I, N, R, P>>>,
+async fn answer<
+    I: Identity,
+    N: PrincipalNames,
+    R: NpmRepositories,
+    P: NpmPackages,
+    A: NpmAdvisories,
+>(
+    State(npm): State<Shared<I, N, R, P, A>>,
     peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     method: Method,
     headers: HeaderMap,
@@ -138,6 +155,9 @@ async fn answer<I: Identity, N: PrincipalNames, R: NpmRepositories, P: NpmPackag
             false => not_found(),
         };
     };
+    if method == Method::POST && addressed.request == BULK_ADVISORIES {
+        return audit(&npm.advisories, &headers, body).await;
+    }
     if is_revision_write(&method, addressed.request) {
         return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
     }
@@ -517,7 +537,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .strip_prefix("Bearer ")
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+pub(super) fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
 
@@ -544,7 +564,7 @@ fn undecided(message: &str, retry_after: Duration) -> Response {
     response
 }
 
-fn unavailable() -> Response {
+pub(super) fn unavailable() -> Response {
     error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
 }
 

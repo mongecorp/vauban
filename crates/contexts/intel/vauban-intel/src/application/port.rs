@@ -3,7 +3,10 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
-use crate::contract::{ExposureRebuildRequested, FindingsUnavailable, RepositoryExposurePage};
+use crate::contract::{
+    ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
+    RepositoryExposurePage,
+};
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
@@ -87,6 +90,27 @@ pub struct FiledRange {
     pub advisory_id: String,
     pub severity: Option<String>,
     pub range: AdvisoryRange,
+}
+
+/// One range of an advisory, with what an audit shows of the advisory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiledAdvisory {
+    pub feed: String,
+    pub id: String,
+    pub summary: Option<String>,
+    pub severity: Option<String>,
+    /// The record's advisory reference, else its first reference.
+    pub url: Option<String>,
+    pub range: AdvisoryRange,
+}
+
+/// The ranges filed against packages, each advisory's together, an audit's index.
+pub trait FiledAdvisories: Send + Sync {
+    fn filed_against(
+        &self,
+        ecosystem: &str,
+        packages: &[String],
+    ) -> impl Future<Output = Result<Vec<FiledAdvisory>, PackageAdvisoriesUnavailable>> + Send;
 }
 
 /// Candidate selection's index: the ranges filed under one package's key.

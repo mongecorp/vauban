@@ -7,7 +7,7 @@ use vauban_ecosystem::domain::Publication;
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
-use crate::support::{Answer, Answering, Packages, TOKEN, Tokens, answered, declared};
+use crate::support::{Advisories, Answer, Answering, Packages, TOKEN, Tokens, answered, declared};
 
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
 const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
@@ -35,7 +35,7 @@ fn holding_left_pad() -> Packages {
 }
 
 async fn get(
-    npm: Npm<Tokens, Tokens, crate::support::Declared, Packages>,
+    npm: Npm<Tokens, Tokens, crate::support::Declared, Packages, Advisories>,
     path: &str,
     accept: &str,
 ) -> Answer {
@@ -48,8 +48,8 @@ async fn get(
     answered(router(npm), request).await
 }
 
-fn npm(packages: Packages) -> Npm<Tokens, Tokens, crate::support::Declared, Packages> {
-    Npm::new(Tokens, Tokens, declared(), packages)
+fn npm(packages: Packages) -> Npm<Tokens, Tokens, crate::support::Declared, Packages, Advisories> {
+    Npm::new(Tokens, Tokens, declared(), packages, Advisories::default())
 }
 
 #[tokio::test]

@@ -73,6 +73,24 @@ impl AdvisoryRange {
             && self.contains(ordering, &candidate.version)
     }
 
+    /// Whether it holds any of `versions` of the package it is filed under, as matching decides
+    /// it for a component of that package.
+    pub fn affects_any(&self, versions: &[String]) -> bool {
+        let Some(package) = package_named(&self.ecosystem, &self.package) else {
+            return false;
+        };
+        versions.iter().any(|version| {
+            self.affects(&Candidate {
+                purl_type: package.purl_type.clone(),
+                namespace: package.namespace.clone(),
+                name: package.name.clone(),
+                version: version.clone(),
+                distro: None,
+                source: None,
+            })
+        })
+    }
+
     fn contains(&self, ordering: PackageEcosystem, version: &str) -> bool {
         let is_introduced =
             self.introduced == "0" || ordering.compare_versions(version, &self.introduced).is_ge();

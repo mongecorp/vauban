@@ -22,6 +22,7 @@ utoipa = { version = "6.0.0", features = ["axum_extras"] }
 vauban-composition.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
+vauban-intel-contract.workspace = true
 vauban-outbox.workspace = true
 vauban-policy-contract.workspace = true
 vauban-registry.workspace = true
