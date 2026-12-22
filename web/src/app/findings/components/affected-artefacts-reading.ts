@@ -16,16 +16,18 @@ const UNAVAILABLE: Problem = {
 
 /** The artefacts one advisory affects, as read so far, released first. */
 @Injectable()
-export class AffectedArtefacts {
+export class AffectedArtefactsReading {
   private readonly server = inject(FindingsService);
 
   readonly artefacts = signal<AffectedArtefactView[] | undefined>(undefined);
   readonly more = signal<Affordance | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  private isReadingMore = false;
 
   async read(offered: Affordance): Promise<void> {
     try {
       const affected = (await firstValueFrom(this.server.affected(offered))).affected;
+      this.refusal.set(undefined);
       this.artefacts.update((shown) => [...(shown ?? []), ...affected.artefacts]);
       this.more.set(affected.links.next ?? undefined);
     } catch (refusal) {
@@ -37,8 +39,11 @@ export class AffectedArtefacts {
 
   async showMore(): Promise<void> {
     const offered = this.more();
-    if (offered) {
-      await this.read(offered);
+    if (!offered || this.isReadingMore) {
+      return;
     }
+    this.isReadingMore = true;
+    await this.read(offered);
+    this.isReadingMore = false;
   }
 }

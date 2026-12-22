@@ -1,5 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
@@ -7,6 +11,7 @@ import { Findings } from './findings';
 
 const FINDINGS = { method: 'GET', href: '/api/findings' };
 const OVERVIEW = { method: 'GET', href: '/api/overview' };
+const TOTAL = { method: 'GET', href: '/api/findings/total' };
 const NEXT = { method: 'GET', href: '/api/findings?after=eyJh' };
 const OK = { status: 200, statusText: 'OK' };
 const REFRESHED = '2026-12-16T00:46:12Z';
@@ -30,6 +35,8 @@ function page(overrides: object = {}) {
     advisorySet: 42,
     refreshedAt: REFRESHED,
     advisories: [advisory('CVE-2025-9902'), advisory('CVE-2026-1234')],
+    severities: ['CRITICAL', 'HIGH'],
+    total: TOTAL,
     next: null,
     ...overrides,
   };
@@ -52,7 +59,10 @@ describe('Findings', () => {
     await loading;
   });
 
-  afterEach(() => server.verify());
+  afterEach(() => {
+    server.match((request) => request.url.startsWith(TOTAL.href));
+    server.verify();
+  });
 
   async function settled(fixture: ComponentFixture<Findings>) {
     await new Promise((answered) => setTimeout(answered));
@@ -60,12 +70,25 @@ describe('Findings', () => {
     fixture.detectChanges();
   }
 
-  async function opened(answer: object = page(), overview: object = healthy()) {
+  /** The reads of a total not answered yet. */
+  let totals: TestRequest[];
+
+  /** The screen with its first page read, and its total too unless `total` is null. */
+  async function opened(
+    answer: object = page(),
+    overview: object = healthy(),
+    total: object | null = { advisories: 2, holdings: 1784 },
+  ) {
     const fixture = TestBed.createComponent(Findings);
     fixture.detectChanges();
     server.expectOne(FINDINGS.href).flush(answer, OK);
     server.expectOne(OVERVIEW.href).flush(overview, OK);
     await settled(fixture);
+    totals = server.match(TOTAL.href);
+    if (total) {
+      totals.pop()?.flush(total, OK);
+      await settled(fixture);
+    }
     return fixture;
   }
 
@@ -193,6 +216,32 @@ describe('Findings', () => {
       ['GHSA-0003 osv'],
       true,
     ]);
+  });
+
+  it('reads the next page once, however often it is asked while reading', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    button('Show more')?.click();
+    button('Show more')?.click();
+
+    const asked = server.match(NEXT.href);
+    asked[0].flush(page({ advisories: [advisory('GHSA-0003')] }), OK);
+    await settled(fixture);
+    expect(asked.length).toBe(1);
+  });
+
+  it('keeps the advisories shown when the next page cannot be read', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    button('Show more')?.click();
+    server.expectOne(NEXT.href).flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settled(fixture);
+
+    expect([
+      rows().length,
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      !!button('Show more'),
+    ]).toEqual([2, 'The findings cannot be read for now. Try again in a moment.', true]);
   });
 
   it('says the findings cannot be read when the server refuses', async () => {
@@ -345,6 +394,42 @@ describe('Findings', () => {
       ]);
     });
 
+    it('reads more affected artefacts once, however often it is asked while reading', async () => {
+      const fixture = await expanded(
+        affected([held(RELEASED_DIGEST, true, ['released/app'])], MORE_AFFECTED),
+      );
+
+      button('Show more affected')?.click();
+      button('Show more affected')?.click();
+
+      const asked = server.match(MORE_AFFECTED.href);
+      asked[0].flush(affected([]), OK);
+      await settled(fixture);
+      expect(asked.length).toBe(1);
+    });
+
+    it('keeps the artefacts shown when more of them cannot be read', async () => {
+      const fixture = await expanded(
+        affected([held(RELEASED_DIGEST, true, ['released/app'])], MORE_AFFECTED),
+      );
+
+      button('Show more affected')?.click();
+      server
+        .expectOne(MORE_AFFECTED.href)
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settled(fixture);
+
+      expect([
+        artefactLinks(),
+        document.querySelector('tbody [role="alert"]')?.textContent?.trim(),
+        !!button('Show more affected'),
+      ]).toEqual([
+        [`/supply/artefacts/${RELEASED_DIGEST}`],
+        'What it affects cannot be read for now. Try again in a moment.',
+        true,
+      ]);
+    });
+
     it('shows that it is reading inside the row until the answer comes', async () => {
       const fixture = await opened(expandable());
 
@@ -381,5 +466,218 @@ describe('Findings', () => {
         ['false', []],
       );
     });
+  });
+
+  function field<Control extends HTMLElement>(label: string) {
+    const named = Array.from(document.querySelectorAll('label')).find(
+      (each) => each.textContent?.trim() === label,
+    );
+    return document.getElementById(named?.getAttribute('for') ?? '') as Control;
+  }
+
+  function choose(label: string, value: string) {
+    const select = field<HTMLSelectElement>(label);
+    select.value = value;
+    select.dispatchEvent(new Event('input'));
+    select.dispatchEvent(new Event('change'));
+  }
+
+  async function filteredBy(fixture: ComponentFixture<Findings>, choices: () => void) {
+    choices();
+    fixture.detectChanges();
+    button('Filter')?.click();
+    await settled(fixture);
+  }
+
+  function filteredRead() {
+    return server.expectOne(
+      (request) => request.url === FINDINGS.href && request.params.has('severity'),
+    );
+  }
+
+  it('offers the severities the server names, in words', async () => {
+    await opened();
+
+    expect(
+      Array.from(field<HTMLSelectElement>('Severity').options).map((option) => option.text.trim()),
+    ).toEqual(['Any', 'Critical', 'High']);
+  });
+
+  it('reads the register through every filter chosen', async () => {
+    const fixture = await opened();
+
+    await filteredBy(fixture, () => {
+      choose('Severity', 'HIGH');
+      choose('Fix', 'none');
+      field<HTMLInputElement>('Released only').click();
+    });
+
+    const asked = filteredRead();
+    asked.flush(page(), OK);
+    expect(asked.request.params.toString()).toBe(
+      'severity=HIGH&fixAvailable=false&releasedOnly=true',
+    );
+  });
+
+  it('says that every advisory is shown while no filter is in force', async () => {
+    const fixture = await opened();
+
+    expect(text(fixture)).toContain('Showing every advisory found, the most released first.');
+  });
+
+  it('says every filter in force', async () => {
+    const fixture = await opened();
+
+    await filteredBy(fixture, () => {
+      choose('Severity', 'HIGH');
+      choose('Fix', 'published');
+      field<HTMLInputElement>('Released only').click();
+    });
+    filteredRead().flush(page(), OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain(
+      'Showing advisories of high severity, with a fix published, released, the most released first.',
+    );
+  });
+
+  it('says a severity Vauban has no word for as its feed states it', async () => {
+    const fixture = await opened(page({ severities: ['Unimportant'] }));
+
+    await filteredBy(fixture, () => choose('Severity', 'Unimportant'));
+    filteredRead().flush(page({ advisories: [], severities: ['Unimportant'] }), OK);
+    await settled(fixture);
+
+    expect([
+      text(fixture).includes('Showing advisories of Unimportant severity,'),
+      !!button('Clear Unimportant severity'),
+    ]).toEqual([true, true]);
+  });
+
+  it('offers to clear each filter alone when no advisory matches', async () => {
+    const fixture = await opened();
+
+    await filteredBy(fixture, () => {
+      choose('Severity', 'CRITICAL');
+      choose('Fix', 'none');
+      field<HTMLInputElement>('Released only').click();
+    });
+    filteredRead().flush(page({ advisories: [] }), OK);
+    await settled(fixture);
+
+    expect([
+      text(fixture).includes('No advisory matches these filters.'),
+      !!button('Clear critical severity'),
+      !!button('Clear none published'),
+      !!button('Clear released'),
+    ]).toEqual([true, true, true, true]);
+  });
+
+  it('keeps the other filters when one is cleared', async () => {
+    const fixture = await opened();
+    await filteredBy(fixture, () => {
+      choose('Severity', 'CRITICAL');
+      choose('Fix', 'none');
+    });
+    filteredRead().flush(page({ advisories: [] }), OK);
+    await settled(fixture);
+
+    button('Clear none published')?.click();
+    await settled(fixture);
+
+    const asked = filteredRead();
+    asked.flush(page({ advisories: [] }), OK);
+    expect(asked.request.params.toString()).toBe('severity=CRITICAL');
+  });
+
+  it('drops a page read for filters no longer in force', async () => {
+    const fixture = await opened();
+    await filteredBy(fixture, () => choose('Severity', 'CRITICAL'));
+    const earlier = filteredRead();
+    await filteredBy(fixture, () => choose('Severity', 'HIGH'));
+    filteredRead().flush(page({ advisories: [advisory('CVE-HIGH')] }), OK);
+    await settled(fixture);
+
+    earlier.flush(page({ advisories: [advisory('CVE-CRITICAL')] }), OK);
+    await settled(fixture);
+
+    expect(rows().map((row) => row[0])).toEqual(['CVE-HIGH osv']);
+  });
+
+  it('reads the next page of the filters in force while one of the earlier filters is read', async () => {
+    const filteredNext = { method: 'GET', href: '/api/findings?severity=HIGH&after=2' };
+    const fixture = await opened(page({ next: NEXT }));
+    button('Show more')?.click();
+    const earlier = server.expectOne(NEXT.href);
+    await filteredBy(fixture, () => choose('Severity', 'HIGH'));
+    filteredRead().flush(page({ next: filteredNext }), OK);
+    await settled(fixture);
+
+    button('Show more')?.click();
+
+    const asked = server.match(filteredNext.href);
+    [earlier, ...asked].forEach((read) => read.flush(page(), OK));
+    expect(asked.length).toBe(1);
+  });
+
+  it('counts the advisories and the holdings they affect across every page', async () => {
+    const fixture = await opened(page(), healthy(), { advisories: 128, holdings: 904 });
+
+    expect(text(fixture)).toContain('128 advisories · 904 holdings affected');
+  });
+
+  it('counts one advisory and one holding in the singular', async () => {
+    const fixture = await opened(page(), healthy(), { advisories: 1, holdings: 1 });
+
+    expect(text(fixture)).toContain('1 advisory · 1 holding affected');
+  });
+
+  it('lists the advisories while their total is still being counted', async () => {
+    const fixture = await opened(page(), healthy(), null);
+
+    expect([rows().length, text(fixture).includes('Counting')]).toEqual([2, true]);
+  });
+
+  it('announces the total alone, once it is counted', async () => {
+    const fixture = await opened(page(), healthy(), null);
+    const announced = document.querySelector('vb-findings-total [role="status"]');
+    const whileCounting = announced?.textContent?.trim();
+
+    totals.pop()?.flush({ advisories: 128, holdings: 904 }, OK);
+    await settled(fixture);
+
+    expect([
+      whileCounting,
+      announced?.isConnected,
+      announced?.textContent?.replace(/\s+/g, ' ').trim(),
+    ]).toEqual(['', true, '128 advisories · 904 holdings affected']);
+  });
+
+  it('says the total cannot be counted, and keeps the list, when its read fails', async () => {
+    const fixture = await opened(page(), healthy(), null);
+
+    totals.pop()?.flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settled(fixture);
+
+    expect([rows().length, text(fixture).includes('The total cannot be counted for now.')]).toEqual(
+      [2, true],
+    );
+  });
+
+  it('drops a total counted for filters no longer in force', async () => {
+    const fixture = await opened(page(), healthy(), null);
+    const earlier = totals.pop();
+    await filteredBy(fixture, () => choose('Severity', 'HIGH'));
+    filteredRead().flush(
+      page({ total: { method: 'GET', href: '/api/findings/total?severity=HIGH' } }),
+      OK,
+    );
+    await settled(fixture);
+    server.expectOne('/api/findings/total?severity=HIGH').flush({ advisories: 3, holdings: 7 }, OK);
+
+    earlier?.flush({ advisories: 128, holdings: 904 }, OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('3 advisories · 7 holdings affected');
   });
 });
