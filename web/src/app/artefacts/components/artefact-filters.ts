@@ -7,15 +7,12 @@ import {
   viewChild,
 } from '@angular/core';
 import { form, FormField, FormRoot } from '@angular/forms/signals';
+import { ECOSYSTEMS, ecosystemSaid } from '@shared/ecosystem';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { AvailableArtefacts, NO_FILTERS } from '../available-artefacts';
-import { ecosystemSaid } from '../named';
 import { verdictSaid } from '../verdicts';
-
-/** The ecosystems a list may be narrowed to, as the server names them. */
-const ECOSYSTEMS = ['oci', 'npm'] as const;
 
 /** The verdicts a list may be narrowed to, as the server names them. */
 const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as const;
