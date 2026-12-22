@@ -190,17 +190,21 @@ impl PackageVersions for PostgresPackageVersions {
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        sqlx::query!(
+        let marked = sqlx::query!(
             "UPDATE package_version SET ingested_again_at = now()
              FROM repository, artefact
              WHERE repository.id = package_version.repository_id AND repository.name = $1
-               AND artefact.id = package_version.artefact_id AND artefact.digest = $2",
+               AND artefact.id = package_version.artefact_id AND artefact.digest = $2
+               AND package_version.ingested_again_at IS NULL",
             ingested.repository,
             ingested.digest,
         )
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        if marked.rows_affected() == 0 {
+            return Ok(());
+        }
         vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
             .await
             .map_err(unavailable)?;
