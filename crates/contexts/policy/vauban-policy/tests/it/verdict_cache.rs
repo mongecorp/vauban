@@ -30,6 +30,7 @@ async fn key_of_a_new_artefact(pool: &PgPool) -> VerdictKey {
         artefact_digest: digest,
         artefact_facts_version: 3,
         matched_facts_version: 3,
+        provenance_revision: 0,
         policy_version: 5,
         advisory_set_version: 7,
         waiver_set_version: 11,
@@ -265,6 +266,48 @@ async fn findings_matched_since_make_the_old_verdict_unreachable() {
         ..key.clone()
     };
     assert_eq!(cache.find(&matched).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_verdict_judged_before_the_artefact_s_provenance_changed_is_unreachable() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let key = key_of_a_new_artefact(&pool).await;
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
+        .await
+        .unwrap();
+
+    let since = VerdictKey {
+        provenance_revision: key.provenance_revision + 1,
+        ..key
+    };
+
+    assert_eq!(cache.find(&since).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_verdict_state_judged_before_the_artefact_s_provenance_changed_is_not_read() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let before = key_of_a_new_artefact(&pool).await;
+    let since = VerdictKey {
+        provenance_revision: before.provenance_revision + 1,
+        ..before.clone()
+    };
+    cache
+        .keep(
+            &Verdict::Compliant {
+                key: before.clone(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+
+    let states = cache.states(&[before, since]).await.unwrap();
+
+    assert_eq!(states, [Some(VerdictState::Compliant), None]);
 }
 
 #[tokio::test]

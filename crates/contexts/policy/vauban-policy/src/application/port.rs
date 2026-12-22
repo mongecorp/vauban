@@ -106,6 +106,22 @@ pub enum VerdictKeysError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// The versions of the policy and of the waiver set, each 0 until it is first changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InForce {
+    pub policy_version: i64,
+    pub waiver_set_version: i64,
+}
+
+/// Where the versions of what policy itself judges by are read, both at once.
+pub trait VersionsInForce: Send + Sync {
+    fn in_force(&self) -> impl Future<Output = Result<InForce, VersionsInForceError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the versions in force are unavailable: {0}")]
+pub struct VersionsInForceError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The waiver register: every grant, revocation and lapse is a new waiver-set version, so a
 /// verdict computed before it is unreachable.
 pub trait Waivers: Send + Sync {

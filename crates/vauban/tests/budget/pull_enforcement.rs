@@ -21,10 +21,11 @@ use vauban_policy::application::{
 };
 use vauban_policy::domain::{Denial, Verdict};
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresPolicies, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{AnnouncedProgress, NothingVerified};
 use vauban_policy_contract::{Enforcement, PullDecision};
+use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -50,9 +51,9 @@ fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
     CurrentVerdictKeys::new(
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
+        PostgresProvenance::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
-        PostgresPolicies::new(pool.clone()),
-        PostgresWaivers::new(pool.clone()),
+        PostgresVersionsInForce::new(pool.clone()),
     )
 }
 

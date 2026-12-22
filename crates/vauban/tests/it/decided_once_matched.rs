@@ -29,10 +29,11 @@ use vauban_policy::application::{
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
+    PostgresPolicies, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{AnnouncedProgress, NothingVerified};
 use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision};
+use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
@@ -51,9 +52,9 @@ impl AwaitedCompositions for NoneAwaited {
 type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
+    PostgresProvenance,
     PostgresAdvisorySets,
-    PostgresPolicies,
-    PostgresWaivers,
+    PostgresVersionsInForce,
 >;
 
 type Judging = ArtefactJudging<
@@ -76,9 +77,9 @@ fn gate(pool: &PgPool, announcements: &Arc<Announcements>) -> Gate {
         CurrentVerdictKeys::new(
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
+            PostgresProvenance::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
-            PostgresPolicies::new(pool.clone()),
-            PostgresWaivers::new(pool.clone()),
+            PostgresVersionsInForce::new(pool.clone()),
         )
     };
     let judging = ArtefactJudging {

@@ -22,9 +22,8 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_policy::application::CurrentVerdictKeys;
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
 use vauban_policy::domain::{Verdict, VerdictKey};
-use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
-};
+use vauban_policy::infrastructure::postgres::{PostgresVerdictCache, PostgresVersionsInForce};
+use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
@@ -34,18 +33,18 @@ const REPOSITORY: &str = "paged/app";
 type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
+    PostgresProvenance,
     PostgresAdvisorySets,
-    PostgresPolicies,
-    PostgresWaivers,
+    PostgresVersionsInForce,
 >;
 
 fn keys(pool: &PgPool) -> Keys {
     CurrentVerdictKeys::new(
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
+        PostgresProvenance::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
-        PostgresPolicies::new(pool.clone()),
-        PostgresWaivers::new(pool.clone()),
+        PostgresVersionsInForce::new(pool.clone()),
     )
 }
 

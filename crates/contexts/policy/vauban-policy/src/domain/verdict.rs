@@ -10,6 +10,8 @@ pub struct VerdictKey {
     pub artefact_facts_version: i64,
     /// The artefact's findings revision, moved by every matching that changes its findings.
     pub matched_facts_version: i64,
+    /// Moved by everything kept of the artefact's provenance.
+    pub provenance_revision: i64,
     pub policy_version: i64,
     pub advisory_set_version: i64,
     pub waiver_set_version: i64,

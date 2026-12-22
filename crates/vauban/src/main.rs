@@ -104,20 +104,21 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
     PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
-    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
+    PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified,
-    PolicyPreviewPageHandler, ReleasedJudgingHandler, VerdictInputsChangedHandler,
-    WaiverExpiryReachedHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, RELEASED_JUDGING,
     VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::contract::PROVENANCE_CHANGED;
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
 };
@@ -206,6 +207,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 FINDINGS_REBUILT.to_owned(),
                 JUDGING_UPGRADED.to_owned(),
                 POLICY_PREVIEW_PAGE.to_owned(),
+                PROVENANCE_CHANGED.to_owned(),
                 RELEASED_JUDGING.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
@@ -1044,6 +1046,11 @@ async fn work(
             FindingsMatchedHandler::new(where_enforced_judging(pool.clone(), manifests.clone())),
         )
         .subscribe(
+            PROVENANCE_CHANGED,
+            POLICY,
+            ProvenanceChangedHandler::new(where_enforced_judging(pool.clone(), manifests.clone())),
+        )
+        .subscribe(
             FINDINGS_REBUILT,
             POLICY,
             FindingsRebuiltHandler::new(
@@ -1317,9 +1324,9 @@ async fn oci_registry(
             CurrentVerdictKeys::new(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
+                PostgresProvenance::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
-                PostgresPolicies::new(pool.clone()),
-                PostgresWaivers::new(pool.clone()),
+                PostgresVersionsInForce::new(pool.clone()),
             ),
             PostgresVerdictCache::new(pool.clone()),
             Arc::new(artefact_judging(pool.clone(), manifests.clone())),
@@ -1452,9 +1459,9 @@ type ObservedCache = Arc<dyn Fn() -> CacheSignals + Send + Sync>;
 type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
+    PostgresProvenance,
     PostgresAdvisorySets,
-    PostgresPolicies,
-    PostgresWaivers,
+    PostgresVersionsInForce,
 >;
 
 type Judging = ArtefactJudging<
@@ -1551,9 +1558,9 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         keys: CurrentVerdictKeys::new(
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
+            PostgresProvenance::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
-            PostgresPolicies::new(pool.clone()),
-            PostgresWaivers::new(pool.clone()),
+            PostgresVersionsInForce::new(pool.clone()),
         ),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
@@ -1907,9 +1914,9 @@ async fn web_session(
             CurrentVerdictKeys::new(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
+                PostgresProvenance::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
-                PostgresPolicies::new(pool.clone()),
-                PostgresWaivers::new(pool.clone()),
+                PostgresVersionsInForce::new(pool.clone()),
             ),
             PostgresVerdictCache::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -2093,6 +2100,7 @@ async fn web_session(
             PageVerdicts::new(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
+                PostgresProvenance::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresPolicies::new(pool.clone()),
                 PostgresWaivers::new(pool.clone()),

@@ -48,6 +48,7 @@ fn compliant(repository: &str) -> Verdict {
             artefact_digest: DIGEST.to_owned(),
             artefact_facts_version: 1,
             matched_facts_version: 0,
+            provenance_revision: 0,
             policy_version: 7,
             advisory_set_version: 42,
             waiver_set_version: 3,

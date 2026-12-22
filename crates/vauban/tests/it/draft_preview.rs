@@ -20,9 +20,11 @@ use vauban_policy::application::{
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
-    PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresWaivers,
+    PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresVersionsInForce,
+    PostgresWaivers,
 };
 use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
+use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_registry::contract::RepositoryHoldings;
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
 
@@ -113,9 +115,9 @@ type Judging = ArtefactJudging<
     CurrentVerdictKeys<
         PostgresCompositionRecords,
         PostgresFindings,
+        PostgresProvenance,
         PostgresAdvisorySets,
-        PostgresPolicies,
-        PostgresWaivers,
+        PostgresVersionsInForce,
     >,
     PostgresVerdictCache,
     PostgresCompositionRecords,
@@ -132,9 +134,9 @@ fn artefact_judging(pool: &PgPool) -> Judging {
         keys: CurrentVerdictKeys::new(
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
+            PostgresProvenance::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
-            PostgresPolicies::new(pool.clone()),
-            PostgresWaivers::new(pool.clone()),
+            PostgresVersionsInForce::new(pool.clone()),
         ),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),

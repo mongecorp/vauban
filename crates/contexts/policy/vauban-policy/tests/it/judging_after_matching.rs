@@ -1,4 +1,4 @@
-//! Each artefact matching wrote again, and each artefact whose composition is unknown, is judged
+//! Each artefact matching wrote again or whose provenance changed, and each artefact whose composition is unknown, is judged
 //! where policy is enforced; a partial composition waits for its matching.
 
 use std::sync::Mutex;
@@ -11,7 +11,9 @@ use vauban_composition::contract::{
 use vauban_outbox::Handler;
 use vauban_policy::application::port::JudgeWhereEnforced;
 use vauban_policy::application::{Rejudged, RejudgingError};
-use vauban_policy::infrastructure::{CompositionUndeterminedHandler, FindingsMatchedHandler};
+use vauban_policy::infrastructure::{
+    CompositionUndeterminedHandler, FindingsMatchedHandler, ProvenanceChangedHandler,
+};
 
 const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -66,6 +68,18 @@ async fn every_artefact_a_matching_wrote_is_judged_where_policy_is_enforced() {
         .expect("the event is handled");
 
     assert_eq!(judging.asked(), [DIGEST, OTHER]);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_provenance_changed_is_judged_where_policy_is_enforced() {
+    let judging = Judging::default();
+
+    ProvenanceChangedHandler::new(&judging)
+        .handle(&json!({ "artefact": DIGEST }))
+        .await
+        .expect("the event is handled");
+
+    assert_eq!(judging.asked(), [DIGEST]);
 }
 
 #[tokio::test]
