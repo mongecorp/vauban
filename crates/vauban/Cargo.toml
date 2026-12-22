@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["server-graceful", "service", "tokio"] }
+socket2 = "0.6"
 tower-service = "0.3"
 url = "2"
 axum  = { workspace = true }

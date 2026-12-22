@@ -1,5 +1,6 @@
 //! Connections held to making progress: a read or a write left waiting on the client longer than
-//! the limit fails, and the connection closes. The client is read only when its bytes are needed.
+//! the limit without a byte moving fails, and the connection closes. The client is read only when
+//! its bytes are needed.
 
 use std::io;
 use std::net::SocketAddr;
@@ -13,7 +14,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, Sleep, sleep};
 use tower_service::Service;
 
@@ -67,6 +68,19 @@ pub struct Progressing<S> {
     writing: Waiting,
 }
 
+/// A stream that can tell whether its peer has made room for more bytes before the runtime is
+/// told so, which a socket's send buffer only does once much of it has drained.
+pub trait SendsAtOnce {
+    /// Sends what fits now without waiting, `WouldBlock` when nothing does.
+    fn send_at_once(&self, bytes: &[u8]) -> io::Result<usize>;
+}
+
+impl SendsAtOnce for TcpStream {
+    fn send_at_once(&self, bytes: &[u8]) -> io::Result<usize> {
+        socket2::SockRef::from(self).send(bytes)
+    }
+}
+
 /// How long one direction has waited on the peer, if it is waiting.
 struct Waiting {
     deadline: Pin<Box<Sleep>>,
@@ -81,6 +95,19 @@ impl Waiting {
         }
     }
 
+    fn end(&mut self) {
+        self.is_waiting = false;
+    }
+
+    /// Starts a wait unless one is under way, and says whether it has lasted past the limit.
+    fn has_run_out(&mut self, limit: Duration, context: &mut Context<'_>) -> bool {
+        if !self.is_waiting {
+            self.is_waiting = true;
+            self.deadline.as_mut().reset(Instant::now() + limit);
+        }
+        self.deadline.as_mut().poll(context).is_ready()
+    }
+
     /// Notes how a poll in this direction ended: ready ends the wait, pending starts one or fails
     /// it once the limit has passed.
     fn after<T>(
@@ -90,21 +117,18 @@ impl Waiting {
         context: &mut Context<'_>,
     ) -> Poll<io::Result<T>> {
         if polled.is_ready() {
-            self.is_waiting = false;
+            self.end();
             return polled;
         }
-        if !self.is_waiting {
-            self.is_waiting = true;
-            self.deadline.as_mut().reset(Instant::now() + limit);
+        if self.has_run_out(limit, context) {
+            return Poll::Ready(Err(stalled()));
         }
-        match self.deadline.as_mut().poll(context) {
-            Poll::Ready(()) => Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the connection made no progress",
-            ))),
-            Poll::Pending => Poll::Pending,
-        }
+        Poll::Pending
     }
+}
+
+fn stalled() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "the connection made no progress")
 }
 
 impl<S> Progressing<S> {
@@ -130,7 +154,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Progressing<S> {
     }
 }
 
-impl<S: AsyncWrite + Unpin> AsyncWrite for Progressing<S> {
+impl<S: AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing<S> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         context: &mut Context<'_>,
@@ -138,7 +162,21 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Progressing<S> {
     ) -> Poll<io::Result<usize>> {
         let this = &mut *self;
         let polled = Pin::new(&mut this.inner).poll_write(context, buffer);
-        this.writing.after(polled, this.limit, context)
+        if polled.is_ready() {
+            this.writing.end();
+            return polled;
+        }
+        if !this.writing.has_run_out(this.limit, context) {
+            return Poll::Pending;
+        }
+        match this.inner.send_at_once(buffer) {
+            Ok(sent) if sent > 0 => {
+                this.writing.end();
+                Poll::Ready(Ok(sent))
+            }
+            Err(error) if error.kind() != io::ErrorKind::WouldBlock => Poll::Ready(Err(error)),
+            _ => Poll::Ready(Err(stalled())),
+        }
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
