@@ -18,7 +18,7 @@ use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessi
 use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
-    Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
+    Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
 };
 use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
@@ -1890,6 +1890,16 @@ impl Registry {
             .await
             .expect("the blob reads");
         Some(content)
+    }
+
+    /// The fetches a promotion out of this registry's repository asks for.
+    pub fn fetches(&self) -> impl MissingManifests + use<> {
+        RemoteFetches::new(
+            PostgresRepositories::new(self.pool.clone()),
+            PostgresManifests::new(self.pool.clone()),
+            self.store.clone(),
+            downloads(),
+        )
     }
 
     pub fn documents(&self) -> StoredJsonDocuments<MemoryStore> {
