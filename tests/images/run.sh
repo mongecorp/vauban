@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Every image the build and the gates pull is named by tag and digest, where Dependabot can bump it.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+failures=0
+expect() {
+  local description=$1 actual=$2 expected=$3
+  if [[ $actual == "$expected" ]]; then echo "ok   $description"; return; fi
+  echo "FAIL $description: got '$actual', expected '$expected'"; failures=$((failures + 1))
+}
+
+host='(mirror\.gcr|gcr|ghcr|quay|docker)\.io'
+pinned="^[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$"
+
+listed() { sed -n 's/^    image: //p' deploy/ci/compose.yaml deploy/local/compose.yaml; }
+bases() { sed -nE "s/^FROM (${host}[^ ]+).*/\1/p" Dockerfile web/Dockerfile; }
+# An image named outside the files Dependabot reads: by tag, by digest, or with its tag computed.
+named_elsewhere() {
+  git grep -hoE "\b$host/[a-z0-9./_-]+(:|@sha256)" -- justfile tests .github ':!tests/images' ':!tests/s3-compat' |
+    grep -v '^ghcr\.io/mongecorp/'
+}
+
+expect "every image a compose file or a Dockerfile names carries its tag and digest" \
+  "$({ listed; bases; } | grep -vE "$pinned" || true)" ""
+expect "no recipe, test or workflow names an image itself" "$(named_elsewhere || true)" ""
+expect "pg-floor is the major of the PostgreSQL the gates run on" \
+  "$(just image postgres-floor | grep -oE 'postgres:[0-9]+')" "postgres:$(just pg-floor)"
+expect "an image nobody lists is refused" "$(just image nobody-lists-this 2>/dev/null || echo refused)" refused
+
+exit $((failures > 0))

@@ -16,7 +16,9 @@ pub use artefact_holdings::{
     ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
-pub use artefact_placements::{ArtefactPlacements, HeldPackage, Placement, PlacementsError};
+pub use artefact_placements::{
+    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError,
+};
 pub use artefact_tags::ArtefactTags;
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
@@ -57,6 +59,17 @@ pub struct ArtefactIngested {
     /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
     #[serde(default)]
     pub pushed_by: Option<String>,
+}
+
+/// The outbox topic of [`UpstreamPackumentStale`].
+pub const UPSTREAM_PACKUMENT_STALE: &str = "registry.upstream_packument_stale";
+
+/// A remote repository read a package's upstream document older than the interval: a worker
+/// reads it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpstreamPackumentStale {
+    pub repository: String,
+    pub package: String,
 }
 
 /// The outbox topic of [`HoldingsChanged`].

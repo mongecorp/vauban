@@ -164,11 +164,11 @@ mod tests {
 
     #[test]
     fn the_floor_is_the_one_ci_runs_postgresql_at() {
-        let justfile = include_str!("../../../../justfile");
+        let images = include_str!("../../../../deploy/ci/compose.yaml");
 
         assert!(
-            justfile.contains(&format!("PG_FLOOR := \"{POSTGRES_FLOOR}\"")),
-            "the justfile's PG_FLOOR and POSTGRES_FLOOR differ"
+            images.contains(&format!("/postgres:{POSTGRES_FLOOR}-alpine@")),
+            "the PostgreSQL in deploy/ci/compose.yaml and POSTGRES_FLOOR differ"
         );
     }
 

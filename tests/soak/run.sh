@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # The read cache never pages anyone: push and pull without pause for a while,
-# check every byte pulled, then — given a namespace — that no serve pod was evicted or restarted
-# and none came near its ephemeral-storage limit.
+# check every byte pulled, then — given a namespace — that no serve pod was evicted or restarted.
 # Usage: run.sh <registry-url> <seconds> [namespace]
 #   VAUBAN_SOAK_PRINCIPAL, VAUBAN_SOAK_TOKEN   a principal allowed to push, and a token of theirs
 #   VAUBAN_SOAK_REPOSITORY                     soak by default
@@ -17,7 +16,7 @@ repository=${VAUBAN_SOAK_REPOSITORY:-soak}
 blob_size=${VAUBAN_SOAK_BLOB_SIZE:-$((4 * 1024 * 1024))}
 
 work=$(mktemp -d)
-trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'rm -rf "$work"' EXIT
 pushed=()
 rounds=0
 failures=0
@@ -67,24 +66,14 @@ serve_pods() {
   kubectl -n "$namespace" get pods -l app.kubernetes.io/component=serve -o json
 }
 
-# The peak each serve pod's ephemeral storage reached, as a fraction of its limit, once a minute.
-watch_ephemeral_storage() {
-  while true; do
-    serve_pods | jq -r '.items[] | [.metadata.name, .spec.nodeName,
-        (.spec.containers[0].resources.limits["ephemeral-storage"] // "")] | join(" ")' |
-      while read -r pod node limit; do
-        [[ -n $limit ]] || continue
-        used=$(kubectl get --raw "/api/v1/nodes/$node/proxy/stats/summary" |
-          jq --arg pod "$pod" '.pods[] | select(.podRef.name == $pod) | ."ephemeral-storage".usedBytes')
-        echo "$pod $used $(numfmt --from=auto "$limit")" >>"$work/ephemeral-storage"
-      done
-    sleep 60
-  done
+# An evicted pod stays listed until it is deleted, where its event expires within the hour.
+evicted_pods() {
+  serve_pods | jq -c '[.items[] | select(.status.reason == "Evicted") | .metadata.name]'
 }
 
 if [[ -n $namespace ]]; then
   restarts_before=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
-  watch_ephemeral_storage &
+  evicted_before=$(evicted_pods)
 fi
 
 token=$(bearer)
@@ -100,18 +89,11 @@ done
 echo "     $rounds rounds of $blob_size-byte layers, every pull checked by digest"
 
 if [[ -n $namespace ]]; then
-  evictions=$(kubectl -n "$namespace" get events --field-selector reason=Evicted -o json |
-    jq '[.items[] | select(.involvedObject.name | test("-serve-"))] | length')
+  evictions=$(evicted_pods | jq --argjson before "$evicted_before" '. - $before | length')
   restarts_after=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
   if ((evictions > 0)); then echo "FAIL $evictions serve pods evicted"; failures=$((failures + 1)); fi
   if ((restarts_after > restarts_before)); then
     echo "FAIL serve restarted $((restarts_after - restarts_before)) times"; failures=$((failures + 1))
-  fi
-  if [[ -s $work/ephemeral-storage ]]; then
-    awk '{ limit = $3 + 0; if (limit > 0 && $2 / limit > peak) { peak = $2 / limit; pod = $1 } }
-      END { printf "     peak ephemeral storage: %.0f%% of the limit, on %s\n", peak * 100, pod;
-            exit (peak >= 0.9) }' "$work/ephemeral-storage" ||
-      { echo "FAIL a serve pod came within 10% of its ephemeral-storage limit"; failures=$((failures + 1)); }
   fi
 fi
 

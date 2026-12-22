@@ -63,6 +63,10 @@ pub(super) async fn start<
         }
     }
     let upload = oci.store.start().await.map_err(upload_error)?;
+    oci.manifests
+        .begin_upload(upload, repository.name(), who.principal())
+        .await
+        .map_err(manifests_unavailable)?;
     let Some(closing) = query.get("digest") else {
         return Ok(accepted(name, upload, 0));
     };
@@ -92,7 +96,7 @@ pub(super) async fn append<
     body: Body,
 ) -> Answer {
     let repository = oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let room = room_for(oci, &repository, received, declared_length(&body)).await?;
     let offset = match headers.get(header::CONTENT_RANGE) {
@@ -123,7 +127,7 @@ pub(super) async fn close<
     body: Body,
 ) -> Answer {
     let repository = oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     let digest = parse_digest(query.get("digest").ok_or(OciError::DigestInvalid)?)?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let room = room_for(oci, &repository, received, declared_length(&body)).await?;
@@ -137,7 +141,7 @@ pub(super) async fn close<
 
 pub(super) async fn progress<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -148,8 +152,8 @@ pub(super) async fn progress<
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let repository = oci.writable(name, who).await?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     let received = oci.store.received(upload).await.map_err(upload_error)?;
     let mut response = accepted(name, upload, received);
     *response.status_mut() = StatusCode::NO_CONTENT;
@@ -158,7 +162,7 @@ pub(super) async fn progress<
 
 pub(super) async fn cancel<
     R: Repositories,
-    M,
+    M: Manifests,
     S: BlobStore + BlobUploads,
     T,
     G: RepositoryAccess,
@@ -169,9 +173,13 @@ pub(super) async fn cancel<
     name: &str,
     upload: &str,
 ) -> Answer {
-    oci.writable(name, who).await?;
-    let upload = parse_upload(upload)?;
+    let repository = oci.writable(name, who).await?;
+    let upload = owned_upload(oci, who, &repository, upload).await?;
     oci.store.cancel(upload).await.map_err(upload_error)?;
+    oci.manifests
+        .end_upload(upload)
+        .await
+        .map_err(manifests_unavailable)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -295,6 +303,10 @@ async fn finish<R: Repositories, M: Manifests, S: BlobStore + BlobUploads, T, G,
         .finish(upload, digest)
         .await
         .map_err(upload_error)?;
+    oci.manifests
+        .end_upload(upload)
+        .await
+        .map_err(manifests_unavailable)?;
     hold(oci, repository, digest).await?;
     Ok(created(&repository.name().to_string(), digest))
 }
@@ -433,6 +445,25 @@ fn range_start(range: &header::HeaderValue) -> Option<u64> {
 
 fn parse_digest(text: &str) -> Result<Digest, OciError> {
     text.parse().map_err(|_| OciError::DigestInvalid)
+}
+
+/// The upload `text` names, when `who` started it in `repository`; any other is unknown to them.
+async fn owned_upload<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
+    repository: &Repository,
+    text: &str,
+) -> Result<UploadId, OciError> {
+    let upload = parse_upload(text)?;
+    let is_owned = oci
+        .manifests
+        .is_upload_of(upload, repository.name(), who.principal())
+        .await
+        .map_err(manifests_unavailable)?;
+    if !is_owned {
+        return Err(OciError::BlobUploadUnknown);
+    }
+    Ok(upload)
 }
 
 fn parse_upload(text: &str) -> Result<UploadId, OciError> {

@@ -10,7 +10,7 @@ use vauban_telemetry::{Kind, Sample};
 
 use super::UnevaluatedPulls;
 use super::port::{JudgeArtefact, VerdictCache, VerdictKeys};
-use crate::domain::{Decision, Denial, Verdict};
+use crate::domain::{Decision, Denial, UnevaluableReason, Verdict};
 use vauban_policy_contract::{
     DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
 };
@@ -174,7 +174,9 @@ impl<K: VerdictKeys, C: VerdictCache, J: JudgeArtefact + Clone + 'static> Enforc
         };
         let counter = match decision {
             PullDecision::ServeUnevaluated => Some(&self.unevaluated),
-            PullDecision::RefuseUnjudged => Some(&self.refused_unjudged),
+            PullDecision::RefuseUnjudged | PullDecision::RefuseCompositionNotRecorded => {
+                Some(&self.refused_unjudged)
+            }
             PullDecision::RefuseUnavailable => Some(&self.refused_unavailable),
             PullDecision::Serve | PullDecision::Refuse(_) => None,
         };
@@ -194,6 +196,9 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
     match decision {
         Decision::Compliant => PullDecision::Serve,
         Decision::NonCompliant(denial) => PullDecision::Refuse(refusal(*denial)),
+        Decision::Unevaluable(UnevaluableReason::CompositionNotRecorded) => {
+            PullDecision::RefuseCompositionNotRecorded
+        }
         Decision::Unevaluable(_) => PullDecision::ServeUnevaluated,
     }
 }

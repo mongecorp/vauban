@@ -79,6 +79,7 @@ impl Verdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnevaluableReason {
     CompositionUnknown,
+    CompositionNotRecorded,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,

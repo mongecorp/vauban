@@ -41,6 +41,8 @@ struct DenialRow {
     fixed_version: Option<String>,
 }
 
+const COMPOSITION_NOT_RECORDED: &str = "composition_not_recorded";
+
 impl CachedVerdictStates for PostgresVerdictCache {
     async fn states(
         &self,
@@ -49,7 +51,7 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let column = |field: fn(&VerdictKey) -> String| keys.iter().map(field).collect::<Vec<_>>();
         let versions = |field: fn(&VerdictKey) -> i64| keys.iter().map(field).collect::<Vec<_>>();
         let rows = sqlx::query!(
-            r#"SELECT k.n AS "n!", v.state
+            r#"SELECT k.n AS "n!", v.state, v.reason
                  FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                              $6::bigint[])
                       WITH ORDINALITY
@@ -72,17 +74,22 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let mut states = vec![None; keys.len()];
         for row in rows {
             let at = usize::try_from(row.n - 1).map_err(|_| malformed("a key's position"))?;
-            states[at] = Some(state_of(&row.state)?);
+            states[at] = state_of(&row.state, row.reason.as_deref())?;
         }
         Ok(states)
     }
 }
 
-fn state_of(text: &str) -> Result<VerdictState, VerdictCacheError> {
+/// None for a reason only a newer version knows. An artefact whose composition is not recorded yet
+/// waits for its verdict: it has none to show.
+fn state_of(text: &str, reason: Option<&str>) -> Result<Option<VerdictState>, VerdictCacheError> {
     match text {
-        "compliant" => Ok(VerdictState::Compliant),
-        "non_compliant" => Ok(VerdictState::NonCompliant),
-        "unevaluable" => Ok(VerdictState::Unevaluable),
+        "compliant" => Ok(Some(VerdictState::Compliant)),
+        "non_compliant" => Ok(Some(VerdictState::NonCompliant)),
+        "unevaluable" => Ok(reason.and_then(reason_of).map(|reason| match reason {
+            UnevaluableReason::CompositionNotRecorded => VerdictState::Pending,
+            _ => VerdictState::Unevaluable,
+        })),
         _ => Err(malformed("a verdict state")),
     }
 }
@@ -120,7 +127,7 @@ impl VerdictCache for PostgresVerdictCache {
             state: row.state,
             reason: row.reason,
         };
-        verdict_of(key.clone(), verdict, denial).map(Some)
+        verdict_of(key.clone(), verdict, denial)
     }
 
     async fn keep(
@@ -187,21 +194,21 @@ impl VerdictCache for PostgresVerdictCache {
     }
 }
 
+/// None for a reason only a newer version knows.
 fn verdict_of(
     key: VerdictKey,
     row: VerdictRow,
     denial: Option<Denial>,
-) -> Result<Verdict, VerdictCacheError> {
+) -> Result<Option<Verdict>, VerdictCacheError> {
     match (row.state.as_str(), row.reason, denial) {
-        ("compliant", None, None) => Ok(Verdict::Compliant { key }),
-        ("non_compliant", None, Some(denial)) => Ok(Verdict::NonCompliant {
+        ("compliant", None, None) => Ok(Some(Verdict::Compliant { key })),
+        ("non_compliant", None, Some(denial)) => Ok(Some(Verdict::NonCompliant {
             key,
             denial: Box::new(denial),
-        }),
-        ("unevaluable", Some(reason), None) => Ok(Verdict::Unevaluable {
-            key,
-            reason: reason_of(&reason)?,
-        }),
+        })),
+        ("unevaluable", Some(reason), None) => {
+            Ok(reason_of(&reason).map(|reason| Verdict::Unevaluable { key, reason }))
+        }
         _ => Err(malformed("a verdict of no known shape")),
     }
 }
@@ -231,19 +238,21 @@ fn reason(verdict: &Verdict) -> Option<UnevaluableReason> {
 fn reason_text(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
+        UnevaluableReason::CompositionNotRecorded => COMPOSITION_NOT_RECORDED,
         UnevaluableReason::CompositionPartial => "composition_partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance_unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy_inputs_unavailable",
     }
 }
 
-fn reason_of(text: &str) -> Result<UnevaluableReason, VerdictCacheError> {
+fn reason_of(text: &str) -> Option<UnevaluableReason> {
     match text {
-        "composition_unknown" => Ok(UnevaluableReason::CompositionUnknown),
-        "composition_partial" => Ok(UnevaluableReason::CompositionPartial),
-        "provenance_unverifiable" => Ok(UnevaluableReason::ProvenanceUnverifiable),
-        "policy_inputs_unavailable" => Ok(UnevaluableReason::PolicyInputsUnavailable),
-        _ => Err(malformed("an unevaluable reason of no known kind")),
+        "composition_unknown" => Some(UnevaluableReason::CompositionUnknown),
+        COMPOSITION_NOT_RECORDED => Some(UnevaluableReason::CompositionNotRecorded),
+        "composition_partial" => Some(UnevaluableReason::CompositionPartial),
+        "provenance_unverifiable" => Some(UnevaluableReason::ProvenanceUnverifiable),
+        "policy_inputs_unavailable" => Some(UnevaluableReason::PolicyInputsUnavailable),
+        _ => None,
     }
 }
 

@@ -12,6 +12,8 @@ pub const MAX_UPSTREAM_PACKUMENT_BYTES: usize = 64 * 1024 * 1024;
 /// The largest tarball read from an upstream: as large as one a client may publish.
 pub const MAX_UPSTREAM_TARBALL_BYTES: usize = 64 * 1024 * 1024;
 const MOST_REDIRECTS: usize = 10;
+/// The longest a request to an upstream lasts: well within the lease a refresh is claimed for.
+const LONGEST_REQUEST: std::time::Duration = std::time::Duration::from_secs(2 * 60);
 
 #[derive(Clone)]
 pub struct HttpPackageUpstream {
@@ -36,6 +38,7 @@ impl HttpPackageUpstream {
         Self {
             client: vauban_tls::http_client()
                 .redirect(Policy::custom(within_the_origin))
+                .timeout(LONGEST_REQUEST)
                 .build()
                 .expect("the TLS configuration builds a client"),
             tokens: Tokens::of(npmrc),
