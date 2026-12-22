@@ -661,3 +661,24 @@ test('a published version is listed and titled by its package and version, with 
   await expect(page.getByRole('heading', { name: 'Promotion' })).toHaveCount(0);
   await expectAccessible(page, 'Artefact, an npm version');
 });
+
+test('a person narrows the artefacts to npm, and finds them so when they come back', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+  await page.goto('/supply/artefacts');
+
+  await page.getByLabel('Ecosystem').selectOption('npm');
+  await page.getByRole('button', { name: 'Filter' }).click();
+
+  await expect(page.getByText('Showing artefacts from npm, newest push first.')).toBeVisible();
+  await expect(page).toHaveURL(/\/supply\/artefacts\?ecosystem=npm$/);
+
+  await page.reload();
+
+  await expect(page.getByText('Showing artefacts from npm, newest push first.')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: `${name}@1.0.0` })).toBeVisible();
+});
