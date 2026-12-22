@@ -400,6 +400,9 @@ declare one only then. A repository is declared as its name, then what it is, th
 | `nginx=registry-1.docker.io/library/nginx` | remote: pulls through one image, or everything below a path |
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
+A virtual npm repository answers for a package from its local members alone once any of them
+holds it, whoever asks: a caller who may read none of those local members finds no such package.
+
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
 (whether pulls are refused by policy, applied with the list and audited; declared, the screen

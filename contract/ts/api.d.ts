@@ -153,6 +153,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_indexed_images"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/promotion-preview": {
         parameters: {
             query?: never;
@@ -1586,6 +1602,7 @@ export interface components {
         ArtefactLinks: {
             composition?: components["schemas"]["Affordance"] | null;
             findings?: components["schemas"]["Affordance"] | null;
+            images?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
             verdicts?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
@@ -2153,6 +2170,25 @@ export interface components {
             verdict?: components["schemas"]["AffordanceTemplate"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
+        IndexedImageLinks: {
+            self?: components["schemas"]["Affordance"] | null;
+        };
+        IndexedImageView: components["schemas"]["ListedImageView"] & {
+            /** @description The repositories the caller may read that hold it, by name. */
+            heldIn: string[];
+            links: components["schemas"]["IndexedImageLinks"];
+            /** @description Those that hold the multi-arch image without it. */
+            notHeldIn: components["schemas"]["LackingView"][];
+        };
+        /**
+         * @description The images a multi-arch image lists, in its order, its attestations left out: the first 1,000
+         *     when it lists more.
+         */
+        IndexedImagesView: {
+            /** @description How many it lists, shown here or not. */
+            count: number;
+            images: components["schemas"]["IndexedImageView"][];
+        };
         /** @description The rules of the policy in force a repository inherits. */
         InheritedRulesView: {
             rules: components["schemas"]["PolicyRuleView"][];
@@ -2223,6 +2259,12 @@ export interface components {
             /** @example jordan */
             name: string;
             secret: string;
+        };
+        LackingView: {
+            /** @description The repository downloads it from its upstream once it is pulled. */
+            isDownloadedWhenPulled: boolean;
+            /** @example dockerhub/library/nginx */
+            repository: string;
         };
         /** @description A page of the artefacts that contain a component, and how to read the next. */
         LineageView: {
@@ -2770,7 +2812,10 @@ export interface components {
             links: components["schemas"]["RepositoryLinks"];
             /** @example released/app */
             name: string;
-            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            /**
+             * @description A virtual repository's members the caller may read, locals before remotes, as a pull
+             *     resolves through them.
+             */
             resolutionOrder: string[];
             /**
              * @description A remote repository's upstream.
@@ -2778,6 +2823,8 @@ export interface components {
              */
             upstream?: string | null;
             upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+            /** @description How many of a virtual repository's members the caller may not read, and so are not named. */
+            withheldMembers: number;
         };
         RepositoryTrustLinks: {
             declare?: components["schemas"]["Affordance"] | null;
@@ -2842,7 +2889,10 @@ export interface components {
             /** @example released/app */
             name: string;
             quota?: components["schemas"]["RepositoryQuotaView"] | null;
-            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            /**
+             * @description A virtual repository's members the caller may read, locals before remotes, as a pull
+             *     resolves through them.
+             */
             resolutionOrder: string[];
             retention: components["schemas"]["RepositoryRetentionView"];
             /**
@@ -2851,6 +2901,8 @@ export interface components {
              */
             upstream?: string | null;
             upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+            /** @description How many of a virtual repository's members the caller may not read, and so are not named. */
+            withheldMembers: number;
         };
         /** @description The waivers granted in one repository holding the artefact that cover some of its findings. */
         RepositoryWaiversView: {
@@ -3775,6 +3827,65 @@ export interface operations {
                 };
             };
             /** @description The findings cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_indexed_images: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The multi-arch image's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The images it lists, and where each is held */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexedImagesView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No multi-arch image the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The images cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

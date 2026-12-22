@@ -3,6 +3,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use time::OffsetDateTime;
 use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
@@ -131,6 +132,21 @@ pub trait MavenDownloads: Send + Sync {
         file: &MavenPath,
         algorithm: ChecksumAlgorithm,
     ) -> impl Future<Output = Result<Option<String>, MavenDownloadsUnavailable>> + Send;
+
+    /// The versions of `group`'s `artifact` the caller may read; none when it holds none.
+    fn artifact_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+    ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenDownloadsUnavailable>> + Send;
+}
+
+/// The versions a repository holds of an artifact, in the order they were first deployed.
+pub struct ArtifactVersions {
+    pub versions: Vec<String>,
+    pub last_updated: OffsetDateTime,
 }
 
 /// What a download of a Maven file comes to.

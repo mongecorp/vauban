@@ -541,3 +541,53 @@ async fn maintain_publishes_once_what_a_held_version_is_held_as() {
         )]
     );
 }
+
+/// As many versions held as `count`, none published yet as what it is held as.
+async fn holding_versions(pool: &PgPool, count: i32) {
+    for statement in [
+        "INSERT INTO repository (id, name, kind, ecosystem)
+         SELECT gen_random_uuid(), 'npm/many', 'local', 'npm' WHERE $1 > 0",
+        "INSERT INTO artefact (id, digest)
+         SELECT gen_random_uuid(), 'sha256:' || lpad(to_hex(n), 64, '0')
+         FROM generate_series(1, $1) AS n",
+        "INSERT INTO package_version
+             (repository_id, package, version, artefact_id, integrity, metadata, published_by)
+         SELECT repository.id, 'left-pad', '1.0.' || n, artefact.id, 'sha512-', '{}', repository.id
+         FROM generate_series(1, $1) AS n
+         JOIN artefact ON artefact.digest = 'sha256:' || lpad(to_hex(n), 64, '0')
+         JOIN repository ON repository.name = 'npm/many'",
+    ] {
+        sqlx::query(statement)
+            .bind(count)
+            .execute(pool)
+            .await
+            .expect("the versions are held");
+    }
+}
+
+/// How many events telling what a version is held as fall due how many seconds after the first.
+async fn due_after_the_first(pool: &PgPool) -> Vec<(i32, i64)> {
+    sqlx::query_as(
+        "SELECT extract(epoch FROM available_at - min(available_at) OVER ())::int AS after,
+                count(*)
+         FROM outbox WHERE topic = 'artefact.held_as'
+         GROUP BY available_at ORDER BY after",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn maintain_leaves_room_for_pushes_between_the_versions_it_publishes() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    holding_versions(&pool, 1_001).await;
+
+    maintained(&database);
+
+    assert_eq!(
+        due_after_the_first(&pool).await,
+        [(0, 500), (5, 500), (10, 1)]
+    );
+}
