@@ -4,7 +4,9 @@ use sqlx::PgPool;
 use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_text, known_ecosystem};
-use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
+use crate::application::port::{
+    ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
+};
 use crate::contract::{
     HeldMediaTypes, HeldPackage, MAVEN_JAR, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
 };
@@ -71,6 +73,26 @@ impl ManifestTags for PostgresPlacements {
              ORDER BY tag_move.tag",
             repository,
             digest.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl ManifestHolders for PostgresPlacements {
+    async fn holders_of(&self, digests: &[Digest]) -> Result<Vec<ManifestHolder>, PlacementsError> {
+        let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
+        sqlx::query_as!(
+            ManifestHolder,
+            r#"SELECT artefact.digest, repository.name AS repository,
+                      coalesce(repository.declared_by, repository.id) AS "authority!"
+               FROM artefact
+               JOIN manifest ON manifest.artefact_id = artefact.id
+               JOIN repository ON repository.id = manifest.repository_id
+               WHERE artefact.digest = ANY($1)
+               ORDER BY repository.name COLLATE "C""#,
+            &digests,
         )
         .fetch_all(&self.pool)
         .await

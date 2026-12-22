@@ -5,6 +5,7 @@ mod blobs;
 mod ecosystem;
 mod enforcement;
 mod error;
+mod indexed_images;
 mod listed_image;
 mod manifests;
 mod promotion_preview;
@@ -23,6 +24,7 @@ pub use artefacts::{
 pub use enforcement::{
     EnforcementApi, openapi as repository_enforcement_openapi, repository_enforcement_router,
 };
+pub use indexed_images::{IndexedImagesApi, indexed_images_router};
 pub use promotion_preview::{
     ArtefactPromotionApi, PROMOTION_PREVIEW, PROMOTION_TARGETS, artefact_promotion_router,
     openapi as promotion_preview_openapi,

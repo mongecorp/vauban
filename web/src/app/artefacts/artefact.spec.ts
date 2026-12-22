@@ -123,6 +123,117 @@ describe('Artefact', () => {
     expect(heading(fixture)).toBe('web');
   });
 
+  /** Opens a multi-arch image's page, the server answering that it lists `images`. */
+  async function listing(images: object[], count = images.length): Promise<string[]> {
+    const offered = { method: 'GET', href: `/api/artefacts/${DIGEST}/images` };
+    const self = { method: 'GET', href: READ };
+    const fixture = await opened(artefact({ links: { self, images: offered } }));
+    server.expectOne({ method: 'GET', url: offered.href }).flush({ count, images }, OK);
+    await settled(fixture);
+    const section = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-labelledby="images"]',
+    );
+    return Array.from(section?.querySelectorAll('h2, li span, li a, li p') ?? []).map(
+      (part) => part.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    );
+  }
+
+  const LISTED = 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0';
+
+  it('lists the images of a multi-arch image, and every repository that holds each', async () => {
+    const said = await listing([
+      {
+        digest: LISTED,
+        platform: 'linux/amd64',
+        heldIn: ['dockerhub', 'released/web'],
+        notHeldIn: [],
+        links: { self: { method: 'GET', href: `/api/artefacts/${LISTED}` } },
+      },
+    ]);
+
+    expect(said).toEqual([
+      'Lists 1 image',
+      'linux/amd64',
+      'sha256:4f2a91c4e7b1',
+      'Held in dockerhub and released/web',
+    ]);
+    const link = document.querySelector('[aria-labelledby="images"] a');
+    expect(link?.getAttribute('title')).toBe(LISTED);
+    expect(decodeURIComponent(link?.getAttribute('href') ?? '')).toBe(
+      `/supply/artefacts/${LISTED}`,
+    );
+  });
+
+  it('says which repository lacks an image, and whether pulling it downloads it', async () => {
+    const said = await listing([
+      {
+        digest: LISTED,
+        heldIn: [],
+        notHeldIn: [
+          { repository: 'dockerhub', isDownloadedWhenPulled: true },
+          { repository: 'team/app', isDownloadedWhenPulled: false },
+        ],
+        links: {},
+      },
+    ]);
+
+    expect(said).toEqual([
+      'Lists 1 image',
+      'No platform',
+      'sha256:4f2a91c4e7b1',
+      'Not held in dockerhub yet: it is downloaded when it is first pulled',
+      'Not held in team/app',
+    ]);
+    expect(document.querySelector('[aria-labelledby="images"] a')).toBeNull();
+  });
+
+  it('says when a multi-arch image lists more images than are shown', async () => {
+    const image = { digest: LISTED, heldIn: [], notHeldIn: [], links: {} };
+
+    const said = await listing([image, image], 1001);
+
+    expect(said[0]).toBe('Lists 1,001 images');
+    expect(document.querySelector('[aria-labelledby="images"]')?.textContent).toContain(
+      'Only the first 2 are shown.',
+    );
+  });
+
+  it('does not say images are left out when each is shown', async () => {
+    await listing([{ digest: LISTED, heldIn: [], notHeldIn: [], links: {} }]);
+
+    expect(document.querySelector('[aria-labelledby="images"]')?.textContent).not.toContain(
+      'Only the first',
+    );
+  });
+
+  const OTHER = `sha256:${'0c9e4f2a'.repeat(8)}`;
+
+  it('forgets what it read of one artefact once another is opened', async () => {
+    const images = { method: 'GET', href: `/api/artefacts/${DIGEST}/images` };
+    const links = { self: { method: 'GET', href: READ }, images };
+    const fixture = await opened(artefact({ links }));
+    const late = server.expectOne({ method: 'GET', url: images.href });
+
+    fixture.componentRef.setInput('digest', OTHER);
+    fixture.detectChanges();
+    expect(late.cancelled).toBe(true);
+    expect(fixture.nativeElement.querySelector('[aria-labelledby="held-in"]')).toBeNull();
+    server
+      .expectOne({ method: 'GET', url: `/api/artefacts/${encodeURIComponent(OTHER)}` })
+      .flush(artefact({ digest: OTHER, placements: [placement('team/web', { links: {} })] }));
+    await settled(fixture);
+
+    expect(placements(fixture)).toHaveLength(1);
+    expect(placements(fixture)[0]).toContain('team/web');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('lists no images for an image built for one platform', async () => {
+    await opened();
+
+    expect(document.querySelector('[aria-labelledby="images"]')).toBeNull();
+  });
+
   /** An npm version's tarball: no promotion moves it, so none is offered. */
   function tarball() {
     return artefact({
@@ -874,6 +985,47 @@ describe('Artefact', () => {
     await settled(fixture);
     return server.expectOne({ method: 'POST', url: PROMOTE.href });
   }
+
+  /** Opens another artefact in place of the one shown, held and promotable in the same places. */
+  async function anotherOpened(fixture: ComponentFixture<Artefact>) {
+    fixture.componentRef.setInput('digest', OTHER);
+    fixture.detectChanges();
+    server
+      .expectOne({ method: 'GET', url: `/api/artefacts/${encodeURIComponent(OTHER)}` })
+      .flush(artefact({ digest: OTHER, placements: [placement('team/app')] }));
+    await settled(fixture);
+    server
+      .expectOne((asked) => asked.url.includes('/promotion-targets'))
+      .flush({ targets: [{ repository: 'releases/app', links: { preview: PREVIEW } }] });
+    await settled(fixture);
+  }
+
+  it('asks no more for a preview once another artefact is opened', async () => {
+    const fixture = await promotable();
+    button(fixture, 'Preview promotion into releases/app')!.click();
+    await settled(fixture);
+    const late = server.expectOne({ method: 'GET', url: PREVIEW.href });
+
+    await anotherOpened(fixture);
+
+    expect(late.cancelled).toBe(true);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('does not say another artefact was promoted when the promotion ends after it is opened', async () => {
+    const fixture = await offeredPromotion();
+    const late = await promoted(fixture, '1.4.2');
+
+    await anotherOpened(fixture);
+    expect(late.cancelled).toBe(false);
+    late.flush(
+      { links: { manifest: { method: 'GET', href: '/v2/releases/app/manifests/x' } } },
+      { status: 201, statusText: 'Created' },
+    );
+    await settled(fixture);
+
+    expect(section(fixture, 'promotion')).not.toContain('Promoted');
+  });
 
   it('asks where it could be promoted from nowhere the server offers no promotion', async () => {
     const fixture = await opened(artefact({ placements: [placement('npm/team', { links: {} })] }));

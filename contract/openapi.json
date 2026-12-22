@@ -607,6 +607,77 @@
         }
       }
     },
+    "/api/artefacts/{digest}/images": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_indexed_images",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The multi-arch image's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The images it lists, and where each is held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexedImagesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No multi-arch image the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The images cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/promotion-preview": {
       "get": {
         "tags": [
@@ -8118,6 +8189,17 @@
               }
             ]
           },
+          "images": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The images it lists, offered by a multi-arch image."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -9849,6 +9931,77 @@
           }
         }
       },
+      "IndexedImageLinks": {
+        "type": "object",
+        "properties": {
+          "self": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The image itself; absent while no repository the caller may read holds it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "IndexedImageView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ListedImageView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "heldIn",
+              "notHeldIn",
+              "links"
+            ],
+            "properties": {
+              "heldIn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The repositories the caller may read that hold it, by name."
+              },
+              "links": {
+                "$ref": "#/components/schemas/IndexedImageLinks"
+              },
+              "notHeldIn": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LackingView"
+                },
+                "description": "Those that hold the multi-arch image without it."
+              }
+            }
+          }
+        ]
+      },
+      "IndexedImagesView": {
+        "type": "object",
+        "description": "The images a multi-arch image lists, in its order, its attestations left out: the first 1,000\nwhen it lists more.",
+        "required": [
+          "count",
+          "images"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many it lists, shown here or not.",
+            "minimum": 0
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IndexedImageView"
+            }
+          }
+        }
+      },
       "InheritedRulesView": {
         "type": "object",
         "description": "The rules of the policy in force a repository inherits.",
@@ -10013,6 +10166,23 @@
           },
           "secret": {
             "type": "string"
+          }
+        }
+      },
+      "LackingView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "isDownloadedWhenPulled"
+        ],
+        "properties": {
+          "isDownloadedWhenPulled": {
+            "type": "boolean",
+            "description": "The repository downloads it from its upstream once it is pulled."
+          },
+          "repository": {
+            "type": "string",
+            "example": "dockerhub/library/nginx"
           }
         }
       },
