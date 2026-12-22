@@ -10,8 +10,8 @@ use std::sync::Arc;
 use serde_json::Value;
 use sqlx::PgPool;
 use support::{
-    DPKG_STATUS, Entry, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, manifest,
-    position_digest,
+    DPKG_STATUS, Entry, Held, IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, layer,
+    manifest, position_digest,
 };
 use vauban_composition::application::port::{CompositionRecords, ExtractComposition};
 use vauban_composition::contract::{
@@ -84,12 +84,18 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
 }
 
 fn handler(store: Arc<MemoryStore>, pool: PgPool) -> impl Handler {
+    holding(store, pool, Held::As(IMAGE_MANIFEST))
+}
+
+/// The handler, with `held` answering which repositories still hold each artefact.
+fn holding(store: Arc<MemoryStore>, pool: PgPool, held: Held) -> impl Handler {
     let traversal = StoredLayerTraversal::new(store.clone(), TraversalLimits::default());
     let extractor = Extractor::new(traversal, TemporaryRpmSqlite::default());
     let composer = Composer::new(
         StoredImageManifests::new(store),
         extractor,
         PostgresCompositionRecords::new(pool),
+        held,
     );
     ArtefactIngestedHandler::new(composer)
 }
@@ -536,7 +542,7 @@ async fn enqueued(pool: &PgPool, topic: &str, payload: &Value) {
 }
 
 #[tokio::test]
-async fn an_ingested_artefact_whose_manifest_is_gone_is_parked_and_later_events_are_delivered() {
+async fn a_held_artefact_whose_manifest_is_gone_is_parked_and_later_events_are_delivered() {
     let pool = pool().await;
     let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     let kept = store.hold_manifest(image_manifest(&layers));
@@ -574,7 +580,7 @@ async fn an_ingested_artefact_whose_manifest_is_gone_is_parked_and_later_events_
 }
 
 #[tokio::test]
-async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are_delivered() {
+async fn a_held_artefact_whose_layer_is_gone_is_parked_and_later_events_are_delivered() {
     let pool = pool().await;
     let (store, layers) = MemoryStore::of(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);
     let kept = store.hold_manifest(image_manifest(&layers));
@@ -609,6 +615,43 @@ async fn an_ingested_artefact_whose_layer_is_gone_is_parked_and_later_events_are
             Some(vauban_outbox::Delivered::Parked),
             Some(vauban_outbox::Delivered::Handled)
         ]
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_no_repository_holds_any_longer_whose_manifest_is_gone_is_handled() {
+    let pool = pool().await;
+    let gone = ingested(
+        MemoryStore::default(),
+        position_digest(13).to_string(),
+        IMAGE_MANIFEST,
+    );
+
+    let handled = holding(gone.store.clone(), pool.clone(), Held::Nowhere)
+        .handle(&gone.payload)
+        .await;
+
+    assert!(handled.is_ok());
+}
+
+#[tokio::test]
+async fn an_artefact_no_repository_holds_any_longer_whose_layer_is_gone_records_nothing() {
+    let pool = pool().await;
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(image_manifest(&[position_digest(15)]));
+    let gone = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+
+    holding(gone.store.clone(), pool.clone(), Held::Nowhere)
+        .handle(&gone.payload)
+        .await
+        .expect("the delivery is handled");
+
+    assert_eq!(
+        compositions(&pool)
+            .quality(&gone.digest)
+            .await
+            .expect("readable"),
+        None
     );
 }
 

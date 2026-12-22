@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::json;
 use sqlx::PgPool;
 use support::{
-    DPKG_STATUS, Entry, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
+    DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
 };
 use vauban_composition::contract::{CompositionSource, Divergence, SuppliedSboms};
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
@@ -76,6 +76,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool, digest: &Digest, pushed_by: &st
         StoredImageManifests::new(pushed.store.clone()),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
+        Held::As(IMAGE_MANIFEST),
     );
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/debian".to_owned(),

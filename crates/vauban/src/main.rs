@@ -1190,12 +1190,14 @@ fn composer(
     StoredImageManifests<DurableStore>,
     Extractor<StoredLayerTraversal<DurableStore>, TemporaryRpmSqlite>,
     PostgresCompositionRecords,
+    PostgresPlacements,
 > {
     let traversal = StoredLayerTraversal::new(store.clone(), limits);
     Composer::new(
         StoredImageManifests::new(store),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
-        PostgresCompositionRecords::new(pool),
+        PostgresCompositionRecords::new(pool.clone()),
+        PostgresPlacements::new(pool),
     )
 }
 
