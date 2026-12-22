@@ -4,12 +4,14 @@
 use sqlx::{PgConnection, PgPool};
 use vauban_storage::contract::Digest;
 
+use super::PostgresTrustPolicies;
+use crate::application::port::TrustPolicies;
 use crate::application::port::{ProvenanceRecords, RecordsError, SignatureCheck, SignatureRecords};
 use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
-    ProvenanceClaims, ProvenanceRevisions, ReadModelError,
+    ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding, SignatureStandings,
 };
-use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal};
+use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -223,5 +225,25 @@ impl ProvenanceClaims for PostgresProvenance {
         .await
         .map_err(unreadable)?;
         Ok(revision.unwrap_or(0))
+    }
+}
+
+impl SignatureStandings for PostgresProvenance {
+    async fn standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
+        let signed_by = sqlx::query_as!(
+            Signer,
+            r#"SELECT DISTINCT identity AS "identity!", issuer AS "issuer!" FROM signature_fact
+                WHERE artefact_digest = $1 AND refusal IS NULL
+                ORDER BY 1, 2"#,
+            held.artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        let trust = PostgresTrustPolicies::new(self.pool.clone())
+            .current(held.authority)
+            .await
+            .map_err(unreadable)?;
+        Ok(trust.standing(&signed_by))
     }
 }

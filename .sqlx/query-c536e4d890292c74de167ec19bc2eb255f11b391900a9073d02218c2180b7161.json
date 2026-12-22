@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT identity AS \"identity!\", issuer AS \"issuer!\" FROM signature_fact\n                WHERE artefact_digest = $1 AND refusal IS NULL\n                ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "identity!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "identity"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "issuer!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "issuer"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "c536e4d890292c74de167ec19bc2eb255f11b391900a9073d02218c2180b7161"
+}
