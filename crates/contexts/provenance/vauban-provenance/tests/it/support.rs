@@ -76,3 +76,16 @@ impl BlobStore for MemoryStore {
         Ok(())
     }
 }
+
+/// A registry whose manifests were pushed under no tag.
+pub struct Untagged;
+
+impl vauban_registry::contract::ManifestTags for Untagged {
+    async fn tags_ever_at(
+        &self,
+        _: &str,
+        _: &Digest,
+    ) -> Result<Vec<String>, vauban_registry::contract::PlacementsError> {
+        Ok(Vec::new())
+    }
+}

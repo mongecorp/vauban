@@ -107,6 +107,24 @@ async fn refuses_a_signer_the_trust_policy_does_not_name_and_names_the_signer() 
 }
 
 #[tokio::test]
+async fn refuses_a_bundle_whose_log_entry_carries_only_the_log_s_promise() {
+    let bundle = edited(|bundle| {
+        bundle["verificationMaterial"]["tlogEntries"][0]
+            .as_object_mut()
+            .expect("a log entry")
+            .remove("inclusionProof");
+    });
+
+    let verdict =
+        verify_signature(&bundle, &image(SIGNED_IMAGE), &[cosign_release()], &root()).await;
+
+    assert_eq!(
+        verdict,
+        SignatureVerdict::Refused(SignatureRefusal::NotInTheLog)
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_bundle_whose_inclusion_proof_path_is_forged() {
     let bundle = forged(&["inclusionProof", "hashes"], serde_json::json!([]));
 

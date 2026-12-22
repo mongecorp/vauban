@@ -5,7 +5,9 @@ use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_text, known_ecosystem};
 use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
-use crate::contract::{HeldMediaTypes, HeldPackage, NPM_TARBALL, Placement, PlacementsError};
+use crate::contract::{
+    HeldMediaTypes, HeldPackage, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+};
 
 pub struct PostgresPlacements {
     pool: PgPool,
@@ -41,6 +43,28 @@ impl HeldMediaTypes for PostgresPlacements {
                 WHERE a.digest = $1"#,
             digest.to_string(),
             NPM_TARBALL,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl ManifestTags for PostgresPlacements {
+    async fn tags_ever_at(
+        &self,
+        repository: &str,
+        digest: &Digest,
+    ) -> Result<Vec<String>, PlacementsError> {
+        sqlx::query_scalar!(
+            "SELECT DISTINCT tag_move.tag
+             FROM tag_move
+             JOIN repository ON repository.id = tag_move.repository_id
+             JOIN artefact ON artefact.id = tag_move.artefact_id
+             WHERE repository.name = $1 AND artefact.digest = $2
+             ORDER BY tag_move.tag",
+            repository,
+            digest.to_string(),
         )
         .fetch_all(&self.pool)
         .await

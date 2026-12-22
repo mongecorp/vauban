@@ -1027,7 +1027,7 @@ async fn work(
             ARTEFACT_INGESTED,
             PROVENANCE,
             ProvenanceRecordingHandler::new(
-                StoredAttestations::new(custody.clone()),
+                StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
                 PostgresProvenance::new(pool.clone()),
                 SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
             ),

@@ -2,7 +2,7 @@
 //! and kept as a fact about that image: who signed it, or why it does not hold. Whom to trust is
 //! policy's to decide.
 
-use crate::support::MemoryStore;
+use crate::support::{MemoryStore, Untagged};
 
 use std::sync::Arc;
 
@@ -82,7 +82,7 @@ async fn deliver(signed: &Signed, pool: &PgPool) {
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(
-        StoredAttestations::new(signed.store.clone()),
+        StoredAttestations::new(signed.store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
     )

@@ -2,7 +2,7 @@
 //! image — its builder and its source — moving the revision of the image's provenance, and
 //! announcing that it changed.
 
-use crate::support::MemoryStore;
+use crate::support::{MemoryStore, Untagged};
 
 use std::sync::Arc;
 
@@ -143,7 +143,7 @@ async fn deliver_as(attested: &Attested, pool: &PgPool, digest: &Digest, media_t
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(
-        StoredAttestations::new(attested.store.clone()),
+        StoredAttestations::new(attested.store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(
             TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT).expect("the root parses"),
@@ -270,7 +270,7 @@ async fn reads_each_image_s_revision_in_the_order_asked() {
 fn provenance_bundle_padded_past_the_bound(image: &Digest) -> Vec<u8> {
     let mut bundle = provenance_bundle(image);
     bundle.resize(
-        StoredAttestations::<MemoryStore>::BUNDLE_SIZE_BOUND + 1,
+        StoredAttestations::<MemoryStore, Untagged>::BUNDLE_SIZE_BOUND + 1,
         b' ',
     );
     bundle
