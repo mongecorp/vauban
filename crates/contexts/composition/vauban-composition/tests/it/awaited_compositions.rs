@@ -8,7 +8,10 @@ use vauban_composition::infrastructure::{StoredAwaitedCompositions, StoredImageM
 use vauban_registry::contract::{HeldMediaTypes, NPM_TARBALL, PlacementsError};
 use vauban_storage::contract::Digest;
 
-use crate::support::{IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, image_manifest, manifest};
+use crate::support::{
+    IMAGE_INDEX, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM, image_manifest,
+    manifest_with_config,
+};
 
 /// Holds every artefact as one media type, as none, or cannot be read.
 enum Held {
@@ -87,9 +90,11 @@ async fn an_image_index_is_not_awaited() {
 
 #[tokio::test]
 async fn an_artefact_that_is_not_an_image_is_not_awaited() {
-    let chart = manifest("application/vnd.cncf.helm.config.v1+json", &[]);
-    let chart = awaited(Held::As(IMAGE_MANIFEST), chart).await;
-    assert_eq!(chart.expect("readable"), Uncomposed::Never);
+    let chart = awaited_with_config(
+        "application/vnd.cncf.helm.config.v1+json",
+        NO_ROOT_FILESYSTEM,
+    );
+    assert_eq!(chart.await, Uncomposed::Never);
 }
 
 #[tokio::test]
@@ -130,4 +135,102 @@ async fn an_image_whose_manifest_is_not_stored_cannot_be_said() {
             .why_uncomposed(&crate::support::position_digest(0))
             .await;
     assert!(missing.is_err());
+}
+
+const ROOT_FILESYSTEM: &[u8] =
+    br#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#;
+
+async fn awaited_with_config(config_media_type: &str, config: &[u8]) -> Uncomposed {
+    let store = MemoryStore::default();
+    let config = store.hold_manifest(config.to_vec());
+    let manifest = manifest_with_config(config_media_type, &config, &[]);
+    let digest = store.hold_manifest(manifest);
+    StoredAwaitedCompositions::new(
+        Held::As(IMAGE_MANIFEST),
+        StoredImageManifests::new(Arc::new(store)),
+        GivenUp(false),
+    )
+    .why_uncomposed(&digest)
+    .await
+    .expect("readable")
+}
+
+#[tokio::test]
+async fn an_image_is_awaited_whatever_its_config_declares() {
+    let image = awaited_with_config("application/vnd.example.settings+json", ROOT_FILESYSTEM).await;
+    assert_eq!(image, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_no_root_filesystem_is_not_awaited() {
+    let empty = awaited_with_config("application/vnd.oci.empty.v1+json", b"{}").await;
+    assert_eq!(empty, Uncomposed::Never);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_not_json_is_awaited_as_an_image() {
+    let opaque = awaited_with_config("application/octet-stream", b"\x00\x01 not json").await;
+    assert_eq!(opaque, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_its_root_filesystem_twice_is_awaited_as_an_image() {
+    let twice = br#"{"rootfs":{"type":"layers","diff_ids":[]},"rootfs":null}"#;
+    let twice = awaited_with_config("application/vnd.example.settings+json", twice).await;
+    assert_eq!(twice, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_an_unusual_root_filesystem_is_awaited_as_an_image() {
+    let unusual = br#"{"rootfs":{"type":"other"}}"#;
+    let unusual = awaited_with_config("application/vnd.example.settings+json", unusual).await;
+    assert_eq!(unusual, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_image_whose_config_cannot_be_read_is_awaited_as_declared() {
+    let broken = awaited_with_config("application/vnd.oci.image.config.v1+json", b"{ broken").await;
+    assert_eq!(broken, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_too_large_to_read_is_awaited_as_an_image() {
+    let large = vec![b' '; 4 * 1024 * 1024 + 1];
+    let large = awaited_with_config("application/vnd.example.settings+json", &large).await;
+    assert_eq!(large, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_names_its_root_filesystem_in_other_letters_is_awaited_as_an_image()
+ {
+    for config in [
+        r#"{"RootFS":{"type":"layers","diff_ids":[]}}"#,
+        r#"{"ROOTFS":{}}"#,
+        "{\"rootf\u{17f}\":{}}",
+    ] {
+        let config =
+            awaited_with_config("application/vnd.example.settings+json", config.as_bytes());
+        assert_eq!(config.await, Uncomposed::Awaited);
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_repeats_its_root_filesystem_in_other_letters_is_awaited_as_an_image()
+ {
+    let twice = br#"{"rootfs":null,"RootFS":{"type":"layers","diff_ids":[]}}"#;
+    let twice = awaited_with_config("application/vnd.example.settings+json", twice).await;
+    assert_eq!(twice, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_not_utf_8_is_awaited_as_an_image() {
+    let invalid = b"{\"name\":\"\xff\xfe\"}";
+    let invalid = awaited_with_config("application/vnd.example.settings+json", invalid).await;
+    assert_eq!(invalid, Uncomposed::Awaited);
+}
+
+#[tokio::test]
+async fn an_artefact_whose_config_is_not_an_object_is_awaited_as_an_image() {
+    let listed = awaited_with_config("application/vnd.example.settings+json", b"[]").await;
+    assert_eq!(listed, Uncomposed::Awaited);
 }

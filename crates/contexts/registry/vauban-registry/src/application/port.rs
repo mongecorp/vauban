@@ -629,6 +629,29 @@ pub enum ManifestsError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// The image manifests held that composition may not have read yet.
+pub trait UncomposedManifests: Send + Sync {
+    /// The image manifests pushed before `pushed_before` and never examined, as their push
+    /// ingested them, oldest first: at most `limit` of them.
+    fn images_never_examined(
+        &self,
+        pushed_before: OffsetDateTime,
+        limit: u64,
+    ) -> impl Future<Output = Result<Vec<ArtefactIngested>, ManifestsError>> + Send;
+
+    /// Notes the image manifests examined and found composed, so none is examined again.
+    fn examined(
+        &self,
+        composed: &[ArtefactIngested],
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Ingests a held image manifest again, as its push did, once however often it is asked.
+    fn ingest_again(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+}
+
 /// Where the package versions a repository holds are kept, each with its tarball counted.
 pub trait PackageVersions: Send + Sync {
     /// Holds `version`, its artefact and a reference on its tarball, all of them or none; a version
