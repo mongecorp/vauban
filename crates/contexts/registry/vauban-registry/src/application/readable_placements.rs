@@ -128,11 +128,14 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactTags
         repository: &str,
         tag: &str,
     ) -> Result<Option<Digest>, PlacementsError> {
+        let readable = self.readable_authorities(caller).await?;
         let tagged = match self.placements.tagged(repository, tag).await? {
             Some(tagged) => Some(tagged),
-            None => self.tagged_through_members(repository, tag).await?,
+            None => {
+                self.tagged_through_members(repository, tag, &readable)
+                    .await?
+            }
         };
-        let readable = self.readable_authorities(caller).await?;
         Ok(tagged
             .filter(|(authority, _)| readable.contains(authority))
             .map(|(_, digest)| digest))
@@ -217,12 +220,14 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok((read, has_more))
     }
 
-    /// Under a virtual repository, what its members tag so, in the order a pull resolves
-    /// through them, read on the virtual repository's authority; none under any other name.
+    /// Under a virtual repository, what the members under `readable` tag so, in the order a pull
+    /// resolves through them, read on the virtual repository's authority; none under any other
+    /// name.
     async fn tagged_through_members(
         &self,
         repository: &str,
         tag: &str,
+        readable: &HashSet<uuid::Uuid>,
     ) -> Result<Option<(uuid::Uuid, Digest)>, PlacementsError> {
         let Ok(name) = repository.parse::<RepositoryName>() else {
             return Ok(None);
@@ -238,6 +243,9 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
             members.extend(self.repositories.find(member).await.map_err(unreadable)?);
         }
         for member in ResolutionOrder::new(members).repositories() {
+            if !readable.contains(&member.authority().as_uuid()) {
+                continue;
+            }
             let tagged = self
                 .placements
                 .tagged(&member.name().to_string(), tag)
