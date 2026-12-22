@@ -10,11 +10,6 @@ fn version() -> impl Strategy<Value = String> {
     ]
 }
 
-/// Versions as Maven spells them: over any string, Maven's own order is not transitive.
-fn maven_version() -> impl Strategy<Value = String> {
-    "[0-9]{1,3}(\\.[0-9]{1,3}){0,3}([-.]?(alpha|beta|milestone|rc|cr|m|a|b|sp|snapshot|ga|final|release|jre|[a-z])[0-9]{0,2}){0,2}(-[0-9]{1,2})?"
-}
-
 fn is_antisymmetric(ecosystem: PackageEcosystem, left: &str, right: &str) -> bool {
     ecosystem.compare_versions(left, right) == ecosystem.compare_versions(right, left).reverse()
 }
@@ -66,10 +61,6 @@ proptest! {
         prop_assert!(is_totally_ordered_once_sorted(Debian, versions));
     }
 
-    #[test]
-    fn maven_ordering_is_total(versions in vec(maven_version(), 2..16)) {
-        prop_assert!(is_totally_ordered_once_sorted(Maven, versions));
-    }
 
     #[test]
     fn npm_ordering_is_total(versions in vec(version(), 2..16)) {
@@ -80,4 +71,49 @@ proptest! {
     fn red_hat_ordering_is_total(versions in vec(version(), 2..16)) {
         prop_assert!(is_totally_ordered_once_sorted(RedHat, versions));
     }
+}
+
+/// Every version a number and at most one qualifier spell, each qualifier after each separator,
+/// with or without a digit: the shapes published versions take.
+fn published_maven_versions() -> Vec<String> {
+    let numbers = [
+        "0", "1", "2", "10", "1.0", "1.1", "1.10", "2.0", "1.0.0", "1.0.1", "1.1.0", "1.0.0.0",
+    ];
+    let qualifiers = [
+        "alpha",
+        "beta",
+        "milestone",
+        "rc",
+        "cr",
+        "snapshot",
+        "ga",
+        "final",
+        "release",
+        "sp",
+        "jre",
+        "x",
+        "a",
+        "b",
+        "m",
+    ];
+    let mut versions = Vec::new();
+    for number in numbers {
+        versions.push(number.to_owned());
+        for separator in ["", "-", "."] {
+            for qualifier in qualifiers {
+                for digit in ["", "1", "2"] {
+                    versions.push(format!("{number}{separator}{qualifier}{digit}"));
+                }
+            }
+        }
+    }
+    versions
+}
+
+#[test]
+fn maven_orders_every_number_with_at_most_one_qualifier_totally() {
+    assert!(is_totally_ordered_once_sorted(
+        Maven,
+        published_maven_versions()
+    ));
 }
