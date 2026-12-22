@@ -4,7 +4,6 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { PutOffLayers } from '@core/put-off-layers/put-off-layers';
 import { Clearing } from '@shared/no-match';
-import { severitySaid } from '@shared/severity';
 import { firstValueFrom } from 'rxjs';
 import { FindingsQuery, FindingsService } from './findings.service';
 
@@ -220,8 +219,17 @@ export class FindingsRegister {
   }
 }
 
+const severitiesFiltered = (): Readonly<Record<string, string>> => ({
+  low: $localize`:@@severity-filtered.low:low`,
+  moderate: $localize`:@@severity-filtered.moderate:moderate`,
+  medium: $localize`:@@severity-filtered.medium:medium`,
+  high: $localize`:@@severity-filtered.high:high`,
+  critical: $localize`:@@severity-filtered.critical:critical`,
+});
+
+/** A severity as a statement of the filters says it, mid-sentence; one it does not know, as stated. */
 function severityFiltered(severity: string): string {
-  return severitySaid(severity).toLowerCase();
+  return severitiesFiltered()[severity.toLowerCase()] ?? severity;
 }
 
 /** The filters in force, as the query the server reads. */

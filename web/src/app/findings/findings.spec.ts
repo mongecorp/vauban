@@ -541,6 +541,19 @@ describe('Findings', () => {
     );
   });
 
+  it('says a severity Vauban has no word for as its feed states it', async () => {
+    const fixture = await opened(page({ severities: ['Unimportant'] }));
+
+    await filteredBy(fixture, () => choose('Severity', 'Unimportant'));
+    filteredRead().flush(page({ advisories: [], severities: ['Unimportant'] }), OK);
+    await settled(fixture);
+
+    expect([
+      text(fixture).includes('Showing advisories of Unimportant severity,'),
+      !!button('Clear Unimportant severity'),
+    ]).toEqual([true, true]);
+  });
+
   it('offers to clear each filter alone when no advisory matches', async () => {
     const fixture = await opened();
 
