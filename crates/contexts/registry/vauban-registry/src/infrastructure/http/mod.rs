@@ -51,6 +51,7 @@ use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_public_origin::PublicOrigin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
+pub use self::remote::UpstreamDownloads;
 pub use self::remote_fetches::RemoteFetches;
 
 use self::error::OciError;
@@ -63,7 +64,6 @@ use crate::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
-use crate::infrastructure::upstream::HttpUpstream;
 
 /// What a request does with a repository.
 #[derive(Debug, Clone, Copy)]
@@ -177,7 +177,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
         repositories: R,
         manifests: M,
         store: Arc<S>,
-        upstream: HttpUpstream,
+        downloads: UpstreamDownloads,
         trail: T,
         access: G,
     ) -> Self {
@@ -186,7 +186,7 @@ impl<R: Clone, M: Clone, S, T, G> Oci<R, M, S, T, G> {
                 repositories: repositories.clone(),
                 manifests: manifests.clone(),
                 store: store.clone(),
-                upstream,
+                downloads,
             },
             repositories,
             manifests,

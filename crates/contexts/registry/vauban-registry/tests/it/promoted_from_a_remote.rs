@@ -26,8 +26,8 @@ struct Mirrored {
 }
 
 impl Mirrored {
-    /// Pulled whole, then left without the images at `lost`.
-    async fn holding_all_but(lost: &[usize], patience: Duration) -> Self {
+    /// Pulled with all it lists but the images at `unasked`.
+    async fn holding_all_but(unasked: &[usize], patience: Duration) -> Self {
         let origin = Registry::start().await;
         let (one, two) = (
             origin.pushed_manifest("one").await,
@@ -50,8 +50,10 @@ impl Mirrored {
         let pulled = mirror.manifest(&index_digest).await;
         assert_eq!(pulled.status, StatusCode::OK);
         let images = [one.1, two.1];
-        for image in lost {
-            mirror.deleted_manifest(&images[*image]).await;
+        for (place, image) in images.iter().enumerate() {
+            if !unasked.contains(&place) {
+                assert_eq!(mirror.manifest(image).await.status, StatusCode::OK);
+            }
         }
         Self {
             origin,
@@ -118,6 +120,31 @@ async fn fetches_the_image_not_held_and_judges_it_like_any_other() {
             .is_held_in(&mirrored.target, &mirrored.images[1])
             .await
     );
+}
+
+#[tokio::test]
+async fn fetches_the_images_of_an_index_it_lists_too() {
+    let mirrored = Mirrored::holding_all_but(&[0, 1], PATIENCE).await;
+    let origin = &mirrored.origin;
+    let inner = origin.manifest(&mirrored.index).await.body;
+    let outer = oci::image_index(&[(&inner, &mirrored.index)]);
+    let uri = format!("/v2/{}/manifests/nested", origin.name);
+    origin
+        .send(Method::PUT, &uri, &[("content-type", OCI_INDEX)], outer)
+        .await;
+    mirrored.mirror.deleted_manifest(&mirrored.index).await;
+    let pulled = mirrored.mirror.manifest("nested").await;
+    let outer = oci::blob_digest(&pulled.body);
+
+    let response = mirrored
+        .mirror
+        .promote(&mirrored.target, &outer, "1.4.2", None)
+        .await;
+
+    assert_eq!(response.status, StatusCode::CREATED);
+    for digest in mirrored.images.iter().chain([&mirrored.index, &outer]) {
+        assert!(mirrored.is_held_in(&mirrored.target, digest).await);
+    }
 }
 
 #[tokio::test]

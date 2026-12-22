@@ -8,7 +8,7 @@ use tokio::sync::Mutex;
 
 /// Retention runs over every repository, so these tests take turns rather than expire each
 /// other's manifests.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
+pub static ONE_AT_A_TIME: Mutex<()> = Mutex::const_new(());
 
 async fn retaining(rules: &str) -> Registry {
     let name = format!("retained/{}", uuid::Uuid::now_v7().simple());

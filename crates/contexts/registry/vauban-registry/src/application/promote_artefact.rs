@@ -196,6 +196,7 @@ impl<M: Manifests> Copies<'_, M> {
             tag,
             subject: None,
             references: kept.references,
+            lists: kept.lists,
             pushed_by: self.actor,
         });
         Ok(())

@@ -1,100 +1,147 @@
 //! Pull-through: a remote repository fetches on a miss, and keeps the manifest with every layer.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
+use futures_util::future::try_join_all;
 use sha2::{Digest as _, Sha256};
-use vauban_identity_contract::PrincipalId;
+use tokio::sync::Semaphore;
 use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use vauban_policy_contract::Enforcement;
 
+use super::Oci;
 use super::error::OciError;
-use super::{Oci, manifests};
+use super::manifests::{self, Arrival};
 use crate::application::port::{
     AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
-use crate::domain::{
-    DEEPEST_INDEX, MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome,
-};
+use crate::domain::{MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome};
+use crate::infrastructure::joined::Joined;
 use crate::infrastructure::upstream::{HttpUpstream, UpstreamError};
+
+/// The upstreams blobs are downloaded from, a few at once however many pulls want them.
+#[derive(Clone)]
+pub struct UpstreamDownloads {
+    upstream: HttpUpstream,
+    room: Arc<Semaphore>,
+    running: Joined<(String, Digest), Result<(), OciError>>,
+}
+
+impl UpstreamDownloads {
+    pub fn new(upstream: HttpUpstream, at_once: usize) -> Self {
+        Self {
+            upstream,
+            room: Arc::new(Semaphore::new(at_once)),
+            running: Joined::default(),
+        }
+    }
+
+    /// Keeps the blob under `digest` in `store`, joining whoever is downloading it from there.
+    async fn keep<S: BlobStore + 'static>(
+        &self,
+        store: &Arc<S>,
+        upstream: &Upstream,
+        digest: &Digest,
+    ) -> Result<(), OciError> {
+        let asked = (upstream.to_string(), digest.clone());
+        let kept = self.running.join(asked, || {
+            let (downloads, store) = (self.clone(), Arc::clone(store));
+            let (upstream, digest) = (upstream.clone(), digest.clone());
+            async move { downloads.kept(store.as_ref(), &upstream, &digest).await }
+        });
+        kept.await.unwrap_or(Err(OciError::Unavailable))
+    }
+
+    async fn kept<S: BlobStore>(
+        &self,
+        store: &S,
+        upstream: &Upstream,
+        digest: &Digest,
+    ) -> Result<(), OciError> {
+        let is_stored = store.exists(digest).await.map_err(|error| {
+            tracing::error!(%error, "the blob store failed a request");
+            OciError::Unavailable
+        })?;
+        if is_stored {
+            return Ok(());
+        }
+        let _place = self.room.acquire().await;
+        let blob = self
+            .upstream
+            .blob(upstream, &upstream.repository_for(""), digest)
+            .await
+            .map_err(unreachable)?
+            .ok_or(OciError::ManifestBlobUnknown)?;
+        let stored = store.put(digest, blob.content).await;
+        stored.map(|_| ()).map_err(|error| match error {
+            BlobStoreError::UnreadableContent(error) => {
+                tracing::warn!(%error, %digest, "the upstream stopped in the middle of a blob");
+                OciError::UpstreamUnreachable
+            }
+            error => {
+                tracing::error!(%error, %digest, "a blob pulled through could not be kept");
+                OciError::Unavailable
+            }
+        })
+    }
+}
 
 /// Fetches from the upstreams of remote repositories, and keeps what it fetched as a push would.
 pub(super) struct PullThrough<R, M, S> {
     pub(super) repositories: R,
     pub(super) manifests: M,
     pub(super) store: Arc<S>,
-    pub(super) upstream: HttpUpstream,
+    pub(super) downloads: UpstreamDownloads,
 }
 
-impl<R: Repositories, M: Manifests, S: BlobStore + BlobUploads> PullThrough<R, M, S> {
-    /// Fetches what `reference` names from the upstream, layers and platform manifests first,
-    /// then records it as a push would, and answers its digest.
+impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S> {
+    /// Fetches what `reference` names from the upstream, its layers first, then records it as a push
+    /// would, and answers its digest. What an index lists is left to be asked for.
     pub(super) async fn pull(
         &self,
         repository: &Repository,
         upstream: &Upstream,
         reference: &str,
     ) -> Result<Digest, OciError> {
-        self.pull_at(repository, upstream, reference, 1, &mut 0)
-            .await
-    }
-
-    /// [`Self::pull`] of a manifest `depth` indexes below the one asked for, itself counted, with
-    /// `fetched_below` manifests fetched below that one so far.
-    fn pull_at<'a>(
-        &'a self,
-        repository: &'a Repository,
-        upstream: &'a Upstream,
-        reference: &'a str,
-        depth: usize,
-        fetched_below: &'a mut usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Digest, OciError>> + Send + 'a>> {
-        Box::pin(async move {
-            let path = upstream.repository_for("");
-            let answered = self.upstream.manifest(upstream, &path, reference).await;
-            let outcome = match answered {
-                Ok(_) => UpstreamOutcome::Reached,
-                Err(_) => UpstreamOutcome::Failed,
-            };
-            self.record(repository, outcome).await;
-            let fetched = answered
-                .map_err(unreachable)?
-                .ok_or(OciError::ManifestUnknown)?;
-            let document: serde_json::Value =
-                serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
-            self.keep(repository).await?;
-            for blob in listed(&document, &["layers"], true) {
-                self.keep_blob(repository, upstream, &path, &blob).await?;
-            }
-            for child in listed(&document, &["manifests"], false) {
-                *fetched_below += 1;
-                if depth == DEEPEST_INDEX || *fetched_below > MOST_LISTED_MANIFESTS {
-                    return Err(OciError::ManifestInvalid);
-                }
-                let child = child.to_string();
-                self.pull_at(repository, upstream, &child, depth + 1, fetched_below)
-                    .await?;
-            }
-            if let Ok(named) = reference.parse::<Digest>()
-                && named.to_string() != digest_of(&fetched.bytes)
-            {
-                tracing::error!(%named, "the upstream served other bytes under a digest");
-                return Err(OciError::Unavailable);
-            }
-            let stored = manifests::store(
-                &self.manifests,
-                self.store.as_ref(),
-                repository.name(),
-                reference,
-                &fetched.bytes,
-                Some(&fetched.media_type),
-                PrincipalId::SYSTEM,
-            )
-            .await?;
-            Ok(stored.digest)
-        })
+        let path = upstream.repository_for("");
+        let answered = self
+            .downloads
+            .upstream
+            .manifest(upstream, &path, reference)
+            .await;
+        let outcome = match answered {
+            Ok(_) => UpstreamOutcome::Reached,
+            Err(_) => UpstreamOutcome::Failed,
+        };
+        self.record(repository, outcome).await;
+        let fetched = answered
+            .map_err(unreachable)?
+            .ok_or(OciError::ManifestUnknown)?;
+        if let Ok(named) = reference.parse::<Digest>()
+            && named.to_string() != digest_of(&fetched.bytes)
+        {
+            tracing::error!(%named, "the upstream served other bytes under a digest");
+            return Err(OciError::Unavailable);
+        }
+        let document: serde_json::Value =
+            serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
+        if listed(&document, &["manifests"], false).len() > MOST_LISTED_MANIFESTS {
+            return Err(OciError::ManifestInvalid);
+        }
+        self.keep(repository).await?;
+        let blobs = listed(&document, &["layers"], true);
+        self.keep_blobs(repository, upstream, blobs).await?;
+        let stored = manifests::store(
+            &self.manifests,
+            self.store.as_ref(),
+            repository.name(),
+            reference,
+            &fetched.bytes,
+            Some(&fetched.media_type),
+            Arrival::PulledThrough,
+        )
+        .await?;
+        Ok(stored.digest)
     }
 
     /// Keeps a repository first met below a remote, once something is pulled into it.
@@ -119,55 +166,22 @@ impl<R: Repositories, M: Manifests, S: BlobStore + BlobUploads> PullThrough<R, M
         }
     }
 
-    async fn keep_blob(
+    /// Keeps every blob of a manifest, or fails with the first that cannot be had.
+    async fn keep_blobs(
         &self,
         repository: &Repository,
         upstream: &Upstream,
-        path: &str,
-        digest: &Digest,
+        blobs: Vec<Digest>,
     ) -> Result<(), OciError> {
-        let is_stored = self.store.exists(digest).await.map_err(|error| {
-            tracing::error!(%error, "the blob store failed a request");
-            OciError::Unavailable
-        })?;
-        if !is_stored {
-            self.fetch_blob(upstream, path, digest).await?;
-        }
-        self.manifests
-            .hold(repository.name(), digest)
-            .await
-            .map_err(|error| {
+        let kept = blobs.iter().map(|digest| async move {
+            self.downloads.keep(&self.store, upstream, digest).await?;
+            let held = self.manifests.hold(repository.name(), digest).await;
+            held.map_err(|error| {
                 tracing::error!(%error, "the manifests failed a request");
                 OciError::Unavailable
             })
-    }
-
-    async fn fetch_blob(
-        &self,
-        upstream: &Upstream,
-        path: &str,
-        digest: &Digest,
-    ) -> Result<(), OciError> {
-        let blob = self
-            .upstream
-            .blob(upstream, path, digest)
-            .await
-            .map_err(unreachable)?
-            .ok_or(OciError::ManifestBlobUnknown)?;
-        self.store
-            .put(digest, blob.content)
-            .await
-            .map_err(|error| match error {
-                BlobStoreError::UnreadableContent(error) => {
-                    tracing::warn!(%error, %digest, "the upstream stopped in the middle of a blob");
-                    OciError::UpstreamUnreachable
-                }
-                error => {
-                    tracing::error!(%error, %digest, "a blob pulled through could not be kept");
-                    OciError::Unavailable
-                }
-            })?;
-        Ok(())
+        });
+        try_join_all(kept).await.map(|_| ())
     }
 }
 
@@ -254,6 +268,7 @@ where
     let path = upstream.repository_for("");
     let current = oci
         .remote
+        .downloads
         .upstream
         .tagged(upstream, &path, &tag.to_string())
         .await

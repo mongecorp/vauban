@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM listed_manifest\n                 JOIN repository ON repository.id = listed_manifest.repository_id\n                 WHERE repository.name = $1 AND listed_manifest.digest = $2\n               ) AS \"is_listed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_listed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d8e36be8dc59467c011be4202f0bc305ef0bfaa58cab978ee33f3a9fb7b6a84a"
+}

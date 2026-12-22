@@ -137,7 +137,7 @@ impl World {
             repositories,
             PostgresManifests::new(pool.clone()),
             store.clone(),
-            HttpUpstream::new(),
+            vauban_registry::infrastructure::http::UpstreamDownloads::new(HttpUpstream::new(), 1),
             Unaccounted,
             OpenAccess,
         );

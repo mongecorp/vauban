@@ -5,7 +5,9 @@ use vauban_storage::contract::Digest;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptManifest {
     pub media_type: String,
-    /// The blobs and manifests it points at, itself excluded.
+    /// The blobs and manifests it points at, held or not, itself excluded.
     pub references: Vec<Digest>,
+    /// The manifests it lists as an index, held or not.
+    pub lists: Vec<Digest>,
     pub pushed_at: OffsetDateTime,
 }
