@@ -222,7 +222,7 @@ async fn refuses_a_log_entry_whose_integration_time_the_log_did_not_sign() {
 }
 
 #[tokio::test]
-async fn refuses_a_log_entry_without_the_log_s_signed_timestamp() {
+async fn refuses_a_log_entry_without_the_log_s_signed_timestamp_as_untimed() {
     let bundle = edited(|bundle| {
         let entry = &mut bundle["verificationMaterial"]["tlogEntries"][0];
         entry
@@ -236,7 +236,7 @@ async fn refuses_a_log_entry_without_the_log_s_signed_timestamp() {
 
     assert_eq!(
         verdict,
-        SignatureVerdict::Refused(SignatureRefusal::NotInTheLog)
+        SignatureVerdict::Refused(SignatureRefusal::UntimedEntry)
     );
 }
 

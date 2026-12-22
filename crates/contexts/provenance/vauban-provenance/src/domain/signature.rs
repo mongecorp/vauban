@@ -35,6 +35,8 @@ pub enum SignatureRefusal {
     NotASignature,
     NotAnAttestation,
     NotInTheLog,
+    /// Logged without the log's signed timestamp, so nothing here can say when it was logged.
+    UntimedEntry,
     /// Logged, or timestamped, by a log the trusted root holds no key for.
     UnknownLog,
     /// Certified by an authority the trusted root does not hold.

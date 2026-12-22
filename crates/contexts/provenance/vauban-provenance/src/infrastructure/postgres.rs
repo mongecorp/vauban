@@ -128,6 +128,7 @@ fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
         SignatureRefusal::NotASignature => "not-a-signature",
         SignatureRefusal::NotAnAttestation => "not-an-attestation",
         SignatureRefusal::NotInTheLog => "not-in-the-log",
+        SignatureRefusal::UntimedEntry => "untimed-entry",
         SignatureRefusal::UnknownLog => "unknown-log",
         SignatureRefusal::UnknownAuthority => "unknown-authority",
         SignatureRefusal::OverAnotherArtefact(_) => "over-another-artefact",

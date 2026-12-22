@@ -293,6 +293,9 @@ fn logged(root: &TrustRoot, entry: &TransparencyLogEntry) -> Result<String, Sign
     if !root.knows_log(&log_id.key_id) {
         return Err(SignatureRefusal::UnknownLog);
     }
+    if entry.inclusion_promise.is_none() {
+        return Err(SignatureRefusal::UntimedEntry);
+    }
     let key = root
         .log_key_at(&log_id.key_id, recorded_at(entry))
         .ok_or(SignatureRefusal::NotInTheLog)?;
