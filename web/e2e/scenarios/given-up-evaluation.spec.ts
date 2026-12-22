@@ -40,12 +40,17 @@ async function whileMatchingIsGivenUp(act: () => Promise<void>): Promise<void> {
   try {
     await act();
   } finally {
-    seeded(`DROP TRIGGER scenarios_matching_given_up ON outbox;
-      DROP FUNCTION scenarios_matching_given_up();
-      UPDATE outbox_delivery SET parked_at = NULL, attempts = 0, failure = NULL, available_at = now()
-        WHERE failure = 'given up by the scenario';`);
+    seeded(MATCHING_RESUMED);
   }
 }
+
+/** Drops the trigger and unparks what it parked; changes nothing once done, so it can run twice. */
+const MATCHING_RESUMED = `DROP TRIGGER IF EXISTS scenarios_matching_given_up ON outbox;
+  DROP FUNCTION IF EXISTS scenarios_matching_given_up();
+  UPDATE outbox_delivery SET parked_at = NULL, attempts = 0, failure = NULL, available_at = now()
+    WHERE failure = 'given up by the scenario';`;
+
+test.afterEach(() => seeded(MATCHING_RESUMED));
 
 /** The artefact's holding in the enforced repository, as the artefact page lists it. */
 function holding(page: Page) {
