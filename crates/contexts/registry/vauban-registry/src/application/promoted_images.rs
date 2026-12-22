@@ -7,16 +7,13 @@ use vauban_policy_contract::{PromotionDecision, Refusal};
 use vauban_storage::contract::Digest;
 
 use super::port::{DeclaredType, JsonDocuments, Manifests, PromotedImages, PromotedImagesError};
+use crate::contract::OCI_INDEX_TYPES;
 use crate::domain::{
     DEEPEST_INDEX, KeptManifest, LARGEST_ATTESTATION, LARGEST_MANIFEST, ListedManifest,
     MOST_ATTESTATION_READ, MOST_LISTED_MANIFESTS, Platform, PromotedImage, RepositoryName,
     Unjudgeable, UnjudgeableReason,
 };
 
-const INDEXES: [&str; 2] = [
-    "application/vnd.oci.image.index.v1+json",
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-];
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -251,13 +248,13 @@ fn too_large(listed: &ListedManifest) -> PromotedImagesError {
 }
 
 #[derive(Deserialize)]
-struct IndexDocument {
+pub(super) struct IndexDocument {
     #[serde(default)]
-    manifests: Vec<Entry>,
+    pub(super) manifests: Vec<Entry>,
 }
 
 #[derive(Deserialize)]
-struct Entry {
+pub(super) struct Entry {
     digest: String,
     platform: Option<EntryPlatform>,
     #[serde(default)]
@@ -272,7 +269,7 @@ struct EntryPlatform {
 }
 
 impl Entry {
-    fn listed(&self) -> Result<ListedManifest, PromotedImagesError> {
+    pub(super) fn listed(&self) -> Result<ListedManifest, PromotedImagesError> {
         let platform = self.platform.as_ref().map(|platform| Platform {
             os: platform.os.clone(),
             architecture: platform.architecture.clone(),
@@ -282,6 +279,13 @@ impl Entry {
             digest: self.digest.parse().map_err(unavailable)?,
             platform,
         })
+    }
+
+    /// Marked by buildkit as an attestation: enough to leave it out of a list, never to trust it.
+    pub(super) fn is_marked_as_attestation(&self) -> bool {
+        self.annotations
+            .get("vnd.docker.reference.type")
+            .is_some_and(|kind| kind == "attestation-manifest")
     }
 
     /// The image buildkit says an attestation is about, which it writes beside it in the index.
@@ -324,7 +328,7 @@ impl ManifestDocument {
 }
 
 fn is_index(kept: &KeptManifest) -> bool {
-    INDEXES.contains(&kept.media_type.as_str())
+    OCI_INDEX_TYPES.contains(&kept.media_type.as_str())
 }
 
 fn unjudgeable(reason: UnjudgeableReason, listed: Option<ListedManifest>) -> PromotedImagesError {

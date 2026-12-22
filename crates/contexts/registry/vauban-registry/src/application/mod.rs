@@ -3,10 +3,12 @@ mod attach_referrer;
 mod declare_repositories;
 mod deploy_maven_file;
 mod deprecate_package_versions;
+mod download_maven_file;
 mod download_package_version;
 mod enforce_policy;
 mod expire_idle_uploads;
 mod fetched_images;
+mod indexed_images;
 mod ingest_uncomposed_images;
 mod ingest_uncomposed_package_versions;
 pub mod port;
@@ -27,9 +29,11 @@ pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::{DeclarationError, declare_repositories};
 pub use deploy_maven_file::{
-    ChecksumRefused, DeployRefused, LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW,
+    ChecksumRefused, DeployRefused, Deployed, LARGEST_MAVEN_FILE, MavenDeployment,
+    WITHDRAWAL_WINDOW,
 };
 pub use deprecate_package_versions::{DeprecationRefused, PackageDeprecation};
+pub use download_maven_file::{MavenDownload, MavenDownloaded};
 pub use download_package_version::{Downloaded, PackageDownload};
 pub use enforce_policy::{
     EnforcePolicyError, Enforcing, disable_enforcement, enable_enforcement, enforcement_impact,
@@ -38,6 +42,7 @@ pub use expire_idle_uploads::{
     IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
 };
 pub use fetched_images::FetchedImages;
+pub use indexed_images::{IndexedImage, IndexedImages, Lacking, Listing};
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};

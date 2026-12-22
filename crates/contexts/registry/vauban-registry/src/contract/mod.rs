@@ -46,6 +46,12 @@ pub const OCI_MANIFEST_TYPES: [&str; 4] = [
     "application/vnd.docker.distribution.manifest.v2+json",
 ];
 
+/// Those of them that list images: OCI's index and Docker's manifest list.
+pub const OCI_INDEX_TYPES: [&str; 2] = [
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+];
+
 /// The media type an npm version's tarball is ingested as: npm registers none of its own.
 pub const NPM_TARBALL: &str = "application/vnd.vauban.npm.tarball+gzip";
 
@@ -111,6 +117,16 @@ impl HeldAs {
             ecosystem: HeldEcosystem::Npm,
             namespace,
             name,
+            version: version.to_owned(),
+        }
+    }
+
+    /// A Maven artefact, its group as its namespace.
+    pub fn maven(group: &str, artifact: &str, version: &str) -> Self {
+        Self {
+            ecosystem: HeldEcosystem::Maven,
+            namespace: Some(group.to_owned()),
+            name: artifact.to_owned(),
             version: version.to_owned(),
         }
     }

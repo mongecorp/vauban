@@ -3,7 +3,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
-import { firstValueFrom } from 'rxjs';
+import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
 import { packageVersion } from './named';
@@ -12,6 +12,7 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type FindingView = components['schemas']['FindingView'];
+type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
 type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
@@ -29,12 +30,16 @@ const UNAVAILABLE: Problem = {
 export class ArtefactPage {
   private readonly server = inject(ArtefactsService);
   private readonly home = inject(ApiHome);
+  /** Emits when the artefact being read is left for another. */
+  private readonly left = new Subject<void>();
 
   readonly artefact = signal<ArtefactView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
+  /** The images it lists, once read; undefined for what lists nothing. */
+  readonly images = signal<IndexedImagesView | undefined>(undefined);
   readonly isShowingAllComponents = signal(false);
 
   /** The components with findings, which composition opens on, or every one once asked. */
@@ -85,8 +90,10 @@ export class ArtefactPage {
     })),
   );
 
-  /** Reads the artefact at the address the home's template gives for `digest`. */
+  /** Reads the artefact at the address the home's template gives for `digest`, in place of the one
+   * read before. */
   async load(digest: string): Promise<void> {
+    this.leave();
     const template = this.home.affordances().artefact;
     if (!template) {
       if (this.home.isUnreadable()) {
@@ -96,37 +103,67 @@ export class ArtefactPage {
     }
     try {
       const href = expanded(template.href, { digest });
-      const artefact = await firstValueFrom(this.server.read(template.method, href));
+      const artefact = await this.answer(this.server.read(template.method, href));
       this.artefact.set(artefact);
       await Promise.all([
         this.judge(artefact.links.verdicts),
         this.compose(artefact.links.composition),
         this.find(artefact.links.findings),
         this.cover(artefact.links.waivers),
+        this.list(artefact.links.images),
         ...artefact.placements.map((held) =>
           this.reach(held.repository, held.links.promotionTargets),
         ),
       ]);
     } catch (refusal) {
+      if (refusal instanceof EmptyError) {
+        return;
+      }
       this.refusal.set(problemOf(refusal));
     }
   }
 
+  /** Forgets the artefact read before, and whatever is still being read of it. */
+  private leave(): void {
+    this.left.next();
+    this.artefact.set(undefined);
+    this.refusal.set(undefined);
+    this.verdicts.set(undefined);
+    this.composition.set(undefined);
+    this.findings.set(undefined);
+    this.images.set(undefined);
+    this.isShowingAllComponents.set(false);
+    this.waivers.set(undefined);
+    this.targets.set({});
+    this.previews.set({});
+    this.promoting.set(undefined);
+    this.promotionRefusal.set(undefined);
+    this.promoted.set({});
+  }
+
+  /** What `request` answers, unless the artefact is left first. */
+  private answer<T>(request: Observable<T>): Promise<T> {
+    return firstValueFrom(request.pipe(takeUntil(this.left)));
+  }
+
   private async compose(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.composition.set(await firstValueFrom(this.server.composition(offered)));
+      this.composition.set(await this.answer(this.server.composition(offered)));
     }
   }
 
   /** Asks what policy would decide now of promoting from `from` into `target`. */
   async preview(from: string, target: PromotionTargetView): Promise<void> {
     try {
-      const foreseen = await firstValueFrom(this.server.promotionPreview(target.links.preview));
+      const foreseen = await this.answer(this.server.promotionPreview(target.links.preview));
       this.previews.update((previews) => ({
         ...previews,
         [from]: { ...previews[from], [target.repository]: foreseen },
       }));
     } catch (refusal) {
+      if (refusal instanceof EmptyError) {
+        return;
+      }
       this.refusal.set(problemOf(refusal));
     }
   }
@@ -140,15 +177,20 @@ export class ArtefactPage {
     this.promoting.set(undefined);
   }
 
-  /** Promotes as asked, under `tag`; a refusal stays with the question. */
+  /** Promotes as asked, under `tag`; a refusal stays with the question. Leaving the artefact does not
+   * stop the promotion, whose end is then not said of the next one. */
   async promote(tag: string): Promise<void> {
     const asked = this.promoting();
     const offered = asked?.target.links.promote;
     if (!asked || !offered) {
       return;
     }
+    const artefact = this.artefact();
     try {
       await firstValueFrom(this.server.promote(offered, tag));
+      if (this.artefact() !== artefact) {
+        return;
+      }
       const { from, target } = asked;
       this.promoted.update((made) => ({
         ...made,
@@ -156,6 +198,9 @@ export class ArtefactPage {
       }));
       this.promoting.set(undefined);
     } catch (refusal) {
+      if (this.artefact() !== artefact) {
+        return;
+      }
       this.promotionRefusal.set(problemOf(refusal));
     }
   }
@@ -164,25 +209,31 @@ export class ArtefactPage {
     if (!offered) {
       return;
     }
-    const { targets } = await firstValueFrom(this.server.promotionTargets(offered));
+    const { targets } = await this.answer(this.server.promotionTargets(offered));
     this.targets.update((reached) => ({ ...reached, [from]: targets }));
   }
 
   private async find(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.findings.set((await firstValueFrom(this.server.findings(offered))).findings);
+      this.findings.set((await this.answer(this.server.findings(offered))).findings);
     }
   }
 
   private async cover(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.waivers.set((await firstValueFrom(this.server.waivers(offered))).repositories);
+      this.waivers.set((await this.answer(this.server.waivers(offered))).repositories);
+    }
+  }
+
+  private async list(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.images.set(await this.answer(this.server.images(offered)));
     }
   }
 
   private async judge(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.verdicts.set((await firstValueFrom(this.server.verdicts(offered))).verdicts);
+      this.verdicts.set((await this.answer(this.server.verdicts(offered))).verdicts);
     }
   }
 }

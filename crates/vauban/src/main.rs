@@ -60,7 +60,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
 use vauban_identity::infrastructure::registry_token::{
-    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenIdentity,
+    InvalidSigningKeys, SecretBearerIdentity, SigningKeys, TokenBasicCredentials, TokenIdentity,
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::port::Exposures;
@@ -136,9 +136,9 @@ use vauban_registry::application::port::{
     RepositoriesError,
 };
 use vauban_registry::application::{
-    FetchedImages, ListedImages, PackageDeprecation, PackageDownload, PackagePublication,
-    PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews, PulledManifests,
-    ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
+    FetchedImages, IndexedImages, ListedImages, PackageDeprecation, PackageDownload,
+    PackagePublication, PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews,
+    PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
     publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
@@ -148,8 +148,10 @@ use vauban_registry::contract::{
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
-use maven_repositories::RegistryMavenDeployments;
-use vauban_registry::application::{LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW};
+use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
+use vauban_registry::application::{
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+};
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -1328,6 +1330,7 @@ async fn oci_registry(
     let tagging_access = access();
     let deprecation_access = access();
     let deployment_access = access();
+    let maven_download_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
@@ -1344,7 +1347,7 @@ async fn oci_registry(
         tokens,
         PostgresSignInThrottle::new(pool.clone()),
         keys,
-        proxies,
+        proxies.clone(),
     ));
     let store = settings.durable.store()?;
     let cache = Arc::new(
@@ -1384,21 +1387,35 @@ async fn oci_registry(
         .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
-    let maven = maven::router(Maven::new(
-        maven_identity,
-        RegistryMavenRepositories::new(
-            PostgresRepositories::new(pool.clone()),
-            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
-        ),
-        RegistryMavenDeployments(MavenDeployment {
-            repositories: PostgresRepositories::new(pool.clone()),
-            access: deployment_access,
-            uploads: cache.clone(),
-            files: PostgresMavenFiles::new(pool.clone()),
-            largest: LARGEST_MAVEN_FILE,
-            withdrawal_window: WITHDRAWAL_WINDOW,
-        }),
-    ));
+    let maven = maven::router(
+        Maven::new(
+            maven_identity,
+            TokenBasicCredentials::new(
+                PostgresTokens::new(pool.clone()),
+                PostgresSignInThrottle::new(pool.clone()),
+            ),
+            RegistryMavenRepositories::new(
+                PostgresRepositories::new(pool.clone()),
+                CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+            ),
+            RegistryMavenDeployments(MavenDeployment {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: deployment_access,
+                uploads: cache.clone(),
+                files: PostgresMavenFiles::new(pool.clone()),
+                largest: LARGEST_MAVEN_FILE,
+                withdrawal_window: WITHDRAWAL_WINDOW,
+            }),
+            RegistryMavenDownloads(MavenDownload {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: maven_download_access,
+                files: PostgresMavenFiles::new(pool.clone()),
+                store: cache.clone(),
+                enforcement: enforcement.clone(),
+            }),
+        )
+        .behind(proxies),
+    );
     let npm = Npm::new(
         npm_identity,
         PostgresAuditNames::new(pool.clone()),
@@ -2167,6 +2184,18 @@ async fn web_session(
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             ),
         ))
+        .merge(oci::indexed_images_router(oci::IndexedImagesApi::new(
+            IndexedImages {
+                placements: ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                holders: PostgresPlacements::new(pool.clone()),
+                documents: manifests.clone(),
+            },
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
         .merge(oci::artefacts_router(oci::ArtefactsApi::new(
             ReadablePlacements::new(
                 PostgresPlacements::new(pool.clone()),
@@ -2464,7 +2493,9 @@ async fn publish_what_versions_are_held_as_once(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let versions = PostgresPackageVersions::new(durable.pool().await?);
-    let published = publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH).await?;
+    let published =
+        publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH, OffsetDateTime::now_utc())
+            .await?;
     println!("vauban maintain: published what {published} npm versions are held as");
     Ok(())
 }
