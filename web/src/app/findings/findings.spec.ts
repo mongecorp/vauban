@@ -218,6 +218,32 @@ describe('Findings', () => {
     ]);
   });
 
+  it('reads the next page once, however often it is asked while reading', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    button('Show more')?.click();
+    button('Show more')?.click();
+
+    const asked = server.match(NEXT.href);
+    asked[0].flush(page({ advisories: [advisory('GHSA-0003')] }), OK);
+    await settled(fixture);
+    expect(asked.length).toBe(1);
+  });
+
+  it('keeps the advisories shown when the next page cannot be read', async () => {
+    const fixture = await opened(page({ next: NEXT }));
+
+    button('Show more')?.click();
+    server.expectOne(NEXT.href).flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settled(fixture);
+
+    expect([
+      rows().length,
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      !!button('Show more'),
+    ]).toEqual([2, 'The findings cannot be read for now. Try again in a moment.', true]);
+  });
+
   it('says the findings cannot be read when the server refuses', async () => {
     const fixture = TestBed.createComponent(Findings);
     fixture.detectChanges();
@@ -365,6 +391,42 @@ describe('Findings', () => {
       expect(artefactLinks()).toEqual([
         `/supply/artefacts/${RELEASED_DIGEST}`,
         `/supply/artefacts/${HELD_DIGEST}`,
+      ]);
+    });
+
+    it('reads more affected artefacts once, however often it is asked while reading', async () => {
+      const fixture = await expanded(
+        affected([held(RELEASED_DIGEST, true, ['released/app'])], MORE_AFFECTED),
+      );
+
+      button('Show more affected')?.click();
+      button('Show more affected')?.click();
+
+      const asked = server.match(MORE_AFFECTED.href);
+      asked[0].flush(affected([]), OK);
+      await settled(fixture);
+      expect(asked.length).toBe(1);
+    });
+
+    it('keeps the artefacts shown when more of them cannot be read', async () => {
+      const fixture = await expanded(
+        affected([held(RELEASED_DIGEST, true, ['released/app'])], MORE_AFFECTED),
+      );
+
+      button('Show more affected')?.click();
+      server
+        .expectOne(MORE_AFFECTED.href)
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settled(fixture);
+
+      expect([
+        artefactLinks(),
+        document.querySelector('tbody [role="alert"]')?.textContent?.trim(),
+        !!button('Show more affected'),
+      ]).toEqual([
+        [`/supply/artefacts/${RELEASED_DIGEST}`],
+        'What it affects cannot be read for now. Try again in a moment.',
+        true,
       ]);
     });
 

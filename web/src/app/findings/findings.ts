@@ -62,9 +62,7 @@ import { FindingsRegister } from './findings-register';
         <vb-finding-filters />
         <p class="text-sm" aria-live="polite">{{ register.statement() }}</p>
       }
-      @if (register.refusal(); as refusal) {
-        <vb-refusal [problem]="refusal" />
-      } @else if (!register.isOffered()) {
+      @if (!register.isOffered()) {
         <p class="text-muted-foreground" i18n>The findings are not offered to you.</p>
       } @else if (register.advisories(); as advisories) {
         @if (advisories.length === 0 && register.isNarrowed()) {
@@ -154,6 +152,9 @@ import { FindingsRegister } from './findings-register';
             </tbody>
           </table>
           <vb-findings-total [total]="register.total()" />
+          @if (register.refusal(); as refusal) {
+            <vb-refusal [problem]="refusal" />
+          }
           @if (register.newerSet(); as newerSet) {
             <div role="status" class="flex flex-col items-start gap-2">
               <p i18n>
@@ -179,6 +180,8 @@ import { FindingsRegister } from './findings-register';
             </div>
           }
         }
+      } @else if (register.refusal(); as refusal) {
+        <vb-refusal [problem]="refusal" />
       } @else {
         <div class="flex flex-col gap-2" aria-hidden="true">
           @for (row of placeholders; track row) {
