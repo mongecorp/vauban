@@ -12,7 +12,7 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
     BreachedPasswords, Grants, LocalAuthorisation, appoint_install_administrator,
-    bootstrap_principal, forget_expired_password_resets,
+    bootstrap_principal, forget_expired_reset_links,
 };
 use vauban_identity::domain::{Grant, Password, SessionLifetime};
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -554,10 +554,9 @@ async fn an_expired_reset_link_is_forgotten() {
     let (name, _, _) = install.issued().await;
     install.age_reset(&name).await;
 
-    let forgotten =
-        forget_expired_password_resets(&PostgresPasswordResets::new(install.pool.clone()))
-            .await
-            .unwrap();
+    let forgotten = forget_expired_reset_links(&PostgresPasswordResets::new(install.pool.clone()))
+        .await
+        .unwrap();
 
     assert!(forgotten >= 1);
 }

@@ -32,7 +32,7 @@ use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
     appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
     close_ended_pending_sessions, close_ended_provider_sign_ins, close_ended_sessions,
-    declare_repository_grants, forget_expired_invitations, forget_expired_password_resets,
+    declare_repository_grants, forget_expired_invitations, forget_expired_reset_links,
     forget_expired_sign_up_requests, forget_quiet_attempts, require_second_factors_from_install,
     reseal_totp_secrets,
 };
@@ -2460,7 +2460,7 @@ async fn tidy_sign_in(
         close_ended_provider_sign_ins(&PostgresProviderSignIns::new(pool.clone())).await?;
     let forgotten = forget_quiet_attempts(&PostgresSignInThrottle::new(pool.clone())).await?;
     let expired = forget_expired_invitations(&PostgresInvitations::new(pool.clone())).await?;
-    let unused = forget_expired_password_resets(&PostgresPasswordResets::new(pool.clone())).await?;
+    let unused = forget_expired_reset_links(&PostgresPasswordResets::new(pool.clone())).await?;
     let unreviewed = forget_expired_sign_up_requests(&PostgresSignUps::new(pool)).await?;
     println!(
         "vauban maintain: closed {closed} ended sessions, {unfinished} unfinished sign-ins and \

@@ -100,7 +100,7 @@ pub async fn withdraw_reset_link(
 }
 
 /// Deletes the reset links nobody used in time.
-pub async fn forget_expired_password_resets(
+pub async fn forget_expired_reset_links(
     resets: &impl PasswordResets,
 ) -> Result<u64, IdentityStoreError> {
     resets.forget_expired().await
