@@ -22,6 +22,7 @@ mod npm_protocol;
 mod own_database;
 mod package_collection;
 mod preflight;
+mod pulls_held_by_serve;
 mod read_cache_signals;
 mod repository_reading;
 mod same_origin;
