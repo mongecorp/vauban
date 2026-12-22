@@ -295,11 +295,16 @@ const WITHDRAWN_ADVISORIES_LOSE_THEIR_RANGES: &str = include_str!(
 );
 const MIGRATION_DATABASE: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 
-/// Applies the migration that clears the ranges of advisories withdrawn before they were cleared.
-async fn withdrawn_advisories_lose_their_ranges() {
+/// A connection as the role migrations run as, which alone sees what they wait on.
+async fn migration_role() -> PgPool {
     let url = std::env::var("VAUBAN_MIGRATION_DATABASE_URL")
         .unwrap_or_else(|_| MIGRATION_DATABASE.to_owned());
-    let migration = PgPool::connect(&url).await.expect("the migration role");
+    PgPool::connect(&url).await.expect("the migration role")
+}
+
+/// Applies the migration that clears the ranges of advisories withdrawn before they were cleared.
+async fn withdrawn_advisories_lose_their_ranges() {
+    let migration = migration_role().await;
     sqlx::raw_sql(WITHDRAWN_ADVISORIES_LOSE_THEIR_RANGES)
         .execute(&migration)
         .await
@@ -475,6 +480,66 @@ async fn a_sync_clears_a_withdrawal_an_earlier_release_kept_with_its_ranges() {
     rematched(&pool, &corpus).await;
 
     assert!(findings_of(&pool, &artefact).await.is_empty());
+}
+
+#[tokio::test]
+async fn the_migration_waits_for_a_sync_batch_under_way_rather_than_crossing_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (_, corpus) = holding(&pool, &package).await;
+    committed(
+        &pool,
+        &feed,
+        &[advisory(
+            "GHSA-1",
+            &package,
+            "1.0.1",
+            "2026-12-01T00:00:00Z",
+        )],
+    )
+    .await;
+    rematched(&pool, &corpus).await;
+    kept_withdrawn_with_its_ranges(&pool, &feed, "GHSA-1").await;
+    let set = PostgresAdvisorySets::new(pool.clone())
+        .open()
+        .await
+        .expect("a sync opens a set");
+    let mut batch = pool.begin().await.expect("a sync batch begins");
+    sqlx::query("SELECT version FROM advisory_set WHERE version = $1 FOR SHARE")
+        .bind(set)
+        .execute(&mut *batch)
+        .await
+        .expect("the batch holds its set");
+    sqlx::query(
+        "UPDATE advisory SET changed_in_set = $1, changed_at = clock_timestamp()
+         WHERE feed = $2 AND id = 'GHSA-1'",
+    )
+    .bind(set)
+    .bind(&feed)
+    .execute(&mut *batch)
+    .await
+    .expect("the batch rewrites the advisory");
+
+    let watching = migration_role().await;
+    let migration = tokio::spawn(withdrawn_advisories_lose_their_ranges());
+    until_waiting_on_a_lock(&watching, 1).await;
+    assert!(
+        waiting_on_a_lock(&watching).await,
+        "the migration waits for the batch"
+    );
+    sqlx::query("DELETE FROM advisory_range WHERE feed = $1 AND advisory_id = 'GHSA-1'")
+        .bind(&feed)
+        .execute(&mut *batch)
+        .await
+        .expect("the batch deletes the advisory's ranges");
+    batch.commit().await.expect("the batch commits");
+
+    migration.await.expect("the migration ends well");
+    PostgresAdvisorySets::new(pool.clone())
+        .commit(set)
+        .await
+        .expect("the sync commits its set");
 }
 
 #[tokio::test]
