@@ -20,7 +20,9 @@ impl SignatureStandings for TrustedUnderOne {
                 is_promised_only: false,
             }
         } else {
-            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                signer: "a stranger".to_owned(),
+            })
         })
     }
 }
@@ -41,7 +43,9 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
     assert_eq!(
         evidence,
         Evidence {
-            signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted),
+            signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                signer: "a stranger".to_owned(),
+            }),
             provenance: None,
         }
     );

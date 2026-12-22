@@ -1914,6 +1914,8 @@ export interface components {
              * @example signed-by-untrusted
              */
             signature?: string | null;
+            /** @description The identity of the untrusted signer, for a refusal `signed-by-untrusted`. */
+            signedBy?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
             /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
             waivable: boolean;

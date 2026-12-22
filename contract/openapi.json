@@ -9115,6 +9115,13 @@
             "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\nor `keys-not-verified` where the repository trusts keys alone.",
             "example": "signed-by-untrusted"
           },
+          "signedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity of the untrusted signer, for a refusal `signed-by-untrusted`."
+          },
           "standing": {
             "oneOf": [
               {

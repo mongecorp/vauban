@@ -139,6 +139,9 @@ pub struct DenialView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "signed-by-untrusted")]
     signature: Option<&'static str>,
+    /// The identity of the untrusted signer, for a refusal `signed-by-untrusted`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signed_by: Option<String>,
     /// The repository it was judged for. Absent, like what follows, for a denial kept before it
     /// was recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -250,7 +253,14 @@ impl DenialView {
             path: denial.path,
             severity: denial.severity.map(|severity| severity.as_str()),
             fixed_version: denial.fixed_version,
-            signature: denial.signature.map(|shortfall| shortfall.as_str()),
+            signature: denial
+                .signature
+                .as_ref()
+                .map(|shortfall| shortfall.as_str()),
+            signed_by: denial
+                .signature
+                .as_ref()
+                .and_then(|shortfall| shortfall.signer().map(str::to_owned)),
             repository: judged.as_ref().map(|judged| judged.repository.clone()),
             artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
             advisory_set: judged.as_ref().map(|judged| judged.advisory_set),

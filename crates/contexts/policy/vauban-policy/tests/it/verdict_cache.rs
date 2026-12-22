@@ -156,7 +156,9 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
         }),
         severity: Some(Severity::Critical),
         fixed_version: Some("3.0.2".to_owned()),
-        signature: Some(SignatureShortfall::SignedByUntrusted),
+        signature: Some(SignatureShortfall::SignedByUntrusted {
+            signer: "a stranger".to_owned(),
+        }),
         ..Denial::mint(
             "severity_threshold".to_owned(),
             "alice".to_owned(),

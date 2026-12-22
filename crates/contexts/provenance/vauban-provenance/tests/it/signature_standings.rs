@@ -144,7 +144,9 @@ async fn an_artefact_signed_by_whom_another_repository_trusts_stands_signed_by_u
 
     assert_eq!(
         standing(&pool, &artefact, Uuid::now_v7()).await,
-        SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+        SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+            signer: RELEASE.to_owned(),
+        })
     );
 }
 
@@ -158,7 +160,9 @@ async fn an_artefact_stands_under_the_trust_its_repository_declared_last() {
 
     assert_eq!(
         standing(&pool, &artefact, repository).await,
-        SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+        SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+            signer: RELEASE.to_owned(),
+        })
     );
 }
 

@@ -792,7 +792,9 @@ fn an_unsigned_artefact_is_refused_as_unsigned() {
 #[test]
 fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_as_such() {
     let facts = ArtefactFacts {
-        signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted),
+        signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+            signer: "a stranger".to_owned(),
+        }),
         ..clean_facts()
     };
 
@@ -800,7 +802,9 @@ fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_a
 
     assert_eq!(
         signature_shortfall(verdict),
-        Some(SignatureShortfall::SignedByUntrusted)
+        Some(SignatureShortfall::SignedByUntrusted {
+            signer: "a stranger".to_owned(),
+        })
     );
 }
 

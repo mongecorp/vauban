@@ -44,6 +44,7 @@ struct DenialRow {
     severity: Option<String>,
     fixed_version: Option<String>,
     signature: Option<String>,
+    signature_signer: Option<String>,
 }
 
 impl CachedVerdictStates for PostgresVerdictCache {
@@ -214,10 +215,11 @@ async fn keep_denials(
     sqlx::query!(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
-            repository, artefact_digest, advisory_set_version, severity, fixed_version, signature)
+            repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
+            signature_signer)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
-                signature
+                signature, signature_signer
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -327,7 +329,12 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         fixed_version: denial.fixed_version.clone(),
         signature: denial
             .signature
+            .as_ref()
             .map(|shortfall| shortfall.as_str().to_owned()),
+        signature_signer: denial
+            .signature
+            .as_ref()
+            .and_then(|shortfall| shortfall.signer().map(str::to_owned)),
     })?;
     row["ref"] = Value::from(denial.reference.as_str());
     Ok(row)
@@ -415,7 +422,7 @@ pub(super) async fn denial_under(
         DenialRow,
         "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
-                signature
+                signature, signature_signer
          FROM denial WHERE ref = $1",
         reference,
     )
@@ -448,7 +455,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
         signature: row
             .signature
             .as_deref()
-            .and_then(SignatureShortfall::from_stated),
+            .and_then(|stated| SignatureShortfall::from_stated(stated, row.signature_signer)),
     }
 }
 

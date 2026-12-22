@@ -103,10 +103,13 @@ impl TrustPolicy {
                 is_promised_only: *assurance == Assurance::SignedPromise,
             };
         }
-        if signed_by.is_empty() {
-            SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
-        } else {
-            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+        match signed_by.first() {
+            None => SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            Some((signer, _)) => {
+                SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                    signer: signer.identity.clone(),
+                })
+            }
         }
     }
 }
@@ -263,7 +266,9 @@ mod tests {
 
         assert_eq!(
             policy.standing(&[proved(release())]),
-            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                signer: WORKFLOW.to_owned(),
+            })
         );
     }
 
@@ -284,7 +289,9 @@ mod tests {
     fn stands_an_artefact_signed_where_no_policy_was_declared_as_signed_by_untrusted() {
         assert_eq!(
             TrustPolicy::none(repository()).standing(&[proved(release())]),
-            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                signer: WORKFLOW.to_owned(),
+            })
         );
     }
 

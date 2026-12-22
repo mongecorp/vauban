@@ -16,34 +16,42 @@ pub enum SignatureStanding {
 }
 
 /// Why no signature of an artefact is trusted where it is held.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureShortfall {
     /// No signature of it is verified.
     Unsigned,
-    /// Signed only by signers that repository does not trust.
-    SignedByUntrusted,
+    /// Signed only by signers that repository does not trust; `signer` is the identity of one.
+    SignedByUntrusted { signer: String },
     /// That repository trusts keys alone, and no signature made with a key is verified yet.
     KeysNotVerified,
 }
 
 impl SignatureShortfall {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
             Self::Unsigned => "unsigned",
-            Self::SignedByUntrusted => "signed-by-untrusted",
+            Self::SignedByUntrusted { .. } => "signed-by-untrusted",
             Self::KeysNotVerified => "keys-not-verified",
         }
     }
 
-    /// None for a shortfall only a newer version knows.
-    pub fn from_stated(stated: &str) -> Option<Self> {
-        [
-            Self::Unsigned,
-            Self::SignedByUntrusted,
-            Self::KeysNotVerified,
-        ]
-        .into_iter()
-        .find(|shortfall| shortfall.as_str() == stated)
+    /// The untrusted signer it names, if any.
+    pub fn signer(&self) -> Option<&str> {
+        match self {
+            Self::SignedByUntrusted { signer } => Some(signer),
+            Self::Unsigned | Self::KeysNotVerified => None,
+        }
+    }
+
+    /// The shortfall `stated`, with the `signer` kept beside it; none for a shortfall only a newer
+    /// version knows, or one whose signer is missing.
+    pub fn from_stated(stated: &str, signer: Option<String>) -> Option<Self> {
+        match stated {
+            "unsigned" => Some(Self::Unsigned),
+            "signed-by-untrusted" => signer.map(|signer| Self::SignedByUntrusted { signer }),
+            "keys-not-verified" => Some(Self::KeysNotVerified),
+            _ => None,
+        }
     }
 }
 

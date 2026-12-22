@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                repository, artefact_digest, advisory_set_version, severity, fixed_version,\n                signature\n         FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                repository, artefact_digest, advisory_set_version, severity, fixed_version,\n                signature, signature_signer\n         FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -145,6 +145,17 @@
             "name": "signature"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "signature_signer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "signature_signer"
+          }
+        }
       }
     ],
     "parameters": {
@@ -165,8 +176,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "ff11dbd3d97326ad77fd458c122363830c05806ac243431eb172064b93e2ba87"
+  "hash": "8d9aafef19b6faa691c8be70e8c12c7feb0825a0d99ec6f9412ea169d2d3016d"
 }

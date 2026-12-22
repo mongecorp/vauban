@@ -710,6 +710,31 @@ async fn a_reader_gets_why_no_signature_was_trusted_for_a_refusal_requiring_one(
 }
 
 #[tokio::test]
+async fn a_reader_gets_the_untrusted_signer_a_refusal_names() {
+    let denial = Denial {
+        signature: Some(SignatureShortfall::SignedByUntrusted {
+            signer: "ci@example.com".to_owned(),
+        }),
+        ..Denial::mint(
+            "signed".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(
+        (&body["signature"], &body["signedBy"]),
+        (
+            &serde_json::json!("signed-by-untrusted"),
+            &serde_json::json!("ci@example.com")
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_refusal_by_a_rule_requiring_no_signature_names_no_signature() {
     let denial = kept();
     let reference = denial.reference.as_str().to_owned();
