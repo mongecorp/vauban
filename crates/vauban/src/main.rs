@@ -2098,18 +2098,21 @@ async fn maintain(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let store = durable.store()?;
-    let cancelled = expire_idle_uploads(&PostgresManifests::new(pool.clone()), &store).await?;
+    let sweep = expire_idle_uploads(&PostgresManifests::new(pool.clone()), &store).await?;
     println!(
         "vauban maintain: cancelled {} idle uploads",
-        cancelled.len()
+        sweep.cancelled.len()
     );
+    for (upload, reason) in &sweep.failures {
+        eprintln!("vauban maintain: could not cancel the idle upload {upload}: {reason}");
+    }
     let ledger = PostgresBlobLedger::new(pool);
     let collection = collect_garbage(&ledger, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
         collection.collected.len()
     );
-    if collection.failures.is_empty() {
+    if collection.failures.is_empty() && sweep.failures.is_empty() {
         return Ok(());
     }
     for (digest, reason) in &collection.failures {
@@ -2119,8 +2122,9 @@ async fn maintain(
         eprintln!("vauban maintain: could not collect {blob}: {reason}");
     }
     Err(format!(
-        "{} garbage collection steps failed",
-        collection.failures.len()
+        "{} garbage collection steps and {} idle upload cancellations failed",
+        collection.failures.len(),
+        sweep.failures.len()
     )
     .into())
 }

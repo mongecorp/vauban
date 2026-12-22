@@ -448,7 +448,7 @@ pub trait Manifests: Send + Sync {
         upload: UploadId,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
-    /// The uploads that have received no bytes for longer than `idle`.
+    /// The uploads that have received no bytes for longer than `idle`, the longest idle first.
     fn idle_uploads(
         &self,
         idle: std::time::Duration,

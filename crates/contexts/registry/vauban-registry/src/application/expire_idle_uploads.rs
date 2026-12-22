@@ -8,26 +8,33 @@ use super::port::{Manifests, ManifestsError};
 pub const UPLOAD_IDLE_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Debug, thiserror::Error)]
-pub enum IdleUploadsError {
-    #[error(transparent)]
-    Manifests(#[from] ManifestsError),
-    #[error(transparent)]
-    Uploads(#[from] UploadError),
+#[error(transparent)]
+pub struct IdleUploadsError(#[from] ManifestsError);
+
+/// What one sweep of idle uploads did: the ones cancelled, and the ones the store could not cancel.
+#[derive(Debug, Default)]
+pub struct IdleSweep {
+    pub cancelled: Vec<UploadId>,
+    pub failures: Vec<(UploadId, UploadError)>,
 }
 
-/// Cancels every upload left idle past [`UPLOAD_IDLE_LIMIT`], its stored parts and its record;
-/// answers the ones it cancelled.
+/// Cancels every upload left idle past [`UPLOAD_IDLE_LIMIT`], its stored parts and its record; one
+/// the store cannot cancel is kept for the next sweep, and the rest are swept all the same.
 pub async fn expire_idle_uploads(
     manifests: &impl Manifests,
     uploads: &impl BlobUploads,
-) -> Result<Vec<UploadId>, IdleUploadsError> {
-    let idle = manifests.idle_uploads(UPLOAD_IDLE_LIMIT).await?;
-    for upload in &idle {
-        match uploads.cancel(*upload).await {
+) -> Result<IdleSweep, IdleUploadsError> {
+    let mut sweep = IdleSweep::default();
+    for upload in manifests.idle_uploads(UPLOAD_IDLE_LIMIT).await? {
+        match uploads.cancel(upload).await {
             Ok(()) | Err(UploadError::UnknownUpload) => {}
-            Err(error) => return Err(error.into()),
+            Err(error) => {
+                sweep.failures.push((upload, error));
+                continue;
+            }
         }
-        manifests.end_upload(*upload).await?;
+        manifests.end_upload(upload).await?;
+        sweep.cancelled.push(upload);
     }
-    Ok(idle)
+    Ok(sweep)
 }

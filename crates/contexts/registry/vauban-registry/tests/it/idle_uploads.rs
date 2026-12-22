@@ -79,3 +79,29 @@ async fn cancels_an_idle_upload_whose_stored_parts_are_already_gone() {
 
     assert!(cancelled.contains(&upload_at(&location)));
 }
+
+#[tokio::test]
+async fn goes_on_sweeping_past_an_idle_upload_the_store_cannot_cancel() {
+    let _sweeping = SWEEPING.lock().await;
+    let registry = Registry::start().await;
+    let refused = registry.start_upload().await;
+    let other = registry.start_upload().await;
+    registry.leave_idle(&refused, 26).await;
+    registry.leave_idle(&other, 25).await;
+
+    let sweep = registry
+        .sweep_idle_uploads(&registry.refusing_to_cancel(&refused))
+        .await;
+
+    assert_eq!(
+        (
+            sweep.cancelled.contains(&upload_at(&other)),
+            sweep
+                .failures
+                .iter()
+                .map(|(upload, _)| *upload)
+                .collect::<Vec<_>>(),
+        ),
+        (true, vec![upload_at(&refused)])
+    );
+}

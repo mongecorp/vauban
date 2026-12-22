@@ -211,7 +211,8 @@ impl Manifests for PostgresManifests {
         let idle_seconds = i64::try_from(idle.as_secs()).unwrap_or(i64::MAX);
         let idle = sqlx::query_scalar!(
             "SELECT upload_id FROM upload_session
-              WHERE touched_at < now() - make_interval(secs => $1::bigint)",
+              WHERE touched_at < now() - make_interval(secs => $1::bigint)
+              ORDER BY touched_at",
             idle_seconds
         )
         .fetch_all(&self.pool)

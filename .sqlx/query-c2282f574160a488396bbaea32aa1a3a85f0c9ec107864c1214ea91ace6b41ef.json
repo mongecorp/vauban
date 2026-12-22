@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT upload_id FROM upload_session\n              WHERE touched_at < now() - make_interval(secs => $1::bigint)",
+  "query": "SELECT upload_id FROM upload_session\n              WHERE touched_at < now() - make_interval(secs => $1::bigint)\n              ORDER BY touched_at",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "6c190f5142c2a68e4af0da6ba8393b26318d0381efadfe3bb9c3ca8b63de56bf"
+  "hash": "c2282f574160a488396bbaea32aa1a3a85f0c9ec107864c1214ea91ace6b41ef"
 }
