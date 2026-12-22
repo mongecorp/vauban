@@ -1,17 +1,9 @@
-import { formatDate } from '@angular/common';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  input,
-  LOCALE_ID,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
 import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
+import { UpstreamStanding } from './components/upstream-standing';
 import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
 import { StopEnforcementDialog } from './stop-enforcement-dialog';
@@ -20,7 +12,6 @@ import { kindSaid } from './words';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
 type RetentionView = components['schemas']['RepositoryRetentionView'];
-type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
 type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
 /** The binary units a quota is said in, largest first. */
@@ -32,12 +23,11 @@ const UNITS = [
 ] as const;
 /** The share of its quota a repository holds from which it is warned that pushes will be refused. */
 const QUOTA_WARNING_SHARE = 0.9;
-const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
 
 /** Repository: one repository's settings, read-only. */
 @Component({
   selector: 'vb-repository',
-  imports: [EnforcementDialog, HlmButtonImports, Refusal, StopEnforcementDialog],
+  imports: [EnforcementDialog, HlmButtonImports, Refusal, StopEnforcementDialog, UpstreamStanding],
   providers: [RepositorySettings],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -129,9 +119,9 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
             <dt class="text-muted-foreground" i18n>Upstream</dt>
             <dd class="break-all">{{ repository.upstream }}</dd>
           }
-          @if (upstreamStatus(); as status) {
+          @if (repository.upstreamStanding; as standing) {
             <dt class="text-muted-foreground" i18n>Upstream status</dt>
-            <dd>{{ status }}</dd>
+            <dd><vb-upstream-standing [standing]="standing" /></dd>
           }
         </dl>
         @if (settings.inheritedRules(); as rules) {
@@ -169,6 +159,14 @@ const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
             <p class="text-muted-foreground text-sm" i18n>
               Local repositories always resolve before remote ones.
             </p>
+            @if (repository.ecosystem === 'npm') {
+              <p class="text-muted-foreground text-sm" i18n>
+                Once a local member holds a package, only local members answer for it; a remote
+                member is asked only when no local member holds it, so a public package cannot stand
+                in for an internal one. Its dist-tags come from the first of those members that has
+                them.
+              </p>
+            }
           </section>
         }
         <vb-enforcement-dialog
@@ -215,10 +213,6 @@ export class Repository {
   protected readonly isNearQuota = computed(() => isNearLimit(this.settings.repository()?.quota));
   protected readonly kindSaid = kindSaid;
   protected readonly ecosystemSaid = ecosystemSaid;
-  protected readonly upstreamStatus = computed(() =>
-    upstreamStatusOf(this.settings.repository()?.upstreamStanding, this.locale),
-  );
-  private readonly locale = inject(LOCALE_ID);
   protected readonly described = describedRule;
 
   constructor() {
@@ -274,26 +268,6 @@ function amountIn(bytes: number, unit: (typeof UNITS)[number] | undefined): stri
     return $localize`${bytes}:amount: B`;
   }
   return $localize`${(bytes / unit.bytes).toFixed(1)}:amount: ${unit.symbol}:unit:`;
-}
-
-function upstreamStatusOf(
-  standing: UpstreamStandingView | null | undefined,
-  locale: string,
-): string | undefined {
-  if (!standing) {
-    return undefined;
-  }
-  const since = standing.since
-    ? $localize`${formatDate(standing.since, STATUS_SINCE, locale, 'UTC')}:moment: UTC`
-    : '';
-  switch (standing.kind) {
-    case 'reachable':
-      return $localize`Reachable since ${since}:since:`;
-    case 'servingFromCache':
-      return $localize`Unreachable — serving from cache since ${since}:since:`;
-    default:
-      return $localize`Not asked yet`;
-  }
 }
 
 /** A rule in one line: its id, its kind, then each setting. */

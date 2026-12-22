@@ -1,6 +1,6 @@
 //! Repositories kept in PostgreSQL.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, PoisonError};
 
 use sqlx::PgPool;
@@ -144,6 +144,27 @@ impl Repositories for PostgresRepositories {
             recorded.upstream_reached_at,
             recorded.upstream_failed_at,
         ))
+    }
+
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        let rows = sqlx::query!(
+            "SELECT id, upstream_reached_at, upstream_failed_at
+             FROM repository WHERE kind = 'remote' AND declared_by IS NULL",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                (
+                    RepositoryId::from_uuid(row.id),
+                    UpstreamStanding::of(row.upstream_reached_at, row.upstream_failed_at),
+                )
+            })
+            .collect())
     }
 
     async fn enable_enforcement(&self, name: &RepositoryName) -> Result<(), RepositoriesError> {

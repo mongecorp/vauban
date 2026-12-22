@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, upstream_reached_at, upstream_failed_at\n             FROM repository WHERE kind = 'remote' AND declared_by IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "upstream_reached_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "upstream_reached_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "upstream_failed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "upstream_failed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "032653f83d92d1010fc6ad14fe463eaac16b041b0aac9beff49a79c420c06171"
+}

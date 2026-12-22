@@ -18,7 +18,9 @@ use vauban_policy_contract::{POLICY, inherited_rules_of};
 use super::ecosystem::EcosystemView;
 use super::enforcement::REPOSITORY_ENFORCEMENT_ROOT;
 use crate::application::port::{PolicySetting, Repositories, RepositoryReading, RepositoryUsage};
-use crate::application::{RepositorySettings, readable_repositories, readable_repository};
+use crate::application::{
+    ListedRepository, RepositorySettings, readable_repositories, readable_repository,
+};
 use crate::domain::{
     Repository, RepositoryFilter, RepositoryKind, RepositoryName, UpstreamStanding,
 };
@@ -93,6 +95,15 @@ pub struct RepositorySummaryView {
     is_enforcement_enabled: bool,
     /// No longer declared: kept as it was, read-only, until declared again.
     is_retired: bool,
+    /// A remote repository's upstream.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "registry-1.docker.io/library")]
+    upstream: Option<String>,
+    /// A remote's upstream standing; absent for another kind.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upstream_standing: Option<UpstreamStandingView>,
+    /// A virtual repository's members, locals before remotes, as a pull resolves through them.
+    resolution_order: Vec<String>,
     links: RepositoryLinks,
 }
 
@@ -306,8 +317,9 @@ fn enforcement_links(repository: &Repository) -> RepositoryLinks {
     }
 }
 
-impl From<Repository> for RepositorySummaryView {
-    fn from(repository: Repository) -> Self {
+impl From<ListedRepository> for RepositorySummaryView {
+    fn from(listed: ListedRepository) -> Self {
+        let repository = listed.repository;
         Self {
             links: links(&repository),
             name: repository.name().to_string(),
@@ -315,8 +327,15 @@ impl From<Repository> for RepositorySummaryView {
             ecosystem: repository.ecosystem().into(),
             is_enforcement_enabled: repository.is_enforcement_enabled(),
             is_retired: repository.is_retired(),
+            upstream: repository.upstream().map(ToString::to_string),
+            upstream_standing: listed.upstream_standing.map(UpstreamStandingView::from),
+            resolution_order: names_of(&listed.resolution_order),
         }
     }
+}
+
+fn names_of(repositories: &[RepositoryName]) -> Vec<String> {
+    repositories.iter().map(ToString::to_string).collect()
 }
 
 impl From<RepositorySettings> for RepositoryView {
@@ -345,11 +364,7 @@ impl From<RepositorySettings> for RepositoryView {
                 used_bytes: settings.used_bytes.unwrap_or_default(),
             }),
             upstream: repository.upstream().map(ToString::to_string),
-            resolution_order: settings
-                .resolution_order
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
+            resolution_order: names_of(&settings.resolution_order),
             upstream_standing: settings.upstream_standing.map(UpstreamStandingView::from),
         }
     }

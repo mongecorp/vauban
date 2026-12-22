@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -59,6 +59,11 @@ pub trait Repositories: Send + Sync {
         &self,
         authority: RepositoryId,
     ) -> impl Future<Output = Result<UpstreamStanding, RepositoriesError>> + Send;
+
+    /// The standing of every declared remote's upstream, by the remote.
+    fn upstream_standings(
+        &self,
+    ) -> impl Future<Output = Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError>> + Send;
 
     /// Makes a repository already kept enforce policy on every pull.
     fn enable_enforcement(

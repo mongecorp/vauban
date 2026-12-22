@@ -9905,6 +9905,7 @@
           "ecosystem",
           "isEnforcementEnabled",
           "isRetired",
+          "resolutionOrder",
           "links"
         ],
         "properties": {
@@ -9928,6 +9929,32 @@
           "name": {
             "type": "string",
             "example": "released/app"
+          },
+          "resolutionOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remote repository's upstream.",
+            "example": "registry-1.docker.io/library"
+          },
+          "upstreamStanding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpstreamStandingView",
+                "description": "A remote's upstream standing; absent for another kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
