@@ -368,8 +368,10 @@ lists them. The ones an operator sets:
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
 The list is applied when `serve` starts, or by `vauban maintain --apply-declaration`, which applies
-it and exits: the chart runs that once per install or upgrade and passes `serve` no list. A
-repository is declared as its name, then what it is, then its rules:
+it and exits: the chart runs that once per install or upgrade and passes `serve` no list. During
+an upgrade that brings a new ecosystem, the previous version leaves out a repository of it and
+refuses that repository alone; it is served once every pod runs the version that knows it, so
+declare one only then. A repository is declared as its name, then what it is, then its rules:
 
 | Declaration | Repository |
 | --- | --- |
