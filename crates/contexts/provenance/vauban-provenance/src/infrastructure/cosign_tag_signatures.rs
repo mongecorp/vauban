@@ -24,6 +24,9 @@ const CERTIFICATE: &str = "dev.sigstore.cosign/certificate";
 const LOG_ENTRY: &str = "dev.sigstore.cosign/bundle";
 const IMAGE_SIGNATURE: &str = "cosign container image signature";
 
+/// The most signatures read from one manifest under a tag: cosign 2 adds a layer for each signer.
+pub const MOST_SIGNATURES_UNDER_A_TAG: usize = 64;
+
 /// One signature a tag's manifest carries, as its layer does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedLayer {

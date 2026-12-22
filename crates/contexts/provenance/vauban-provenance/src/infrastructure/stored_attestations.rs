@@ -8,7 +8,7 @@ use vauban_storage::contract::{BlobStore, Digest};
 
 use vauban_registry::contract::ManifestTags;
 
-use super::cosign_tag_signatures::{signed_layers, signed_under};
+use super::cosign_tag_signatures::{MOST_SIGNATURES_UNDER_A_TAG, signed_layers, signed_under};
 use crate::application::port::{AttachedBundle, AttestationError, Attestations, TagSignature};
 use crate::domain::ProvenanceClaim;
 
@@ -113,8 +113,15 @@ impl<S: BlobStore, T: ManifestTags> Attestations for StoredAttestations<S, T> {
         let Some(layers) = signed_layers(&manifest) else {
             return Ok(Vec::new());
         };
+        if layers.len() > MOST_SIGNATURES_UNDER_A_TAG {
+            tracing::warn!(
+                %digest,
+                layers = layers.len(),
+                "a manifest under a signature tag carries more signatures than are read"
+            );
+        }
         let mut signed = Vec::new();
-        for layer in layers {
+        for layer in layers.into_iter().take(MOST_SIGNATURES_UNDER_A_TAG) {
             let payload = self
                 .read(&layer.payload, Some(Self::BUNDLE_SIZE_BOUND))
                 .await?;

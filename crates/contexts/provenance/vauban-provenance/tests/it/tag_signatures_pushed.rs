@@ -11,7 +11,8 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use vauban_outbox::Handler;
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler, PostgresProvenance, SigstoreSignatures, StoredAttestations, TrustRoot,
+    ArtefactIngestedHandler, MOST_SIGNATURES_UNDER_A_TAG, PostgresProvenance, SigstoreSignatures,
+    StoredAttestations, TrustRoot,
 };
 use vauban_registry::contract::{ArtefactIngested, ManifestTags, PlacementsError};
 use vauban_storage::contract::{BlobStore, Digest};
@@ -220,4 +221,31 @@ async fn a_replayed_signature_changes_nothing() {
     deliver(&pushed, &pool).await;
 
     assert_eq!(facts_about(&pool, &image).await, first);
+}
+
+#[tokio::test]
+async fn reads_no_more_signatures_under_a_tag_than_a_manifest_needs() {
+    let pool = pool().await;
+    let image = another_image();
+    let mut manifest: Value = serde_json::from_slice(SIGNATURES).expect("a JSON manifest");
+    let layer = manifest["layers"][KEYED].clone();
+    manifest["layers"] = (0..=MOST_SIGNATURES_UNDER_A_TAG)
+        .map(|n| {
+            let mut layer = layer.clone();
+            layer["annotations"]["dev.cosignproject.cosign/signature"] = json!(format!("{n}"));
+            layer
+        })
+        .collect();
+    let pushed = pushed_under(
+        &tag_of(&image),
+        &serde_json::to_vec(&manifest).expect("a JSON manifest"),
+    )
+    .await;
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        facts_from(&pool, &pushed.manifest).await,
+        i64::try_from(MOST_SIGNATURES_UNDER_A_TAG).expect("a small bound")
+    );
 }
