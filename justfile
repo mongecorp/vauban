@@ -306,7 +306,15 @@ s3-compat implementation:
 
 # The read cache under sustained push and pull; given a namespace, no serve pod evicted.
 soak url seconds namespace="":
-    ./tests/soak/run.sh {{ url }} {{ seconds }} {{ namespace }}
+    @./tests/soak/run.sh {{ quote(url) }} {{ seconds }} {{ quote(namespace) }}
+
+# What names an install, as the masks that keep it out of a public CI log.
+soak-masks url:
+    @./tests/soak/masks.sh {{ quote(url) }}
+
+# What `soak` fails on, and that it never prints the install's name, against stubs.
+soak-test:
+    ./tests/soak/run.test.sh
 
 # The SPA's server — cache rules, no shell for an unknown asset, no other origin — in a vauban-web image.
 web-check image:
@@ -473,7 +481,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test soak-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
