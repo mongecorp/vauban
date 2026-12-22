@@ -70,6 +70,10 @@ impl ArtefactFindings for Kept {
     ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
         unreachable!("a page of artefacts is not judged here")
     }
+
+    async fn is_matching_awaited(&self, _: &str) -> Result<bool, FindingsUnavailable> {
+        Ok(false)
+    }
 }
 
 struct Session;

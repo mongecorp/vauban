@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use sqlx::{PgConnection, PgPool};
 
+use vauban_composition::contract::COMPONENTS_EXTRACTED;
+
 use super::PostgresAdvisoryResolution;
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, AffectedComponent, ArtefactFound, Findings,
@@ -16,6 +18,7 @@ use crate::contract::{
     PublishedFinding,
 };
 use crate::domain::Finding;
+use crate::infrastructure::components_extracted::INTEL;
 
 pub struct PostgresFindings {
     pool: PgPool,
@@ -378,6 +381,12 @@ impl ArtefactFindings for PostgresFindings {
                 });
         }
         Ok(findings)
+    }
+
+    async fn is_matching_awaited(&self, digest: &str) -> Result<bool, FindingsUnavailable> {
+        vauban_outbox::is_owed(&self.pool, COMPONENTS_EXTRACTED, INTEL, "digest", digest)
+            .await
+            .map_err(|error| FindingsUnavailable(Box::new(error)))
     }
 }
 
