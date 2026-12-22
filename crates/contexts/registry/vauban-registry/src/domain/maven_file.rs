@@ -74,6 +74,15 @@ pub struct HeldMavenFile {
     pub deployed_by: PrincipalId,
 }
 
+/// Why a release an enforced repository holds has no main archive for policy to judge it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnjudgedRelease {
+    /// It holds files besides its pom, yet no main archive.
+    NoMainArchive,
+    /// It holds more than one, and its pom packages none of them.
+    SeveralMainArchives,
+}
+
 /// The extensions of the archives a release's packaging makes its main one.
 pub const MAIN_ARCHIVES: [&str; 4] = ["jar", "war", "ear", "aar"];
 
@@ -88,11 +97,11 @@ impl MavenCoordinates {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
     }
 
-    /// The main jar of the release this file belongs to.
-    pub fn main_jar(&self) -> Self {
+    /// The pom of the release this file belongs to.
+    pub fn pom(&self) -> Self {
         Self {
             classifier: None,
-            extension: "jar".to_owned(),
+            extension: "pom".to_owned(),
             ..self.clone()
         }
     }

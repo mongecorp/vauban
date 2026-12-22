@@ -132,14 +132,30 @@ async fn refuses_a_file_policy_refuses_naming_the_rule_and_the_denial() {
 }
 
 #[tokio::test]
-async fn refuses_a_file_of_a_release_policy_cannot_judge_saying_why() {
-    let download = get(Holding::Unjudgeable, "app-1.0.war").await;
+async fn refuses_a_file_of_a_release_without_a_main_archive_saying_why() {
+    let download = get(Holding::WithoutMainArchive, "app-1.0-sources.jar").await;
 
     assert_eq!(
         (download.status, download.text()),
         (
             StatusCode::FORBIDDEN,
-            "This release's packaging is not judged yet; an enforced repository refuses it\n"
+            "This release holds no main archive for policy to judge; an enforced repository \
+             refuses it\n"
+                .to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_file_of_a_release_of_several_main_archives_its_pom_packages_none_of() {
+    let download = get(Holding::WithSeveralMainArchives, "app-1.0.war").await;
+
+    assert_eq!(
+        (download.status, download.text()),
+        (
+            StatusCode::FORBIDDEN,
+            "This release holds more than one main archive and its pom packages none of them; \
+             an enforced repository refuses it\n"
                 .to_owned()
         )
     );

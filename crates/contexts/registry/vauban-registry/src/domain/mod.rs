@@ -22,6 +22,7 @@ mod upstream_packument;
 pub use kept_manifest::KeptManifest;
 pub use maven_file::{
     ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
+    UnjudgedRelease,
 };
 pub use maven_packaging::{archive_extension, packaging_of};
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
