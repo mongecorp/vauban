@@ -190,3 +190,42 @@ async fn an_event_is_found_by_its_digest_behind_a_backlog_whatever_the_plan() {
         "{settled:?}, after reading {read} events"
     );
 }
+
+/// Parks the event itself, as one is that no subscriber took in time.
+async fn park_the_event(pool: &PgPool, topic: &str) {
+    sqlx::query("UPDATE outbox SET parked_at = now() WHERE topic = $1")
+        .bind(topic)
+        .execute(pool)
+        .await
+        .expect("the event is kept");
+}
+
+#[tokio::test]
+async fn an_event_parked_before_any_delivery_was_opened_is_given_up() {
+    let pool = pool().await;
+    let topic = an_event(&pool).await;
+    park_the_event(&pool, &topic).await;
+
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:1").await,
+        Settlement::GivenUp
+    );
+}
+
+#[tokio::test]
+async fn a_delivery_released_from_an_event_that_was_parked_is_awaited() {
+    let pool = pool().await;
+    let topic = an_event(&pool).await;
+    parked(&pool, &topic).await;
+    park_the_event(&pool, &topic).await;
+    sqlx::query("UPDATE outbox_delivery SET parked_at = NULL, attempts = 0 WHERE topic = $1")
+        .bind(&topic)
+        .execute(&pool)
+        .await
+        .expect("the delivery is released");
+
+    assert_eq!(
+        settled(&pool, &topic, "one", "sha256:1").await,
+        Settlement::Awaited
+    );
+}

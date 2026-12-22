@@ -15,29 +15,41 @@ pub enum Settlement {
     GivenUp,
 }
 
-/// How far `subscriber` is with the events of `topic` found by the digest their payload names.
+/// How far `subscriber` is with the events of `topic` found by the digest their payload names. An
+/// event's own parking counts only until the subscriber has a delivery of it.
 pub async fn settlement(
     executor: impl PgExecutor<'_>,
     topic: &str,
     subscriber: &str,
     digest: &str,
 ) -> Result<Settlement, OutboxError> {
-    let owed = sqlx::query!(
-        r#"SELECT count(*) AS "all!",
-                  count(*) FILTER (WHERE coalesce(d.parked_at, o.parked_at) IS NOT NULL)
-                      AS "parked!"
-           FROM outbox o
-           LEFT JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $2
-           WHERE o.topic = $1 AND o.payload ->> 'digest' = $3 AND d.delivered_at IS NULL"#,
+    let events = sqlx::query!(
+        r#"WITH owed AS (
+             SELECT o.id, o.parked_at FROM outbox o
+             WHERE o.topic = $1 AND o.payload ->> 'digest' = $3
+               AND NOT EXISTS (
+                 SELECT 1 FROM outbox_delivery d
+                 WHERE d.event_id = o.id AND d.subscriber = $2 AND d.delivered_at IS NOT NULL
+               )
+           ), opened AS (
+             SELECT d.event_id, d.parked_at FROM outbox_delivery d
+             WHERE d.subscriber = $2 AND d.event_id IN (SELECT id FROM owed)
+           )
+           SELECT EXISTS (SELECT 1 FROM owed) AS "is_owed!",
+                  EXISTS (SELECT 1 FROM opened WHERE parked_at IS NULL)
+                  OR EXISTS (
+                    SELECT 1 FROM owed
+                    WHERE parked_at IS NULL AND id NOT IN (SELECT event_id FROM opened)
+                  ) AS "is_awaited!""#,
         topic,
         subscriber,
         digest,
     )
     .fetch_one(executor)
     .await?;
-    Ok(match owed.all {
-        0 => Settlement::Settled,
-        all if all == owed.parked => Settlement::GivenUp,
-        _ => Settlement::Awaited,
+    Ok(match (events.is_owed, events.is_awaited) {
+        (false, _) => Settlement::Settled,
+        (true, true) => Settlement::Awaited,
+        (true, false) => Settlement::GivenUp,
     })
 }
