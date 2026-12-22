@@ -10,8 +10,9 @@ use uuid::Uuid;
 use vauban_policy::application::port::{
     BecameNonCompliant, JudgeArtefact, Reevaluations, ReevaluationsError,
 };
-use vauban_policy::application::{JudgingError, ReleasedArtefact, reevaluate_released};
+use vauban_policy::application::{JudgingError, Rejudged, reevaluate_released};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 const NOW: OffsetDateTime = datetime!(2026-12-06 12:00 UTC);
@@ -19,10 +20,11 @@ const PUSHED_AT: OffsetDateTime = datetime!(2026-11-01 12:00 UTC);
 const AUTHORITY: Uuid = Uuid::from_u128(7);
 const ADVISORY_SET: i64 = 12;
 
-fn released(name: &str) -> ReleasedArtefact {
-    ReleasedArtefact {
+fn released(name: &str) -> Holding {
+    Holding {
         repository: "releases/app".to_owned(),
         authority: AUTHORITY,
+        is_released: true,
         digest: format!("sha256:{:0>64}", name)
             .parse::<Digest>()
             .expect("a digest"),
@@ -30,7 +32,7 @@ fn released(name: &str) -> ReleasedArtefact {
     }
 }
 
-fn key(artefact: &ReleasedArtefact) -> VerdictKey {
+fn key(artefact: &Holding) -> VerdictKey {
     VerdictKey {
         repository: artefact.repository.clone(),
         artefact_digest: artefact.digest.to_string(),
@@ -43,7 +45,7 @@ fn key(artefact: &ReleasedArtefact) -> VerdictKey {
     }
 }
 
-fn refused(artefact: &ReleasedArtefact) -> Verdict {
+fn refused(artefact: &Holding) -> Verdict {
     Verdict::NonCompliant {
         key: key(artefact),
         denial: Box::new(Denial::mint(
@@ -62,7 +64,7 @@ struct Judge {
 }
 
 impl Judge {
-    fn judging(artefact: &ReleasedArtefact, verdict: Verdict) -> Self {
+    fn judging(artefact: &Holding, verdict: Verdict) -> Self {
         Self {
             verdicts: HashMap::from([(artefact.digest.to_string(), verdict)]),
             ..Self::default()
@@ -100,7 +102,7 @@ struct Kept {
 }
 
 impl Kept {
-    fn before(artefact: &ReleasedArtefact, was_non_compliant: bool) -> Self {
+    fn before(artefact: &Holding, was_non_compliant: bool) -> Self {
         Self {
             was_non_compliant: HashMap::from([(artefact.digest.to_string(), was_non_compliant)]),
             ..Self::default()
@@ -118,27 +120,29 @@ impl Kept {
 }
 
 impl Reevaluations for Kept {
-    async fn was_non_compliant_before(
+    async fn were_non_compliant_before(
         &self,
-        _: &str,
-        digest: &str,
-        advisory_set: i64,
-    ) -> Result<Option<bool>, ReevaluationsError> {
-        assert_eq!(
-            advisory_set, ADVISORY_SET,
+        keys: &[VerdictKey],
+    ) -> Result<Vec<Option<bool>>, ReevaluationsError> {
+        assert!(
+            keys.iter()
+                .all(|key| key.advisory_set_version == ADVISORY_SET),
             "asked before the set judged now"
         );
-        Ok(self.was_non_compliant.get(digest).copied())
+        Ok(keys
+            .iter()
+            .map(|key| self.was_non_compliant.get(&key.artefact_digest).copied())
+            .collect())
     }
 
     async fn became_non_compliant(
         &self,
-        became: &BecameNonCompliant,
+        became: &[BecameNonCompliant],
     ) -> Result<(), ReevaluationsError> {
         self.became
             .lock()
             .expect("an unpoisoned record")
-            .push(became.clone());
+            .extend_from_slice(became);
         Ok(())
     }
 
@@ -297,19 +301,24 @@ async fn judges_each_artefact_under_its_repository_authority_and_push_time() {
 }
 
 #[tokio::test]
-async fn an_artefact_whose_inputs_cannot_be_read_is_answered_as_unjudged_and_the_rest_go_on() {
+async fn an_artefact_whose_inputs_cannot_be_read_is_counted_as_unjudged_and_the_rest_go_on() {
     let unreadable = released("a");
     let artefact = released("b");
     let kept = Kept::before(&artefact, false);
     let judge = Judge::judging(&artefact, refused(&artefact));
 
-    let reevaluated =
-        reevaluate_released(&judge, &kept, &[unreadable.clone(), artefact.clone()], NOW)
-            .await
-            .expect("the record is readable");
+    let rejudged = reevaluate_released(&judge, &kept, &[unreadable, artefact.clone()], NOW)
+        .await
+        .expect("the record is readable");
 
     assert_eq!(
-        (reevaluated.unjudged, kept.became()),
-        (vec![unreadable], vec![artefact.digest.to_string()])
+        (rejudged, kept.became()),
+        (
+            Rejudged {
+                judged: 1,
+                unjudged: 1
+            },
+            vec![artefact.digest.to_string()]
+        )
     );
 }

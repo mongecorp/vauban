@@ -158,6 +158,13 @@ impl ArtefactFindings for &Corpus {
         self.reads.count("matching_of");
         Ok(vauban_intel::contract::Matching::Settled)
     }
+
+    async fn matching_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, vauban_intel::contract::Matching>, FindingsUnavailable> {
+        unreachable!("a draft is decided on what was found so far")
+    }
 }
 
 impl CurrentAdvisorySet for &Corpus {

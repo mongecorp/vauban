@@ -2,7 +2,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_policy::application::port::{CachedVerdictStates, Denials, VerdictCache};
+use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict, VerdictCache};
 use vauban_policy::domain::{Denial, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
@@ -69,6 +69,64 @@ async fn finds_a_compliant_verdict_under_its_key() {
         cache.find(&key).await.unwrap(),
         Some(Verdict::Compliant { key: key.clone() })
     );
+}
+
+#[tokio::test]
+async fn finds_each_verdict_of_a_page_in_the_order_asked() {
+    let pool = pool().await;
+    let (compliant, refused, never_judged, unevaluable, lapsed) = (
+        key_of_a_new_artefact(&pool).await,
+        key_of_a_new_artefact(&pool).await,
+        key_of_a_new_artefact(&pool).await,
+        key_of_a_new_artefact(&pool).await,
+        key_of_a_new_artefact(&pool).await,
+    );
+    let judged = [
+        Verdict::Unevaluable {
+            key: unevaluable.clone(),
+            reason: UnevaluableReason::CompositionUnknown,
+        },
+        Verdict::NonCompliant {
+            key: refused.clone(),
+            denial: Box::new(Denial {
+                authority: Some(Uuid::now_v7()),
+                judged: Some(Judged {
+                    repository: refused.repository.clone(),
+                    artefact: refused.artefact_digest.clone(),
+                    advisory_set: refused.advisory_set_version,
+                }),
+                severity: Some(Severity::Critical),
+                advisory: Some("CVE-2026-1234".to_owned()),
+                ..denial()
+            }),
+        },
+        Verdict::Compliant {
+            key: compliant.clone(),
+        },
+    ];
+    let mut page: Vec<KeptVerdict> = judged
+        .iter()
+        .map(|verdict| KeptVerdict {
+            verdict: verdict.clone(),
+            valid_until: None,
+        })
+        .collect();
+    page.push(KeptVerdict {
+        verdict: Verdict::Compliant {
+            key: lapsed.clone(),
+        },
+        valid_until: Some(OffsetDateTime::now_utc() - time::Duration::hours(1)),
+    });
+    let cache = PostgresVerdictCache::new(pool);
+    cache.keep_among(&page).await.expect("the page is kept");
+
+    let found = cache
+        .find_among(&[compliant, refused, never_judged, unevaluable, lapsed])
+        .await
+        .expect("the cache is readable");
+
+    let [unevaluable, refused, compliant] = judged.map(Some);
+    assert_eq!(found, vec![compliant, refused, None, unevaluable, None]);
 }
 
 #[tokio::test]

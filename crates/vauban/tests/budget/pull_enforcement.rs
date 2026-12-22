@@ -15,7 +15,9 @@ use uuid::Uuid;
 use vauban_composition::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::port::{VerdictCache, VerdictKeys};
+use vauban_policy::application::port::{
+    ArtefactEvaluation, JudgeArtefact, VerdictCache, VerdictKeys,
+};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
 };
@@ -47,6 +49,14 @@ async fn pool() -> PgPool {
         .expect("the migrated database `just up` starts")
 }
 
+pub(crate) async fn pool_through(relay: &CountingRelay) -> PgPool {
+    database_pool::database_pool()
+        .max_connections(1)
+        .connect(&relay.through(&database_url()))
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
 fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
     CurrentVerdictKeys::new(
         PostgresCompositionRecords::new(pool.clone()),
@@ -58,7 +68,7 @@ fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
 }
 
 /// An artefact of its own, as the registry keeps one.
-async fn an_artefact(pool: &PgPool) -> Digest {
+pub(crate) async fn an_artefact(pool: &PgPool) -> Digest {
     let digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
     sqlx::query("INSERT INTO artefact (id, digest) VALUES ($1, $2)")
         .bind(Uuid::now_v7())
@@ -101,8 +111,8 @@ impl AwaitedCompositions for NoneAwaited {
     }
 }
 
-fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
-    let judging = ArtefactJudging {
+pub(crate) fn judging(pool: &PgPool) -> impl JudgeArtefact + ArtefactEvaluation + use<> {
+    ArtefactJudging {
         keys: keys(pool),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
@@ -112,11 +122,14 @@ fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
-    };
+    }
+}
+
+fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
     PullEnforcement::new(
         keys(pool),
         PostgresVerdictCache::new(pool.clone()),
-        Arc::new(judging),
+        Arc::new(judging(pool)),
         AnnouncedProgress(Arc::default()),
         PullLimits {
             judging: JUDGED_WITHIN,
@@ -152,11 +165,7 @@ async fn a_verdict_cached_for_another_repository_does_not_decide_this_one() {
 #[tokio::test]
 async fn a_pull_answered_from_the_cache_takes_no_more_round_trips_than_its_six_reads_need() {
     let relay = CountingRelay::start();
-    let pool = database_pool::database_pool()
-        .max_connections(1)
-        .connect(&relay.through(&database_url()))
-        .await
-        .expect("the migrated database `just up` starts");
+    let pool = pool_through(&relay).await;
     let digest = an_artefact(&pool).await;
     refused_now(&pool, "team/app", &digest).await;
     let enforcement = enforcement(&pool);

@@ -4,7 +4,7 @@ use vauban_registry::contract::{Holding, ReleasedHoldings};
 
 use super::held_rejudging::cursor_at;
 use super::port::{JudgeArtefact, JudgeReleased, Reevaluations, ReleasedJudgingPages};
-use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError, ReleasedArtefact, reevaluate_released};
+use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError, reevaluate_released};
 
 pub struct RebuiltReleasedJudging<H, J, R, P> {
     pub holdings: H,
@@ -45,8 +45,7 @@ where
             .released_after(after.as_ref(), HOLDINGS_AT_A_TIME)
             .await
             .map_err(|error| RejudgingError(Box::new(error)))?;
-        let released: Vec<ReleasedArtefact> = held.iter().map(released_artefact).collect();
-        let reevaluated = reevaluate_released(&self.judging, &self.reevaluations, &released, now)
+        let rejudged = reevaluate_released(&self.judging, &self.reevaluations, &held, now)
             .await
             .map_err(|error| RejudgingError(Box::new(error)))?;
         if let Some(last) = held.last() {
@@ -55,19 +54,7 @@ where
                 .judged(page, &next_after(page.walk, last), is_last)
                 .await?;
         }
-        Ok(Rejudged {
-            judged: released.len() - reevaluated.unjudged.len(),
-            unjudged: reevaluated.unjudged.len(),
-        })
-    }
-}
-
-fn released_artefact(holding: &Holding) -> ReleasedArtefact {
-    ReleasedArtefact {
-        repository: holding.repository.clone(),
-        authority: holding.authority,
-        digest: holding.digest.clone(),
-        pushed_at: holding.pushed_at,
+        Ok(rejudged)
     }
 }
 

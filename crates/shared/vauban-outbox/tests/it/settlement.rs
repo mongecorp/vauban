@@ -1,9 +1,10 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
-use vauban_outbox::{Failure, Handler, Handling, Settlement, Worker, settlement};
+use vauban_outbox::{Failure, Handler, Handling, Settlement, Worker, settlement, unsettled_among};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const LEASE: Duration = Duration::from_secs(60);
@@ -61,6 +62,18 @@ async fn an_event_no_delivery_was_opened_for_yet_is_awaited() {
         settled(&pool, &topic, "one", "sha256:1").await,
         Settlement::Awaited
     );
+}
+
+#[tokio::test]
+async fn of_a_page_of_digests_only_those_owed_an_event_are_answered() {
+    let pool = pool().await;
+    let topic = an_event(&pool).await;
+    let page = ["sha256:1".to_owned(), "sha256:2".to_owned()];
+
+    let unsettled = unsettled_among(&pool, &topic, "one", &page).await;
+
+    let awaited = HashMap::from([("sha256:1".to_owned(), Settlement::Awaited)]);
+    assert_eq!(unsettled.expect("the outbox is readable"), awaited);
 }
 
 #[tokio::test]

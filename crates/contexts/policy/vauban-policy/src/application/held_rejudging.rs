@@ -58,16 +58,7 @@ pub(super) async fn judge_page(
         judged: 0,
         unjudged: 0,
     };
-    for holding in page {
-        let judged = judging
-            .judge(
-                &holding.repository,
-                holding.authority,
-                &holding.digest,
-                holding.pushed_at,
-                now,
-            )
-            .await;
+    for judged in judging.judge_among(page, now).await {
         match judged {
             Ok(_) => rejudged.judged += 1,
             Err(_) => rejudged.unjudged += 1,

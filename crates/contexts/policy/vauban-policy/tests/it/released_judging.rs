@@ -85,15 +85,16 @@ impl JudgeArtefact for Judge {
 struct NothingBecame;
 
 impl Reevaluations for NothingBecame {
-    async fn was_non_compliant_before(
+    async fn were_non_compliant_before(
         &self,
-        _: &str,
-        _: &str,
-        _: i64,
-    ) -> Result<Option<bool>, ReevaluationsError> {
+        _: &[VerdictKey],
+    ) -> Result<Vec<Option<bool>>, ReevaluationsError> {
         unreachable!("only a refusal asks what came before")
     }
-    async fn became_non_compliant(&self, _: &BecameNonCompliant) -> Result<(), ReevaluationsError> {
+    async fn became_non_compliant(
+        &self,
+        _: &[BecameNonCompliant],
+    ) -> Result<(), ReevaluationsError> {
         unreachable!("only a refusal becomes non-compliant")
     }
     async fn became_under(&self, _: i64) -> Result<Vec<BecameNonCompliant>, ReevaluationsError> {

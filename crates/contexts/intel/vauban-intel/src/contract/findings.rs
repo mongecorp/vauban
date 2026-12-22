@@ -34,6 +34,12 @@ pub trait ArtefactFindings: Send + Sync {
         &self,
         digest: &str,
     ) -> impl Future<Output = Result<Matching, FindingsUnavailable>> + Send;
+
+    /// `matching_of` each of a page of digests.
+    fn matching_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, Matching>, FindingsUnavailable>> + Send;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

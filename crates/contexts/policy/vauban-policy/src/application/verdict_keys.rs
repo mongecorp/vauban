@@ -1,9 +1,10 @@
-use vauban_composition::contract::ArtefactCompositions;
+use vauban_composition::contract::FactsVersions;
 use vauban_intel::contract::{CurrentAdvisorySet, MatchedFactsVersions};
 use vauban_provenance::contract::ProvenanceRevisions;
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
-use super::port::{InForce, VerdictKeys, VerdictKeysError, VersionsInForce};
+use super::port::{VerdictKeys, VerdictKeysError, VersionsInForce};
 use crate::domain::VerdictKey;
 
 /// The key of an artefact's verdict as every input stands now, each version read from its owner.
@@ -27,9 +28,53 @@ impl<C, M, R, A, V> CurrentVerdictKeys<C, M, R, A, V> {
     }
 }
 
+impl<C, M, R, A, V> CurrentVerdictKeys<C, M, R, A, V>
+where
+    C: FactsVersions,
+    M: MatchedFactsVersions,
+    R: ProvenanceRevisions,
+    A: CurrentAdvisorySet,
+    V: VersionsInForce,
+{
+    /// One key per digest, in the order asked, each for the repository in its place.
+    async fn keys<'a>(
+        &self,
+        digests: Vec<String>,
+        repositories: impl Iterator<Item = &'a str> + Send,
+    ) -> Result<Vec<VerdictKey>, VerdictKeysError> {
+        let in_force = self.versions.in_force().await.map_err(unavailable)?;
+        let facts = self.compositions.facts_versions(&digests);
+        let facts = facts.await.map_err(unavailable)?;
+        let matched = self.matched.matched_facts_versions(&digests);
+        let matched = matched.await.map_err(unavailable)?;
+        let provenance = self.provenance.provenance_revisions(&digests);
+        let provenance = provenance.await.map_err(unavailable)?;
+        let advisory_set_version = self.advisory_set.version().await.map_err(unavailable)?;
+        Ok(digests
+            .into_iter()
+            .zip(repositories)
+            .zip(facts.into_iter().zip(matched).zip(provenance))
+            .map(
+                |((artefact_digest, repository), ((facts, matched), provenance_revision))| {
+                    VerdictKey {
+                        repository: repository.to_owned(),
+                        artefact_digest,
+                        artefact_facts_version: facts,
+                        matched_facts_version: matched,
+                        provenance_revision,
+                        policy_version: in_force.policy_version,
+                        advisory_set_version,
+                        waiver_set_version: in_force.waiver_set_version,
+                    }
+                },
+            )
+            .collect())
+    }
+}
+
 impl<C, M, R, A, V> VerdictKeys for CurrentVerdictKeys<C, M, R, A, V>
 where
-    C: ArtefactCompositions,
+    C: FactsVersions,
     M: MatchedFactsVersions,
     R: ProvenanceRevisions,
     A: CurrentAdvisorySet,
@@ -40,39 +85,22 @@ where
         repository: &str,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
-        let artefact_digest = digest.to_string();
-        let InForce {
-            policy_version,
-            waiver_set_version,
-        } = self.versions.in_force().await.map_err(unavailable)?;
-        Ok(VerdictKey {
-            artefact_facts_version: self
-                .compositions
-                .facts_version(&artefact_digest)
-                .await
-                .map_err(unavailable)?,
-            matched_facts_version: self
-                .matched
-                .matched_facts_versions(std::slice::from_ref(&artefact_digest))
-                .await
-                .map_err(unavailable)?
-                .first()
-                .copied()
-                .unwrap_or(0),
-            provenance_revision: self
-                .provenance
-                .provenance_revisions(std::slice::from_ref(&artefact_digest))
-                .await
-                .map_err(unavailable)?
-                .first()
-                .copied()
-                .unwrap_or(0),
-            policy_version,
-            advisory_set_version: self.advisory_set.version().await.map_err(unavailable)?,
-            waiver_set_version,
-            repository: repository.to_owned(),
-            artefact_digest,
-        })
+        let keys = self
+            .keys(vec![digest.to_string()], std::iter::once(repository))
+            .await?;
+        Ok(keys.into_iter().next().expect("one key is read per digest"))
+    }
+
+    async fn current_among(
+        &self,
+        holdings: &[Holding],
+    ) -> Result<Vec<VerdictKey>, VerdictKeysError> {
+        let digests = holdings
+            .iter()
+            .map(|holding| holding.digest.to_string())
+            .collect();
+        let repositories = holdings.iter().map(|holding| holding.repository.as_str());
+        self.keys(digests, repositories).await
     }
 }
 

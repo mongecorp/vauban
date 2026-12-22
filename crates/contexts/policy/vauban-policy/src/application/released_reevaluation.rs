@@ -1,75 +1,78 @@
 use time::OffsetDateTime;
-use uuid::Uuid;
-use vauban_registry::contract::ArtefactHoldings;
+use vauban_registry::contract::{ArtefactHoldings, Holding};
 use vauban_storage::contract::Digest;
 
 use super::port::{
     BecameNonCompliant, JudgeArtefact, ReevaluateReleased, Reevaluations, ReevaluationsError,
 };
-use super::{Rejudged, RejudgingError};
-use crate::domain::Verdict;
+use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError};
+use crate::domain::{Verdict, VerdictKey};
 
-/// A released artefact whose findings a sync changed, as its repository holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReleasedArtefact {
-    pub repository: String,
-    pub authority: Uuid,
-    pub digest: Digest,
-    pub pushed_at: OffsetDateTime,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reevaluated {
-    /// Those whose inputs could not be read: left unjudged, and not in the set.
-    pub unjudged: Vec<ReleasedArtefact>,
-}
-
-/// Judges each released artefact now, and keeps those that became non-compliant: refused now,
-/// where the latest earlier verdict did not refuse it.
+/// Judges each released holding now, a page at a time, and keeps those that became non-compliant:
+/// refused now, where the latest earlier verdict did not refuse it. One whose inputs could not be
+/// read is counted as unjudged, and not in the set.
 pub async fn reevaluate_released(
     judging: &impl JudgeArtefact,
     reevaluations: &impl Reevaluations,
-    released: &[ReleasedArtefact],
+    released: &[Holding],
     now: OffsetDateTime,
-) -> Result<Reevaluated, ReevaluationsError> {
-    let mut unjudged = Vec::new();
-    for artefact in released {
-        let judged = judging
-            .judge(
-                &artefact.repository,
-                artefact.authority,
-                &artefact.digest,
-                artefact.pushed_at,
-                now,
-            )
-            .await;
-        let Ok(verdict) = judged else {
-            unjudged.push(artefact.clone());
-            continue;
-        };
-        let Verdict::NonCompliant { key, denial } = verdict else {
-            continue;
-        };
-        let was_non_compliant = reevaluations
-            .was_non_compliant_before(
-                &key.repository,
-                &key.artefact_digest,
-                key.advisory_set_version,
-            )
-            .await?;
-        if was_non_compliant == Some(false) {
-            reevaluations
-                .became_non_compliant(&BecameNonCompliant {
-                    advisory_set: key.advisory_set_version,
-                    repository: key.repository,
-                    artefact_digest: key.artefact_digest,
-                    authority: artefact.authority,
-                    denial: denial.reference,
-                })
-                .await?;
+) -> Result<Rejudged, ReevaluationsError> {
+    let mut rejudged = Rejudged {
+        judged: 0,
+        unjudged: 0,
+    };
+    for page in released.chunks(HOLDINGS_AT_A_TIME) {
+        let mut refused = Vec::new();
+        for (holding, judged) in page.iter().zip(judging.judge_among(page, now).await) {
+            match judged {
+                Ok(verdict) => {
+                    rejudged.judged += 1;
+                    refused.extend(refusal_of(holding, verdict));
+                }
+                Err(_) => rejudged.unjudged += 1,
+            }
         }
+        keep_newly_refused(reevaluations, refused).await?;
     }
-    Ok(Reevaluated { unjudged })
+    Ok(rejudged)
+}
+
+/// A verdict's key, and what keeping it as newly non-compliant names.
+type Refused = (VerdictKey, BecameNonCompliant);
+
+fn refusal_of(holding: &Holding, verdict: Verdict) -> Option<Refused> {
+    let Verdict::NonCompliant { key, denial } = verdict else {
+        return None;
+    };
+    let became = BecameNonCompliant {
+        advisory_set: key.advisory_set_version,
+        repository: key.repository.clone(),
+        artefact_digest: key.artefact_digest.clone(),
+        authority: holding.authority,
+        denial: denial.reference,
+    };
+    Some((key, became))
+}
+
+async fn keep_newly_refused(
+    reevaluations: &impl Reevaluations,
+    refused: Vec<Refused>,
+) -> Result<(), ReevaluationsError> {
+    if refused.is_empty() {
+        return Ok(());
+    }
+    let (keys, refused): (Vec<_>, Vec<_>) = refused.into_iter().unzip();
+    let before = reevaluations.were_non_compliant_before(&keys).await?;
+    let became: Vec<BecameNonCompliant> = refused
+        .into_iter()
+        .zip(before)
+        .filter(|(_, was_non_compliant)| *was_non_compliant == Some(false))
+        .map(|(became, _)| became)
+        .collect();
+    if became.is_empty() {
+        return Ok(());
+    }
+    reevaluations.became_non_compliant(&became).await
 }
 
 /// [`reevaluate_released`] for the released holdings of the artefacts whose findings changed.
@@ -92,27 +95,17 @@ impl<H: ArtefactHoldings, J: JudgeArtefact, R: Reevaluations> ReevaluateReleased
             .map(|artefact| artefact.parse())
             .collect::<Result<Vec<Digest>, _>>()
             .map_err(failed)?;
-        let released: Vec<ReleasedArtefact> = self
+        let released: Vec<Holding> = self
             .holdings
             .held(&digests)
             .await
             .map_err(failed)?
             .into_iter()
             .filter(|holding| holding.is_released)
-            .map(|holding| ReleasedArtefact {
-                repository: holding.repository,
-                authority: holding.authority,
-                digest: holding.digest,
-                pushed_at: holding.pushed_at,
-            })
             .collect();
-        let reevaluated = reevaluate_released(&self.judging, &self.reevaluations, &released, now)
+        reevaluate_released(&self.judging, &self.reevaluations, &released, now)
             .await
-            .map_err(failed)?;
-        Ok(Rejudged {
-            judged: released.len() - reevaluated.unjudged.len(),
-            unjudged: reevaluated.unjudged.len(),
-        })
+            .map_err(failed)
     }
 }
 

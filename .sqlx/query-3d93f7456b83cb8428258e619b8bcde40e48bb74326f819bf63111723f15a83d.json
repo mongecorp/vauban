@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT v.state = 'non_compliant' FROM verdict v\n                       WHERE v.repository = k.repository AND v.artefact_digest = k.digest\n                         AND v.advisory_set_version < k.advisory_set\n                       ORDER BY v.advisory_set_version DESC, v.policy_version DESC,\n                                v.waiver_set_version DESC, v.artefact_facts_version DESC,\n                                v.matched_facts_version DESC, v.provenance_revision DESC\n                       LIMIT 1) AS was_non_compliant\n               FROM unnest($1::text[], $2::text[], $3::bigint[])\n                    WITH ORDINALITY AS k(repository, digest, advisory_set, n)\n               ORDER BY k.n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "was_non_compliant",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3d93f7456b83cb8428258e619b8bcde40e48bb74326f819bf63111723f15a83d"
+}
