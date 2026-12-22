@@ -226,6 +226,7 @@ mod database_pool;
 mod frame;
 mod home;
 mod maven_repositories;
+mod migration_runs;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
@@ -2539,6 +2540,16 @@ async fn migrate(
         return Err("the install's prerequisites are not met; nothing was migrated".into());
     }
 
+    migration_runs::wait_for_the_others(&pool).await?;
+    let clearing = migration_runs::clearing_unfinished_indexes(&pool).await?;
+    if !clearing.is_empty() {
+        return Err(format!(
+            "an index was left unfinished, so nothing was migrated; as vauban_migration, run \
+             `{}`, then migrate again",
+            clearing.join("; ")
+        )
+        .into());
+    }
     let before = migration_timings::applied_versions(&pool).await?;
     let started = Instant::now();
     sqlx::migrate!("../../migrations").run(&pool).await?;
