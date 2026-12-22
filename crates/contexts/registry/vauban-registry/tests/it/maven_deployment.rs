@@ -364,6 +364,46 @@ async fn releases_the_withdrawn_file_s_reference_on_its_blob() {
 }
 
 #[tokio::test]
+async fn releases_a_file_s_blob_once_when_two_wrong_checksums_withdraw_it_at_once() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+    let (jar, wrong) = (jar(), checksums_of(b"other"));
+
+    let _ = tokio::join!(
+        registry.verified(None, &jar, MavenChecksum::Sha1, Some(&wrong.sha1)),
+        registry.verified(None, &jar, MavenChecksum::Md5, Some(&wrong.md5))
+    );
+
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    assert_eq!(
+        (
+            registry.kept_file(&jar).await,
+            registry.reference_count(&digest).await,
+            registry.usage().await
+        ),
+        (None, Some(0), 0)
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_corrected_deploy_when_bytes_no_longer_held_are_withdrawn() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), b"corrupted").await.unwrap();
+    let corrupted = format!("sha256:{}", checksums_of(b"corrupted").sha256);
+    registry.withdrawn(&jar(), &corrupted).await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+
+    registry.withdrawn(&jar(), &corrupted).await;
+
+    assert_eq!(
+        registry.kept_file(&jar()).await,
+        Some(checksums_of(&jar_bytes))
+    );
+}
+
+#[tokio::test]
 async fn answers_a_checksum_of_a_file_not_deployed_as_not_deployed() {
     let jar_bytes = jar_bytes();
     let registry = maven_registry().await;

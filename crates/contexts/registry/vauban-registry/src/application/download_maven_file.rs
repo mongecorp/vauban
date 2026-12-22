@@ -26,6 +26,9 @@ pub enum MavenDownloaded {
     Refused(Box<Refusal>),
     /// Policy has not decided its release yet; a retry may pass.
     Undecided(Undecided),
+    /// Refused where the repository enforces policy: its release holds files besides a pom, yet
+    /// no main jar for policy to judge it by.
+    Unjudgeable,
     /// Alike for a repository nobody declared, one the caller may not read and a file it does
     /// not hold.
     NotKept,
@@ -125,6 +128,21 @@ where
     /// What policy stops a download of a file of the release `coordinates` belongs to with, by
     /// the verdict on its main jar, where the repository enforces it; none where it may be
     /// served, a release with no main jar included.
+    /// A release with no main jar passes only when it holds nothing but its pom.
+    async fn judged_without_main_jar(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<MavenDownloaded>, PackageReadingUnavailable> {
+        let files = self
+            .files
+            .release_files(repository, coordinates)
+            .await
+            .map_err(unavailable)?;
+        let is_pom_only = files.iter().all(MavenCoordinates::is_pom_or_its_signature);
+        Ok((!is_pom_only).then_some(MavenDownloaded::Unjudgeable))
+    }
+
     async fn judged(
         &self,
         repository: &Repository,
@@ -135,7 +153,7 @@ where
         }
         let name = repository.name();
         let Some(main_jar) = self.kept(name, &coordinates.main_jar()).await? else {
-            return Ok(None);
+            return self.judged_without_main_jar(name, coordinates).await;
         };
         let decision = self
             .enforcement

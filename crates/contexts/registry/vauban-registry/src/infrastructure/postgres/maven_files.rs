@@ -77,13 +77,14 @@ impl MavenFiles for PostgresMavenFiles {
         &self,
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
+        digest: &Digest,
     ) -> Result<(), MavenFilesError> {
         sqlx::query!(
             "WITH withdrawn AS (
-               DELETE FROM maven_file f USING repository r
+               DELETE FROM maven_file f USING repository r, artefact held
                WHERE r.id = f.repository_id AND r.name = $1 AND f.group_id = $2
                  AND f.artifact_id = $3 AND f.version = $4 AND f.classifier = $5
-                 AND f.extension = $6
+                 AND f.extension = $6 AND held.id = f.artefact_id AND held.digest = $7
                RETURNING f.artefact_id
              )
              UPDATE blob SET reference_count = reference_count - 1,
@@ -97,6 +98,7 @@ impl MavenFiles for PostgresMavenFiles {
             coordinates.version,
             classifier(coordinates),
             coordinates.extension,
+            digest.to_string(),
         )
         .execute(&self.pool)
         .await
@@ -131,6 +133,33 @@ impl MavenFiles for PostgresMavenFiles {
             versions: rows.into_iter().map(|row| row.version).collect(),
             last_updated,
         }))
+    }
+
+    async fn release_files(
+        &self,
+        repository: &RepositoryName,
+        file: &MavenCoordinates,
+    ) -> Result<Vec<MavenCoordinates>, MavenFilesError> {
+        let rows = sqlx::query!(
+            "SELECT f.classifier, f.extension FROM maven_file f
+             JOIN repository r ON r.id = f.repository_id
+             WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4",
+            repository.to_string(),
+            file.group,
+            file.artifact,
+            file.version,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| MavenCoordinates {
+                classifier: Some(row.classifier).filter(|classifier| !classifier.is_empty()),
+                extension: row.extension,
+                ..file.clone()
+            })
+            .collect())
     }
 
     async fn usage(&self, repository: &RepositoryName) -> Result<u64, MavenFilesError> {

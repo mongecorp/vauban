@@ -577,11 +577,13 @@ pub trait MavenFiles: Send + Sync {
         file: &HeldMavenFile,
     ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
 
-    /// Holds the file `coordinates` names no more, and its reference on its blob.
+    /// Holds the file `coordinates` names no more, and its reference on its blob, when it still
+    /// holds the bytes digested as `digest`; otherwise changes nothing.
     fn withdraw(
         &self,
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
+        digest: &Digest,
     ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
 
     /// The versions of `group`'s `artifact` the repository holds, in the order they were first
@@ -592,6 +594,13 @@ pub trait MavenFiles: Send + Sync {
         group: &str,
         artifact: &str,
     ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
+
+    /// The files `repository` holds of the release `file` belongs to.
+    fn release_files(
+        &self,
+        repository: &RepositoryName,
+        file: &MavenCoordinates,
+    ) -> impl Future<Output = Result<Vec<MavenCoordinates>, MavenFilesError>> + Send;
 
     /// Bytes `repository` holds against its quota.
     fn usage(

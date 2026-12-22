@@ -149,6 +149,8 @@ pub enum MavenFileDownload {
     },
     /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
     Refused { rule: String, denial: String },
+    /// Refused where the repository enforces policy, as its release holds no main jar to judge.
+    Unjudgeable,
     /// Not decided by policy yet, as it is still evaluating the release; asked again after
     /// `retry_after`.
     BeingEvaluated { retry_after: Option<Duration> },
