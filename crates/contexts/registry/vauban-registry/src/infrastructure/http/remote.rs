@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 use vauban_identity_contract::PrincipalId;
-use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
+use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use vauban_policy_contract::Enforcement;
 
@@ -157,9 +157,15 @@ impl<R: Repositories, M: Manifests, S: BlobStore + BlobUploads> PullThrough<R, M
         self.store
             .put(digest, blob.content)
             .await
-            .map_err(|error| {
-                tracing::error!(%error, %digest, "a blob pulled through could not be kept");
-                OciError::Unavailable
+            .map_err(|error| match error {
+                BlobStoreError::UnreadableContent(error) => {
+                    tracing::warn!(%error, %digest, "the upstream stopped in the middle of a blob");
+                    OciError::UpstreamUnreachable
+                }
+                error => {
+                    tracing::error!(%error, %digest, "a blob pulled through could not be kept");
+                    OciError::Unavailable
+                }
             })?;
         Ok(())
     }

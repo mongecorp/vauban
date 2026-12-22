@@ -130,6 +130,43 @@ impl HeldBack {
     }
 }
 
+fn sent_slowly(content: axum::body::Bytes, pause: std::time::Duration, cut: usize) -> Body {
+    let bytes = futures_util::stream::unfold((content, 0), move |(content, sent)| async move {
+        if sent == cut {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(pause).await;
+        let byte = (sent < content.len()).then(|| content.slice(sent..sent + 1))?;
+        Some((Ok::<_, std::convert::Infallible>(byte), (content, sent + 1)))
+    });
+    Body::from_stream(bytes)
+}
+
+/// An upstream that takes a request and never answers it.
+pub async fn upstream_that_never_answers() -> Served {
+    serve(Router::new().fallback(std::future::pending::<StatusCode>)).await
+}
+
+/// The address of an upstream whose queue of connections is full, so that none more is taken; for
+/// as long as what comes with it is held.
+pub async fn upstream_that_takes_no_connection() -> (String, impl Sized) {
+    let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+    let any = "127.0.0.1:0".parse().expect("an address");
+    socket.bind(any).expect("a local port");
+    let listener = socket.listen(1).expect("a listener");
+    let address = listener.local_addr().expect("a bound address");
+    let mut queued = Vec::new();
+    while let Ok(connected) = tokio::time::timeout(
+        std::time::Duration::from_millis(200),
+        tokio::net::TcpStream::connect(address),
+    )
+    .await
+    {
+        queued.push(connected.expect("a connection is queued"));
+    }
+    (format!("http://{address}/library/app"), (listener, queued))
+}
+
 async fn serve(router: Router) -> Served {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -917,6 +954,13 @@ impl Registry {
     pub async fn mirroring(upstream: &str) -> Self {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
         Self::declaring(name.clone(), &format!("{name}={upstream}")).await
+    }
+
+    /// The same, giving up on an upstream it cannot connect to, or that is silent, for `patience`.
+    pub async fn mirroring_no_longer_than(upstream: &str, patience: std::time::Duration) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let client = HttpUpstream::new().giving_up_after(patience, patience);
+        Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
     }
 
     /// The same, signing in to the upstream with a Docker config's credentials.
@@ -1902,6 +1946,25 @@ impl Registry {
             },
         );
         (serve(self.router.clone().layer(gate)).await, held)
+    }
+
+    /// Serves this registry, sending each blob byte by byte, `pause` apart, until `cut` bytes of it
+    /// are sent; past that it sends nothing more and leaves the connection open.
+    pub async fn serve_blobs_slowly(&self, pause: std::time::Duration, cut: usize) -> Served {
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                let is_blob = request.uri().path().contains("/blobs/");
+                let answer = next.run(request).await;
+                if !is_blob {
+                    return answer;
+                }
+                let (head, body) = answer.into_parts();
+                let content = axum::body::to_bytes(body, usize::MAX).await;
+                let content = content.expect("a blob is read back");
+                axum::response::Response::from_parts(head, sent_slowly(content, pause, cut))
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
     }
 
     /// Serves this registry behind a Docker-style token service that wants `user` and `password`.
