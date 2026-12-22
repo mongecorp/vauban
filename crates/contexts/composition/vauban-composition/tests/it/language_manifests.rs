@@ -269,6 +269,61 @@ async fn a_jar_without_maven_coordinates_is_named_in_a_partial_composition() {
     );
 }
 
+const SHOP_MANIFEST: &[u8] = b"Manifest-Version: 1.0\r\nImplementation-Vendor-Id: com.acme\r\n\
+Implementation-Title: shop\r\nImplementation-Version: 2.0.0\r\n\r\n";
+
+#[tokio::test]
+async fn a_jar_whose_manifest_states_its_coordinates_is_identified_by_them() {
+    let library = jar(&[("META-INF/MANIFEST.MF", SHOP_MANIFEST)]);
+    let composition = composition_of_image(&[Entry::File("app.jar", &library)]).await;
+    assert_eq!(composition.quality, CompositionQuality::Complete);
+    assert_eq!(
+        found(&composition),
+        [("pkg:maven/com.acme/shop@2.0.0".to_owned(), "app.jar")]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_carrying_pom_properties_and_a_manifest_is_identified_by_its_pom_properties_alone() {
+    let gson = pom_properties("com.google.code.gson", "gson", "2.10.1");
+    let library = jar(&[
+        ("META-INF/MANIFEST.MF", SHOP_MANIFEST),
+        (
+            "META-INF/maven/com.google.code.gson/gson/pom.properties",
+            gson.as_bytes(),
+        ),
+    ]);
+    let composition = composition_of_image(&[Entry::File("app.jar", &library)]).await;
+    assert_eq!(
+        found(&composition),
+        [(
+            "pkg:maven/com.google.code.gson/gson@2.10.1".to_owned(),
+            "app.jar"
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_jar_whose_manifest_title_is_not_an_artifact_id_is_named_in_a_partial_composition() {
+    let library = jar(&[(
+        "META-INF/MANIFEST.MF",
+        b"Implementation-Vendor-Id: com.acme\nImplementation-Title: Acme Shop\n\
+Implementation-Version: 2.0.0\n",
+    )]);
+    let composition = composition_of_image(&[
+        Entry::File(DPKG_STATUS, ONE_PACKAGE),
+        Entry::File("app.jar", &library),
+    ])
+    .await;
+    assert_eq!(
+        composition.quality,
+        partial(
+            "app.jar",
+            "a jar without Maven coordinates is not identified"
+        )
+    );
+}
+
 #[tokio::test]
 async fn a_corrupt_jar_makes_the_composition_partial_never_a_crash() {
     let composition = composition_of_image(&[

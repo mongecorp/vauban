@@ -1,10 +1,12 @@
-//! A Java archive's Maven coordinates, from each `pom.properties` it carries, and those of the
+//! A Java archive's Maven coordinates, from each `pom.properties` it carries or else from its
+//! manifest, and those of the
 //! jars nested inside it, one level down as Spring Boot packs them. Entries inflate within the
 //! size limit, and the archive within its entry count and inflated budget: it comes from an
 //! attacker-controlled layer.
 
 use std::io::{Cursor, Read};
 
+use super::jar_manifest::{self, LARGEST_MANIFEST};
 use super::{Package, PackageType, Reading};
 use crate::contract::Licence;
 
@@ -47,6 +49,8 @@ pub fn read(path: &str, contents: &[u8], limits: ArchiveLimits) -> Reading {
 enum Crossed {
     Entries,
     InflatedBytes,
+    ManifestBytes,
+    ManifestLine,
 }
 
 impl Crossed {
@@ -54,6 +58,8 @@ impl Crossed {
         match self {
             Self::Entries => "an archive holds more entries than are read",
             Self::InflatedBytes => "an archive inflates past what its reading may inflate",
+            Self::ManifestBytes => "a manifest is larger than is read",
+            Self::ManifestLine => "a manifest line is longer than is read",
         }
     }
 }
@@ -81,6 +87,7 @@ fn read_archive(
     }
     let mut is_identified = false;
     let mut is_unreadable = false;
+    let mut manifest = None;
     for index in 0..archive.len() {
         let Ok(mut entry) = archive.by_index(index) else {
             reading.push_unreadable(path, "not a readable jar".to_owned());
@@ -90,6 +97,14 @@ fn read_archive(
             reading.push_unreadable(path, "not a readable jar".to_owned());
             return Ok(());
         };
+        if name == jar_manifest::PATH {
+            let limit = limits.entry_bytes.min(LARGEST_MANIFEST);
+            let Inflated::Read(inflated) = inflate(&mut entry, limit, budget)? else {
+                return Err(Crossed::ManifestBytes);
+            };
+            manifest = Some(inflated);
+            continue;
+        }
         let is_pom_properties =
             name.starts_with("META-INF/maven/") && name.ends_with("/pom.properties");
         let is_nested_jar = depth < NESTED_DEPTH && name.ends_with(".jar");
@@ -113,6 +128,15 @@ fn read_archive(
             reading.packages.push((path.to_owned(), package));
             is_identified = true;
         }
+    }
+    if !is_identified
+        && !is_unreadable
+        && let Some(manifest) = manifest
+        && let Some(package) =
+            jar_manifest::coordinates(&manifest).map_err(|_| Crossed::ManifestLine)?
+    {
+        reading.packages.push((path.to_owned(), package));
+        is_identified = true;
     }
     if !is_identified && !is_unreadable {
         reading.push_unreadable(
@@ -239,6 +263,32 @@ mod tests {
                 0,
                 vec![("app.jar", "an archive holds more entries than are read")]
             )
+        );
+    }
+
+    #[test]
+    fn reads_nothing_of_an_archive_whose_manifest_is_larger_than_is_read() {
+        let manifest = vec![b'a'; jar_manifest::LARGEST_MANIFEST as usize + 1];
+        let jar = archive(&[(jar_manifest::PATH, &manifest)]);
+
+        let reading = read("app.jar", &jar, ArchiveLimits::within(8 << 20));
+
+        assert_eq!(
+            reasons(&reading),
+            vec![("app.jar", "a manifest is larger than is read")]
+        );
+    }
+
+    #[test]
+    fn reads_nothing_of_an_archive_whose_manifest_line_is_longer_than_is_read() {
+        let manifest = format!("Export-Package: a\n{}", " a\n".repeat(300 << 10));
+        let jar = archive(&[(jar_manifest::PATH, manifest.as_bytes())]);
+
+        let reading = read("app.jar", &jar, ArchiveLimits::within(8 << 20));
+
+        assert_eq!(
+            reasons(&reading),
+            vec![("app.jar", "a manifest line is longer than is read")]
         );
     }
 
