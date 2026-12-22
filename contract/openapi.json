@@ -9397,6 +9397,16 @@
             },
             "description": "Every image it lists that its repository does not hold."
           },
+          "readAtMost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How large what is too large may be, in bytes: one attestation, or all of them together.",
+            "example": 268435456,
+            "minimum": 0
+          },
           "refusal": {
             "oneOf": [
               {
@@ -9417,7 +9427,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged yet: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
+            "description": "Why it would be refused when it cannot be judged: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
           }
         }
       },

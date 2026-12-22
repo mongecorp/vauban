@@ -8,6 +8,12 @@ pub const DEEPEST_INDEX: usize = 4;
 /// How many manifests an index may list, at every depth.
 pub const MOST_LISTED_MANIFESTS: usize = 1000;
 
+/// The largest attestation read through to tell that it is one, in bytes.
+pub const LARGEST_ATTESTATION: u64 = 256 * 1024 * 1024;
+
+/// The most read of the attestations an index lists, all together, in bytes.
+pub const MOST_ATTESTATION_READ: u64 = 1024 * 1024 * 1024;
+
 /// A manifest as an index lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedManifest {
@@ -47,6 +53,10 @@ pub enum UnjudgeableReason {
     ListsNoImage,
     ListsWhatIsNoImage,
     ListsWhatIsTooLarge,
+    /// An attestation it lists is larger than [`LARGEST_ATTESTATION`].
+    AttestationTooLarge,
+    /// The attestations it lists are larger together than [`MOST_ATTESTATION_READ`].
+    AttestationsTooLarge,
     ListsWhatIsNotHeld,
     /// What it lists and its repository does not hold is being fetched from the upstream.
     BeingFetched,
@@ -54,4 +64,15 @@ pub enum UnjudgeableReason {
     CouldNotBeFetched,
     NestsTooDeep,
     ListsTooMany,
+}
+
+impl UnjudgeableReason {
+    /// The most that is read of what is too large, in bytes.
+    pub fn read_at_most(self) -> Option<u64> {
+        match self {
+            Self::AttestationTooLarge => Some(LARGEST_ATTESTATION),
+            Self::AttestationsTooLarge => Some(MOST_ATTESTATION_READ),
+            _ => None,
+        }
+    }
 }

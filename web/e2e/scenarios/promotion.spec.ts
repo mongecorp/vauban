@@ -245,12 +245,12 @@ test.describe('built with attestations', () => {
     docker(['pull', '--quiet', `${REGISTRY}/${RELEASE}:${tag}`]);
   });
 
-  test('an image whose SBOM attestation is large is promoted', async ({ page }) => {
+  test('an image whose SBOM attestation is over 16 MiB is promoted', async ({ page }) => {
     test.setTimeout(300_000);
     await signedIn(page);
     await dockerLoggedIn(page);
     const source = `large-attestation-${Date.now()}`;
-    pushedWithAttestations(`${REGISTRY}/${STAGING}:${source}`, 5_000);
+    pushedWithAttestations(`${REGISTRY}/${STAGING}:${source}`, 7_200);
     const tag = `large-attestation-${Date.now()}`;
 
     await promoted(page, await digestOf(page, STAGING, source), STAGING, tag);

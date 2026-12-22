@@ -1870,6 +1870,10 @@ impl Registry {
         Some(content)
     }
 
+    pub fn documents(&self) -> StoredJsonDocuments<MemoryStore> {
+        StoredJsonDocuments(self.store.clone())
+    }
+
     pub fn manifests(&self) -> PostgresManifests {
         PostgresManifests::new(self.pool.clone())
     }

@@ -16,6 +16,7 @@ import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
 import { StopEnforcementDialog } from './stop-enforcement-dialog';
 import { ecosystemSaid } from '@shared/ecosystem';
+import { SIZE_UNITS, SizeUnit } from '@shared/size';
 import { kindSaid } from './words';
 
 type QuotaView = components['schemas']['RepositoryQuotaView'];
@@ -23,13 +24,6 @@ type RetentionView = components['schemas']['RepositoryRetentionView'];
 type UpstreamStandingView = components['schemas']['UpstreamStandingView'];
 type PolicyRuleView = components['schemas']['PolicyRuleView'];
 
-/** The binary units a quota is said in, largest first. */
-const UNITS = [
-  { symbol: 'TiB', bytes: 1024 ** 4 },
-  { symbol: 'GiB', bytes: 1024 ** 3 },
-  { symbol: 'MiB', bytes: 1024 ** 2 },
-  { symbol: 'KiB', bytes: 1024 },
-] as const;
 /** The share of its quota a repository holds from which it is warned that pushes will be refused. */
 const QUOTA_WARNING_SHARE = 0.9;
 const STATUS_SINCE = 'yyyy-MM-dd HH:mm';
@@ -256,7 +250,7 @@ function quotaOf(quota: QuotaView | null | undefined): string {
   if (!quota) {
     return $localize`None`;
   }
-  const unit = UNITS.find((each) => quota.limitBytes >= each.bytes);
+  const unit = SIZE_UNITS.find((each) => quota.limitBytes >= each.bytes);
   const used = amountIn(quota.usedBytes, unit);
   const limit = amountIn(quota.limitBytes, unit);
   return isNearLimit(quota)
@@ -269,7 +263,7 @@ function isNearLimit(quota: QuotaView | null | undefined): boolean {
 }
 
 /** `bytes` in `unit`, the one the limit reads at 1 or above in; in bytes below a kibibyte. */
-function amountIn(bytes: number, unit: (typeof UNITS)[number] | undefined): string {
+function amountIn(bytes: number, unit: SizeUnit | undefined): string {
   if (!unit) {
     return $localize`${bytes}:amount: B`;
   }
