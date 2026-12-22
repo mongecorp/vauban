@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT composition.quality, composition.reasons,\n                      EXISTS (SELECT 1 FROM artefact_component held\n                              JOIN component ON component.id = held.component_id\n                              WHERE held.artefact_digest = composition.artefact_digest\n                                AND component.purl = $2) AS \"is_named!\"\n               FROM artefact_composition composition\n               WHERE composition.artefact_digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "quality",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact_composition",
+            "name": "quality"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reasons",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "artefact_composition",
+            "name": "reasons"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_named!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "8d4081b9ac3ebc452e2136ad854cd83eca5d44f765655147dee90bcd30ff64be"
+}

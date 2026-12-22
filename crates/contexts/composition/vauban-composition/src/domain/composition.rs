@@ -25,4 +25,21 @@ impl Composition {
             occurrences: Vec::new(),
         }
     }
+
+    /// The same, holding `declared` too unless a component it holds is that package already.
+    pub fn declaring(mut self, declared: Option<Occurrence>) -> Self {
+        if let Some(declared) = declared
+            && !self.names(&declared.component)
+        {
+            self.occurrences.push(declared);
+        }
+        self
+    }
+
+    fn names(&self, component: &Component) -> bool {
+        let purl = component.purl();
+        self.occurrences
+            .iter()
+            .any(|occurrence| occurrence.component.purl() == purl)
+    }
 }

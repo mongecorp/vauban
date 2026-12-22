@@ -25,7 +25,7 @@ use vauban_composition::infrastructure::{
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
-use vauban_registry::contract::{ArtefactIngested, NPM_TARBALL};
+use vauban_registry::contract::{ArtefactIngested, DeclaredPackage, NPM_TARBALL};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const ONE_PACKAGE: &[u8] =
@@ -66,6 +66,62 @@ fn published_tarball() -> Pushed {
     let store = MemoryStore::default();
     let digest = store.hold_manifest(tarball);
     ingested(store, digest.to_string(), NPM_TARBALL)
+}
+
+/// A tarball of this spec's own holding `files`, ingested as `left-pad@1.0.0`.
+fn tarball_held_as_left_pad(files: &[(&str, &str)]) -> Pushed {
+    let marker = format!("// {}", uuid::Uuid::now_v7());
+    let mut entries: Vec<Entry> = files
+        .iter()
+        .map(|(path, contents)| Entry::File(path, contents.as_bytes()))
+        .collect();
+    entries.push(Entry::File("package/marker.js", marker.as_bytes()));
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(layer(&entries));
+    held_as(store, digest.to_string(), "left-pad")
+}
+
+fn held_as(store: MemoryStore, digest: String, package: &str) -> Pushed {
+    let payload = serde_json::to_value(ArtefactIngested {
+        repository: "npm/team".to_owned(),
+        digest: digest.clone(),
+        media_type: NPM_TARBALL.to_owned(),
+        pushed_by: None,
+        declared: Some(DeclaredPackage {
+            ecosystem: "npm".to_owned(),
+            name: package.to_owned(),
+            version: "1.0.0".to_owned(),
+        }),
+    })
+    .expect("a serialisable event");
+    Pushed {
+        store: Arc::new(store),
+        payload,
+        digest,
+    }
+}
+
+/// The same bytes, ingested again as `package@1.0.0`.
+fn again_as(pushed: &Pushed, package: &str) -> Pushed {
+    let mut payload = pushed.payload.clone();
+    payload["declared"]["name"] = serde_json::json!(package);
+    Pushed {
+        store: pushed.store.clone(),
+        payload,
+        digest: pushed.digest.clone(),
+    }
+}
+
+async fn found(pool: &PgPool, digest: &str) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = compositions(pool)
+        .occurrences(digest)
+        .await
+        .expect("the read model is readable")
+        .into_iter()
+        .map(|occurrence| (occurrence.component.purl, occurrence.path))
+        .collect();
+    found.sort();
+    found
 }
 
 fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
@@ -654,5 +710,115 @@ async fn an_ingested_npm_tarball_read_whole_is_recorded_complete() {
             .await
             .expect("readable"),
         Some(CompositionQuality::Complete)
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_held_as_a_package_has_that_package_recorded_beside_what_it_holds() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[(
+        "package/package.json",
+        r#"{"name":"right-pad","version":"2.0.0"}"#,
+    )]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [
+            ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
+            (
+                "pkg:npm/right-pad@2.0.0".to_owned(),
+                "package/package.json".to_owned()
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_naming_the_package_it_is_held_as_has_it_recorded_once() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[(
+        "package/package.json",
+        r#"{"name":"left-pad","version":"1.0.0"}"#,
+    )]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:npm/left-pad@1.0.0".to_owned(),
+            "package/package.json".to_owned()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_naming_no_package_has_the_one_it_is_held_as_recorded_and_matched() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        (
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            1
+        )
+    );
+}
+
+#[tokio::test]
+async fn bytes_already_composed_held_as_another_package_have_it_recorded_and_matched() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[(
+        "package/package.json",
+        r#"{"name":"left-pad","version":"1.0.0"}"#,
+    )]);
+    deliver(&pushed, &pool).await;
+
+    deliver(&again_as(&pushed, "pad-fork"), &pool).await;
+
+    assert_eq!(
+        (
+            found(&pool, &pushed.digest).await,
+            published(&pool, COMPONENTS_EXTRACTED, &pushed.digest)
+                .await
+                .len()
+        ),
+        (
+            vec![
+                (
+                    "pkg:npm/left-pad@1.0.0".to_owned(),
+                    "package/package.json".to_owned()
+                ),
+                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+            ],
+            2
+        )
+    );
+}
+
+#[tokio::test]
+async fn ingesting_bytes_as_the_same_package_again_changes_nothing() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+    deliver(&pushed, &pool).await;
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        compositions(&pool)
+            .facts_version(&pushed.digest)
+            .await
+            .expect("readable"),
+        1
     );
 }

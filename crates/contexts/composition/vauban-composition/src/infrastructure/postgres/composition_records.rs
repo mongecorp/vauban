@@ -95,6 +95,50 @@ impl CompositionRecords for PostgresCompositionRecords {
             &digest,
             facts_version,
             &composition.quality,
+            !composition.occurrences.is_empty(),
+        )
+        .await?;
+        transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn add_declared(
+        &self,
+        repository: &str,
+        media_type: &str,
+        digest: &Digest,
+        declared: &domain::Occurrence,
+    ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let digest = digest.to_string();
+        lock_subject(&mut transaction, &digest).await?;
+        let recorded = sqlx::query!(
+            r#"SELECT composition.quality, composition.reasons,
+                      EXISTS (SELECT 1 FROM artefact_component held
+                              JOIN component ON component.id = held.component_id
+                              WHERE held.artefact_digest = composition.artefact_digest
+                                AND component.purl = $2) AS "is_named!"
+               FROM artefact_composition composition
+               WHERE composition.artefact_digest = $1"#,
+            digest,
+            declared.component.purl(),
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let Some(recorded) = recorded.filter(|recorded| !recorded.is_named) else {
+            return Ok(());
+        };
+        let quality = read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
+        record_occurrence(&mut transaction, &digest, declared).await?;
+        let facts_version = bump_facts_version(&mut transaction, &digest).await?;
+        publish(
+            &mut transaction,
+            repository,
+            media_type,
+            &digest,
+            facts_version,
+            &quality,
+            true,
         )
         .await?;
         transaction.commit().await.map_err(unavailable)
@@ -264,8 +308,8 @@ async fn bump_facts_version(
     .map_err(unavailable)
 }
 
-/// Recorded, always. Complete or partial: its components are extracted. Partial or unknown: it is
-/// undetermined.
+/// Recorded, always. Complete, partial or holding components: its components are extracted.
+/// Partial or unknown: it is undetermined.
 async fn publish(
     transaction: &mut PgConnection,
     repository: &str,
@@ -273,8 +317,9 @@ async fn publish(
     digest: &str,
     facts_version: i64,
     quality: &CompositionQuality,
+    has_components: bool,
 ) -> Result<(), RecordsError> {
-    if !matches!(quality, CompositionQuality::Unknown { .. }) {
+    if has_components || !matches!(quality, CompositionQuality::Unknown { .. }) {
         let extracted = ComponentsExtracted {
             repository: repository.to_owned(),
             digest: digest.to_owned(),

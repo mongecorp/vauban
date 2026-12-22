@@ -21,6 +21,7 @@ mod migration_timings;
 mod multi_arch_promotion;
 mod npm_findings;
 mod npm_findings_register;
+mod npm_judged;
 mod npm_protocol;
 mod own_database;
 mod package_collection;

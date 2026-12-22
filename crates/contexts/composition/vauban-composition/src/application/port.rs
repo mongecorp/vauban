@@ -6,7 +6,7 @@ use vauban_registry::contract::{ArtefactIngested, AttachError};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{CompositionRecorded, Limit, ReadModelError};
-use crate::domain::{Composition, PackageDatabases, SuppliedClaims};
+use crate::domain::{Composition, Occurrence, PackageDatabases, SuppliedClaims};
 
 /// Composes an ingested artefact and records the outcome, once however often it is delivered.
 pub trait ComposeArtefact: Send + Sync {
@@ -118,6 +118,16 @@ pub trait CompositionRecords: Send + Sync {
         media_type: &str,
         digest: &Digest,
         composition: &Composition,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// Adds `declared` to the composition recorded for `digest` unless it holds that package, and
+    /// asks for it to be matched.
+    fn add_declared(
+        &self,
+        repository: &str,
+        media_type: &str,
+        digest: &Digest,
+        declared: &Occurrence,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 
     /// Records what `sbom` claims of `subject`, once, reconciled with the subject's composition
