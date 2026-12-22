@@ -291,3 +291,36 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
         "judged by the sync that changed its findings"
     );
 }
+
+#[tokio::test]
+async fn maintain_collects_garbage_and_fails_when_a_feed_cannot_be_imported() {
+    let _syncing = syncing_alone().await;
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database");
+    let unreferenced = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string());
+    sqlx::query(
+        "INSERT INTO blob (digest, size, reference_count, unreferenced_since)
+         VALUES ($1, 1, 0, now() - interval '2 days')",
+    )
+    .bind(&unreferenced)
+    .execute(&pool)
+    .await
+    .expect("an unreferenced blob is kept");
+    let empty = tempfile::tempdir().expect("a temporary directory");
+
+    let status = Command::new(env!("CARGO_BIN_EXE_vauban"))
+        .arg("maintain")
+        .env("DATABASE_URL", database_url())
+        .env("VAUBAN_ADVISORY_FEEDS", "a-feed-the-mirror-lacks")
+        .env("VAUBAN_ADVISORY_MIRROR", empty.path())
+        .status()
+        .expect("vauban maintain runs");
+
+    let kept: Option<String> = sqlx::query_scalar("SELECT digest FROM blob WHERE digest = $1")
+        .bind(&unreferenced)
+        .fetch_optional(&pool)
+        .await
+        .expect("blobs are readable");
+    assert_eq!((status.success(), kept), (false, None));
+}

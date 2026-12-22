@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT range.feed, range.advisory_id, advisory.severity, range.ecosystem,\n                    range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n             WHERE advisory.changed_in_set = $1",
+  "query": "SELECT range.feed, range.advisory_id, advisory.severity, range.ecosystem,\n                    range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN unnest($1::text[], $2::text[]) AS page (feed, id)\n               ON page.feed = range.feed AND page.id = range.advisory_id\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
   "describe": {
     "columns": [
       {
@@ -94,7 +94,8 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "TextArray",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -108,5 +109,5 @@
       true
     ]
   },
-  "hash": "efb03e3b743f48e6f312d70360d02be6a923d7c76a0c171942fffb400db37dc0"
+  "hash": "8ce5c545a900868b7a386d4d165a110a8037a1eb82b7886d40e57e0915cc27cc"
 }

@@ -6257,6 +6257,7 @@ dependencies = [
  "time",
  "tokio",
  "tower",
+ "tracing",
  "utoipa",
  "uuid",
  "vauban-composition",
