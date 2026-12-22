@@ -212,11 +212,12 @@ impl ArtefactView {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListQuery {
-    /// Part of a repository's name, a tag, a digest or a package's `name@version`, in any case.
+    /// Part of a repository's name, a tag, a digest, a package's `name@version` or a Maven
+    /// release's `group:artifact:version`, in any case.
     q: Option<String>,
     /// A repository's whole name.
     repository: Option<String>,
-    /// `oci` or `npm`.
+    /// `oci`, `npm` or `maven`.
     ecosystem: Option<String>,
     /// `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
     /// inputs as they are now. A list narrowed so reads a bounded number of placements per

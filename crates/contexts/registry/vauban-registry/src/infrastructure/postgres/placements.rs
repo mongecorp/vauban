@@ -1,4 +1,5 @@
-//! Where artefacts are held, read from manifests and package versions, and their tags.
+//! Where artefacts are held, read from manifests, package versions and Maven releases' main jars,
+//! and their tags.
 
 use sqlx::PgPool;
 use vauban_storage::contract::Digest;
@@ -81,9 +82,17 @@ impl Placements for PostgresPlacements {
                JOIN package_version v ON v.artefact_id = a.id
                JOIN repository r ON r.id = v.repository_id
               WHERE a.digest = $1
+             UNION ALL
+             SELECT r.name, coalesce(r.declared_by, r.id), $3, r.is_immutable, f.deployed_at,
+                    '{}'::text[], f.group_id || ':' || f.artifact_id, f.version
+               FROM artefact a
+               JOIN maven_file f ON f.artefact_id = a.id
+               JOIN repository r ON r.id = f.repository_id
+              WHERE a.digest = $1 AND f.classifier = '' AND f.extension = 'jar'
               ORDER BY 1"#,
             digest.to_string(),
             NPM_TARBALL,
+            MAVEN_JAR,
         )
         .fetch_all(&self.pool)
         .await
@@ -189,6 +198,31 @@ impl Placements for PostgresPlacements {
                           AND (v.published_at, r.name, a.digest) < ($5, $6, $7)))
                ORDER BY v.published_at DESC, r.name DESC, a.digest DESC
                LIMIT $8)
+             UNION ALL
+             (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $10,
+                     r.is_immutable, f.deployed_at, '{}'::text[],
+                     f.group_id || ':' || f.artifact_id, f.version
+                FROM maven_file f
+                JOIN artefact a ON a.id = f.artefact_id
+                JOIN repository r ON r.id = f.repository_id
+               WHERE f.classifier = '' AND f.extension = 'jar'
+                 -- asked once, so a reader of no Maven repository walks no release
+                 AND EXISTS (SELECT 1 FROM repository m
+                              WHERE m.ecosystem = 'maven'
+                                AND coalesce(m.declared_by, m.id) = ANY($1))
+                 AND coalesce(r.declared_by, r.id) = ANY($1)
+                 AND ($2::text IS NULL
+                      OR strpos(lower(r.name), lower($2)) > 0
+                      OR strpos(lower(a.digest), lower($2)) > 0
+                      OR strpos(lower(f.group_id || ':' || f.artifact_id || ':' || f.version),
+                                lower($2)) > 0)
+                 AND ($3::text IS NULL OR r.name = $3)
+                 AND ($4::text IS NULL OR r.ecosystem = $4)
+                 AND ($5::timestamptz IS NULL
+                      OR (f.deployed_at <= $5
+                          AND (f.deployed_at, r.name, a.digest) < ($5, $6, $7)))
+               ORDER BY f.deployed_at DESC, r.name DESC, a.digest DESC
+               LIMIT $8)
              ORDER BY 7 DESC, 2 DESC, 1 DESC
              LIMIT $8"#,
             authorities,
@@ -200,6 +234,7 @@ impl Placements for PostgresPlacements {
             after.map(|cursor| cursor.digest.as_str()),
             i64::from(limit),
             NPM_TARBALL,
+            MAVEN_JAR,
         )
         .fetch_all(&mut *transaction)
         .await
