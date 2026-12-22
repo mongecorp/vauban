@@ -159,3 +159,25 @@ async fn refuses_a_monolithic_upload_declared_past_the_quota() {
         .await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn refuses_an_append_of_no_declared_length_that_streams_past_the_quota() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1000).await;
+    let response = registry
+        .send_streamed(Method::PATCH, &location, vec![7; 100])
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn keeps_what_an_upload_received_within_the_quota_when_a_stream_crosses_it() {
+    let registry = Registry::declaring_all(&[format!("{};quota=1KiB", unique_name())]).await;
+    let location = registry.start_upload().await;
+    appended(&registry, &location, 1000).await;
+    registry
+        .send_streamed(Method::PATCH, &location, vec![7; 100])
+        .await;
+    assert!(registry.received_by(&location).await <= 1024);
+}

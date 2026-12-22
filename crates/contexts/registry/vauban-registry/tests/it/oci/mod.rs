@@ -1163,6 +1163,19 @@ impl Registry {
         }
     }
 
+    /// How many bytes the upload at `location` has received, as its progress tells.
+    pub async fn received_by(&self, location: &str) -> u64 {
+        let progress = self.send(Method::GET, location, &[], Vec::new()).await;
+        let range = progress
+            .header("range")
+            .expect("an upload's progress names its range");
+        let last = range
+            .rsplit('-')
+            .next()
+            .and_then(|end| end.parse::<u64>().ok());
+        last.expect("a range ends at a byte") + 1
+    }
+
     /// Starts an upload and returns where to send its bytes.
     pub async fn start_upload(&self) -> String {
         let uri = format!("/v2/{}/blobs/uploads/", self.name);
