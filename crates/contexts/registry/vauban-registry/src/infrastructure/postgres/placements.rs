@@ -5,7 +5,9 @@ use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_text, known_ecosystem};
 use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
-use crate::contract::{HeldMediaTypes, HeldPackage, NPM_TARBALL, Placement, PlacementsError};
+use crate::contract::{
+    HeldMediaTypes, HeldPackage, MAVEN_JAR, NPM_TARBALL, Placement, PlacementsError,
+};
 
 pub struct PostgresPlacements {
     pool: PgPool,
@@ -38,9 +40,15 @@ impl HeldMediaTypes for PostgresPlacements {
                UNION
                SELECT $2
                  FROM artefact a JOIN package_version v ON v.artefact_id = a.id
-                WHERE a.digest = $1"#,
+                WHERE a.digest = $1
+               UNION
+               -- a release's main jar, as MavenCoordinates::is_main_jar reads it: the one ingested
+               SELECT $3
+                 FROM artefact a JOIN maven_file f ON f.artefact_id = a.id
+                WHERE a.digest = $1 AND f.classifier = '' AND f.extension = 'jar'"#,
             digest.to_string(),
             NPM_TARBALL,
+            MAVEN_JAR,
         )
         .fetch_all(&self.pool)
         .await

@@ -11,45 +11,49 @@ use axum::routing::any;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 
 use super::maven_deploy::deploy;
+use super::maven_download::download;
 use crate::application::addressed_maven;
-use crate::application::port::{MavenDeployments, MavenRepositories};
-use crate::domain::MavenWrite;
+use crate::application::port::{MavenDeployments, MavenDownloads, MavenRepositories};
 
 pub const PREFIX: &str = "/maven";
 
 /// The methods a Maven repository answers.
 const ANSWERED: &str = "GET, HEAD, PUT";
 
-/// What the protocol answers from: who a token names, and the Maven repositories they may read.
-pub struct Maven<I, R, D> {
+/// What the protocol answers from: who a token names, the Maven repositories they may read, and
+/// where files are deployed and downloaded.
+pub struct Maven<I, R, D, L> {
     identity: I,
     repositories: R,
     deployments: D,
+    downloads: L,
 }
 
-impl<I, R, D> Maven<I, R, D> {
-    pub fn new(identity: I, repositories: R, deployments: D) -> Self {
+impl<I, R, D, L> Maven<I, R, D, L> {
+    pub fn new(identity: I, repositories: R, deployments: D, downloads: L) -> Self {
         Self {
             identity,
             repositories,
             deployments,
+            downloads,
         }
     }
 }
 
-pub fn router<I, R, D>(maven: Maven<I, R, D>) -> Router
+pub fn router<I, R, D, L>(maven: Maven<I, R, D, L>) -> Router
 where
     I: Identity + 'static,
     R: MavenRepositories + 'static,
     D: MavenDeployments + 'static,
+    L: MavenDownloads + 'static,
 {
     Router::new()
-        .route("/maven/{*path}", any(answer::<I, R, D>))
+        .route("/maven/{*path}", any(answer::<I, R, D, L>))
         .with_state(Arc::new(maven))
 }
 
-async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
-    State(maven): State<Arc<Maven<I, R, D>>>,
+async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments, L: MavenDownloads>(
+    State(maven): State<Arc<Maven<I, R, D, L>>>,
     method: Method,
     headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
@@ -93,10 +97,14 @@ async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
         )
         .await;
     }
-    if MavenWrite::read(addressed.request).is_err() {
-        return malformed();
-    }
-    not_found()
+    download(
+        &maven.downloads,
+        &caller,
+        &addressed.repository,
+        addressed.request,
+        method == Method::HEAD,
+    )
+    .await
 }
 
 pub(super) fn malformed() -> Response {

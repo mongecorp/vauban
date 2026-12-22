@@ -8,7 +8,7 @@ use vauban_ecosystem::application::port::{
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
 use vauban_identity_contract::{Caller, PrincipalId};
 
-use crate::support::{Answer, Deployments, TOKEN, Tokens, answered};
+use crate::support::{Answer, Deployments, Downloads, TOKEN, Tokens, answered};
 
 const JAR: &str = "com/acme/app/1.0/app-1.0.jar";
 
@@ -61,7 +61,12 @@ async fn send(
         request = request.header("authorization", format!("Bearer {token}"));
     }
     answered(
-        router(Maven::new(Tokens, repositories, Deployments::default())),
+        router(Maven::new(
+            Tokens,
+            repositories,
+            Deployments::default(),
+            Downloads::default(),
+        )),
         request.body(Body::empty()).expect("a request"),
     )
     .await

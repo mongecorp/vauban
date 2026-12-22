@@ -1,5 +1,6 @@
 mod maven;
 mod maven_deploy;
+mod maven_download;
 mod npm;
 mod npm_addressing;
 mod npm_audit;

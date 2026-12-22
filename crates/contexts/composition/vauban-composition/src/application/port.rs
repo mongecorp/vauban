@@ -161,6 +161,12 @@ pub trait ExtractComposition: Send + Sync {
         &self,
         layers: &[Digest],
     ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
+
+    /// The composition of a jar deployed on its own.
+    fn extract_java_archive(
+        &self,
+        archive: &Digest,
+    ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
 }
 
 /// The layers could not be read at all: the extraction is retried, never recorded.
@@ -182,6 +188,12 @@ pub trait LayerTraversal: Send + Sync {
     fn traverse(
         &self,
         layers: &[Digest],
+    ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
+
+    /// Reads a jar deployed on its own, as the one layer `archive`, for what it names.
+    fn read_java_archive(
+        &self,
+        archive: &Digest,
     ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
 }
 
