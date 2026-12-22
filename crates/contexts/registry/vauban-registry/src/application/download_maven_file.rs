@@ -123,29 +123,25 @@ where
                 &main_jar.deployed_at,
             )
             .await;
-        if let Some(undecided) = decision.undecided() {
-            match undecided {
-                Undecided::BeingEvaluated => {}
-                Undecided::GivenUp(step) => {
-                    tracing::warn!(repository = %name, digest = %main_jar.digest, ?step, "download refused as evaluating the release was given up on");
-                }
-                Undecided::PolicyUnavailable => {
-                    tracing::warn!(repository = %name, digest = %main_jar.digest, "download refused as policy cannot be asked");
-                }
-            }
-            return Ok(Some(MavenDownloaded::Undecided(undecided)));
-        }
-        match decision {
-            PullDecision::Refuse(refusal) => Ok(Some(MavenDownloaded::Refused(Box::new(refusal)))),
+        let digest = &main_jar.digest;
+        Ok(match decision {
+            PullDecision::Serve => None,
             PullDecision::ServeUnevaluated => {
-                tracing::warn!(repository = %name, digest = %main_jar.digest, "download served unevaluated");
-                Ok(None)
+                tracing::warn!(repository = %name, %digest, "download served unevaluated");
+                None
             }
-            PullDecision::Serve
-            | PullDecision::RefuseUnjudged
-            | PullDecision::RefuseCompositionNotRecorded
-            | PullDecision::RefuseGivenUp(_)
-            | PullDecision::RefuseUnavailable => Ok(None),
-        }
+            PullDecision::Refuse(refusal) => Some(MavenDownloaded::Refused(Box::new(refusal))),
+            PullDecision::RefuseUnjudged | PullDecision::RefuseCompositionNotRecorded => {
+                Some(MavenDownloaded::Undecided(Undecided::BeingEvaluated))
+            }
+            PullDecision::RefuseGivenUp(step) => {
+                tracing::warn!(repository = %name, %digest, ?step, "download refused as evaluating the release was given up on");
+                Some(MavenDownloaded::Undecided(Undecided::GivenUp(step)))
+            }
+            PullDecision::RefuseUnavailable => {
+                tracing::warn!(repository = %name, %digest, "download refused as policy cannot be asked");
+                Some(MavenDownloaded::Undecided(Undecided::PolicyUnavailable))
+            }
+        })
     }
 }

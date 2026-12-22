@@ -269,6 +269,25 @@ async fn leaves_undecided_a_file_policy_is_still_judging_in_a_repository_that_en
 }
 
 #[tokio::test]
+async fn leaves_undecided_a_release_whose_main_jar_s_composition_is_not_recorded_yet() {
+    let (registry, _) = holding_a_release().await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .maven_downloaded(
+            None,
+            &pom(),
+            Deciding::always(PullDecision::RefuseCompositionNotRecorded),
+        )
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        MavenDownloaded::Undecided(Undecided::BeingEvaluated)
+    ));
+}
+
+#[tokio::test]
 async fn serves_a_file_no_verdict_judges_yet() {
     let (registry, jar_bytes) = holding_a_release().await;
     registry.enforcing_policy().await;
