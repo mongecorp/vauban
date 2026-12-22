@@ -190,6 +190,14 @@ describe('Affected', () => {
     ]);
   });
 
+  it('says only that its feed withdrew a record its feed also no longer lists', async () => {
+    const fixture = await opened(
+      answer({ advisories: [{ ...GHSA, isWithdrawn: true, isNoLongerListed: true }] }),
+    );
+
+    expect(records(fixture)).toEqual(['GHSA-7fh5-64p2-3v2j GHSA withdrawn by its feed']);
+  });
+
   it('keeps the question on the answer, holding the id asked', async () => {
     const fixture = await opened();
 
