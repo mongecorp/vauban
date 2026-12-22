@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT feed, advisory_id, affected, released, severity, fixed\n             FROM advisory_exposure_total\n            WHERE $1::bigint IS NULL\n               OR (released, affected) < ($1, $2)\n               OR ((released, affected) = ($1, $2) AND (feed, advisory_id) > ($3, $4))\n            ORDER BY released DESC, affected DESC, feed, advisory_id\n            LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_exposure_total",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_exposure_total",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "affected",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "advisory_exposure_total",
+            "name": "affected"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "released",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "advisory_exposure_total",
+            "name": "released"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_exposure_total",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "fixed",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "advisory_exposure_total",
+            "name": "fixed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "edb089d3c9037b375958f06f1a9cfda2ef5bee09381b4341635d383ffb035387"
+}

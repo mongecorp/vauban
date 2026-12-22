@@ -535,6 +535,33 @@ async fn a_remote_repository_s_settings_name_its_upstream() {
 }
 
 #[tokio::test]
+async fn a_remote_kept_with_credentials_in_its_address_is_shown_without_them() {
+    let kept = Repository::restore(
+        id(1),
+        name("dockerhub"),
+        RepositoryKind::Remote,
+        Ecosystem::Oci,
+        false,
+        Some(
+            "https://robot:hunter2@registry.example/library"
+                .parse()
+                .expect("an upstream"),
+        ),
+        Vec::new(),
+    );
+
+    let (_, repository) = get(
+        vec![kept],
+        &[1],
+        "/api/repositories/dockerhub",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(repository["upstream"], "https://registry.example/library");
+}
+
+#[tokio::test]
 async fn a_virtual_repository_s_settings_list_its_members_locals_before_remotes() {
     let kept = vec![
         virtual_over(1, "all", &["dockerhub", "released/app"]),

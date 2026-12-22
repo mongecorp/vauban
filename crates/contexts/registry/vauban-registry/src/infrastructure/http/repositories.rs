@@ -22,7 +22,7 @@ use crate::application::{
     ListedRepository, RepositorySettings, readable_repositories, readable_repository,
 };
 use crate::domain::{
-    Repository, RepositoryFilter, RepositoryKind, RepositoryName, UpstreamStanding,
+    Repository, RepositoryFilter, RepositoryKind, RepositoryName, Upstream, UpstreamStanding,
 };
 
 pub const REPOSITORIES: &str = "/api/repositories";
@@ -363,7 +363,7 @@ impl From<RepositorySettings> for RepositoryView {
                 limit_bytes,
                 used_bytes: settings.used_bytes.unwrap_or_default(),
             }),
-            upstream: repository.upstream().map(ToString::to_string),
+            upstream: repository.upstream().map(Upstream::shown),
             resolution_order: names_of(&settings.resolution_order),
             upstream_standing: settings.upstream_standing.map(UpstreamStandingView::from),
         }

@@ -247,10 +247,11 @@ impl PromotedImages for DecidedBy {
             DecidedBy::Itself => None,
             DecidedBy::Listed(listed) => Some(listed.clone()),
             DecidedBy::NoImage => {
-                return Err(PromotedImagesError::Unjudgeable(Unjudgeable {
+                return Err(PromotedImagesError::Unjudgeable(Box::new(Unjudgeable {
                     reason: UnjudgeableReason::ListsNoImage,
                     listed: None,
-                }));
+                    missing: Vec::new(),
+                })));
             }
         };
         Ok(vec![PromotedImage {

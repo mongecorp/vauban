@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attestation_digest, verifier, levels FROM levels_claim\n             WHERE artefact_digest = $1 ORDER BY attestation_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attestation_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "levels_claim",
+            "name": "attestation_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "verifier",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "levels_claim",
+            "name": "verifier"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "levels",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "levels_claim",
+            "name": "levels"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a181a615ca7b68a08a58527d40800a60d845eb13ccaeb649308014cc27b15453"
+}
