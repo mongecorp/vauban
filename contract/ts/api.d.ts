@@ -303,6 +303,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/findings/total": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_findings_total"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/frame": {
         parameters: {
             query?: never;
@@ -628,6 +644,22 @@ export interface paths {
         put: operations["enable_repository_enforcement"];
         post?: never;
         delete: operations["disable_repository_enforcement"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repository-trust/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_repository_trust"];
+        put: operations["declare_repository_trust"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1698,6 +1730,21 @@ export interface components {
             name: string;
         };
         /**
+         * @description Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public
+         *     keys. Either may be left out, and nothing else may be named.
+         */
+        DeclareTrust: {
+            keys?: string[];
+            signers?: components["schemas"]["DeclaredSigner"][];
+        };
+        /** @description A signer to trust: nothing but an identity and the issuer that vouches for it. */
+        DeclaredSigner: {
+            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
+            identity: string;
+            /** @example https://token.actions.githubusercontent.com */
+            issuer: string;
+        };
+        /**
          * @description The layer of the platform a breaching signal measures.
          * @enum {string}
          */
@@ -1866,6 +1913,30 @@ export interface components {
              * @example 2026-12-10T11:46:00Z
              */
             refreshedAt?: string | null;
+            /**
+             * @description The severities the register may be read by: those the feeds state of its advisories.
+             * @example [
+             *       "CRITICAL",
+             *       "HIGH"
+             *     ]
+             */
+            severities: string[];
+            /** @description What the register counts across every page, through the same filters. */
+            total: components["schemas"]["Affordance"];
+        };
+        /** @description What the register counts across every page. */
+        FindingsTotalView: {
+            /**
+             * Format: int64
+             * @example 128
+             */
+            advisories: number;
+            /**
+             * Format: int64
+             * @description The holdings any of them reaches, each once; only the released when `releasedOnly`.
+             * @example 412
+             */
+            holdings: number;
         };
         ForeseenRefusalView: {
             advisory?: string | null;
@@ -2536,7 +2607,7 @@ export interface components {
             affectedHoldings: number;
             /** @example GHSA */
             feed: string;
-            /** @description A version that fixes it is published. */
+            /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
@@ -2599,6 +2670,32 @@ export interface components {
             links: components["schemas"]["RepositoryLinks"];
             /** @example released/app */
             name: string;
+            /** @description A virtual repository's members, locals before remotes, as a pull resolves through them. */
+            resolutionOrder: string[];
+            /**
+             * @description A remote repository's upstream.
+             * @example registry-1.docker.io/library
+             */
+            upstream?: string | null;
+            upstreamStanding?: components["schemas"]["UpstreamStandingView"] | null;
+        };
+        RepositoryTrustLinks: {
+            declare?: components["schemas"]["Affordance"] | null;
+            self: components["schemas"]["Affordance"];
+        };
+        /**
+         * @description Whom a repository trusts to sign. Its version is also the answer's `ETag`, which a declaration
+         *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
+         */
+        RepositoryTrustView: {
+            /** @description PEM public keys, kept as declared; none yet trusts a signature. */
+            keys: string[];
+            links: components["schemas"]["RepositoryTrustLinks"];
+            /** @example acme/app */
+            repository: string;
+            signers: components["schemas"]["TrustedSignerView"][];
+            /** Format: int64 */
+            version: number;
         };
         /**
          * @description The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
@@ -2915,6 +3012,13 @@ export interface components {
             name?: string | null;
             remove: components["schemas"]["Affordance"];
             rename: components["schemas"]["Affordance"];
+        };
+        /** @description A signer trusted: the identity its keyless certificate names, and the issuer that vouched. */
+        TrustedSignerView: {
+            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
+            identity: string;
+            /** @example https://token.actions.githubusercontent.com */
+            issuer: string;
         };
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */
@@ -4004,6 +4108,15 @@ export interface operations {
     read_findings_register: {
         parameters: {
             query?: {
+                /** @description Only the advisories a feed states this severity of, one of the page's `severities`. */
+                severity?: string;
+                /**
+                 * @description Only the advisories a fix is published for in what the caller may read, or only those none
+                 *     is published for there.
+                 */
+                fixAvailable?: boolean;
+                /** @description Only the advisories reaching a released holding. */
+                releasedOnly?: boolean;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };
@@ -4023,6 +4136,63 @@ export interface operations {
                 };
             };
             /** @description A page that was not offered */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The register cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_findings_total: {
+        parameters: {
+            query?: {
+                /** @description Only the advisories a feed states this severity of, one of the page's `severities`. */
+                severity?: string;
+                /**
+                 * @description Only the advisories a fix is published for in what the caller may read, or only those none
+                 *     is published for there.
+                 */
+                fixAvailable?: boolean;
+                /** @description Only the advisories reaching a released holding. */
+                releasedOnly?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the register the caller may read counts across every page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingsTotalView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5439,6 +5609,181 @@ export interface operations {
                 };
             };
             /** @description Repositories cannot be changed for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_repository_trust: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whom the repository trusts to sign; its version is the ETag */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryTrustView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read goes by this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The trust policy cannot be read for now */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    declare_repository_trust: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag of the trust policy the declaration was read over */
+                "If-Match": string;
+            };
+            path: {
+                /** @description The repository's name, slashes and all */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclareTrust"];
+            };
+        };
+        responses: {
+            /** @description The declaration is in force; the ETag is its version */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller may not set the repository's policy */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No repository the caller may read goes by this name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The trust policy changed since it was read */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The declaration is larger than any trust policy */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: its body is not sent as `application/json` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The declaration names something a trust policy does not, or is not a trust policy Vauban can keep */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The request names no version the declaration was read over */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The trust policy cannot be declared for now */
             503: {
                 headers: {
                     [name: string]: unknown;
