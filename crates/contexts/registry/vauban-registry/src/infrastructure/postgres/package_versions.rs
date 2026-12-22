@@ -6,7 +6,7 @@ use vauban_storage::contract::Digest;
 
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, NPM_TARBALL};
+use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, DeclaredPackage, NPM_TARBALL};
 use crate::domain::{HeldVersion, KeptVersion, RepositoryName};
 
 pub struct PostgresPackageVersions {
@@ -166,7 +166,8 @@ impl PackageVersions for PostgresPackageVersions {
         limit: u64,
     ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
         let rows = sqlx::query!(
-            "SELECT repository.name, artefact.digest, package_version.published_by
+            "SELECT repository.name, artefact.digest, package_version.published_by,
+                    package_version.package, package_version.version
              FROM package_version
              JOIN repository ON repository.id = package_version.repository_id
              JOIN artefact ON artefact.id = package_version.artefact_id
@@ -184,7 +185,15 @@ impl PackageVersions for PostgresPackageVersions {
         .map_err(unavailable)?;
         Ok(rows
             .into_iter()
-            .map(|row| ingested_tarball(row.name, row.digest, row.published_by))
+            .map(|row| {
+                ingested_tarball(
+                    row.name,
+                    row.digest,
+                    row.published_by,
+                    row.package,
+                    row.version,
+                )
+            })
             .collect())
     }
 
@@ -325,23 +334,33 @@ async fn ingest(
         version.repository.to_string(),
         version.tarball.to_string(),
         version.published_by.as_uuid(),
+        version.package.clone(),
+        version.version.clone(),
     );
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
         .await
         .map_err(unavailable)
 }
 
-/// A held version's tarball, ingested as an npm tarball on its publisher's account.
+/// A held version's tarball, ingested as an npm tarball on its publisher's account, as the
+/// package it is held as.
 fn ingested_tarball(
     repository: String,
     tarball: String,
     published_by: uuid::Uuid,
+    package: String,
+    version: String,
 ) -> ArtefactIngested {
     ArtefactIngested {
         repository,
         digest: tarball,
         media_type: NPM_TARBALL.to_owned(),
         pushed_by: Some(published_by.to_string()),
+        declared: Some(DeclaredPackage {
+            ecosystem: "npm".to_owned(),
+            name: package,
+            version,
+        }),
     }
 }
 

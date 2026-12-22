@@ -74,6 +74,7 @@ fn ingested(store: MemoryStore, digest: String, media_type: &str) -> Pushed {
         digest: digest.clone(),
         media_type: media_type.to_owned(),
         pushed_by: None,
+        declared: None,
     })
     .expect("a serialisable event");
     Pushed {

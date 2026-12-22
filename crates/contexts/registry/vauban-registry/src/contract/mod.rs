@@ -59,6 +59,18 @@ pub struct ArtefactIngested {
     /// The principal whose push it was, by id; Vauban's own when it pulled through or attached.
     #[serde(default)]
     pub pushed_by: Option<String>,
+    /// The package it is held as, named as its ecosystem names it; none for an image.
+    #[serde(default)]
+    pub declared: Option<DeclaredPackage>,
+}
+
+/// A package as a repository holds it: the name and version it was published or fetched under.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaredPackage {
+    /// `npm`, or `maven` with the name as `group:artifact`.
+    pub ecosystem: String,
+    pub name: String,
+    pub version: String,
 }
 
 /// The outbox topic of [`UpstreamPackumentStale`].

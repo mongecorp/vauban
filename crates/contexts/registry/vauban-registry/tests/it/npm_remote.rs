@@ -243,6 +243,26 @@ async fn holds_a_tarball_it_pulled_through_as_published_when_its_upstream_says()
 }
 
 #[tokio::test]
+async fn ingests_a_tarball_it_pulled_through_as_the_package_it_fetched_it_under() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+
+    registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    let ingested = registry.ingested(&crate::oci::blob_digest(LEFT_PAD)).await;
+    assert_eq!(
+        ingested
+            .iter()
+            .filter(|event| event["repository"] == json!(registry.name))
+            .map(|event| event["declared"].clone())
+            .collect::<Vec<_>>(),
+        [json!({ "ecosystem": "npm", "name": "left-pad", "version": "1.0.0" })]
+    );
+}
+
+#[tokio::test]
 async fn asks_its_upstream_for_a_tarball_once_however_often_it_is_downloaded() {
     let upstream = an_upstream().await;
     let registry = mirroring(&upstream).await;

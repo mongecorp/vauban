@@ -446,6 +446,7 @@ async fn record(
         digest: manifest.digest.to_string(),
         media_type: manifest.media_type.clone(),
         pushed_by: Some(manifest.pushed_by.as_uuid().to_string()),
+        declared: None,
     };
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
         .await
