@@ -79,7 +79,7 @@ pub enum WaiverEnd {
     Lapsed { at: OffsetDateTime },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidWaiver {
     #[error("a waiver needs a justification")]
     Unjustified,
@@ -91,6 +91,51 @@ pub enum InvalidWaiver {
         "the advisory names no advisory Vauban knows: check the id, or wait for the next feed sync"
     )]
     UnknownAdvisory,
+    #[error("{advisory} is one CVE of a record standing for others")]
+    SharedRecord {
+        advisory: String,
+        records: Vec<String>,
+        others: Vec<String>,
+    },
+}
+
+/// A record an advisory id names, and every other id it stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedAdvisory {
+    pub record: String,
+    pub aliases: Vec<String>,
+}
+
+impl NamedAdvisory {
+    fn cves(&self) -> impl Iterator<Item = &String> {
+        self.aliases
+            .iter()
+            .chain([&self.record])
+            .filter(|id| id.starts_with("CVE-"))
+    }
+}
+
+/// Refuses a waiver asked by any id but a record's own when the record stands for several CVEs,
+/// since it would accept them all; a record standing for one CVE is accepted by any of its ids.
+pub fn named_whole(advisory: &str, records: &[NamedAdvisory]) -> Result<(), InvalidWaiver> {
+    let shared: Vec<&NamedAdvisory> = records
+        .iter()
+        .filter(|named| named.record != advisory && named.cves().count() > 1)
+        .collect();
+    if shared.is_empty() {
+        return Ok(());
+    }
+    let mut others: Vec<String> = Vec::new();
+    for id in shared.iter().flat_map(|named| named.cves()) {
+        if id != advisory && !others.contains(id) {
+            others.push(id.clone());
+        }
+    }
+    Err(InvalidWaiver::SharedRecord {
+        advisory: advisory.to_owned(),
+        records: shared.iter().map(|named| named.record.clone()).collect(),
+        others,
+    })
 }
 
 impl Waiver {

@@ -31,8 +31,12 @@ const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 /// The id people know the advisory by, an alias of the record findings are kept under.
 const ADVISORY: &str = "CVE-2026-1234";
 const RECORD: &str = "GHSA-2026-aaaa-bbbb";
-/// Another CVE the same record stands for.
-const ALSO: &str = "CVE-2026-5678";
+/// Another id, not a CVE, the same record stands for.
+const ALSO: &str = "PYSEC-2026-42";
+/// A record standing for two CVEs, so a waiver must name it whole.
+const SHARED: &str = "DSA-5800-1";
+const SHARED_CVE: &str = "CVE-2026-2222";
+const SHARED_ALSO: &str = "CVE-2026-3333";
 const UNKNOWN: &str = "CVE-2026-0000";
 const OPENSSL: &str = "pkg:deb/debian/openssl@3.0.9-1";
 const ZLIB: &str = "pkg:deb/debian/zlib1g@1.3";
@@ -93,6 +97,10 @@ impl AdvisoryRecords for Found {
             ADVISORY | ALSO | RECORD => vec![NamedRecord {
                 id: RECORD.to_owned(),
                 aliases: vec![ADVISORY.to_owned(), ALSO.to_owned()],
+            }],
+            SHARED | SHARED_CVE | SHARED_ALSO => vec![NamedRecord {
+                id: SHARED.to_owned(),
+                aliases: vec![SHARED_CVE.to_owned(), SHARED_ALSO.to_owned()],
             }],
             _ => Vec::new(),
         })
@@ -628,4 +636,114 @@ async fn a_granted_waiver_names_the_records_it_covers() {
     let granted = install.granted().await;
 
     assert_eq!(granted["records"], json!([RECORD]));
+}
+
+#[tokio::test]
+async fn refuses_a_waiver_named_by_one_cve_of_a_record_standing_for_several() {
+    let install = install().await;
+    let one_of_several = json!({
+        "advisory": SHARED_CVE,
+        "scope": { "kind": "repository", "repository": install.repository },
+        "repository": install.repository,
+        "justification": "Not reachable from the service",
+        "expiresAt": in_days(30),
+    });
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(one_of_several),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone(), body["detail"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("urn:vauban:problem:waiver-advisory-shared"),
+            json!(
+                "CVE-2026-2222 is kept under DSA-5800-1, which also stands for CVE-2026-3333. \
+                 Waive DSA-5800-1 to accept them all."
+            )
+        )
+    );
+}
+
+#[tokio::test]
+async fn the_review_of_a_waiver_named_by_one_cve_of_a_record_standing_for_several_refuses_it() {
+    let install = install().await;
+    let consequence = json!({
+        "advisory": SHARED_CVE,
+        "scope": { "kind": "artefact", "artefact": install.artefact },
+        "repository": install.repository,
+    });
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waiver-consequences",
+            Some(install.author),
+            Some(consequence),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["type"].clone()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!("urn:vauban:problem:waiver-advisory-shared")
+        )
+    );
+}
+
+#[tokio::test]
+async fn grants_a_waiver_named_by_the_record_standing_for_several_cves() {
+    let install = install().await;
+    let whole = json!({
+        "advisory": SHARED,
+        "scope": { "kind": "repository", "repository": install.repository },
+        "repository": install.repository,
+        "justification": "Not reachable from the service",
+        "expiresAt": in_days(30),
+    });
+
+    let (status, body) = install
+        .send(
+            Method::POST,
+            "/api/waivers",
+            Some(install.author),
+            Some(whole),
+        )
+        .await;
+
+    assert_eq!(
+        (status, body["records"].clone()),
+        (StatusCode::CREATED, json!([SHARED]))
+    );
+}
+
+#[tokio::test]
+async fn the_review_of_a_waiver_named_by_a_record_standing_for_several_cves_lists_them_all() {
+    let install = install().await;
+    let consequence = json!({
+        "advisory": SHARED,
+        "scope": { "kind": "artefact", "artefact": install.artefact },
+        "repository": install.repository,
+    });
+
+    let (_, body) = install
+        .send(
+            Method::POST,
+            "/api/waiver-consequences",
+            Some(install.author),
+            Some(consequence),
+        )
+        .await;
+
+    assert_eq!(
+        body["covers"],
+        json!([{ "record": SHARED, "alsoKnownAs": [SHARED_CVE, SHARED_ALSO] }])
+    );
 }
