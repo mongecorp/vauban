@@ -166,7 +166,7 @@ pub(crate) async fn an_upstream() -> Upstream {
 }
 
 /// A registry declaring one remote npm repository that pulls through from `upstream`.
-async fn mirroring(upstream: &Upstream) -> Registry {
+pub(crate) async fn mirroring(upstream: &Upstream) -> Registry {
     let name = format!("npmjs/{}", uuid::Uuid::now_v7().simple());
     Registry::declaring_all(&[format!("{name}={};ecosystem=npm", upstream.origin)]).await
 }
@@ -341,7 +341,7 @@ async fn refuses_to_deprecate_a_version_in_a_remote() {
 }
 
 /// The kept document of `left-pad`, read an hour ago.
-async fn aged(registry: &Registry) {
+pub(crate) async fn aged(registry: &Registry) {
     sqlx::query(
         "UPDATE upstream_packument SET fetched_at = now() - interval '1 hour'
           WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
