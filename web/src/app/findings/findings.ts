@@ -7,12 +7,21 @@ import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
+import { AffectedArtefacts } from './components/affected-artefacts';
 import { FindingsRegister } from './findings-register';
 
 /** Findings: each advisory found where something is held, the most released first. */
 @Component({
   selector: 'vb-findings',
-  imports: [DegradedBanners, HlmButtonImports, HlmSkeletonImports, NgIcon, Refusal, RouterLink],
+  imports: [
+    AffectedArtefacts,
+    DegradedBanners,
+    HlmButtonImports,
+    HlmSkeletonImports,
+    NgIcon,
+    Refusal,
+    RouterLink,
+  ],
   providers: [FindingsRegister, provideIcons({ lucideCircleCheck, lucideCircleMinus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -72,8 +81,20 @@ import { FindingsRegister } from './findings-register';
               @for (row of advisories; track row.feed + row.advisory) {
                 <tr class="border-b align-top">
                   <th scope="row" class="py-2 pr-3 text-left font-normal">
-                    <span class="font-medium">{{ row.advisory }}</span>
-                    <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                    @if (row.links.affected) {
+                      <button
+                        type="button"
+                        class="text-left underline-offset-4 hover:underline"
+                        [attr.aria-expanded]="register.isExpanded(row)"
+                        (click)="register.toggle(row)"
+                      >
+                        <span class="font-medium">{{ row.advisory }}</span>
+                        <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                      </button>
+                    } @else {
+                      <span class="font-medium">{{ row.advisory }}</span>
+                      <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                    }
                   </th>
                   <td class="py-2 pr-3">
                     @if (row.severity) {
@@ -105,6 +126,13 @@ import { FindingsRegister } from './findings-register';
                     {{ row.waived }} waived of {{ row.released }} released
                   </td>
                 </tr>
+                @if (row.links.affected && register.isExpanded(row)) {
+                  <tr class="border-b">
+                    <td colspan="6" class="py-2 pl-4">
+                      <vb-affected-artefacts [link]="row.links.affected" />
+                    </td>
+                  </tr>
+                }
               }
             </tbody>
           </table>
@@ -154,6 +182,7 @@ export class Findings implements OnInit {
 
   /** An RFC 3339 instant, to the minute, in UTC. */
   protected utc(at: string): string {
-    return $localize`${at.slice(0, 16).replace('T', ' ')}:moment: UTC`;
+    const moment = new Date(at).toISOString().slice(0, 16).replace('T', ' ');
+    return $localize`${moment}:moment: UTC`;
   }
 }

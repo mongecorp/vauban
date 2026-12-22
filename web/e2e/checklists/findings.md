@@ -14,16 +14,17 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                          | What the screen shows                                                                                    | Reached by                                                            |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Loading                        | Placeholder rows, hidden from assistive technology                                                       | By hand, with the network slowed                                      |
-| Healthy                        | One row per advisory; severity and fix in words; "{n} waived of {m} released"                            | `a11y/routes.spec.ts` › /supply/findings (opened, state not asserted) |
-| Row expanded                   | Not built yet: it follows with expanding a row                                                           | —                                                                     |
-| Empty, naming the advisory set | "No findings across the repositories you can read, as of advisory set N."                                | By hand, on an install where nothing held is affected                 |
-| Empty, before any sync         | The header says "no feed has synced yet"                                                                 | By hand, on an install whose feeds never synced                       |
-| Stale feed                     | The "Degraded: advisory feeds" banner above the list                                                     | By hand, with the feeds unreachable past their threshold              |
-| A sync landed between pages    | "Advisory set N was committed while this list was read…" and "Read from the start, as of advisory set N" | By hand, with a feed synced between two pages                         |
-| Refused                        | "The findings cannot be read for now. Try again in a moment."                                            | By hand, with `serve` stopped behind the edge                         |
+| State                          | What the screen shows                                                                                    | Reached by                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Loading                        | Placeholder rows, hidden from assistive technology                                                       | By hand, with the network slowed                                             |
+| Healthy                        | One row per advisory; severity and fix in words; "{n} waived of {m} released"                            | `a11y/routes.spec.ts` › /supply/findings (opened, state not asserted)        |
+| Row expanded                   | Its artefacts, released first, each a link to its page, and where each is held; "Show more affected"     | By hand, as an administrator, on a row whose advisory affects something held |
+| Row that does not expand       | The advisory as plain text, with nothing to expand                                                       | By hand, as a principal who does not administer the install                  |
+| Empty, naming the advisory set | "No findings across the repositories you can read, as of advisory set N."                                | By hand, on an install where nothing held is affected                        |
+| Empty, before any sync         | The header says "no feed has synced yet"                                                                 | By hand, on an install whose feeds never synced                              |
+| Stale feed                     | The "Degraded: advisory feeds" banner above the list                                                     | By hand, with the feeds unreachable past their threshold                     |
+| A sync landed between pages    | "Advisory set N was committed while this list was read…" and "Read from the start, as of advisory set N" | By hand, with a feed synced between two pages                                |
+| Refused                        | "The findings cannot be read for now. Try again in a moment."                                            | By hand, with `serve` stopped behind the edge                                |
 
 ## Checks
 

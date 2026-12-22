@@ -114,6 +114,12 @@ describe('Findings', () => {
     expect([rows()[0][1], rows()[0][4]]).toEqual(['Not stated', 'None published']);
   });
 
+  it('says in UTC since when every feed was refreshed, whatever offset the instant is sent at', async () => {
+    const fixture = await opened(page({ refreshedAt: '2026-12-16T02:46:00+02:00' }));
+
+    expect(text(fixture)).toContain('every feed refreshed since 2026-12-16 00:46 UTC');
+  });
+
   it('says which advisory set it is as of, and since when every feed was refreshed', async () => {
     const fixture = await opened();
 
@@ -223,5 +229,157 @@ describe('Findings', () => {
     });
 
     expect(text(fixture)).toContain('Degraded: advisory feeds');
+  });
+
+  describe('a row expanded', () => {
+    const AFFECTED = { method: 'GET', href: '/api/advisories/CVE-2025-9902/affected' };
+    const MORE_AFFECTED = { method: 'GET', href: '/api/advisories/CVE-2025-9902/affected?after=x' };
+    const RELEASED_DIGEST = `sha256:${'4f2a9c0e'.repeat(8)}`;
+    const HELD_DIGEST = `sha256:${'b1d6'.repeat(16)}`;
+
+    function held(digest: string, isReleased: boolean, repositories: string[]) {
+      return {
+        digest,
+        isReleased,
+        repositories,
+        advisories: [{ feed: 'osv', id: 'CVE-2025-9902' }],
+      };
+    }
+
+    function affected(artefacts: object[], next: object | null = null) {
+      return {
+        advisories: [{ feed: 'osv', id: 'CVE-2025-9902', isWithdrawn: false }],
+        affected: { count: artefacts.length, artefacts, links: { next } },
+        undetermined: { count: 0, causes: [], artefacts: [], links: { next: null } },
+        unaffected: { count: 0 },
+      };
+    }
+
+    function expandable() {
+      return page({
+        advisories: [
+          advisory('CVE-2025-9902', { links: { affected: AFFECTED } }),
+          advisory('CVE-2026-1234'),
+        ],
+      });
+    }
+
+    function disclosure(name: string) {
+      return Array.from(document.querySelectorAll<HTMLButtonElement>('tbody button')).find((each) =>
+        each.textContent?.trim().startsWith(name),
+      );
+    }
+
+    async function expanded(
+      answer: object = affected([
+        held(RELEASED_DIGEST, true, ['released/app', 'mirror/app']),
+        held(HELD_DIGEST, false, ['team/app']),
+      ]),
+    ) {
+      const fixture = await opened(expandable());
+      disclosure('CVE-2025-9902')?.click();
+      fixture.detectChanges();
+      server.expectOne(AFFECTED.href).flush(answer, OK);
+      await settled(fixture);
+      return fixture;
+    }
+
+    function artefactLinks() {
+      return Array.from(document.querySelectorAll<HTMLAnchorElement>('tbody a')).map((link) =>
+        link.getAttribute('href'),
+      );
+    }
+
+    it('offers to expand only a row the server says what it affects for', async () => {
+      await opened(expandable());
+
+      expect([!!disclosure('CVE-2025-9902'), !!disclosure('CVE-2026-1234')]).toEqual([true, false]);
+    });
+
+    it('says whether the row is expanded', async () => {
+      const fixture = await opened(expandable());
+      const before = disclosure('CVE-2025-9902')?.getAttribute('aria-expanded');
+
+      disclosure('CVE-2025-9902')?.click();
+      fixture.detectChanges();
+      server.expectOne(AFFECTED.href).flush(affected([]), OK);
+
+      expect([before, disclosure('CVE-2025-9902')?.getAttribute('aria-expanded')]).toEqual([
+        'false',
+        'true',
+      ]);
+    });
+
+    it('lists the artefacts it affects in the order the server sends, each linking to its page', async () => {
+      await expanded();
+
+      expect(artefactLinks()).toEqual([
+        `/supply/artefacts/${RELEASED_DIGEST}`,
+        `/supply/artefacts/${HELD_DIGEST}`,
+      ]);
+    });
+
+    it('says where each artefact is held and whether it is released, in words', async () => {
+      const fixture = await expanded();
+
+      expect([
+        text(fixture).includes('Released, in released/app, mirror/app'),
+        text(fixture).includes('Held, in team/app'),
+      ]).toEqual([true, true]);
+    });
+
+    it('reads more affected artefacts through the link the answer offers', async () => {
+      const fixture = await expanded(
+        affected([held(RELEASED_DIGEST, true, ['released/app'])], MORE_AFFECTED),
+      );
+
+      button('Show more affected')?.click();
+      server
+        .expectOne(MORE_AFFECTED.href)
+        .flush(affected([held(HELD_DIGEST, false, ['team/app'])]), OK);
+      await settled(fixture);
+
+      expect(artefactLinks()).toEqual([
+        `/supply/artefacts/${RELEASED_DIGEST}`,
+        `/supply/artefacts/${HELD_DIGEST}`,
+      ]);
+    });
+
+    it('shows that it is reading inside the row until the answer comes', async () => {
+      const fixture = await opened(expandable());
+
+      disclosure('CVE-2025-9902')?.click();
+      fixture.detectChanges();
+      const isReading = !!document.querySelector('tbody [aria-busy="true"]');
+      server.expectOne(AFFECTED.href).flush(affected([]), OK);
+
+      expect(isReading).toBe(true);
+    });
+
+    it('says inside the row when what it affects cannot be read', async () => {
+      const fixture = await opened(expandable());
+
+      disclosure('CVE-2025-9902')?.click();
+      fixture.detectChanges();
+      server
+        .expectOne(AFFECTED.href)
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settled(fixture);
+
+      expect(document.querySelector('tbody [role="alert"]')?.textContent).toContain(
+        'What it affects cannot be read for now. Try again in a moment.',
+      );
+    });
+
+    it('folds the row away again', async () => {
+      const fixture = await expanded();
+
+      disclosure('CVE-2025-9902')?.click();
+      fixture.detectChanges();
+
+      expect([disclosure('CVE-2025-9902')?.getAttribute('aria-expanded'), artefactLinks()]).toEqual(
+        ['false', []],
+      );
+    });
   });
 });

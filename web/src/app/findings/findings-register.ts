@@ -34,6 +34,8 @@ export class FindingsRegister {
   readonly newerSet = signal<number | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly staleFeeds = signal<readonly OverviewDegradation[]>([]);
+  /** The rows expanded to what they affect, by feed and advisory. */
+  readonly expanded = signal<ReadonlySet<string>>(new Set());
   readonly isOffered = computed(
     () => !!this.home.affordances().findings || this.home.isUnreadable(),
   );
@@ -59,6 +61,22 @@ export class FindingsRegister {
       this.refreshedAt.set(page.refreshedAt ?? undefined);
       this.more.set(page.next ?? undefined);
     }
+  }
+
+  /** Expands a row to what its advisory affects, or folds it away. */
+  toggle(row: RegisteredAdvisoryView): void {
+    const key = keyOf(row);
+    this.expanded.update((shown) => {
+      const next = new Set(shown);
+      if (!next.delete(key)) {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  isExpanded(row: RegisteredAdvisoryView): boolean {
+    return this.expanded().has(keyOf(row));
   }
 
   async showMore(): Promise<void> {
@@ -102,4 +120,8 @@ export class FindingsRegister {
       this.staleFeeds.set([]);
     }
   }
+}
+
+function keyOf(row: RegisteredAdvisoryView): string {
+  return `${row.feed}/${row.advisory}`;
 }
