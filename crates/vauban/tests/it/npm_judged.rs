@@ -265,8 +265,8 @@ fn integrity_of(bytes: &[u8]) -> String {
     )
 }
 
-/// The judged download of `left-pad@1.0.0`, published into an enforcing repository as `bytes`.
-async fn published_as(bytes: Vec<u8>) -> String {
+/// The judged download of `package@1.0.0`, published into an enforcing repository as `bytes`.
+async fn published_as(package: &str, bytes: Vec<u8>) -> String {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     advised_against_left_pad(&database);
@@ -276,13 +276,13 @@ async fn published_as(bytes: Vec<u8>) -> String {
     let (_serve, address) = serving(&database);
     let _work = working(&database);
     let publication = serde_json::json!({
-        "name": "left-pad",
+        "name": package,
         "versions": { "1.0.0": {
-            "name": "left-pad",
+            "name": package,
             "version": "1.0.0",
             "dist": { "integrity": integrity_of(&bytes) }
         }},
-        "_attachments": { "left-pad-1.0.0.tgz": {
+        "_attachments": { format!("{package}-1.0.0.tgz"): {
             "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
             "length": bytes.len()
         }}
@@ -290,7 +290,7 @@ async fn published_as(bytes: Vec<u8>) -> String {
     let published = exchange(
         &address,
         "PUT",
-        &format!("/npm/{repository}/left-pad"),
+        &format!("/npm/{repository}/{package}"),
         &bearer,
         publication.to_string().as_bytes(),
     );
@@ -298,26 +298,26 @@ async fn published_as(bytes: Vec<u8>) -> String {
 
     judged(
         &address,
-        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz"),
         &bearer,
     )
     .await
 }
 
-/// An npm upstream serving `left-pad@1.0.0` as `bytes`.
-async fn upstream_serving(bytes: Vec<u8>) -> String {
+/// An npm upstream serving `package@1.0.0` as `bytes`.
+async fn upstream_serving(package: &str, bytes: Vec<u8>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a local port");
     let origin = format!("http://{}", listener.local_addr().expect("a bound address"));
     let packument = serde_json::json!({
-        "name": "left-pad",
+        "name": package,
         "dist-tags": { "latest": "1.0.0" },
         "versions": { "1.0.0": {
-            "name": "left-pad",
+            "name": package,
             "version": "1.0.0",
             "dist": {
-                "tarball": format!("{origin}/left-pad/-/left-pad-1.0.0.tgz"),
+                "tarball": format!("{origin}/{package}/-/{package}-1.0.0.tgz"),
                 "integrity": integrity_of(&bytes)
             }
         }},
@@ -325,75 +325,89 @@ async fn upstream_serving(bytes: Vec<u8>) -> String {
     });
     let router = axum::Router::new()
         .route(
-            "/left-pad",
+            &format!("/{package}"),
             axum::routing::get(move || async move { axum::Json(packument) }),
         )
         .route(
-            "/left-pad/-/left-pad-1.0.0.tgz",
+            &format!("/{package}/-/{package}-1.0.0.tgz"),
             axum::routing::get(move || async move { bytes }),
         );
     tokio::spawn(async move { axum::serve(listener, router).await });
     origin
 }
 
-/// The judged download of `left-pad@1.0.0`, fetched from an upstream serving it as `bytes`.
-async fn fetched_as(bytes: Vec<u8>) -> String {
+/// The judged download of `package@1.0.0`, fetched from an upstream serving it as `bytes`.
+async fn fetched_as(package: &str, bytes: Vec<u8>) -> String {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     advised_against_left_pad(&database);
     critical_is_refused(&pool).await;
     let (reader, bearer) = token_holder(&pool).await;
-    let upstream = upstream_serving(bytes).await;
+    let upstream = upstream_serving(package, bytes).await;
     let repository = enforcing(&pool, "remote", Some(&upstream), &reader).await;
     let (_serve, address) = serving(&database);
     let _work = working(&database);
 
     judged(
         &address,
-        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        &format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz"),
         &bearer,
     )
     .await
 }
 
 #[tokio::test]
+async fn a_version_published_under_a_clean_name_is_served_when_its_tarball_names_a_clean_package() {
+    let download = published_as("right-pad", naming_another_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_fetched_under_a_clean_name_is_served_when_its_tarball_names_a_clean_package() {
+    let download = fetched_as("right-pad", naming_another_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
+#[tokio::test]
 async fn a_version_published_under_an_advised_name_is_refused_when_its_tarball_names_another() {
-    let download = published_as(naming_another_package()).await;
+    let download = published_as("left-pad", naming_another_package()).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
 #[tokio::test]
 async fn a_version_published_under_an_advised_name_is_refused_when_its_tarball_names_none() {
-    let download = published_as(naming_no_package()).await;
+    let download = published_as("left-pad", naming_no_package()).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_version_fetched_under_an_advised_name_is_refused_when_its_tarball_names_another() {
-    let download = fetched_as(naming_another_package()).await;
+    let download = fetched_as("left-pad", naming_another_package()).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_version_fetched_under_an_advised_name_is_refused_when_its_tarball_names_none() {
-    let download = fetched_as(naming_no_package()).await;
+    let download = fetched_as("left-pad", naming_no_package()).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
 #[tokio::test]
 async fn a_version_published_under_an_advised_version_is_refused_when_its_tarball_names_another() {
-    let download = published_as(naming_another_version()).await;
+    let download = published_as("left-pad", naming_another_version()).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_version_fetched_under_an_advised_version_is_refused_when_its_tarball_names_another() {
-    let download = fetched_as(naming_another_version()).await;
+    let download = fetched_as("left-pad", naming_another_version()).await;
 
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
