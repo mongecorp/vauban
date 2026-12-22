@@ -43,13 +43,13 @@ where
         if let Some(ending) = running.get(&key) {
             return ending.clone();
         }
-        let ended = Ended {
-            running: Arc::clone(&self.running),
-            key: key.clone(),
-        };
-        let work = work();
+        let (work, map, asked) = (work(), Arc::clone(&self.running), key.clone());
         let task = tokio::spawn(async move {
-            let _ended = ended;
+            // Made once it runs: a runtime that is stopping drops this at once, under the lock.
+            let _ended = Ended {
+                running: map,
+                key: asked,
+            };
             work.await
         });
         let ending = task.map(Result::ok).boxed().shared();
@@ -72,4 +72,34 @@ impl<K: Eq + Hash, V> Drop for Ended<K, V> {
 
 fn lock<T>(running: &Mutex<T>) -> MutexGuard<'_, T> {
     running.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn lets_the_runtime_stop_while_work_is_started() {
+        let (stopped, stops) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_time()
+                .build()
+                .expect("a runtime");
+            runtime.spawn(async {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(Joined::<u8, ()>::default().join(1, std::future::pending));
+            });
+            std::thread::sleep(Duration::from_millis(50));
+            drop(runtime);
+            let _ = stopped.send(());
+        });
+
+        let stop = stops.recv_timeout(Duration::from_secs(5));
+
+        assert!(stop.is_ok(), "the runtime never stopped");
+    }
 }
