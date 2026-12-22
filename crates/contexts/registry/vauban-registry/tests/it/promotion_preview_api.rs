@@ -1,6 +1,8 @@
 //! `/api/artefacts/{digest}/promotion-targets` and `…/promotion-preview`: where the caller may promote an artefact it reads, and
 //! what policy would decide of that promotion now, recording nothing.
 
+use std::collections::HashMap;
+
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -143,6 +145,12 @@ impl Repositories for Declared {
         _: RepositoryId,
     ) -> Result<UpstreamStanding, RepositoriesError> {
         unreachable!("a preview reads no upstream")
+    }
+
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        unreachable!("no repository is listed here")
     }
 
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {

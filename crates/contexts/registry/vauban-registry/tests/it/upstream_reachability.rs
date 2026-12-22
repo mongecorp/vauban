@@ -171,3 +171,32 @@ async fn a_remote_whose_upstream_failed_last_serves_from_cache() {
         }
     );
 }
+
+#[tokio::test]
+async fn the_standing_of_every_remote_is_read_at_once() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let reached = remote(&repositories).await;
+    observe(&repositories, &reached, UpstreamOutcome::Reached).await;
+    let failed = remote(&repositories).await;
+    observe(&repositories, &failed, UpstreamOutcome::Failed).await;
+    let unasked = remote(&repositories).await;
+
+    let standings = repositories.upstream_standings().await.unwrap();
+
+    for repository in [reached, failed, unasked] {
+        let alone = repositories.upstream_standing(repository.id()).await;
+        assert_eq!(standings.get(&repository.id()), Some(&alone.unwrap()));
+    }
+}
+
+#[tokio::test]
+async fn a_repository_that_is_no_remote_has_no_standing() {
+    let repositories = PostgresRepositories::new(pool().await);
+    let name = format!("test/{}", uuid::Uuid::now_v7().simple());
+    let local = Repository::local(name.parse().unwrap(), Ecosystem::Oci);
+    repositories.create(&local).await.unwrap();
+
+    let standings = repositories.upstream_standings().await.unwrap();
+
+    assert_eq!(standings.get(&local.id()), None);
+}

@@ -211,6 +211,12 @@ impl Repositories for Declared {
         unreachable!("reading an artefact reads no upstream")
     }
 
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        unreachable!("no repository is listed here")
+    }
+
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {
         unreachable!("reading an artefact enforces nothing")
     }

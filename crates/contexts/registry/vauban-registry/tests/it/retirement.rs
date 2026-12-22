@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 
+use std::collections::HashMap;
+
 use crate::oci::{Accounted, RecordingTrail};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::{Repositories, RepositoriesError};
@@ -96,6 +98,12 @@ impl Repositories for Kept {
         _: RepositoryId,
     ) -> Result<UpstreamStanding, RepositoriesError> {
         unreachable!("retirement asks no upstream")
+    }
+
+    async fn upstream_standings(
+        &self,
+    ) -> Result<HashMap<RepositoryId, UpstreamStanding>, RepositoriesError> {
+        unreachable!("no repository is listed here")
     }
 
     async fn enable_enforcement(&self, _: &RepositoryName) -> Result<(), RepositoriesError> {

@@ -165,8 +165,60 @@ test('a remote whose upstream failed says it serves from cache', async ({ page }
 
   await opened(page, MIRRORED);
 
-  await expect(page.getByText(/^Unreachable — serving from cache since /)).toBeVisible();
+  await expect(page.getByText(/^⚠ Unreachable — serving from cache since /)).toBeVisible();
   await expectAccessible(page, 'A repository, upstream unreachable');
+});
+
+test('a remote in the list names its upstream and whether it answers', async ({ page }) => {
+  await signedIn(page);
+  applyDeclaration(
+    [
+      `${MIRRORED}=registry.invalid/library;read=${OPERATOR}`,
+      `scenarios/npmjs=registry.invalid;ecosystem=npm;read=${OPERATOR}`,
+      `scenarios/central=repository.invalid/maven2;ecosystem=maven;read=${OPERATOR}`,
+    ].join(','),
+  );
+  const pulled = await pulledManifest(page.request, OPERATOR, MIRRORED, 'latest');
+  expect(pulled.status).not.toBe(200);
+
+  await page.goto('/supply/repositories');
+
+  await expect(page.getByRole('row', { name: MIRRORED })).toContainText(
+    /From registry\.invalid\/library · ⚠ Unreachable — serving from cache since .* UTC/,
+  );
+  await expect(page.getByRole('row', { name: 'scenarios/npmjs' })).toContainText(
+    'From registry.invalid · Not asked yet',
+  );
+  await expect(page.getByRole('row', { name: 'scenarios/central' })).toContainText(
+    'From repository.invalid/maven2 · Not asked yet',
+  );
+  await expectAccessible(page, 'Repositories, remotes');
+});
+
+test('a virtual repository in the list names its members in the order a pull resolves through them', async ({
+  page,
+}) => {
+  await signedIn(page);
+  applyDeclaration(
+    [
+      `scenarios/npm-internal;ecosystem=npm;read=${OPERATOR}`,
+      `scenarios/npmjs=registry.invalid;ecosystem=npm;read=${OPERATOR}`,
+      `scenarios/npm=[scenarios/npmjs+scenarios/npm-internal];ecosystem=npm;read=${OPERATOR}`,
+      `scenarios/maven-releases;ecosystem=maven;read=${OPERATOR}`,
+      `scenarios/central=repository.invalid/maven2;ecosystem=maven;read=${OPERATOR}`,
+      `scenarios/maven=[scenarios/central+scenarios/maven-releases];ecosystem=maven;read=${OPERATOR}`,
+    ].join(','),
+  );
+
+  await page.goto('/supply/repositories');
+
+  await expect(
+    page.getByText('Resolves through scenarios/npm-internal, then scenarios/npmjs'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Resolves through scenarios/maven-releases, then scenarios/central'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Repositories, virtual ones');
 });
 
 test('enforcing a repository whose configuration took over meanwhile shows the server’s words', async ({

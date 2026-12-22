@@ -212,7 +212,7 @@ describe('Repository', () => {
     );
 
     expect(setting(fixture, 'Upstream status')).toBe(
-      'Unreachable — serving from cache since 2026-12-02 10:30 UTC',
+      '⚠ Unreachable — serving from cache since 2026-12-02 10:30 UTC',
     );
   });
 
@@ -227,6 +227,26 @@ describe('Repository', () => {
     );
 
     expect(setting(fixture, 'Upstream status')).toBe('Not asked yet');
+  });
+
+  it('says which members of a virtual npm repository answer for a package', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', ecosystem: 'npm', resolutionOrder: ['npm-internal', 'npmjs'] }),
+    );
+
+    expect(text(fixture)).toContain(
+      'Once a local member holds a package, only local members answer for it; a remote member is asked only when no local member holds it, so a public package cannot stand in for an internal one.',
+    );
+  });
+
+  it('says nothing of packages on a virtual repository of another ecosystem', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', ecosystem: 'oci', resolutionOrder: ['released/app'] }),
+    );
+
+    expect(text(fixture)).not.toContain('Once a local member holds a package');
   });
 
   it('shows a virtual repository’s resolution order, locals first and fixed', async () => {
