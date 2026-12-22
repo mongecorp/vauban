@@ -10,6 +10,12 @@ mkdir "${WORK}/bin"
 cat > "${WORK}/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "docker $*" >> "${DOCKER_CALLS:?}"
+case "$*" in
+  *"imagetools inspect"*) echo sha256:pushed ;;
+  *--metadata-file*)
+    while [[ $1 != --metadata-file ]]; do shift; done
+    echo '{"containerimage.digest": "sha256:pushed"}' > "$2" ;;
+esac
 STUB
 chmod +x "${WORK}/bin/docker"
 
@@ -29,7 +35,7 @@ expect "vauban is built and pushed under the release tag" \
   called '^docker buildx build --push --tag registry\.test/vauban:sha-test .* \.$'
 expect "vauban-web is built and pushed under the release tag" \
   called '^docker buildx build --push --tag registry\.test/vauban-web:sha-test .* web$'
-expect "no candidate is copied" never_called '(-ci:|imagetools)'
+expect "no candidate is copied" never_called '(-ci:|imagetools create)'
 expect "no registry cache is read or written" never_called 'type=registry'
 expect "the cache is the Actions cache, scoped per image" \
   called '--cache-from type=gha,scope=vauban .*--cache-to type=gha,scope=vauban,mode=max'
