@@ -445,7 +445,7 @@ describe('Overview', () => {
       ],
       [
         'Degraded: event delivery, for 2 min',
-        'Pulls and pushes are served. What is pushed is composed and judged once its delivery succeeds: when delivery catches up, or when one given up on is released. Until then, a pull of it is refused in an enforced repository, and served without a verdict elsewhere.',
+        'Pulls and pushes are served. What is pushed is composed and judged once its delivery succeeds: when delivery catches up, or when one given up on is released. Until then, an enforced repository does not serve it, and any other serves it without a verdict.',
       ],
     ]);
   });

@@ -6,6 +6,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  forgetWhatWasGivenUpOn,
   test,
   whileADeliveryIsGivenUpOn,
   whileAWaiverIsInForce,
@@ -22,6 +23,8 @@ const ADVISORY = 'SCENARIOS-WAIVED-1';
 test.use({
   refusals: ['502 GET /api/overview', '502 GET /api/getting-started', '502 GET /api/frame'],
 });
+
+test.afterEach(forgetWhatWasGivenUpOn);
 
 async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');

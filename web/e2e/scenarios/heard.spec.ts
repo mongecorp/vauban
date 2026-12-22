@@ -5,6 +5,7 @@ import {
   announced,
   applyDeclaration,
   expect,
+  forgetWhatWasGivenUpOn,
   listenForAnnouncements,
   syncAdvisory,
   test,
@@ -22,6 +23,8 @@ const RELEASED = 'scenarios/heard-released';
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
 test.use({ refusals: ['401 POST /api/session', '422 POST /api/policy-previews'] });
+
+test.afterEach(forgetWhatWasGivenUpOn);
 
 async function signedIn(page: Page): Promise<void> {
   await page.goto('/login');

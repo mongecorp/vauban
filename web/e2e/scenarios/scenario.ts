@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,18 +223,29 @@ export async function whileWorkIsStopped(act: () => Promise<void>): Promise<void
 
 /** Runs `act` with an event parked, as one is after failing every retry, then removes it. */
 export async function whileADeliveryIsGivenUpOn(act: () => Promise<void>): Promise<void> {
-  const id = randomUUID();
-  const seeded = (statement: string) =>
-    execFileSync('psql', [process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '', '-qc', statement]);
-  seeded(
-    `INSERT INTO outbox (id, topic, payload, parked_at) VALUES ('${id}', 'artefact.holdings_changed', '{}', now())`,
-  );
+  execFileSync('psql', [
+    process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '',
+    '-qc',
+    `INSERT INTO outbox (id, topic, payload, parked_at, failure)
+       VALUES (gen_random_uuid(), 'artefact.holdings_changed', '{}', now(), '${GIVEN_UP}')`,
+  ]);
   try {
     await act();
   } finally {
-    seeded(`DELETE FROM outbox WHERE id = '${id}'`);
+    forgetWhatWasGivenUpOn();
   }
 }
+
+/** Removes the event parked above; changes nothing once done, so it can run after every test. */
+export function forgetWhatWasGivenUpOn(): void {
+  execFileSync('psql', [
+    process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '',
+    '-qc',
+    `DELETE FROM outbox WHERE failure = '${GIVEN_UP}'`,
+  ]);
+}
+
+const GIVEN_UP = 'parked by a scenario of the Overview';
 
 /**
  * Runs `act` while a waiver of `advisory` across `repository`, expiring in `days`, is in force,
