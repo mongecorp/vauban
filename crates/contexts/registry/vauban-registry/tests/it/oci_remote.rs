@@ -211,7 +211,7 @@ async fn refuses_an_upstream_token_answer_past_its_bound() {
     let served = upstream.serve_behind_a_token_answer_of(1024 * 1024).await;
     let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
     let response = mirror.manifest("v1").await;
-    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.status, StatusCode::BAD_GATEWAY);
 }
 
 #[tokio::test]
