@@ -16,6 +16,12 @@ pinned="^[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$"
 
 listed() { sed -n 's/^    image: //p' deploy/ci/compose.yaml deploy/local/compose.yaml; }
 bases() { sed -nE "s/^FROM (${host}[^ ]+).*/\1/p" Dockerfile web/Dockerfile; }
+# As Dependabot names an image: without its registry, tag and digest.
+image_names() { sed -E 's/^[^/]+\///; s/[:@].*//' | sort -u; }
+left_out() {
+  awk '/package-ecosystem:/ { images = /"docker(-compose)?"/ } images && /dependency-name:/ { print $NF }' \
+    .github/dependabot.yml | tr -d '"' | sort -u
+}
 # An image named outside the files Dependabot reads: by tag, by digest, or with its tag computed.
 named_elsewhere() {
   git grep -hoE "\b$host/[a-z0-9./_-]+(:|@sha256)" -- justfile tests .github ':!tests/images' ':!tests/s3-compat' |
@@ -25,6 +31,8 @@ named_elsewhere() {
 expect "every image a compose file or a Dockerfile names carries its tag and digest" \
   "$({ listed; bases; } | grep -vE "$pinned" || true)" ""
 expect "no recipe, test or workflow names an image itself" "$(named_elsewhere || true)" ""
+expect "every image whose versions Dependabot leaves out is named as the files name it" \
+  "$(comm -23 <(left_out) <({ listed; bases; } | image_names))" ""
 expect "pg-floor is the major of the PostgreSQL the gates run on" \
   "$(just image postgres-floor | grep -oE 'postgres:[0-9]+')" "postgres:$(just pg-floor)"
 expect "an image nobody lists is refused" "$(just image nobody-lists-this 2>/dev/null || echo refused)" refused
