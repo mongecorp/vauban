@@ -55,15 +55,15 @@ psql_as() {
   docker run --rm --network host -i "${PSQL_IMAGE}" psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
 }
 
-# Waits until work has composed everything pushed, the only delivery that reads from the store, so
-# its count holds still; an earlier suite's events it cannot finish are left to it.
-until_work_has_caught_up() {
+# Waits until work has composed the image $1, the delivery that reads it from the store, so the
+# store's count holds still for it.
+until_composed() {
   for _ in $(seq 120); do
-    [[ "$(psql_as "${DATABASE_URL}" -c "SELECT count(*) FROM outbox
-          WHERE topic = 'artefact.ingested' AND available_at <= now()")" == 0 ]] && return
+    [[ "$(psql_as "${DATABASE_URL}" -v digest="$1" <<< "SELECT count(*) FROM outbox
+          WHERE topic = 'artefact.ingested' AND payload->>'digest' = :'digest'")" == 0 ]] && return
     sleep 0.5
   done
-  fail "work did not compose what was pushed within a minute"
+  fail "work did not compose $1 within a minute"
 }
 
 # Every object the store has handed out so far, as the store itself counts them.
@@ -122,7 +122,7 @@ done
 RELEASED_IMAGE="127.0.0.1:${PORT}/${RELEASED}:v1"
 docker_as_principal pull -q "${RELEASED_IMAGE}" >/dev/null || fail "docker did not pull the released image"
 
-until_work_has_caught_up
+until_composed "${digest}"
 read_before="$(objects_read)"
 [[ "${read_before}" -gt 0 ]] || fail "the store counted no object read, not even the pull's: is ${GARAGE_METRICS} its metrics?"
 
@@ -152,7 +152,7 @@ status="$(promoted "${NEXT}")"
   || { cat "${WORK}/promoted" >&2; fail "the flipped image's promotion answered ${status}"; }
 
 echo "→ without one object read from the store since the advisory"
-until_work_has_caught_up
+until_composed "${digest}"
 read_after="$(objects_read)"
 [[ "${read_after}" == "${read_before}" ]] \
   || fail "the store handed out $((read_after - read_before)) objects while the verdict flipped"
