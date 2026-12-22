@@ -26,6 +26,7 @@ mod package_collection;
 mod preflight;
 mod pulls_held_by_serve;
 mod read_cache_signals;
+mod registry_references;
 mod repository_reading;
 mod same_origin;
 mod served_registry;
