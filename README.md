@@ -185,7 +185,9 @@ read-only, or from `maintain.advisories.source`, downloaded into scratch space. 
 answered from every feed synced, to anyone who may read an npm repository, so a private feed
 mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
 yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry
-it is set to, so it never reaches Vauban. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
+it is set to, so it never reaches Vauban. An advisory its source does not rate is answered as
+`high`, as npm itself would show it, and its title says so; Vauban's own findings keep its severity
+unknown. `registry.cacheDiskSize` gives `serve` a disk cache of that many bytes, and sizes its volume
 and its `ephemeral-storage` request and limit to fit. `serve.autoscaling` scales `serve` on the
 bytes each pod sends, never on CPU, from a per-pod metric the cluster's custom metrics API must
 serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scales it on

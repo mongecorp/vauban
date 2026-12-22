@@ -217,12 +217,12 @@ reported() {
   esac
 }
 
-# `client`'s audit fails on what it installed, reporting `id` by Vauban's id and title.
+# `client`'s audit fails on what it installed, reporting `id` by Vauban's id and `title`.
 audit_reports() {
-  local client="$1" id="$2"
+  local client="$1" id="$2" title="$3"
   local file="${WORK}/${client}-audit.json"
   audit "${client}" "${WORK}/${client}-audits-${AUDITED##*/}" >"${file}" && return 1
-  reported "${client}" "${file}" | tee /dev/stderr | grep -qxF "${id} ${id} pads too far"
+  reported "${client}" "${file}" | tee /dev/stderr | grep -qxF "${id} ${title}"
 }
 
 # `client`'s audit passes a tree no advisory names.
@@ -259,11 +259,12 @@ check "${WORK}/audited.log" "each auditor installs ${AUDITED} before an advisory
 check "${WORK}/advisories.log" "Vauban files two advisories against ${AUDITED}" file_advisories
 for client in "${AUDITORS[@]}"; do
   check "${WORK}/${client}-audits.log" "${client} audit reports the advisory Vauban files against what it installed" \
-    audit_reports "${client}" "${ADVISORY}"
+    audit_reports "${client}" "${ADVISORY}" "${ADVISORY} pads too far"
+  check "${WORK}/${client}-audits-unrated.log" "${client} audit reports an advisory its source does not rate" \
+    audit_reports "${client}" "${ADVISORY}-UNRATED" \
+    "${ADVISORY}-UNRATED pads too far (no severity stated by its source)"
   check "${WORK}/${client}-audits-clean.log" "${client} audit passes a tree no advisory names" \
     audit_passes_a_clean_tree "${client}"
 done
-check "${WORK}/npm-audits-unrated.log" "npm audit reports an advisory its feed does not rate" \
-  audit_reports npm "${ADVISORY}-UNRATED"
 
 exit "${failed}"
