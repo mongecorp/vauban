@@ -1,0 +1,205 @@
+//! Judging a page of holdings at once: each reaches the verdict it would alone, from inputs read
+//! once for the page.
+
+use std::collections::{HashMap, HashSet};
+
+use time::OffsetDateTime;
+use vauban_composition::contract::{
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence,
+};
+use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
+use vauban_registry::contract::Holding;
+
+use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
+use super::port::{
+    Evidence, KeptVerdict, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+};
+use crate::domain::{ArtefactFacts, Policy, UnevaluableReason, Verdict, VerdictKey, Waiver};
+
+/// How many holdings are judged on inputs read together: it bounds the findings held in memory.
+pub const JUDGED_AT_ONCE: usize = 100;
+
+/// What judging reads of a page of artefacts composed and matched.
+pub(super) struct PageFacts {
+    waivers: Vec<Waiver>,
+    advisories_refreshed_at: OffsetDateTime,
+    occurrences: HashMap<String, Vec<Occurrence>>,
+    findings: HashMap<String, Vec<PublishedFinding>>,
+}
+
+impl PageFacts {
+    pub(super) fn of(
+        &self,
+        holding: &Holding,
+        composition: CompositionQuality,
+        evidence: Evidence,
+    ) -> ArtefactFacts {
+        let artefact = holding.digest.to_string();
+        let findings = self.findings.get(&artefact).into_iter().flatten();
+        ArtefactFacts {
+            repository: holding.repository.clone(),
+            authority: holding.authority,
+            waivers: self.waivers.clone(),
+            composition,
+            findings: findings.cloned().map(judged_finding).collect(),
+            occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
+            is_signature_verified: evidence.is_signature_verified,
+            provenance: evidence.provenance,
+            pushed_at: holding.pushed_at,
+            advisories_refreshed_at: self.advisories_refreshed_at,
+            artefact,
+        }
+    }
+}
+
+/// Each artefact `holdings` hold, once.
+pub(super) fn digests_of(holdings: &[Holding]) -> Vec<String> {
+    let digests: HashSet<String> = holdings
+        .iter()
+        .map(|holding| holding.digest.to_string())
+        .collect();
+    digests.into_iter().collect()
+}
+
+impl<K, C, O, N, F, A, P, W, E> ArtefactJudging<K, C, O, N, F, A, P, W, E>
+where
+    K: VerdictKeys,
+    C: VerdictCache,
+    O: ArtefactCompositions,
+    N: AwaitedCompositions,
+    F: ArtefactFindings,
+    A: CurrentAdvisorySet,
+    P: Policies,
+    W: Waivers,
+    E: ProvenanceEvidence,
+{
+    /// The verdict of each holding, in their order: the one cached under its current key, or the
+    /// one judged now and kept there.
+    pub(super) async fn judged_among(
+        &self,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> Result<Vec<Verdict>, JudgingError> {
+        let keys = self.keys.current_among(holdings).await.map_err(failed)?;
+        let cached = self.cache.find_among(&keys).await.map_err(failed)?;
+        let (unjudged, unjudged_keys): (Vec<Holding>, Vec<VerdictKey>) = holdings
+            .iter()
+            .zip(keys)
+            .zip(&cached)
+            .filter(|(_, cached)| cached.is_none())
+            .map(|((holding, key), _)| (holding.clone(), key))
+            .unzip();
+        if unjudged.is_empty() {
+            return Ok(cached.into_iter().flatten().collect());
+        }
+        let reached = self.reached_among(&unjudged, unjudged_keys, now).await?;
+        let kept: Vec<KeptVerdict> = reached
+            .iter()
+            .filter(|reached| !reached.verdict.is_provisional())
+            .cloned()
+            .collect();
+        self.cache.keep_among(&kept).await.map_err(failed)?;
+        let mut reached = reached.into_iter();
+        Ok(cached
+            .into_iter()
+            .map(|cached| {
+                cached.unwrap_or_else(|| {
+                    let judged = reached.next();
+                    judged
+                        .expect("each holding without a verdict was judged")
+                        .verdict
+                })
+            })
+            .collect())
+    }
+
+    async fn reached_among(
+        &self,
+        holdings: &[Holding],
+        keys: Vec<VerdictKey>,
+        now: OffsetDateTime,
+    ) -> Result<Vec<KeptVerdict>, JudgingError> {
+        let evaluated = self.evaluated_among(holdings).await?;
+        let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
+        let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
+        let read = self
+            .page_facts(&policy, waivers, &digests_of(holdings))
+            .await?;
+        let mut reached = Vec::with_capacity(holdings.len());
+        for ((holding, key), evaluated) in holdings.iter().zip(keys).zip(evaluated) {
+            let composition = match evaluated {
+                Ok(composition) => composition,
+                Err(reason) => {
+                    reached.push(KeptVerdict {
+                        verdict: Verdict::Unevaluable { key, reason },
+                        valid_until: None,
+                    });
+                    continue;
+                }
+            };
+            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let facts = read.of(holding, composition, evidence);
+            let key = VerdictKey {
+                policy_version,
+                waiver_set_version,
+                ..key
+            };
+            let inherited = policy.for_repository(&holding.repository);
+            reached.push(KeptVerdict {
+                verdict: inherited.judge(key, &facts, now),
+                valid_until: facts.waived_until(now),
+            });
+        }
+        Ok(reached)
+    }
+
+    /// The composition of each artefact also matched against the advisories, or what it still
+    /// lacks, in the order of `holdings`.
+    async fn evaluated_among(
+        &self,
+        holdings: &[Holding],
+    ) -> Result<Vec<Result<CompositionQuality, UnevaluableReason>>, JudgingError> {
+        let digests = digests_of(holdings);
+        let qualities = self.compositions.quality_among(&digests).await;
+        let qualities = qualities.map_err(failed)?;
+        let matchings = self.findings.matching_among(&digests).await;
+        let matchings = matchings.map_err(failed)?;
+        let mut evaluated = Vec::with_capacity(holdings.len());
+        for holding in holdings {
+            let artefact = holding.digest.to_string();
+            evaluated.push(match qualities.get(&artefact) {
+                None => Err(self.why_uncomposed(&holding.digest).await?),
+                Some(composition) => {
+                    let matching = matchings.get(&artefact).copied();
+                    match unmatched(matching.unwrap_or(Matching::Awaited)) {
+                        Some(reason) => Err(reason),
+                        None => Ok(composition.clone()),
+                    }
+                }
+            });
+        }
+        Ok(evaluated)
+    }
+
+    /// What judging by `policy` reads of `digests`, composed and matched.
+    pub(super) async fn page_facts(
+        &self,
+        policy: &Policy,
+        waivers: Vec<Waiver>,
+        digests: &[String],
+    ) -> Result<PageFacts, JudgingError> {
+        let refreshed_at = self.advisory_set.refreshed_at().await.map_err(failed)?;
+        let occurrences = if policy.judges_licences() {
+            let occurrences = self.compositions.occurrences_among(digests).await;
+            occurrences.map_err(failed)?
+        } else {
+            HashMap::new()
+        };
+        Ok(PageFacts {
+            waivers,
+            advisories_refreshed_at: refreshed_at.unwrap_or(OffsetDateTime::UNIX_EPOCH),
+            occurrences,
+            findings: self.findings.of_among(digests).await.map_err(failed)?,
+        })
+    }
+}
