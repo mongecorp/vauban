@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
-import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
+import { ArtefactFilters as Filters, AvailableArtefacts, NO_FILTERS } from './available-artefacts';
 import { ArtefactFilters } from './components/artefact-filters';
 import { ArtefactRows } from './components/artefact-rows';
 
@@ -76,22 +77,43 @@ import { ArtefactRows } from './components/artefact-rows';
 })
 export class Artefacts implements OnInit {
   protected readonly available = inject(AvailableArtefacts);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
 
   /** The filters the address names, so a link can open the list narrowed. */
   readonly q = input<string>();
   readonly repository = input<string>();
+  readonly ecosystem = input<string>();
   readonly verdict = input<string>();
   readonly composition = input<string>();
+
+  constructor() {
+    effect(() => this.keepInAddress(this.available.filters()));
+  }
 
   ngOnInit(): Promise<void> {
     return this.available.load({
       ...NO_FILTERS,
       q: this.q() ?? '',
       repository: this.repository() ?? '',
+      ecosystem: this.ecosystem() ?? '',
       verdict: this.verdict() ?? '',
       composition: this.composition() ?? '',
+    });
+  }
+
+  /** Keeps the filters in force in the address, so sharing or reloading it opens the same list. */
+  private keepInAddress(filters: Filters): void {
+    const queryParams = Object.fromEntries(
+      Object.entries(filters).map(([name, value]) => [name, value || null]),
+    );
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
     });
   }
 }

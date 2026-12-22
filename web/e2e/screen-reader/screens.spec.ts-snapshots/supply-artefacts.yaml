@@ -62,6 +62,7 @@
       - combobox "Ecosystem":
         - option "Any" [selected]
         - option "OCI"
+        - option "npm"
     - group:
       - text: Verdict
       - combobox "Verdict":

@@ -11,7 +11,11 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { AvailableArtefacts, NO_FILTERS } from '../available-artefacts';
+import { ecosystemSaid } from '../named';
 import { verdictSaid } from '../verdicts';
+
+/** The ecosystems a list may be narrowed to, as the server names them. */
+const ECOSYSTEMS = ['oci', 'npm'] as const;
 
 /** The verdicts a list may be narrowed to, as the server names them. */
 const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as const;
@@ -57,7 +61,9 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as con
         <label hlmFieldLabel for="artefacts-ecosystem" i18n>Ecosystem</label>
         <select hlmInput id="artefacts-ecosystem" [formField]="filterForm.ecosystem">
           <option value="" i18n>Any</option>
-          <option value="oci" i18n>OCI</option>
+          @for (ecosystem of ecosystems; track ecosystem) {
+            <option [value]="ecosystem">{{ named(ecosystem) }}</option>
+          }
         </select>
       </hlm-field>
       <hlm-field>
@@ -80,6 +86,8 @@ export class ArtefactFilters {
   private readonly available = inject(AvailableArtefacts);
   private readonly search = viewChild.required<ElementRef<HTMLInputElement>>('search');
 
+  protected readonly ecosystems = ECOSYSTEMS;
+  protected readonly named = ecosystemSaid;
   protected readonly verdicts = VERDICTS;
   private readonly chosen = linkedSignal(() => ({ ...this.available.filters() }));
 

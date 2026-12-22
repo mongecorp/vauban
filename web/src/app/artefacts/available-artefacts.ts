@@ -5,6 +5,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
+import { ecosystemSaid } from './named';
 
 type Affordance = components['schemas']['Affordance'];
 type ListedArtefactView = components['schemas']['ListedArtefactView'];
@@ -64,7 +65,7 @@ export class AvailableArtefacts {
     const said = [
       filters.q && $localize`matching “${filters.q}:query:”`,
       filters.repository && $localize`in ${filters.repository}:repository:`,
-      filters.ecosystem && filters.ecosystem.toUpperCase(),
+      filters.ecosystem && ecosystemSaid(filters.ecosystem),
       filters.verdict && verdictFiltered(filters.verdict),
       filters.composition && $localize`of undetermined composition`,
     ].filter(Boolean);
@@ -85,7 +86,7 @@ export class AvailableArtefacts {
       },
       !!filters.ecosystem && {
         filter: 'ecosystem',
-        label: $localize`Clear ${filters.ecosystem.toUpperCase()}:ecosystem:`,
+        label: $localize`Clear ${ecosystemSaid(filters.ecosystem)}:ecosystem:`,
       },
       !!filters.verdict && {
         filter: 'verdict',
