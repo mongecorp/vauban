@@ -1,3 +1,4 @@
+mod advisory_sets;
 mod affected;
 mod artefacts_list;
 mod audit_record;
@@ -6,6 +7,9 @@ mod findings_register;
 mod matching;
 mod npm_remote;
 mod outbox_backlog;
+#[allow(dead_code, reason = "shared with the specs, which use all of it")]
+#[path = "../it/own_database.rs"]
+mod own_database;
 mod page_judging;
 mod pull_enforcement;
 mod round_trips;

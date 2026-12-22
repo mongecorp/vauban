@@ -71,7 +71,12 @@ impl DenialAccess for Readers {
 struct Unjudged;
 
 impl VerdictKeys for Unjudged {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         Err(VerdictKeysError::Unavailable("never asked".into()))
     }
 }
@@ -81,8 +86,12 @@ impl VerdictCache for Unjudged {
         Ok(None)
     }
 
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
-        Ok(())
+    async fn keep(
+        &self,
+        kept: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
+        Ok(kept.clone())
     }
 }
 

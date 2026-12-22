@@ -130,3 +130,32 @@ capabilities: { drop: [ALL] }
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/* The operator's own trusted root, for whichever command checks signatures. */}}
+{{- define "vauban.trustedRootEnv" -}}
+{{- if .Values.registry.trustedRootConfigMap.name -}}
+- name: VAUBAN_TRUSTED_ROOT
+  value: /etc/vauban/trusted-root/trusted_root.json
+{{- end }}
+{{- end }}
+
+{{- define "vauban.trustedRootMount" -}}
+{{- if .Values.registry.trustedRootConfigMap.name -}}
+- name: trusted-root
+  mountPath: /etc/vauban/trusted-root
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "vauban.trustedRootVolume" -}}
+{{- with .Values.registry.trustedRootConfigMap -}}
+{{- if .name -}}
+- name: trusted-root
+  configMap:
+    name: {{ .name }}
+    items:
+      - key: {{ .key }}
+        path: trusted_root.json
+{{- end }}
+{{- end }}
+{{- end }}

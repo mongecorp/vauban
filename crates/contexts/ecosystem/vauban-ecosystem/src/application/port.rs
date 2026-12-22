@@ -253,6 +253,16 @@ pub trait NpmPackages: Send + Sync {
         version: &str,
     ) -> impl Future<Output = Result<NpmTarball, NpmPackagesUnavailable>> + Send;
 
+    /// The tarball of `package` at `version` in `repository`, as a HEAD tells it: as far as the
+    /// caller may read it, policy not asked.
+    fn tarball_head(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<NpmTarball, NpmPackagesUnavailable>> + Send;
+
     /// The version each of `package`'s dist-tags points at; none alike for a package without
     /// one and a repository the caller may not read.
     fn tags(

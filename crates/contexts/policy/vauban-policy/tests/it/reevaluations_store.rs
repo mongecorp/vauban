@@ -215,7 +215,10 @@ async fn a_released_artefact_judged_by_maintain_and_by_work_became_non_compliant
         },
     )
     .await;
-    let refused_now = refused(key(&digest, 9));
+    let refused_now = refused(VerdictKey {
+        matched_facts_version: 1,
+        ..key(&digest, 9)
+    });
     kept(&pool, refused_now.clone()).await;
     let released = Holding {
         repository: "releases/app".to_owned(),
