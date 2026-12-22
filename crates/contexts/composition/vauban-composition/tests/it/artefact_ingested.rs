@@ -1021,6 +1021,16 @@ async fn a_scoped_package_is_held_under_its_scope() {
 
 /// What `maintain` publishes for bytes held as `package@1.0.0`, delivered once.
 async fn held_as_delivered(pushed: &Pushed, pool: &PgPool, package: &str) -> Result<(), String> {
+    held_as_delivered_where(pushed, pool, package, Held::As(NPM_TARBALL)).await
+}
+
+/// The same, with `held` answering which repositories still hold the bytes.
+async fn held_as_delivered_where(
+    pushed: &Pushed,
+    pool: &PgPool,
+    package: &str,
+    held: Held,
+) -> Result<(), String> {
     let payload = serde_json::to_value(ArtefactHeldAs {
         repository: "npm/team".to_owned(),
         digest: pushed.digest.clone(),
@@ -1033,7 +1043,7 @@ async fn held_as_delivered(pushed: &Pushed, pool: &PgPool, package: &str) -> Res
         StoredImageManifests::new(pushed.store.clone()),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
-        Held::As(NPM_TARBALL),
+        held,
     );
     ArtefactHeldAsHandler::new(composer)
         .handle(&payload)
@@ -1068,6 +1078,16 @@ async fn a_name_held_before_its_bytes_are_composed_is_added_once_they_are() {
             1
         )
     );
+}
+
+#[tokio::test]
+async fn a_name_held_for_bytes_no_repository_holds_any_longer_is_handled() {
+    let pool = pool().await;
+    let pushed = tarball_held_as_left_pad(&[]);
+
+    let delivered = held_as_delivered_where(&pushed, &pool, "left-pad", Held::Nowhere).await;
+
+    assert_eq!(delivered, Ok(()));
 }
 
 #[tokio::test]

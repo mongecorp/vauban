@@ -48,6 +48,7 @@ where
         }
     }
 
+    /// A name held for bytes no repository holds any longer is let go, never composed.
     async fn hold_as(&self, held: &ArtefactHeldAs) -> Result<(), CompositionFailure> {
         let digest: Digest = held.digest.parse()?;
         let occurrence = held_as_occurrence(&held.held_as, &digest);
@@ -55,7 +56,7 @@ where
             .records
             .add_held_as(&held.repository, &held.media_type, &digest, &occurrence)
             .await?;
-        if !is_composed {
+        if !is_composed && self.is_held(&digest).await? {
             return Err(CompositionFailure::NotComposedYet);
         }
         Ok(())
