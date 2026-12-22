@@ -907,6 +907,13 @@ pub trait MavenFiles: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
 
+    /// The files `repository` holds of the release `file` belongs to.
+    fn release_files(
+        &self,
+        repository: &RepositoryName,
+        file: &MavenCoordinates,
+    ) -> impl Future<Output = Result<Vec<MavenCoordinates>, MavenFilesError>> + Send;
+
     /// Bytes `repository` holds against its quota.
     fn usage(
         &self,

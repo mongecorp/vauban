@@ -12,6 +12,17 @@ pub struct TraversalLimits {
     pub duration: Duration,
 }
 
+/// The largest jar deployed to a Maven repository that is read whole, so a reading stays within
+/// `work`'s memory.
+const LARGEST_DEPLOYED_JAR: u64 = 128 << 20;
+
+impl TraversalLimits {
+    /// The largest deployed jar read whole.
+    pub fn deployed_jar_bytes(&self) -> u64 {
+        self.package_database_bytes.min(LARGEST_DEPLOYED_JAR)
+    }
+}
+
 impl Default for TraversalLimits {
     fn default() -> Self {
         Self {
@@ -22,5 +33,25 @@ impl Default for TraversalLimits {
             package_database_bytes: 512 << 20,
             duration: Duration::from_secs(120),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_deployed_jar_whole_up_to_128_mib() {
+        assert_eq!(TraversalLimits::default().deployed_jar_bytes(), 128 << 20);
+    }
+
+    #[test]
+    fn reads_a_deployed_jar_no_larger_than_any_file_read_whole() {
+        let limits = TraversalLimits {
+            package_database_bytes: 1 << 20,
+            ..TraversalLimits::default()
+        };
+
+        assert_eq!(limits.deployed_jar_bytes(), 1 << 20);
     }
 }

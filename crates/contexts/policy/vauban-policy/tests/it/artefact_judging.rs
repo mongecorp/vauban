@@ -182,6 +182,14 @@ impl ArtefactFindings for Findings {
     async fn matching_of(&self, _: &str) -> Result<Matching, FindingsUnavailable> {
         Ok(self.matching)
     }
+
+    async fn matching_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Matching>, FindingsUnavailable> {
+        let matching = self.matching;
+        Ok(digests.iter().map(|d| (d.clone(), matching)).collect())
+    }
 }
 
 /// Advisories last refreshed at the instant it holds, or never.

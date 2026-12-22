@@ -72,6 +72,7 @@ use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
     REPOSITORY_EXPOSURE_PAGE,
 };
+use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::authorised_feeds_access::AuthorisedFeedsAccess;
 use vauban_intel::infrastructure::components_extracted::{ComponentsExtractedHandler, INTEL};
 use vauban_intel::infrastructure::exposure_events::{
@@ -147,8 +148,10 @@ use vauban_registry::contract::{
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
-use maven_repositories::RegistryMavenDeployments;
-use vauban_registry::application::{LARGEST_MAVEN_FILE, MavenDeployment, WITHDRAWAL_WINDOW};
+use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
+use vauban_registry::application::{
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+};
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -542,6 +545,10 @@ struct AdvisorySettings {
     /// them; unset, the bundle already there is imported.
     #[arg(long, env = "VAUBAN_ADVISORY_SOURCE")]
     advisory_source: Option<String>,
+    /// The share of a feed's advisories, in percent, one complete sync may find it no longer lists,
+    /// never fewer than ten, so 0 does not turn it off; a sync finding more drops none, and says so.
+    #[arg(long, env = "VAUBAN_ADVISORY_UNLISTED_PERCENT", default_value_t = 10, value_parser = clap::value_parser!(u8).range(0..=100))]
+    advisory_unlisted_percent: u8,
 }
 
 /// The keys TOTP secrets are kept encrypted under: read by serve to enrol and verify, by maintain
@@ -1323,6 +1330,7 @@ async fn oci_registry(
     let tagging_access = access();
     let deprecation_access = access();
     let deployment_access = access();
+    let maven_download_access = access();
     let access = access();
     let npm_identity = SecretBearerIdentity::new(
         TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
@@ -1392,6 +1400,13 @@ async fn oci_registry(
             files: PostgresMavenFiles::new(pool.clone()),
             largest: LARGEST_MAVEN_FILE,
             withdrawal_window: WITHDRAWAL_WINDOW,
+        }),
+        RegistryMavenDownloads(MavenDownload {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: maven_download_access,
+            files: PostgresMavenFiles::new(pool.clone()),
+            store: cache.clone(),
+            enforcement: enforcement.clone(),
         }),
     ));
     let npm = Npm::new(
@@ -2625,8 +2640,10 @@ async fn sync_advisory_feeds(
     let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
         &sets,
+        &sets,
         &MirrorBundle::new(mirror),
         &settings.advisory_feeds,
+        UnlistingLimit::new(settings.advisory_unlisted_percent),
         OffsetDateTime::now_utc(),
     )
     .await?;

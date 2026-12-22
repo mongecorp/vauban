@@ -120,6 +120,16 @@ impl HeldAs {
             version: version.to_owned(),
         }
     }
+
+    /// A Maven artefact, its group as its namespace.
+    pub fn maven(group: &str, artifact: &str, version: &str) -> Self {
+        Self {
+            ecosystem: HeldEcosystem::Maven,
+            namespace: Some(group.to_owned()),
+            name: artifact.to_owned(),
+            version: version.to_owned(),
+        }
+    }
 }
 
 /// The outbox topic of [`UpstreamPackumentStale`].

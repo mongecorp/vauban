@@ -11,6 +11,7 @@ mod idle_uploads;
 mod indexed_images_api;
 mod ingest_activity;
 mod maven_deployment;
+mod maven_download;
 mod newer_schema;
 mod npm_holdings;
 mod npm_placements;
