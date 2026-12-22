@@ -8,6 +8,7 @@ mod enforcement_api;
 mod held_artefacts;
 mod holdings_changes;
 mod idle_uploads;
+mod indexed_images_api;
 mod ingest_activity;
 mod newer_schema;
 mod npm_holdings;

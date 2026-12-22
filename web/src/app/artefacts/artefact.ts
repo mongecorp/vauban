@@ -8,6 +8,7 @@ import { TrailName } from '../shell/trail-name';
 import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
 import { ArtefactFindings } from './components/artefact-findings';
+import { ArtefactImages } from './components/artefact-images';
 import { ArtefactPromotion } from './components/artefact-promotion';
 import { ArtefactQuality } from './components/artefact-quality';
 import { ArtefactRepositories } from './components/artefact-repositories';
@@ -21,6 +22,7 @@ import { mediaTypeSaid } from './named';
   imports: [
     ArtefactComposition,
     ArtefactFindings,
+    ArtefactImages,
     ArtefactPromotion,
     ArtefactQuality,
     ArtefactRepositories,
@@ -65,6 +67,9 @@ import { mediaTypeSaid } from './named';
           <vb-artefact-quality [composition]="composition" />
         }
         <vb-artefact-repositories [holdings]="page.holdings()" />
+        @if (page.images(); as images) {
+          <vb-artefact-images [images]="images" />
+        }
         <hlm-tabs [tab]="'composition'">
           <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
             <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>

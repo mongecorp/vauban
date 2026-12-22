@@ -123,6 +123,76 @@ describe('Artefact', () => {
     expect(heading(fixture)).toBe('web');
   });
 
+  /** Opens a multi-arch image's page, the server answering that it lists `images`. */
+  async function listing(images: object[]): Promise<string[]> {
+    const offered = { method: 'GET', href: `/api/artefacts/${DIGEST}/images` };
+    const self = { method: 'GET', href: READ };
+    const fixture = await opened(artefact({ links: { self, images: offered } }));
+    server.expectOne({ method: 'GET', url: offered.href }).flush({ images }, OK);
+    await settled(fixture);
+    const section = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-labelledby="images"]',
+    );
+    return Array.from(section?.querySelectorAll('h2, li span, li a, li p') ?? []).map(
+      (part) => part.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    );
+  }
+
+  const LISTED = 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0';
+
+  it('lists the images of a multi-arch image, and every repository that holds each', async () => {
+    const said = await listing([
+      {
+        digest: LISTED,
+        platform: 'linux/amd64',
+        heldIn: ['dockerhub', 'released/web'],
+        notHeldIn: [],
+        links: { self: { method: 'GET', href: `/api/artefacts/${LISTED}` } },
+      },
+    ]);
+
+    expect(said).toEqual([
+      'Lists 1 image',
+      'linux/amd64',
+      'sha256:4f2a91c4e7b1',
+      'Held in dockerhub and released/web',
+    ]);
+    const link = document.querySelector('[aria-labelledby="images"] a');
+    expect(link?.getAttribute('title')).toBe(LISTED);
+    expect(decodeURIComponent(link?.getAttribute('href') ?? '')).toBe(
+      `/supply/artefacts/${LISTED}`,
+    );
+  });
+
+  it('says which repository lacks an image, and whether pulling it downloads it', async () => {
+    const said = await listing([
+      {
+        digest: LISTED,
+        heldIn: [],
+        notHeldIn: [
+          { repository: 'dockerhub', isDownloadedWhenPulled: true },
+          { repository: 'team/app', isDownloadedWhenPulled: false },
+        ],
+        links: {},
+      },
+    ]);
+
+    expect(said).toEqual([
+      'Lists 1 image',
+      'No platform',
+      'sha256:4f2a91c4e7b1',
+      'Not held in dockerhub yet: it is downloaded when it is first pulled',
+      'Not held in team/app',
+    ]);
+    expect(document.querySelector('[aria-labelledby="images"] a')).toBeNull();
+  });
+
+  it('lists no images for an image built for one platform', async () => {
+    await opened();
+
+    expect(document.querySelector('[aria-labelledby="images"]')).toBeNull();
+  });
+
   /** An npm version's tarball: no promotion moves it, so none is offered. */
   function tarball() {
     return artefact({

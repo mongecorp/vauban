@@ -12,6 +12,7 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type FindingView = components['schemas']['FindingView'];
+type IndexedImageView = components['schemas']['IndexedImageView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
 type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
@@ -35,6 +36,8 @@ export class ArtefactPage {
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
+  /** What it lists, once read; undefined for what lists nothing. */
+  readonly images = signal<IndexedImageView[] | undefined>(undefined);
   readonly isShowingAllComponents = signal(false);
 
   /** The components with findings, which composition opens on, or every one once asked. */
@@ -103,6 +106,7 @@ export class ArtefactPage {
         this.compose(artefact.links.composition),
         this.find(artefact.links.findings),
         this.cover(artefact.links.waivers),
+        this.list(artefact.links.images),
         ...artefact.placements.map((held) =>
           this.reach(held.repository, held.links.promotionTargets),
         ),
@@ -177,6 +181,12 @@ export class ArtefactPage {
   private async cover(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
       this.waivers.set((await firstValueFrom(this.server.waivers(offered))).repositories);
+    }
+  }
+
+  private async list(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.images.set((await firstValueFrom(this.server.images(offered))).images);
     }
   }
 

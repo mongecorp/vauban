@@ -442,6 +442,23 @@ pub enum NotFetched {
     TooManyWaiting,
 }
 
+/// Where many artefacts are held at once, whoever asks.
+pub trait ManifestHolders: Send + Sync {
+    /// Each repository holding one of `digests` as a manifest, by name.
+    fn holders_of(
+        &self,
+        digests: &[Digest],
+    ) -> impl Future<Output = Result<Vec<ManifestHolder>, PlacementsError>> + Send;
+}
+
+/// A repository holding a manifest, and the declared one whose grants decide who may read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestHolder {
+    pub digest: String,
+    pub repository: String,
+    pub authority: uuid::Uuid,
+}
+
 /// What an artefact's promotion is decided by.
 pub trait PromotedImages: Send + Sync {
     /// The images promoting `digest` out of `source` is decided by, never none.
