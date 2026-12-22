@@ -188,7 +188,7 @@ async fn holding_left_pad(pool: &PgPool) -> Digest {
         }],
     };
     PostgresCompositionRecords::new(pool.clone())
-        .record(REPOSITORY, IMAGE_MANIFESTS[0], &digest, &composition)
+        .record(REPOSITORY, IMAGE_MANIFESTS[0], &digest, &composition, None)
         .await
         .expect("the composition is recorded");
     let matching = ArtefactMatching {
