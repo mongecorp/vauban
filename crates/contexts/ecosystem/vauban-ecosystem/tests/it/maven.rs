@@ -99,6 +99,27 @@ async fn answers_a_file_of_a_repository_anyone_reads_without_a_token() {
 }
 
 #[tokio::test]
+async fn answers_the_artifact_s_metadata_as_not_found_while_it_keeps_none() {
+    let answers = [
+        get(
+            "/maven/team/java/com/acme/app/maven-metadata.xml",
+            Some(TOKEN),
+        )
+        .await,
+        get(
+            "/maven/team/java/com/acme/app/maven-metadata.xml.sha1",
+            Some(TOKEN),
+        )
+        .await,
+    ];
+
+    assert_eq!(
+        answers.map(|answer| answer.status),
+        [StatusCode::NOT_FOUND, StatusCode::NOT_FOUND]
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_path_maven_s_layout_does_not_name() {
     let answer = get(
         "/maven/team/java/com/acme/app/1.0/other-1.0.jar",

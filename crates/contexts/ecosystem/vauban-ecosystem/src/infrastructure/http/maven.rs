@@ -13,7 +13,7 @@ use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId};
 use super::maven_deploy::deploy;
 use crate::application::addressed_maven;
 use crate::application::port::{MavenDeployments, MavenRepositories};
-use crate::domain::MavenPath;
+use crate::domain::MavenWrite;
 
 pub const PREFIX: &str = "/maven";
 
@@ -93,7 +93,7 @@ async fn answer<I: Identity, R: MavenRepositories, D: MavenDeployments>(
         )
         .await;
     }
-    if addressed.request.parse::<MavenPath>().is_err() {
+    if MavenWrite::read(addressed.request).is_err() {
         return malformed();
     }
     not_found()
