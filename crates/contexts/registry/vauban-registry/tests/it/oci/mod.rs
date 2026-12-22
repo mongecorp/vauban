@@ -30,8 +30,9 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum, MavenCoordinates,
-    PublishedVersion, Repository, RepositoryDeclaration, RepositoryId, RepositoryName, Upstream,
+    ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
+    MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
+    RepositoryName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{Oci, Promotions, promotions_router, router};
@@ -1697,6 +1698,34 @@ impl Registry {
             .checksum(&caller, &self.repository(), coordinates, algorithm)
             .await
             .expect("the Maven files answer")
+    }
+
+    /// The versions of `group`'s `artifact` in this registry's repository, as its metadata lists
+    /// them.
+    pub async fn maven_versions(
+        &self,
+        bearer: Option<&str>,
+        group: &str,
+        artifact: &str,
+        enforcement: impl Enforcement,
+    ) -> Option<ArtifactVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// When the Maven file `coordinates` names was deployed into this registry's repository.
+    pub async fn deployed_at(
+        &self,
+        coordinates: &MavenCoordinates,
+    ) -> Option<time::OffsetDateTime> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
+            .map(|kept| kept.deployed_at)
     }
 
     /// The checksums of the Maven file `coordinates` names, held in this registry's repository.

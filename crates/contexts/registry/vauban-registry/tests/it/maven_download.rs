@@ -423,3 +423,145 @@ async fn keeps_no_checksum_for_a_caller_who_may_not_read_the_repository() {
 
     assert_eq!(checksum, None);
 }
+
+/// The schema's owner, which alone may rewrite a held file's deploy time.
+async fn owner_of_the_schema() -> sqlx::PgPool {
+    let url = std::env::var("VAUBAN_MIGRATION_DATABASE_URL")
+        .expect("the migration database `just up` starts");
+    sqlx::PgPool::connect(&url)
+        .await
+        .expect("the migration database answers")
+}
+
+fn version(version: &str) -> MavenCoordinates {
+    MavenCoordinates {
+        version: version.to_owned(),
+        ..jar()
+    }
+}
+
+async fn versions_in(registry: &Registry, bearer: Option<&str>) -> Option<Vec<String>> {
+    registry
+        .maven_versions(
+            bearer,
+            "com.acme",
+            "app",
+            Deciding::always(PullDecision::Serve),
+        )
+        .await
+        .map(|listed| listed.versions)
+}
+
+#[tokio::test]
+async fn lists_an_artifact_s_versions_in_the_order_they_were_first_deployed() {
+    let registry =
+        Registry::declaring_all(&[format!("{};ecosystem=maven", maven_repository())]).await;
+    registry
+        .deployed(None, version("1.1"), &bytes_of_a("jar"))
+        .await
+        .unwrap();
+    registry
+        .deployed(None, version("1.0"), &bytes_of_a("jar"))
+        .await
+        .unwrap();
+    registry
+        .deployed(None, file(None, "pom"), &bytes_of_a("pom"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        versions_in(&registry, None).await,
+        Some(vec!["1.1".to_owned(), "1.0".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn dates_an_artifact_by_the_last_file_of_it_deployed() {
+    let (registry, _) = holding_a_release().await;
+
+    let listed = registry
+        .maven_versions(
+            None,
+            "com.acme",
+            "app",
+            Deciding::always(PullDecision::Serve),
+        )
+        .await
+        .expect("the artifact is held");
+
+    assert_eq!(
+        Some(listed.last_updated),
+        registry.deployed_at(&pom()).await
+    );
+}
+
+#[tokio::test]
+async fn lists_no_versions_of_an_artifact_never_deployed() {
+    let (registry, _) = holding_a_release().await;
+
+    let listed = registry
+        .maven_versions(
+            None,
+            "com.acme",
+            "other",
+            Deciding::always(PullDecision::Serve),
+        )
+        .await;
+
+    assert_eq!(listed, None);
+}
+
+#[tokio::test]
+async fn lists_no_versions_to_a_caller_who_may_not_read_the_repository() {
+    let name = maven_repository();
+    let registry = Registry::guarded(&[format!("{name};ecosystem=maven")], &[]).await;
+    let deployer = registry.holder(&[Action::Write], &[&name]).await;
+    registry
+        .deployed(Some(&deployer), jar(), &bytes_of_a("jar"))
+        .await
+        .unwrap();
+    let stranger = registry.holder(&[], &[]).await;
+
+    assert_eq!(versions_in(&registry, Some(&stranger)).await, None);
+}
+
+#[tokio::test]
+async fn lists_versions_first_deployed_at_the_same_instant_by_their_text() {
+    let registry =
+        Registry::declaring_all(&[format!("{};ecosystem=maven", maven_repository())]).await;
+    registry
+        .deployed(None, version("1.1"), &bytes_of_a("jar"))
+        .await
+        .unwrap();
+    registry
+        .deployed(None, version("1.0"), &bytes_of_a("jar"))
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE maven_file SET deployed_at = '2026-12-01T09:00:00Z'
+         WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    )
+    .bind(registry.repository().to_string())
+    .execute(&owner_of_the_schema().await)
+    .await
+    .expect("the deploys are dated alike");
+
+    assert_eq!(
+        versions_in(&registry, None).await,
+        Some(vec!["1.0".to_owned(), "1.1".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn lists_no_versions_of_an_artifact_whose_files_were_all_withdrawn() {
+    let registry =
+        Registry::declaring_all(&[format!("{};ecosystem=maven", maven_repository())]).await;
+    let jar_bytes = bytes_of_a("jar");
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+    let wrong_sha1 = hex(&Sha1::digest(b"other bytes"));
+    let _ = registry
+        .verified(None, &jar(), MavenChecksum::Sha1, Some(&wrong_sha1))
+        .await;
+
+    assert_eq!(versions_in(&registry, None).await, None);
+}

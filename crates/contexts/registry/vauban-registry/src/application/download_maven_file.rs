@@ -6,7 +6,9 @@ use vauban_storage::contract::{Blob, BlobStore};
 
 use super::port::{MavenFiles, Repositories, RepositoryAccess};
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
-use crate::domain::{KeptMavenFile, MavenChecksum, MavenCoordinates, Repository, RepositoryName};
+use crate::domain::{
+    ArtifactVersions, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
+};
 
 /// Downloads the Maven files the repositories hold, as far as a caller may read them and policy
 /// lets their release pass.
@@ -86,6 +88,27 @@ where
     ) -> Result<Option<String>, PackageReadingUnavailable> {
         let file = self.head(caller, repository, coordinates).await?;
         Ok(file.map(|file| file.checksums.by(algorithm).to_owned()))
+    }
+
+    /// The versions of `group`'s `artifact` in `repository`, as its metadata lists them: policy is
+    /// not asked, as no file's bytes are served.
+    pub async fn artifact_versions(
+        &self,
+        caller: &Caller,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Option<ArtifactVersions>, PackageReadingUnavailable> {
+        if readable(&self.repositories, &self.access, caller, repository)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        self.files
+            .versions(repository, group, artifact)
+            .await
+            .map_err(unavailable)
     }
 
     async fn kept(

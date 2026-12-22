@@ -9,7 +9,7 @@ use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
+    ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
 };
 
 pub struct PostgresMavenFiles {
@@ -102,6 +102,35 @@ impl MavenFiles for PostgresMavenFiles {
         .await
         .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn versions(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Option<ArtifactVersions>, MavenFilesError> {
+        let rows = sqlx::query!(
+            r#"SELECT f.version, max(f.deployed_at) AS "last_deployed!"
+               FROM maven_file f
+               JOIN repository r ON r.id = f.repository_id
+               WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3
+               GROUP BY f.version
+               ORDER BY min(f.deployed_at), f.version"#,
+            repository.to_string(),
+            group,
+            artifact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let Some(last_updated) = rows.iter().map(|row| row.last_deployed).max() else {
+            return Ok(None);
+        };
+        Ok(Some(ArtifactVersions {
+            versions: rows.into_iter().map(|row| row.version).collect(),
+            last_updated,
+        }))
     }
 
     async fn usage(&self, repository: &RepositoryName) -> Result<u64, MavenFilesError> {

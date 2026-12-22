@@ -8,10 +8,10 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile, KeptVersion,
-    MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository, RepositoryId,
-    RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream, UpstreamOutcome,
-    UpstreamPackument, UpstreamStanding,
+    ArtifactVersions, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile,
+    KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository,
+    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream,
+    UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -583,6 +583,15 @@ pub trait MavenFiles: Send + Sync {
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
     ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
+
+    /// The versions of `group`'s `artifact` the repository holds, in the order they were first
+    /// deployed; none when it holds no file of it.
+    fn versions(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+    ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
 
     /// Bytes `repository` holds against its quota.
     fn usage(
