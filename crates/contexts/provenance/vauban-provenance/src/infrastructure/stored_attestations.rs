@@ -6,7 +6,10 @@ use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use vauban_storage::contract::{BlobStore, Digest};
 
-use crate::application::port::{AttachedBundle, AttestationError, Attestations};
+use vauban_registry::contract::ManifestTags;
+
+use super::cosign_tag_signatures::{MOST_SIGNATURES_UNDER_A_TAG, signed_layers, signed_under};
+use crate::application::port::{AttachedBundle, AttestationError, Attestations, TagSignature};
 use crate::domain::ProvenanceClaim;
 
 const IMAGE_MANIFESTS: [&str; 2] = [
@@ -14,16 +17,17 @@ const IMAGE_MANIFESTS: [&str; 2] = [
     "application/vnd.docker.distribution.manifest.v2+json",
 ];
 
-pub struct StoredAttestations<S> {
+pub struct StoredAttestations<S, T> {
     store: Arc<S>,
+    tags: T,
 }
 
-impl<S> StoredAttestations<S> {
+impl<S, T> StoredAttestations<S, T> {
     /// The most bytes read from a bundle; a sigstore bundle is a few kilobytes.
     pub const BUNDLE_SIZE_BOUND: usize = 4 * 1024 * 1024;
 
-    pub fn new(store: Arc<S>) -> Self {
-        Self { store }
+    pub fn new(store: Arc<S>, tags: T) -> Self {
+        Self { store, tags }
     }
 }
 
@@ -43,7 +47,7 @@ struct Descriptor {
     digest: String,
 }
 
-impl<S: BlobStore> Attestations for StoredAttestations<S> {
+impl<S: BlobStore, T: ManifestTags> Attestations for StoredAttestations<S, T> {
     async fn attached_bundle(
         &self,
         digest: &Digest,
@@ -86,9 +90,54 @@ impl<S: BlobStore> Attestations for StoredAttestations<S> {
             content,
         }))
     }
+
+    async fn signed_under_tags(
+        &self,
+        repository: &str,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<Vec<TagSignature>, AttestationError> {
+        if !IMAGE_MANIFESTS.contains(&media_type) {
+            return Ok(Vec::new());
+        }
+        let tags = self
+            .tags
+            .tags_ever_at(repository, digest)
+            .await
+            .map_err(|error| AttestationError::StoreUnavailable(Box::new(error)))?;
+        let images: Vec<Digest> = tags.iter().filter_map(|tag| signed_under(tag)).collect();
+        if images.is_empty() {
+            return Ok(Vec::new());
+        }
+        let manifest = self.read(digest, Some(Self::BUNDLE_SIZE_BOUND)).await?;
+        let Some(layers) = signed_layers(&manifest) else {
+            return Ok(Vec::new());
+        };
+        if layers.len() > MOST_SIGNATURES_UNDER_A_TAG {
+            tracing::warn!(
+                %digest,
+                layers = layers.len(),
+                "a manifest under a signature tag carries more signatures than are read"
+            );
+        }
+        let mut signed = Vec::new();
+        for layer in layers.into_iter().take(MOST_SIGNATURES_UNDER_A_TAG) {
+            let payload = self
+                .read(&layer.payload, Some(Self::BUNDLE_SIZE_BOUND))
+                .await?;
+            signed.extend(images.iter().map(|image| TagSignature {
+                image: image.clone(),
+                manifest: digest.clone(),
+                signature: layer.signature.clone(),
+                manifest_content: manifest.clone(),
+                payload: payload.clone(),
+            }));
+        }
+        Ok(signed)
+    }
 }
 
-impl<S: BlobStore> StoredAttestations<S> {
+impl<S: BlobStore, T> StoredAttestations<S, T> {
     /// The blob's bytes; given a bound, no more than one byte past it.
     async fn read(
         &self,
