@@ -93,6 +93,12 @@ status="$(pulled waiting)"
 [[ "${status}" == 503 ]] && grep -q "its composition is not recorded yet" "${WORK}/pulled" \
   || { cat "${WORK}/pulled" >&2; echo "an image not composed yet answered ${status}" >&2; exit 1; }
 
+if docker pull "${IMAGE%:*}:waiting" > "${WORK}/docker.out" 2>&1; then
+  echo "docker pulled an image not composed yet" >&2; exit 1
+fi
+grep -q "its composition is not recorded yet" "${WORK}/docker.out" \
+  || { cat "${WORK}/docker.out" >&2; echo "docker did not say what the pull waits for" >&2; exit 1; }
+
 echo "→ an index of images is served: each image is judged on its own pull"
 status="$(pulled index)"
 [[ "${status}" == 200 ]] \

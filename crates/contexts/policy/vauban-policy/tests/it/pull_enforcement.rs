@@ -573,6 +573,22 @@ impl VerdictKeys for ComposedAfterTheFirstPull {
     }
 }
 
+/// The key a verdict was kept under, then the key once the policy has changed.
+#[derive(Default)]
+struct PolicyChangedAfterTheFirstPull {
+    asked: AtomicUsize,
+}
+
+impl VerdictKeys for PolicyChangedAfterTheFirstPull {
+    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+        let changed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
+        Ok(VerdictKey {
+            policy_version: if changed { 2 } else { 1 },
+            ..key()
+        })
+    }
+}
+
 #[tokio::test]
 async fn a_pull_retried_once_its_composition_is_recorded_is_decided_by_its_verdict() {
     let cache = Cache::holding(Verdict::Unevaluable {
@@ -612,6 +628,39 @@ async fn serves_a_pull_unevaluated_when_its_recorded_composition_is_unknown() {
     assert_eq!(
         pull(Keys::Resolved, &cache).await,
         PullDecision::ServeUnevaluated
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_served_as_unknown_is_refused_once_judged_again_with_no_composition_recorded() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionUnknown,
+    });
+    let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    }));
+    let enforcement = PullEnforcement::new(
+        PolicyChangedAfterTheFirstPull::default(),
+        &cache,
+        Arc::clone(&judge),
+        TIMEOUT,
+    );
+
+    let before = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    let after = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    assert_eq!(
+        (before, after),
+        (
+            PullDecision::ServeUnevaluated,
+            PullDecision::RefuseCompositionNotRecorded
+        )
     );
 }
 
