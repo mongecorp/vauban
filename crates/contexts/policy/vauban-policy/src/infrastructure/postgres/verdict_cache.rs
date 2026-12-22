@@ -239,6 +239,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
         UnevaluableReason::CompositionNotRecorded => COMPOSITION_NOT_RECORDED,
+        UnevaluableReason::FindingsNotMatched => "findings_not_matched",
         UnevaluableReason::CompositionPartial => "composition_partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance_unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy_inputs_unavailable",

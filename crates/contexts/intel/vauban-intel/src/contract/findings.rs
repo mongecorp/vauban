@@ -27,6 +27,13 @@ pub trait ArtefactFindings: Send + Sync {
         &self,
         digests: &[String],
     ) -> impl Future<Output = Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable>> + Send;
+
+    /// Whether the artefact's recorded composition is still to be matched, so that `of` may not
+    /// answer all its findings yet. Asked before `of`, no matching in between is missed.
+    fn is_matching_awaited(
+        &self,
+        digest: &str,
+    ) -> impl Future<Output = Result<bool, FindingsUnavailable>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

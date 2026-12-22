@@ -2,6 +2,7 @@ mod advisory_feeds;
 mod api_home;
 mod audited_registry;
 mod composition;
+mod decided_once_matched;
 mod declaration;
 mod denial_access;
 mod draft_preview;

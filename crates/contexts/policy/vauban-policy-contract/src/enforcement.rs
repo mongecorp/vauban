@@ -68,6 +68,7 @@ pub enum PromotionDecision {
 pub enum Unevaluable {
     CompositionUnknown,
     CompositionNotRecorded,
+    FindingsNotMatched,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,

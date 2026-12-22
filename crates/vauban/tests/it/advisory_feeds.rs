@@ -256,6 +256,10 @@ async fn maintain_judges_at_once_a_released_artefact_whose_findings_the_sync_cha
     let package = format!("pkg-{}", Uuid::now_v7().simple());
     let artefact = recorded_holding(&pool, &package).await;
     let repository = released_in_a_repository_of_its_own(&pool, &artefact).await;
+    sqlx::query("DELETE FROM outbox")
+        .execute(&pool)
+        .await
+        .expect("it was matched before this sync");
     let bundle = bundle_holding(
         &feed,
         &format!(

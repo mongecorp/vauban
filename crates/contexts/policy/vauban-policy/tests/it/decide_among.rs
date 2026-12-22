@@ -150,6 +150,11 @@ impl ArtefactFindings for &Corpus {
             .map(|d| (d.clone(), self.findings[&d].clone()))
             .collect())
     }
+
+    async fn is_matching_awaited(&self, _: &str) -> Result<bool, FindingsUnavailable> {
+        self.reads.count("is_matching_awaited");
+        Ok(false)
+    }
 }
 
 impl CurrentAdvisorySet for &Corpus {

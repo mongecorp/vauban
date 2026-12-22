@@ -131,6 +131,10 @@ impl ArtefactFindings for Unfound {
     ) -> Result<std::collections::HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
         unreachable!("a page of artefacts is not judged here")
     }
+
+    async fn is_matching_awaited(&self, _: &str) -> Result<bool, FindingsUnavailable> {
+        Ok(false)
+    }
 }
 
 /// Every advisory id names its own record and nothing else.

@@ -7,6 +7,9 @@ use vauban_outbox::{Failure, Handler, Handling};
 
 use crate::application::port::MatchArtefact;
 
+/// The name matching takes its deliveries under.
+pub const INTEL: &str = "intel";
+
 pub struct ComponentsExtractedHandler<M> {
     matcher: M,
 }

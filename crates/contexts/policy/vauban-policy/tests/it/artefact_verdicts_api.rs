@@ -457,6 +457,30 @@ async fn answers_an_artefact_whose_composition_is_not_recorded_yet_as_pending_fo
 }
 
 #[tokio::test]
+async fn answers_an_artefact_not_matched_yet_as_pending_for_that_reason() {
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Unevaluable {
+                key: key("released/app"),
+                reason: UnevaluableReason::FindingsNotMatched,
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &verdicts["verdicts"][0]["verdict"],
+            &verdicts["verdicts"][0]["unevaluable"]
+        ),
+        (&json!("pending"), &json!("findings-not-matched"))
+    );
+}
+
+#[tokio::test]
 async fn lists_verdicts_only_in_the_repositories_the_caller_may_read() {
     let (_, verdicts) = get(
         vec![placement("released/app")],

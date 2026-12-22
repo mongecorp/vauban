@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM outbox o\n             WHERE o.topic = $1 AND o.payload ->> 'digest' = $3\n               AND NOT EXISTS (\n                 SELECT 1 FROM outbox_delivery d\n                 WHERE d.event_id = o.id AND d.subscriber = $2 AND d.delivered_at IS NOT NULL\n               )\n           ) AS \"is_owed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_owed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ccc9cfda48fcf49abb59940c19c5eb02c30648eaed43da64fa17a195d8a766c3"
+}

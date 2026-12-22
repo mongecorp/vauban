@@ -557,6 +557,18 @@ async fn refuses_a_pull_as_being_evaluated_when_judged_there_and_then_before_its
     );
 }
 
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_while_its_artefact_is_not_matched() {
+    let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::FindingsNotMatched,
+    }));
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+        PullDecision::RefuseUnjudged
+    );
+}
+
 /// The key before the artefact's composition is recorded, then the key once it is.
 #[derive(Default)]
 struct ComposedAfterTheFirstPull {

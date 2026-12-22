@@ -81,10 +81,12 @@ where
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        self.cache
-            .keep(&verdict, valid_until)
-            .await
-            .map_err(failed)?;
+        if !verdict.awaits_matching() {
+            self.cache
+                .keep(&verdict, valid_until)
+                .await
+                .map_err(failed)?;
+        }
         Ok(verdict)
     }
 
@@ -105,21 +107,20 @@ where
             ..key
         };
         let inherited = policy.for_repository(repository);
-        let Some(facts) = self
+        let facts = match self
             .facts(
                 &inherited, waivers, repository, authority, digest, pushed_at,
             )
             .await?
-        else {
-            let unknown = Verdict::Unevaluable {
-                key,
-                reason: self.why_uncomposed(digest).await?,
-            };
-            return Ok(Reached {
-                verdict: unknown,
-                valid_until: None,
-                findings: Vec::new(),
-            });
+        {
+            Ok(facts) => facts,
+            Err(reason) => {
+                return Ok(Reached {
+                    verdict: Verdict::Unevaluable { key, reason },
+                    valid_until: None,
+                    findings: Vec::new(),
+                });
+            }
         };
         Ok(Reached {
             verdict: inherited.judge(key, &facts, now),
@@ -136,7 +137,8 @@ where
         Ok(UnevaluableReason::CompositionUnknown)
     }
 
-    /// What judging `inherited` reads of an artefact; none before composition records it.
+    /// What judging `inherited` reads of an artefact, or why it cannot be judged: composition has
+    /// not recorded it, or matching has not found what affects it yet.
     async fn facts(
         &self,
         inherited: &Policy,
@@ -145,11 +147,19 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
-    ) -> Result<Option<ArtefactFacts>, JudgingError> {
+    ) -> Result<Result<ArtefactFacts, UnevaluableReason>, JudgingError> {
         let artefact = digest.to_string();
         let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
-            return Ok(None);
+            return Ok(Err(self.why_uncomposed(digest).await?));
         };
+        if self
+            .findings
+            .is_matching_awaited(&artefact)
+            .await
+            .map_err(failed)?
+        {
+            return Ok(Err(UnevaluableReason::FindingsNotMatched));
+        }
         let occurrences = if inherited.judges_licences() {
             self.compositions
                 .occurrences(&artefact)
@@ -159,7 +169,7 @@ where
             Vec::new()
         };
         let evidence = self.provenance.of(digest).await.map_err(failed)?;
-        Ok(Some(ArtefactFacts {
+        Ok(Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
             waivers,
@@ -477,6 +487,7 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     match reason {
         UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
         UnevaluableReason::CompositionNotRecorded => Unevaluable::CompositionNotRecorded,
+        UnevaluableReason::FindingsNotMatched => Unevaluable::FindingsNotMatched,
         UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,
         UnevaluableReason::ProvenanceUnverifiable => Unevaluable::ProvenanceUnverifiable,
         UnevaluableReason::PolicyInputsUnavailable => Unevaluable::PolicyInputsUnavailable,
