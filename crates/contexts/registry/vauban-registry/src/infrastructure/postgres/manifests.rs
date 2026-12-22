@@ -3,7 +3,9 @@
 use sqlx::{PgConnection, PgPool};
 
 use super::usage::{quota_held, usage_of};
-use crate::application::port::{Manifests, ManifestsError, RepositoryUsage, UsageError};
+use crate::application::port::{
+    Manifests, ManifestsError, RepositoryUsage, UncomposedManifests, UsageError,
+};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HOLDINGS_CHANGED, HoldingsChanged};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Digest, UploadId};
@@ -480,6 +482,7 @@ async fn record(
         digest: manifest.digest.to_string(),
         media_type: manifest.media_type.clone(),
         pushed_by: Some(manifest.pushed_by.as_uuid().to_string()),
+        held_as: None,
     };
     vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
         .await
@@ -743,4 +746,83 @@ fn digests(kept: &[String]) -> Result<Vec<Digest>, ManifestsError> {
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {
     ManifestsError::Unavailable(Box::new(error))
+}
+
+impl UncomposedManifests for PostgresManifests {
+    async fn images_never_examined(
+        &self,
+        pushed_before: time::OffsetDateTime,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, ManifestsError> {
+        let rows = sqlx::query!(
+            "SELECT repository.name, artefact.digest, manifest.media_type
+             FROM manifest
+             JOIN repository ON repository.id = manifest.repository_id
+             JOIN artefact ON artefact.id = manifest.artefact_id
+             WHERE manifest.examined_at IS NULL
+               AND manifest.pushed_at < $2
+               AND manifest.media_type IN ('application/vnd.oci.image.manifest.v1+json',
+                                           'application/vnd.docker.distribution.manifest.v2+json')
+             ORDER BY manifest.pushed_at, manifest.repository_id, manifest.artefact_id
+             LIMIT $1",
+            i64::try_from(limit).map_err(unavailable)?,
+            pushed_before,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ArtefactIngested {
+                repository: row.name,
+                digest: row.digest,
+                media_type: row.media_type,
+                pushed_by: None,
+                held_as: None,
+            })
+            .collect())
+    }
+
+    async fn examined(&self, composed: &[ArtefactIngested]) -> Result<(), ManifestsError> {
+        let (repositories, digests): (Vec<String>, Vec<String>) = composed
+            .iter()
+            .map(|ingested| (ingested.repository.clone(), ingested.digest.clone()))
+            .unzip();
+        sqlx::query!(
+            "UPDATE manifest SET examined_at = now()
+             FROM repository, artefact, unnest($1::text[], $2::text[]) AS examined(name, digest)
+             WHERE repository.id = manifest.repository_id AND repository.name = examined.name
+               AND artefact.id = manifest.artefact_id AND artefact.digest = examined.digest
+               AND manifest.examined_at IS NULL",
+            &repositories,
+            &digests,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let marked = sqlx::query!(
+            "UPDATE manifest SET examined_at = now()
+             FROM repository, artefact
+             WHERE repository.id = manifest.repository_id AND repository.name = $1
+               AND artefact.id = manifest.artefact_id AND artefact.digest = $2
+               AND manifest.examined_at IS NULL",
+            ingested.repository,
+            ingested.digest,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if marked.rows_affected() == 0 {
+            return Ok(());
+        }
+        vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
+    }
 }

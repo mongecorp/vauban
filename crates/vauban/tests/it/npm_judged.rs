@@ -1,0 +1,543 @@
+//! An npm version in a repository that enforces policy, judged through `serve` and `work` by the
+//! name it is published under as well as by what its tarball holds.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use sha2::{Digest as _, Sha512};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use uuid::Uuid;
+use vauban_identity::application::{Holder, declare_repository_grants};
+use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::registry_token::SigningKeys;
+use vauban_identity_contract::{Action, PrincipalId, Resource};
+use vauban_policy::application::port::Policies;
+use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
+use vauban_policy::infrastructure::postgres::PostgresPolicies;
+
+use crate::own_database::OwnDatabase;
+
+const SIGNING_KEYS: &str = "npm=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const JUDGED_WITHIN: Duration = Duration::from_secs(60);
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// `serve` on the spec's own database, and the address it listens on.
+fn serving(database: &OwnDatabase) -> (Running, String) {
+    let mut process = database
+        .vauban("serve")
+        .args(["--listen", "127.0.0.1:0"])
+        .env("VAUBAN_OCI_ENABLED", "true")
+        .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
+        .env_remove("VAUBAN_REPOSITORIES")
+        .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the vauban binary cargo built for this test runs");
+    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
+    let mut line = String::new();
+    while !line.contains("listening on") {
+        line.clear();
+        assert!(
+            stdout.read_line(&mut line).expect("stdout reads") > 0,
+            "serve exited"
+        );
+    }
+    let address = line
+        .trim()
+        .rsplit(' ')
+        .next()
+        .expect("an address")
+        .to_owned();
+    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+    (Running(process), address)
+}
+
+/// `work` on the spec's own database, delivering its outbox until it is dropped.
+fn working(database: &OwnDatabase) -> Running {
+    Running(
+        database
+            .vauban("work")
+            .env("VAUBAN_LISTEN", "127.0.0.1:0")
+            .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT")
+            .spawn()
+            .expect("the vauban binary cargo built for this test runs"),
+    )
+}
+
+/// The status line, headers and body of `method` on `path`, sent with `bearer`.
+fn exchange(address: &str, method: &str, path: &str, bearer: &str, body: &[u8]) -> String {
+    let mut stream = TcpStream::connect(address).expect("serve accepts");
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .expect("the request is sent");
+    stream.write_all(body).expect("the body is sent");
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).expect("serve answers");
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+/// The answer to a GET of `path` once policy has judged it, asked again while it answers 503.
+async fn judged(address: &str, path: &str, bearer: &str) -> String {
+    let started = Instant::now();
+    loop {
+        let download = exchange(address, "GET", path, bearer, b"");
+        if !download.starts_with("HTTP/1.1 503") {
+            return download;
+        }
+        assert!(
+            started.elapsed() < JUDGED_WITHIN,
+            "never judged: {download}"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// A principal holding a live Vauban token, and the bearer token that presents it.
+async fn token_holder(pool: &PgPool) -> (String, String) {
+    let (principal, token) = (Uuid::now_v7(), Uuid::now_v7());
+    let name = format!("publisher-{}", principal.simple());
+    sqlx::query("INSERT INTO principal (id, name) VALUES ($1, $2)")
+        .bind(principal)
+        .bind(&name)
+        .execute(pool)
+        .await
+        .expect("a principal is insertable");
+    sqlx::query(
+        "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
+         VALUES ($1, $2, 'npm', 'personal', $3, now() + interval '1 hour')",
+    )
+    .bind(token)
+    .bind(principal)
+    .bind(token.as_bytes().to_vec())
+    .execute(pool)
+    .await
+    .expect("a token is insertable");
+    let keys: SigningKeys = SIGNING_KEYS.parse().expect("signing keys");
+    let bearer = keys.issue(PrincipalId::from_uuid(principal), Some(token));
+    (name, bearer)
+}
+
+/// An npm repository of `kind` enforcing policy, which `holder` may read and write.
+async fn enforcing(pool: &PgPool, kind: &str, upstream: Option<&str>, holder: &str) -> String {
+    let (id, name) = (Uuid::now_v7(), format!("npm/{}", Uuid::now_v7().simple()));
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, upstream, is_enforcement_enabled)
+         VALUES ($1, $2, $3, 'npm', false, $4, true)",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(kind)
+    .bind(upstream)
+    .execute(pool)
+    .await
+    .expect("a repository is insertable");
+    let grants = [
+        (Action::Read, Holder::Named(holder.to_owned())),
+        (Action::Write, Holder::Named(holder.to_owned())),
+    ];
+    declare_repository_grants(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool.clone()),
+        Resource::repository(id),
+        &grants,
+    )
+    .await
+    .expect("the grants are declared");
+    name
+}
+
+/// Imports an npm feed holding one advisory: every `left-pad` below 2.0.0 is affected.
+fn advised_against_left_pad(database: &OwnDatabase) {
+    let mirror = tempfile::tempdir().expect("a temporary directory");
+    std::fs::create_dir(mirror.path().join("npm")).expect("a feed directory");
+    let file = std::fs::File::create(mirror.path().join("npm/all.zip")).expect("an archive");
+    let mut archive = zip::ZipWriter::new(file);
+    archive
+        .start_file("record.json", zip::write::SimpleFileOptions::default())
+        .expect("an entry");
+    archive
+        .write_all(
+            br#"{ "id": "GHSA-1", "modified": "2026-11-30T10:00:00Z",
+                  "affected": [{ "package": { "ecosystem": "npm", "name": "left-pad" },
+                                 "ranges": [{ "type": "SEMVER",
+                                              "events": [{ "introduced": "0" }, { "fixed": "2.0.0" }] }] }] }"#,
+        )
+        .expect("a record");
+    archive.finish().expect("a finished archive");
+    let maintained = database
+        .vauban("maintain")
+        .env("VAUBAN_ADVISORY_FEEDS", "npm")
+        .env("VAUBAN_ADVISORY_MIRROR", mirror.path())
+        .output()
+        .expect("vauban maintain runs");
+    assert!(maintained.status.success(), "{maintained:?}");
+}
+
+/// Puts in force one rule, refusing what has a critical finding.
+async fn critical_is_refused(pool: &PgPool) {
+    let policies = PostgresPolicies::new(pool.clone());
+    let (version, _) = policies.current().await.expect("a policy is in force");
+    let refusing = Policy::new(vec![AuthoredRule {
+        id: "no-critical".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: OffsetDateTime::now_utc(),
+        disabled_for: vec![],
+        rule: Rule::SeverityThreshold {
+            minimum: Severity::Critical,
+        },
+    }])
+    .expect("one rule");
+    policies
+        .supersede(version, &refusing)
+        .await
+        .expect("the policy is in force");
+}
+
+/// A tarball, gzipped as npm packs it, holding `files` by their path.
+fn tarball(files: &[(&str, &str)]) -> Vec<u8> {
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    for (path, contents) in files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(contents.len() as u64);
+        header.set_mode(0o644);
+        header.set_path(path).expect("a valid path");
+        header.set_cksum();
+        builder
+            .append(&header, contents.as_bytes())
+            .expect("appending to memory");
+    }
+    builder
+        .into_inner()
+        .expect("finishing the archive")
+        .finish()
+        .expect("finishing the gzip stream")
+}
+
+/// A tarball whose manifest names `right-pad`.
+fn naming_another_package() -> Vec<u8> {
+    tarball(&[(
+        "package/package.json",
+        &format!(
+            r#"{{"name":"right-pad","version":"1.0.0","description":"{}"}}"#,
+            Uuid::now_v7()
+        ),
+    )])
+}
+
+/// A tarball whose manifest names `left-pad` at a version the advisory spares.
+fn naming_another_version() -> Vec<u8> {
+    tarball(&[(
+        "package/package.json",
+        &format!(
+            r#"{{"name":"left-pad","version":"3.0.0","description":"{}"}}"#,
+            Uuid::now_v7()
+        ),
+    )])
+}
+
+/// A tarball holding no manifest.
+fn naming_no_package() -> Vec<u8> {
+    tarball(&[("package/index.js", &format!("// {}", Uuid::now_v7()))])
+}
+
+fn integrity_of(bytes: &[u8]) -> String {
+    let digest = Sha512::digest(bytes);
+    format!(
+        "sha512-{}",
+        base64::engine::general_purpose::STANDARD.encode(digest)
+    )
+}
+
+/// The judged download of `package@1.0.0`, published into an enforcing repository as `bytes`.
+async fn published_as(package: &str, bytes: Vec<u8>) -> String {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    advised_against_left_pad(&database);
+    critical_is_refused(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let publication = serde_json::json!({
+        "name": package,
+        "versions": { "1.0.0": {
+            "name": package,
+            "version": "1.0.0",
+            "dist": { "integrity": integrity_of(&bytes) }
+        }},
+        "_attachments": { format!("{package}-1.0.0.tgz"): {
+            "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "length": bytes.len()
+        }}
+    });
+    let published = exchange(
+        &address,
+        "PUT",
+        &format!("/npm/{repository}/{package}"),
+        &bearer,
+        publication.to_string().as_bytes(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+
+    judged(
+        &address,
+        &format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz"),
+        &bearer,
+    )
+    .await
+}
+
+/// An npm upstream serving `package@1.0.0` as `bytes`.
+async fn upstream_serving(package: &str, bytes: Vec<u8>) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port");
+    let origin = format!("http://{}", listener.local_addr().expect("a bound address"));
+    let packument = serde_json::json!({
+        "name": package,
+        "dist-tags": { "latest": "1.0.0" },
+        "versions": { "1.0.0": {
+            "name": package,
+            "version": "1.0.0",
+            "dist": {
+                "tarball": format!("{origin}/{package}/-/{package}-1.0.0.tgz"),
+                "integrity": integrity_of(&bytes)
+            }
+        }},
+        "time": { "1.0.0": "2016-03-23T19:20:17.000Z" }
+    });
+    let router = axum::Router::new()
+        .route(
+            &format!("/{package}"),
+            axum::routing::get(move || async move { axum::Json(packument) }),
+        )
+        .route(
+            &format!("/{package}/-/{package}-1.0.0.tgz"),
+            axum::routing::get(move || async move { bytes }),
+        );
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    origin
+}
+
+/// The judged download of `package@1.0.0`, fetched from an upstream serving it as `bytes`.
+async fn fetched_as(package: &str, bytes: Vec<u8>) -> String {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    advised_against_left_pad(&database);
+    critical_is_refused(&pool).await;
+    let (reader, bearer) = token_holder(&pool).await;
+    let upstream = upstream_serving(package, bytes).await;
+    let repository = enforcing(&pool, "remote", Some(&upstream), &reader).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+
+    judged(
+        &address,
+        &format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz"),
+        &bearer,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_version_published_under_a_clean_name_is_served_when_its_tarball_names_a_clean_package() {
+    let download = published_as("right-pad", naming_another_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_fetched_under_a_clean_name_is_served_when_its_tarball_names_a_clean_package() {
+    let download = fetched_as("right-pad", naming_another_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
+#[tokio::test]
+async fn a_version_published_under_an_advised_name_is_refused_when_its_tarball_names_another() {
+    let download = published_as("left-pad", naming_another_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test]
+async fn a_version_published_under_an_advised_name_is_refused_when_its_tarball_names_none() {
+    let download = published_as("left-pad", naming_no_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_fetched_under_an_advised_name_is_refused_when_its_tarball_names_another() {
+    let download = fetched_as("left-pad", naming_another_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_fetched_under_an_advised_name_is_refused_when_its_tarball_names_none() {
+    let download = fetched_as("left-pad", naming_no_package()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test]
+async fn a_version_published_under_an_advised_version_is_refused_when_its_tarball_names_another() {
+    let download = published_as("left-pad", naming_another_version()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_fetched_under_an_advised_version_is_refused_when_its_tarball_names_another() {
+    let download = fetched_as("left-pad", naming_another_version()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+/// The answer to a GET of `path` once it is refused, asked again until then.
+async fn refused(address: &str, path: &str, bearer: &str) -> String {
+    let started = Instant::now();
+    loop {
+        let download = exchange(address, "GET", path, bearer, b"");
+        if download.starts_with("HTTP/1.1 403") || started.elapsed() >= JUDGED_WITHIN {
+            return download;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_version_held_before_its_name_was_matched_is_refused_once_maintain_has_run() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    advised_against_left_pad(&database);
+    critical_is_refused(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let bytes = naming_another_package();
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity_of(&bytes) }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": {
+            "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "length": bytes.len()
+        }}
+    });
+    let published = exchange(
+        &address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        publication.to_string().as_bytes(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    sqlx::query(
+        "UPDATE outbox SET payload = payload - 'held_as' WHERE topic = 'artefact.ingested'",
+    )
+    .execute(&pool)
+    .await
+    .expect("the ingestion is as a release before this one wrote it");
+    let _work = working(&database);
+    let tarball = format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz");
+    let before = judged(&address, &tarball, &bearer).await;
+
+    maintained(&database);
+
+    let after = refused(&address, &tarball, &bearer).await;
+    assert!(before.starts_with("HTTP/1.1 200"), "{before}");
+    assert!(after.starts_with("HTTP/1.1 403"), "{after}");
+}
+
+/// The `artefact.held_as` events naming `digest`.
+async fn held_as_published(pool: &PgPool, digest: &str) -> Vec<serde_json::Value> {
+    sqlx::query_scalar(
+        "SELECT payload FROM outbox WHERE topic = 'artefact.held_as' AND payload->>'digest' = $1",
+    )
+    .bind(digest)
+    .fetch_all(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+fn maintained(database: &OwnDatabase) {
+    let maintained = database
+        .vauban("maintain")
+        .output()
+        .expect("vauban maintain runs");
+    assert!(maintained.status.success(), "{maintained:?}");
+}
+
+#[tokio::test]
+async fn maintain_publishes_once_what_a_held_version_is_held_as() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let bytes = naming_another_package();
+    let publication = serde_json::json!({
+        "name": "@acme/left-pad",
+        "versions": { "1.0.0": {
+            "name": "@acme/left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": integrity_of(&bytes) }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": {
+            "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "length": bytes.len()
+        }}
+    });
+    let published = exchange(
+        &address,
+        "PUT",
+        &format!("/npm/{repository}/@acme%2fleft-pad"),
+        &bearer,
+        publication.to_string().as_bytes(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    let digest = {
+        let hex: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        format!("sha256:{hex}")
+    };
+
+    maintained(&database);
+    maintained(&database);
+
+    assert_eq!(
+        held_as_published(&pool, &digest)
+            .await
+            .iter()
+            .map(|event| (event["repository"].clone(), event["held_as"].clone()))
+            .collect::<Vec<_>>(),
+        [(
+            serde_json::json!(repository),
+            serde_json::json!({ "ecosystem": "npm", "namespace": "@acme", "name": "left-pad", "version": "1.0.0" })
+        )]
+    );
+}
