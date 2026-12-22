@@ -51,7 +51,8 @@ impl VerdictKeys for Keys {
     }
 }
 
-/// Holds at most one verdict, fails when told to, and remembers whether anything was kept.
+/// Holds at most one verdict under its key, fails when told to, and remembers whether anything was
+/// kept.
 #[derive(Default)]
 struct Cache {
     verdict: Option<Verdict>,
@@ -76,7 +77,7 @@ impl Cache {
 }
 
 impl VerdictCache for Cache {
-    async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
+    async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         if self.is_unavailable {
             return Err(VerdictCacheError::Unavailable("down".into()));
         }
@@ -86,7 +87,9 @@ impl VerdictCache for Cache {
             .expect("the cache is not poisoned")
             .last()
             .cloned();
-        Ok(kept.or_else(|| self.verdict.clone()))
+        Ok(kept
+            .or_else(|| self.verdict.clone())
+            .filter(|verdict| verdict.key() == key))
     }
 
     async fn keep(
@@ -290,10 +293,10 @@ async fn refuses_a_pull_as_unavailable_when_judging_it_cannot_read_its_inputs() 
 }
 
 #[tokio::test]
-async fn serves_a_pull_unevaluated_when_the_cached_verdict_is_unevaluable() {
+async fn serves_a_pull_unevaluated_when_the_cached_verdict_finds_its_composition_partial() {
     let cache = Cache::holding(Verdict::Unevaluable {
         key: key(),
-        reason: UnevaluableReason::CompositionUnknown,
+        reason: UnevaluableReason::CompositionPartial,
     });
     assert_eq!(
         pull(Keys::Resolved, &cache).await,
@@ -329,7 +332,7 @@ async fn a_pull_with_a_cached_verdict_is_never_judged_again() {
 async fn every_unevaluated_pull_is_counted() {
     let cache = Cache::holding(Verdict::Unevaluable {
         key: key(),
-        reason: UnevaluableReason::CompositionUnknown,
+        reason: UnevaluableReason::CompositionPartial,
     });
     let judge = Judge::unused();
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
@@ -391,7 +394,7 @@ async fn every_pull_refused_as_unavailable_is_counted() {
 async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
     let cache = Cache::holding(Verdict::Unevaluable {
         key: key(),
-        reason: UnevaluableReason::CompositionUnknown,
+        reason: UnevaluableReason::CompositionPartial,
     });
     let judge = Judge::unused();
     let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Arc::clone(&judge), TIMEOUT);
@@ -527,4 +530,152 @@ impl PushTime for Unreadable {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         None
     }
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_while_its_composition_is_not_recorded() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    });
+    assert_eq!(
+        pull(Keys::Resolved, &cache).await,
+        PullDecision::RefuseCompositionNotRecorded
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_pull_as_being_evaluated_when_judged_there_and_then_before_its_composition_is_recorded()
+ {
+    let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    }));
+    assert_eq!(
+        pull_judged_by(Keys::Resolved, &Cache::default(), &judge).await,
+        PullDecision::RefuseCompositionNotRecorded
+    );
+}
+
+/// The key before the artefact's composition is recorded, then the key once it is.
+#[derive(Default)]
+struct ComposedAfterTheFirstPull {
+    asked: AtomicUsize,
+}
+
+impl VerdictKeys for ComposedAfterTheFirstPull {
+    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+        let composed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
+        Ok(VerdictKey {
+            artefact_facts_version: if composed { 2 } else { 1 },
+            ..key()
+        })
+    }
+}
+
+/// The key a verdict was kept under, then the key once the policy has changed.
+#[derive(Default)]
+struct PolicyChangedAfterTheFirstPull {
+    asked: AtomicUsize,
+}
+
+impl VerdictKeys for PolicyChangedAfterTheFirstPull {
+    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+        let changed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
+        Ok(VerdictKey {
+            policy_version: if changed { 2 } else { 1 },
+            ..key()
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_pull_retried_once_its_composition_is_recorded_is_decided_by_its_verdict() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    });
+    let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
+    let enforcement = PullEnforcement::new(
+        ComposedAfterTheFirstPull::default(),
+        &cache,
+        Arc::clone(&judge),
+        TIMEOUT,
+    );
+
+    let first = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    let retried = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    assert_eq!(
+        (first, retried),
+        (
+            PullDecision::RefuseCompositionNotRecorded,
+            PullDecision::Serve
+        )
+    );
+}
+
+#[tokio::test]
+async fn serves_a_pull_unevaluated_when_its_recorded_composition_is_unknown() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionUnknown,
+    });
+    assert_eq!(
+        pull(Keys::Resolved, &cache).await,
+        PullDecision::ServeUnevaluated
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_served_as_unknown_is_refused_once_judged_again_with_no_composition_recorded() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionUnknown,
+    });
+    let judge = Judge::new(Judgement::Gives(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    }));
+    let enforcement = PullEnforcement::new(
+        PolicyChangedAfterTheFirstPull::default(),
+        &cache,
+        Arc::clone(&judge),
+        TIMEOUT,
+    );
+
+    let before = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    let after = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    assert_eq!(
+        (before, after),
+        (
+            PullDecision::ServeUnevaluated,
+            PullDecision::RefuseCompositionNotRecorded
+        )
+    );
+}
+
+#[tokio::test]
+async fn every_pull_refused_until_its_composition_is_recorded_is_counted_as_being_evaluated() {
+    let cache = Cache::holding(Verdict::Unevaluable {
+        key: key(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    });
+    let enforcement = PullEnforcement::new(Keys::Resolved, &cache, Judge::unused(), TIMEOUT);
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    assert_eq!(
+        counted(&enforcement, "vauban_pulls_refused_unjudged_total"),
+        Some(1.0)
+    );
 }

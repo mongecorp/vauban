@@ -19,6 +19,7 @@ const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
 
 const unevaluableReasons = (): Readonly<Record<string, string>> => ({
   'composition-unknown': $localize`:@@unevaluable.composition-unknown:its composition is unknown`,
+  'composition-not-recorded': $localize`:@@unevaluable.composition-not-recorded:its composition is not recorded yet`,
   'composition-partial': $localize`:@@unevaluable.composition-partial:its composition was only partly read`,
   'provenance-unverifiable': $localize`:@@unevaluable.provenance-unverifiable:its provenance cannot be verified`,
   'policy-inputs-unavailable': $localize`:@@unevaluable.policy-inputs-unavailable:the policy’s inputs were unavailable`,
