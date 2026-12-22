@@ -34,6 +34,8 @@ pub(super) enum OciError {
     AccessUndecidable,
     /// A remote's upstream could not answer: a fault of the registry it relies on, not its own.
     UpstreamUnreachable,
+    /// The same, for an image an index kept here lists and nobody asked for before.
+    ListedNotHeldYet,
     Unavailable,
     /// A repository that enforces policy has no verdict on the artefact yet: a retry passes once
     /// it is judged.
@@ -143,6 +145,11 @@ impl OciError {
                 StatusCode::BAD_GATEWAY,
                 "UNKNOWN",
                 "the upstream registry could not be reached",
+            ),
+            Self::ListedNotHeldYet => (
+                StatusCode::BAD_GATEWAY,
+                "UNKNOWN",
+                "this platform of the image is not held here yet, and the upstream registry could not be reached",
             ),
             Self::Unavailable => (
                 StatusCode::INTERNAL_SERVER_ERROR,

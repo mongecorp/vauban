@@ -49,7 +49,7 @@ where
         reference,
         &bytes,
         declared_type,
-        who.principal(),
+        Arrival::Pushed(who.principal()),
     );
     let pushed = match pushed.await {
         Err(OciError::TagImmutable) => {
@@ -347,7 +347,9 @@ where
     let (digest, media_type) = match (held, repository.upstream()) {
         (Some(held), _) => held,
         (None, Some(upstream)) => {
-            oci.remote.pull(repository, upstream, reference).await?;
+            if let Err(error) = oci.remote.pull(repository, upstream, reference).await {
+                return Err(not_held_yet(oci, repository.name(), reference, error).await?);
+            }
             recorded(oci, repository.name(), reference)
                 .await?
                 .ok_or(OciError::ManifestUnknown)?
@@ -357,6 +359,26 @@ where
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::ManifestUnknown)?;
     Ok((digest, media_type, blob, repository.clone()))
+}
+
+/// `error`, told as an image not held yet when an index the repository keeps lists it.
+async fn not_held_yet<R, M: Manifests, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &RepositoryName,
+    reference: &str,
+    error: OciError,
+) -> Result<OciError, OciError> {
+    let (OciError::UpstreamUnreachable, Ok(digest)) = (&error, reference.parse()) else {
+        return Ok(error);
+    };
+    let is_listed = oci.manifests.lists(repository, &digest).await;
+    match is_listed.map_err(|error| {
+        tracing::error!(%error, "the manifests failed a request");
+        OciError::Unavailable
+    })? {
+        true => Ok(OciError::ListedNotHeldYet),
+        false => Ok(error),
+    }
 }
 
 fn described(digest: &Digest, media_type: String, size: u64) -> [(header::HeaderName, String); 3] {
@@ -444,7 +466,17 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
         .ok_or(OciError::ManifestInvalid)
 }
 
-/// Records a manifest under `repository` once everything it references is held there.
+/// How a manifest comes into a repository.
+#[derive(Clone, Copy)]
+pub(super) enum Arrival {
+    /// Pushed, by this principal: what it lists as an index was pushed before.
+    Pushed(PrincipalId),
+    /// Pulled through from an upstream: what it lists comes once it is asked for.
+    PulledThrough,
+}
+
+/// Records a manifest under `repository` once every blob it references is held there, and what a
+/// pushed one lists.
 pub(super) async fn store<M: Manifests, S: BlobStore>(
     manifests: &M,
     store: &S,
@@ -452,7 +484,7 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
     reference: &str,
     bytes: &[u8],
     declared_type: Option<&str>,
-    pushed_by: PrincipalId,
+    arrival: Arrival,
 ) -> Result<PushedManifest, OciError> {
     let digest = digest_of(bytes);
     let tag = tag_of(reference, &digest)?;
@@ -460,7 +492,11 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
         serde_json::from_slice(bytes).map_err(|_| OciError::ManifestInvalid)?;
     let media_type = media_type_of(declared_type, &document)?;
     let blobs = digests_of(&document, &["layers"], true)?;
-    let children = digests_of(&document, &["manifests"], false)?;
+    let lists = digests_of(&document, &["manifests"], false)?;
+    let (pushed_by, counted) = match arrival {
+        Arrival::Pushed(principal) => (principal, lists.clone()),
+        Arrival::PulledThrough => (PrincipalId::SYSTEM, Vec::new()),
+    };
     for blob in &blobs {
         let is_held = manifests.holds(repository, blob).await.map_err(|error| {
             tracing::error!(%error, "the manifests failed a request");
@@ -470,7 +506,7 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
             return Err(OciError::ManifestBlobUnknown);
         }
     }
-    for manifest in &children {
+    for manifest in &counted {
         let pushed_here = manifests
             .media_type(repository, manifest)
             .await
@@ -490,7 +526,8 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
         media_type,
         tag,
         subject,
-        references: blobs.into_iter().chain(children).collect(),
+        references: blobs.into_iter().chain(counted).collect(),
+        lists,
         pushed_by,
     };
     manifests

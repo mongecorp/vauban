@@ -1,23 +1,19 @@
 //! Pull-through: a remote repository fetches on a miss, and keeps the manifest with every layer.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
-use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use vauban_policy_contract::Enforcement;
 
+use super::Oci;
 use super::error::OciError;
-use super::{Oci, manifests};
+use super::manifests::{self, Arrival};
 use crate::application::port::{
     AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
-use crate::domain::{
-    DEEPEST_INDEX, MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome,
-};
+use crate::domain::{MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome};
 use crate::infrastructure::upstream::{HttpUpstream, UpstreamError};
 
 /// Fetches from the upstreams of remote repositories, and keeps what it fetched as a push would.
@@ -29,72 +25,50 @@ pub(super) struct PullThrough<R, M, S> {
 }
 
 impl<R: Repositories, M: Manifests, S: BlobStore + BlobUploads> PullThrough<R, M, S> {
-    /// Fetches what `reference` names from the upstream, layers and platform manifests first,
-    /// then records it as a push would, and answers its digest.
+    /// Fetches what `reference` names from the upstream, its layers first, then records it as a push
+    /// would, and answers its digest. What an index lists is left to be asked for.
     pub(super) async fn pull(
         &self,
         repository: &Repository,
         upstream: &Upstream,
         reference: &str,
     ) -> Result<Digest, OciError> {
-        self.pull_at(repository, upstream, reference, 1, &mut 0)
-            .await
-    }
-
-    /// [`Self::pull`] of a manifest `depth` indexes below the one asked for, itself counted, with
-    /// `fetched_below` manifests fetched below that one so far.
-    fn pull_at<'a>(
-        &'a self,
-        repository: &'a Repository,
-        upstream: &'a Upstream,
-        reference: &'a str,
-        depth: usize,
-        fetched_below: &'a mut usize,
-    ) -> Pin<Box<dyn Future<Output = Result<Digest, OciError>> + Send + 'a>> {
-        Box::pin(async move {
-            let path = upstream.repository_for("");
-            let answered = self.upstream.manifest(upstream, &path, reference).await;
-            let outcome = match answered {
-                Ok(_) => UpstreamOutcome::Reached,
-                Err(_) => UpstreamOutcome::Failed,
-            };
-            self.record(repository, outcome).await;
-            let fetched = answered
-                .map_err(unreachable)?
-                .ok_or(OciError::ManifestUnknown)?;
-            let document: serde_json::Value =
-                serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
-            self.keep(repository).await?;
-            for blob in listed(&document, &["layers"], true) {
-                self.keep_blob(repository, upstream, &path, &blob).await?;
-            }
-            for child in listed(&document, &["manifests"], false) {
-                *fetched_below += 1;
-                if depth == DEEPEST_INDEX || *fetched_below > MOST_LISTED_MANIFESTS {
-                    return Err(OciError::ManifestInvalid);
-                }
-                let child = child.to_string();
-                self.pull_at(repository, upstream, &child, depth + 1, fetched_below)
-                    .await?;
-            }
-            if let Ok(named) = reference.parse::<Digest>()
-                && named.to_string() != digest_of(&fetched.bytes)
-            {
-                tracing::error!(%named, "the upstream served other bytes under a digest");
-                return Err(OciError::Unavailable);
-            }
-            let stored = manifests::store(
-                &self.manifests,
-                self.store.as_ref(),
-                repository.name(),
-                reference,
-                &fetched.bytes,
-                Some(&fetched.media_type),
-                PrincipalId::SYSTEM,
-            )
-            .await?;
-            Ok(stored.digest)
-        })
+        let path = upstream.repository_for("");
+        let answered = self.upstream.manifest(upstream, &path, reference).await;
+        let outcome = match answered {
+            Ok(_) => UpstreamOutcome::Reached,
+            Err(_) => UpstreamOutcome::Failed,
+        };
+        self.record(repository, outcome).await;
+        let fetched = answered
+            .map_err(unreachable)?
+            .ok_or(OciError::ManifestUnknown)?;
+        if let Ok(named) = reference.parse::<Digest>()
+            && named.to_string() != digest_of(&fetched.bytes)
+        {
+            tracing::error!(%named, "the upstream served other bytes under a digest");
+            return Err(OciError::Unavailable);
+        }
+        let document: serde_json::Value =
+            serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
+        if listed(&document, &["manifests"], false).len() > MOST_LISTED_MANIFESTS {
+            return Err(OciError::ManifestInvalid);
+        }
+        self.keep(repository).await?;
+        for blob in listed(&document, &["layers"], true) {
+            self.keep_blob(repository, upstream, &path, &blob).await?;
+        }
+        let stored = manifests::store(
+            &self.manifests,
+            self.store.as_ref(),
+            repository.name(),
+            reference,
+            &fetched.bytes,
+            Some(&fetched.media_type),
+            Arrival::PulledThrough,
+        )
+        .await?;
+        Ok(stored.digest)
     }
 
     /// Keeps a repository first met below a remote, once something is pulled into it.

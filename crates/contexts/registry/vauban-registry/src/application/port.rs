@@ -501,6 +501,13 @@ pub trait Manifests: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
+    /// Whether an index `repository` holds lists `digest`, held or not.
+    fn lists(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
     /// Records that `principal` started `upload` in `repository`.
     fn begin_upload(
         &self,
