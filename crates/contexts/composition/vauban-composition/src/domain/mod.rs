@@ -10,7 +10,7 @@ mod embedded_list;
 mod extractor;
 mod go_build_info;
 mod image_manifest;
-mod jar;
+mod java_archive;
 mod language_manifest;
 mod layer_entry;
 mod licence;

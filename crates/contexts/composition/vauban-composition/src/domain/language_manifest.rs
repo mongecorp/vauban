@@ -1,7 +1,7 @@
 //! The files that say which application packages an artefact holds: npm's `package.json` under
 //! `node_modules`, the one an npm tarball packs, and Java archives.
 
-use super::{Reading, jar, npm_package};
+use super::{Reading, java_archive, npm_package};
 
 const NODE_MODULES: &str = "node_modules";
 /// Where npm packs a package's own manifest in its tarball.
@@ -29,7 +29,7 @@ impl LanguageManifest {
     pub fn read(self, path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
         match self {
             Self::NpmPackage => npm_package::read(path, contents),
-            Self::JavaArchive => jar::read(path, contents, inflated_limit),
+            Self::JavaArchive => java_archive::read(path, contents, inflated_limit),
         }
     }
 }
