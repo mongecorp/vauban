@@ -19,6 +19,11 @@ Two properties follow, and each is enforced rather than intended:
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
   constructed without a `Denial`. An outage never looks like a policy refusal.
 
+Signatures are read in the two forms cosign writes them: the Sigstore bundle cosign 3 attaches to an
+image as a referrer, and the layers cosign 2 stores under the image's tag, `sha256-<digest>.sig`.
+A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
+promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
+
 > **Status — scaffolded, empty, and gated.** Every gate below runs; almost nothing is
 > implemented behind them, which is the intended order. Twelve crates compile as stubs, one
 > route (`/health`) generates the contract, the migration engine runs with no migrations yet,
@@ -385,7 +390,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS` | `serve` | How long a pull from a repository that enforces policy is held while its artefact is still being evaluated, 20 by default, before it is answered 503 with `Retry-After`. Keep it under what every client and proxy in front of `serve` waits for an answer: Docker and containerd give up after 30 seconds, and a proxy that gives up sooner needs its own timeout raised. `registry.pullEvaluationTimeoutSeconds` in the chart |
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
-| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A jar deployed to a Maven repository is read whole up to the package database size or 128 MiB, whichever is smaller; a larger one is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
+| `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
@@ -431,6 +436,11 @@ In a Maven repository, `enforce` judges every file of a release by the release's
 release with no main jar that holds anything besides its pom and the pom's signature (a war, an
 aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
 those files; a release of a pom alone holds nothing to judge and is served.
+
+A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
+pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
+the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,
+or ask for a waiver.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A

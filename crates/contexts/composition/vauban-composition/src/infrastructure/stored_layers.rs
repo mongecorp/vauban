@@ -38,7 +38,7 @@ impl<S: BlobStore + 'static> LayerTraversal for StoredLayerTraversal<S> {
         &self,
         archive: &Digest,
     ) -> Result<PackageDatabases, TraversalError> {
-        let limit = self.limits.deployed_jar_bytes();
+        let limit = self.limits.java_archive_bytes();
         let blob = self
             .store
             .get(archive)
