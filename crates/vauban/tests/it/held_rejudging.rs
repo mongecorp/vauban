@@ -906,3 +906,63 @@ async fn an_artefact_judged_before_its_attestation_arrived_is_judged_again_where
 
     assert!(is_judged_at(&pool, &repository, &digest, revision).await);
 }
+
+/// The composition of `digest`, recorded as no release reads it.
+async fn composition_unreadable_of(pool: &PgPool, digest: &str) {
+    sqlx::query(
+        "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
+         VALUES ($1, 'partial', '\"not a list\"')",
+    )
+    .bind(digest)
+    .execute(pool)
+    .await
+    .expect("the composition is kept");
+}
+
+/// Why judging `digest` later failed, once it did, or none in time.
+async fn failure_to_judge_later(pool: &PgPool, digest: &str) -> Option<String> {
+    let started = Instant::now();
+    while started.elapsed() < JUDGED_WITHIN {
+        let failure: Option<String> = sqlx::query_scalar(
+            "SELECT d.failure FROM outbox o JOIN outbox_delivery d ON d.event_id = o.id
+             WHERE o.topic = 'artefacts.unjudged' AND o.payload -> 'artefacts' ? $1
+               AND d.failure IS NOT NULL",
+        )
+        .bind(digest)
+        .fetch_optional(pool)
+        .await
+        .expect("the outbox is readable");
+        if failure.is_some() {
+            return failure;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    None
+}
+
+#[tokio::test]
+async fn work_judges_later_what_it_could_not_judge_with_no_other_change() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (repository, digest) = held_where_policy_is_enforced(&pool).await;
+    composition_unreadable_of(&pool, &digest).await;
+    let changed = waivers_changed_from(&pool, &repository).await;
+    let _work = start_work(&database);
+    assert!(
+        is_delivered(&pool, changed).await,
+        "one artefact that cannot be judged holds up no other's judging"
+    );
+    let failure = failure_to_judge_later(&pool, &digest).await;
+    assert_eq!(
+        failure.as_deref(),
+        Some("held artefacts that still cannot be judged: 1")
+    );
+
+    sqlx::query("UPDATE artefact_composition SET reasons = '[]' WHERE artefact_digest = $1")
+        .bind(&digest)
+        .execute(&pool)
+        .await
+        .expect("the composition is readable again");
+
+    first_verdict_judged(&pool, &repository, &digest).await;
+}
