@@ -17,7 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
 thiserror.workspace = true
-time = { version = "0.3", features = ["formatting"] }
+time = { version = "0.3", features = ["formatting", "macros"] }
 tokio = { workspace = true, features = ["io-util", "macros"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tracing.workspace = true
