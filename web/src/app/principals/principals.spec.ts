@@ -14,10 +14,13 @@ const POLICY = { method: 'GET', href: '/api/second-factor-policy' };
 const CHANGE_POLICY = { method: 'PUT', href: '/api/second-factor-policy' };
 const PRINCIPALS = { method: 'GET', href: '/api/principals' };
 const PROVE_WITH_CODE = { method: 'POST', href: '/api/session/proof' };
+const RESETS = { method: 'GET', href: '/api/password-resets' };
+const ISSUE_RESET = { method: 'POST', href: '/api/password-resets' };
 
 const HOME = {
   affordances: {
     invitations: INVITATIONS,
+    passwordResets: RESETS,
     principals: PRINCIPALS,
     secondFactorPolicy: POLICY,
     signUpRequests: SIGN_UP_REQUESTS,
@@ -42,7 +45,21 @@ const JORDAN = {
   kind: 'person',
   affordances: {
     resetFactors: { method: 'DELETE', href: '/api/principals/jordan/second-factors' },
+    issueResetLink: ISSUE_RESET,
   },
+};
+
+const WAITING_RESET = {
+  name: 'jordan',
+  expiresAt: 1_796_000_000,
+  withdraw: { method: 'DELETE', href: '/api/password-resets/jordan' },
+};
+
+const ISSUED_RESET = {
+  name: 'jordan',
+  secret: 'Rq7z-secret',
+  link: 'https://vauban.example/reset#Rq7z-secret',
+  expiresAt: 1_796_000_000,
 };
 
 const CI = { name: 'ci', kind: 'service', affordances: {} };
@@ -107,6 +124,7 @@ describe('Principals', () => {
       signUp?: object;
       policy?: object;
       principals?: object;
+      resets?: object;
     } = {},
   ) {
     const fixture = TestBed.createComponent(Principals);
@@ -114,6 +132,7 @@ describe('Principals', () => {
     answer(INVITATIONS, reads.invitations ?? { invitations: [SAM], invite: INVITE });
     answer(SIGN_UP_REQUESTS, reads.signUp ?? { isOpen: false, requests: [ROBIN], switch: SWITCH });
     answer(POLICY, reads.policy ?? { isRequired: false, change: CHANGE_POLICY });
+    answer(RESETS, reads.resets ?? { resetLinks: [], issue: ISSUE_RESET });
     answer(PRINCIPALS, reads.principals ?? { principals: [CI, JORDAN] });
     await settled(fixture);
     return fixture;
@@ -160,6 +179,72 @@ describe('Principals', () => {
     expect(sent).toEqual({ name: 'alex' });
     expect(text(fixture)).toContain(ISSUED.link);
     expect(clipboard.copy).toHaveBeenCalledWith(ISSUED.link);
+  });
+
+  /** Issues a reset link for jordan and answers until it is on screen. */
+  async function resetIssued(fixture: ComponentFixture<Principals>) {
+    control('Issue a password reset link for jordan')!.click();
+    await settled(fixture);
+    const sent = answer({ method: 'POST', url: ISSUE_RESET.href }, ISSUED_RESET, CREATED);
+    await settled(fixture);
+    answer(RESETS, { resetLinks: [WAITING_RESET], issue: ISSUE_RESET });
+    await settled(fixture);
+    return sent;
+  }
+
+  it('issues a reset link for a person who signs in with a password, shown once, to copy', async () => {
+    await served();
+    const fixture = await opened();
+
+    const sent = await resetIssued(fixture);
+    control('Copy the reset link for jordan')!.click();
+
+    expect(sent).toEqual({ name: 'jordan' });
+    expect(text(fixture)).toContain('The reset link for jordan — shown once, here, now');
+    expect(clipboard.copy).toHaveBeenCalledWith(ISSUED_RESET.link);
+  });
+
+  it('says what a reset link does and until when, in UTC', async () => {
+    await served();
+    const fixture = await opened();
+
+    await resetIssued(fixture);
+
+    expect(text(fixture)).toContain(
+      'It works once, until 2026-11-30 00:53 UTC. Hand it to jordan yourself: Vauban sends no mail. Using it signs jordan out everywhere else; their second factors stay.',
+    );
+  });
+
+  it('asks before leaving while a reset link is on screen, naming it', async () => {
+    await served();
+    const fixture = await opened();
+
+    await resetIssued(fixture);
+
+    expect(fixture.componentInstance.leavingQuestion()).toBe(
+      'Leave? The reset link for jordan is shown only here, and leaving loses it.',
+    );
+  });
+
+  it('offers no reset link for a principal the server offers none for', async () => {
+    await served();
+    await opened();
+
+    expect(control('Issue a password reset link for ci')).toBeUndefined();
+  });
+
+  it('withdraws a reset link waiting to be used, as offered', async () => {
+    await served();
+    const fixture = await opened({ resets: { resetLinks: [WAITING_RESET], issue: ISSUE_RESET } });
+
+    control('Withdraw the reset link for jordan')!.click();
+    await settled(fixture);
+    answer(WAITING_RESET.withdraw, null, NO_CONTENT);
+    await settled(fixture);
+    answer(RESETS, { resetLinks: [], issue: ISSUE_RESET });
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('No reset link is waiting.');
   });
 
   /** Invites alex and answers until the link is on screen. */

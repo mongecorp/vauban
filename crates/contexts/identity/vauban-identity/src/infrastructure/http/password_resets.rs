@@ -333,7 +333,8 @@ pub async fn reset<
         Err(PasswordResetError::Invalid) => Problem::new(
             StatusCode::NOT_FOUND,
             "password-reset-invalid",
-            "This reset link no longer works: it was used, withdrawn or it expired.",
+            "This reset link no longer works: it was used, withdrawn or it expired. Ask an install \
+             administrator for a new one.",
         )
         .into_response(),
         Err(PasswordResetError::Weak(weak)) => weak_password(weak),

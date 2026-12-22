@@ -9537,6 +9537,17 @@
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
+          "issueResetLink": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Issues a reset link for a person who signs in here with a password, sent with their name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "resetFactors": {
             "oneOf": [
               {

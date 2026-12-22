@@ -54,6 +54,8 @@ pub trait Principals: Send + Sync {
 pub struct ListedPrincipal {
     pub name: PrincipalName,
     pub is_service_account: bool,
+    /// A person who signs in here with a password, not through a provider.
+    pub signs_in_with_a_password: bool,
 }
 
 /// The install's active principals, read in name order.

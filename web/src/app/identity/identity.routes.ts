@@ -16,6 +16,11 @@ export const ROUTES: Routes = [
         loadComponent: () => import('./components/join-form').then((m) => m.JoinForm),
       },
       {
+        path: 'reset',
+        title: $localize`Reset password`,
+        loadComponent: () => import('./components/reset-form').then((m) => m.ResetForm),
+      },
+      {
         path: 'signup',
         title: $localize`Sign up`,
         loadComponent: () => import('./components/signup-form').then((m) => m.SignupForm),
