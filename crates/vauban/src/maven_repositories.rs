@@ -3,7 +3,7 @@
 
 use tokio::io::AsyncRead;
 use vauban_ecosystem::application::port::{
-    FoundMavenRepository, MavenDeployRefused, MavenDeployments, MavenDownloads,
+    ArtifactVersions, FoundMavenRepository, MavenDeployRefused, MavenDeployments, MavenDownloads,
     MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories, MavenRepositoriesUnavailable,
     MavenRepository,
 };
@@ -194,6 +194,24 @@ where
             )
             .await
             .map_err(download_unavailable)
+    }
+
+    async fn artifact_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
+        let held = self
+            .0
+            .artifact_versions(caller, &readable_name(repository)?, group, artifact)
+            .await
+            .map_err(download_unavailable)?;
+        Ok(held.map(|held| ArtifactVersions {
+            versions: held.versions,
+            last_updated: held.last_updated,
+        }))
     }
 }
 
