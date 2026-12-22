@@ -41,7 +41,8 @@ pub struct WaivableFinding {
 /// Whether the refusal is still what the artefact's current verdict says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Standing {
-    Stands,
+    /// Still refused by the same rule for the same finding, under the verdict it now stands on.
+    Stands(CurrentVerdict),
     Superseded(CurrentVerdict),
     /// No verdict is cached for the artefact now, and reading never judges one.
     Unknown,
@@ -79,7 +80,7 @@ pub async fn read_denial(
         return Ok(None);
     }
     let standing = match &denial.judged {
-        Some(judged) => standing(keys, cache, &denial.reference, judged).await?,
+        Some(judged) => standing(keys, cache, &denial, judged).await?,
         None => None,
     };
     let waivable = waivable(access, caller, &denial).await?;
@@ -118,7 +119,7 @@ async fn waivable(
 async fn standing(
     keys: &impl VerdictKeys,
     cache: &impl VerdictCache,
-    reference: &DenialRef,
+    denied: &Denial,
     judged: &Judged,
 ) -> Result<Option<Standing>, ReadDenialError> {
     let Ok(digest) = judged.artefact.parse::<Digest>() else {
@@ -129,16 +130,27 @@ async fn standing(
     let Some(current) = cache.find(&key).await? else {
         return Ok(Some(Standing::Unknown));
     };
+    let is_the_same_refusal = matches!(&current, Verdict::NonCompliant { denial, .. }
+        if is_refused_alike(denial, denied));
     let outcome = match current {
-        Verdict::NonCompliant { denial, .. } if denial.reference == *reference => {
-            return Ok(Some(Standing::Stands));
-        }
         Verdict::NonCompliant { denial, .. } => CurrentOutcome::NonCompliant(denial.reference),
         Verdict::Compliant { .. } => CurrentOutcome::Compliant,
         Verdict::Unevaluable { .. } => CurrentOutcome::Unevaluable,
     };
-    Ok(Some(Standing::Superseded(CurrentVerdict {
+    let current = CurrentVerdict {
         outcome,
         advisory_set,
-    })))
+    };
+    if is_the_same_refusal {
+        return Ok(Some(Standing::Stands(current)));
+    }
+    Ok(Some(Standing::Superseded(current)))
+}
+
+/// Whether `current` refuses by the same rule for the same finding as `denied`.
+fn is_refused_alike(current: &Denial, denied: &Denial) -> bool {
+    current.reference == denied.reference
+        || (current.rule == denied.rule
+            && current.advisory == denied.advisory
+            && current.component == denied.component)
 }
