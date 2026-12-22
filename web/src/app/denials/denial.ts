@@ -77,6 +77,9 @@ import { DenialPage } from './denial-page';
                 This rule refuses what Vauban cannot see into. That is not a known vulnerability.
                 Rebuilding on a base image whose package database Vauban can read clears it.
               </p>
+              @if (!denial.waivable && denial.repository) {
+                <p i18n>Or whoever may set the policy of {{ denial.repository }} can change it.</p>
+              }
               @if (denial.artefact) {
                 <p>
                   <a class="underline" [routerLink]="['/supply/artefacts', denial.artefact]" i18n
@@ -125,7 +128,7 @@ import { DenialPage } from './denial-page';
             }
           </div>
         </section>
-        @if (!hasRemedy && !isSuperseded) {
+        @if (denial.waivable && !hasRemedy && !isSuperseded) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <section aria-labelledby="why" class="flex flex-col gap-2">
@@ -180,15 +183,13 @@ import { DenialPage } from './denial-page';
             {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
         </section>
-        @if (hasRemedy && !isSuperseded) {
+        @if (denial.waivable && hasRemedy && !isSuperseded) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <ng-template #waiverRoute>
           <details class="flex flex-col gap-3 text-sm" [open]="!hasRemedy">
             <summary class="cursor-pointer font-medium">
-              @if (!denial.advisory) {
-                <ng-container i18n>If you cannot rebuild</ng-container>
-              } @else if (denial.fixedVersion) {
+              @if (denial.fixedVersion) {
                 <ng-container i18n>If you cannot upgrade</ng-container>
               } @else {
                 <ng-container i18n>Ask for a waiver</ng-container>

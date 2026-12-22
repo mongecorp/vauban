@@ -268,6 +268,7 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
                 "advisory": "CVE-2026-1234",
                 "component": "pkg:deb/debian/openssl@3.0.1",
                 "path": "/var/lib/dpkg/status",
+                "waivable": true,
                 "links": { "self": { "method": "GET", "href": format!("/api/denials/{reference}") } },
             })
         )
@@ -666,4 +667,24 @@ fn the_api_document_keeps_a_waiver_s_standing_apart_from_a_denial_s() {
         ),
         (true, true)
     );
+}
+
+#[tokio::test]
+async fn tells_any_reader_a_refusal_naming_a_finding_can_be_waived() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(body["waivable"], serde_json::json!(true));
+}
+
+#[tokio::test]
+async fn tells_any_reader_no_waiver_can_clear_a_refusal_naming_no_finding() {
+    let denial = Denial {
+        advisory: None,
+        component: None,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
+    assert_eq!(body["waivable"], serde_json::json!(false));
 }

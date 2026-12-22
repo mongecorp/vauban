@@ -1773,6 +1773,8 @@ export interface components {
             /** @example critical */
             severity?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
+            /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
+            waivable: boolean;
         };
         /**
          * @description What enforcing policy would do to what the repository holds now. `pulledRecently`, `released`
