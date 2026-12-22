@@ -3,7 +3,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { expanded } from '@core/api-home/uri-template';
-import { firstValueFrom } from 'rxjs';
+import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
 import { packageVersion } from './named';
@@ -30,6 +30,8 @@ const UNAVAILABLE: Problem = {
 export class ArtefactPage {
   private readonly server = inject(ArtefactsService);
   private readonly home = inject(ApiHome);
+  /** Emits when the artefact being read is left for another. */
+  private readonly left = new Subject<void>();
 
   readonly artefact = signal<ArtefactView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
@@ -88,8 +90,10 @@ export class ArtefactPage {
     })),
   );
 
-  /** Reads the artefact at the address the home's template gives for `digest`. */
+  /** Reads the artefact at the address the home's template gives for `digest`, in place of the one
+   * read before. */
   async load(digest: string): Promise<void> {
+    this.leave();
     const template = this.home.affordances().artefact;
     if (!template) {
       if (this.home.isUnreadable()) {
@@ -99,7 +103,7 @@ export class ArtefactPage {
     }
     try {
       const href = expanded(template.href, { digest });
-      const artefact = await firstValueFrom(this.server.read(template.method, href));
+      const artefact = await this.answer(this.server.read(template.method, href));
       this.artefact.set(artefact);
       await Promise.all([
         this.judge(artefact.links.verdicts),
@@ -112,13 +116,39 @@ export class ArtefactPage {
         ),
       ]);
     } catch (refusal) {
+      if (refusal instanceof EmptyError) {
+        return;
+      }
       this.refusal.set(problemOf(refusal));
     }
   }
 
+  /** Forgets the artefact read before, and whatever is still being read of it. */
+  private leave(): void {
+    this.left.next();
+    this.artefact.set(undefined);
+    this.refusal.set(undefined);
+    this.verdicts.set(undefined);
+    this.composition.set(undefined);
+    this.findings.set(undefined);
+    this.images.set(undefined);
+    this.isShowingAllComponents.set(false);
+    this.waivers.set(undefined);
+    this.targets.set({});
+    this.previews.set({});
+    this.promoting.set(undefined);
+    this.promotionRefusal.set(undefined);
+    this.promoted.set({});
+  }
+
+  /** What `request` answers, unless the artefact is left first. */
+  private answer<T>(request: Observable<T>): Promise<T> {
+    return firstValueFrom(request.pipe(takeUntil(this.left)));
+  }
+
   private async compose(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.composition.set(await firstValueFrom(this.server.composition(offered)));
+      this.composition.set(await this.answer(this.server.composition(offered)));
     }
   }
 
@@ -168,31 +198,31 @@ export class ArtefactPage {
     if (!offered) {
       return;
     }
-    const { targets } = await firstValueFrom(this.server.promotionTargets(offered));
+    const { targets } = await this.answer(this.server.promotionTargets(offered));
     this.targets.update((reached) => ({ ...reached, [from]: targets }));
   }
 
   private async find(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.findings.set((await firstValueFrom(this.server.findings(offered))).findings);
+      this.findings.set((await this.answer(this.server.findings(offered))).findings);
     }
   }
 
   private async cover(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.waivers.set((await firstValueFrom(this.server.waivers(offered))).repositories);
+      this.waivers.set((await this.answer(this.server.waivers(offered))).repositories);
     }
   }
 
   private async list(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.images.set((await firstValueFrom(this.server.images(offered))).images);
+      this.images.set((await this.answer(this.server.images(offered))).images);
     }
   }
 
   private async judge(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.verdicts.set((await firstValueFrom(this.server.verdicts(offered))).verdicts);
+      this.verdicts.set((await this.answer(this.server.verdicts(offered))).verdicts);
     }
   }
 }

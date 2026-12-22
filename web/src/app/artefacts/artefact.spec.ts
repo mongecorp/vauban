@@ -187,6 +187,27 @@ describe('Artefact', () => {
     expect(document.querySelector('[aria-labelledby="images"] a')).toBeNull();
   });
 
+  it('forgets what it read of one artefact once another is opened', async () => {
+    const other = `sha256:${'0c9e4f2a'.repeat(8)}`;
+    const images = { method: 'GET', href: `/api/artefacts/${DIGEST}/images` };
+    const links = { self: { method: 'GET', href: READ }, images };
+    const fixture = await opened(artefact({ links }));
+    const late = server.expectOne({ method: 'GET', url: images.href });
+
+    fixture.componentRef.setInput('digest', other);
+    fixture.detectChanges();
+    expect(late.cancelled).toBe(true);
+    expect(fixture.nativeElement.querySelector('[aria-labelledby="held-in"]')).toBeNull();
+    server
+      .expectOne({ method: 'GET', url: `/api/artefacts/${encodeURIComponent(other)}` })
+      .flush(artefact({ digest: other, placements: [placement('team/web', { links: {} })] }));
+    await settled(fixture);
+
+    expect(placements(fixture)).toHaveLength(1);
+    expect(placements(fixture)[0]).toContain('team/web');
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('lists no images for an image built for one platform', async () => {
     await opened();
 
