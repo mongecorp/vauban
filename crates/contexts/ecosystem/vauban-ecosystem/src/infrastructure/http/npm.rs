@@ -1,5 +1,6 @@
 //! The npm registry protocol at `/npm/<repository>`, as the npm client speaks it.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -271,6 +272,24 @@ fn dist_tags_request(request: &str) -> Option<(PackageName, Option<&str>)> {
     Some((package.parse().ok()?, tag))
 }
 
+/// The package's dist-tags; none when it has no version the caller may read, as its packument.
+async fn listed_tags(
+    packages: &impl NpmPackages,
+    asked: &TagRequest<'_>,
+    package: &str,
+) -> Result<Option<BTreeMap<String, String>>, NpmPackagesUnavailable> {
+    let tags = packages
+        .tags(asked.caller, asked.repository, package)
+        .await?;
+    if !tags.is_empty() {
+        return Ok(Some(tags));
+    }
+    let versions = packages
+        .versions(asked.caller, asked.repository, package)
+        .await?;
+    Ok((!versions.is_empty()).then_some(tags))
+}
+
 /// `npm dist-tag ls`, `add` and `rm`.
 async fn dist_tags(
     packages: &impl NpmPackages,
@@ -283,11 +302,9 @@ async fn dist_tags(
         if method != Method::GET {
             return not_found();
         }
-        return match packages
-            .tags(asked.caller, asked.repository, &package)
-            .await
-        {
-            Ok(tags) => Json(tags).into_response(),
+        return match listed_tags(packages, &asked, &package).await {
+            Ok(Some(tags)) => Json(tags).into_response(),
+            Ok(None) => not_found(),
             Err(failed) => {
                 tracing::error!(%failed, "the npm packages failed a dist-tag listing");
                 packages_failed(&failed)

@@ -563,7 +563,8 @@ The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `se
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
 what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it.
+below it. Reading through a virtual repository takes the right to read both the virtual repository
+and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as

@@ -63,6 +63,26 @@ impl PackageVersions for PostgresPackageVersions {
         }))
     }
 
+    async fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> Result<bool, PackageVersionsError> {
+        let names: Vec<String> = repositories.iter().map(ToString::to_string).collect();
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM package_version
+                 JOIN repository ON repository.id = package_version.repository_id
+                 WHERE repository.name = ANY($1) AND package_version.package = $2
+             ) AS "is_held!""#,
+            &names,
+            package,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
     async fn of(
         &self,
         repository: &RepositoryName,
