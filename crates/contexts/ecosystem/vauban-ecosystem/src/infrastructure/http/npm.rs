@@ -161,7 +161,7 @@ async fn answer<
     if is_revision_write(&method, addressed.request) {
         return error(StatusCode::METHOD_NOT_ALLOWED, IMMUTABLE);
     }
-    if method == Method::GET
+    if (method == Method::GET || method == Method::HEAD)
         && let Some((package, version)) = tarball_request(addressed.request)
     {
         let asked = Download {
@@ -170,7 +170,10 @@ async fn answer<
             package: &package,
             version,
         };
-        return download(&npm.packages, asked, &npm.origin).await;
+        return match method {
+            Method::HEAD => head(&npm.packages, asked, &npm.origin).await,
+            _ => download(&npm.packages, asked, &npm.origin).await,
+        };
     }
     if let Some((package, tag)) = dist_tags_request(addressed.request) {
         let asked = TagRequest {
@@ -366,6 +369,27 @@ async fn download(
             asked.version,
         )
         .await;
+    answered(tarball, asked.caller, origin)
+}
+
+/// The type and length of a tarball, as a HEAD tells them: policy is not asked.
+async fn head(packages: &impl NpmPackages, asked: Download<'_>, origin: &PublicOrigin) -> Response {
+    let tarball = packages
+        .tarball_head(
+            asked.caller,
+            asked.repository,
+            &asked.package.to_string(),
+            asked.version,
+        )
+        .await;
+    answered(tarball, asked.caller, origin)
+}
+
+fn answered(
+    tarball: Result<NpmTarball, NpmPackagesUnavailable>,
+    caller: &Caller,
+    origin: &PublicOrigin,
+) -> Response {
     match tarball {
         Ok(NpmTarball::Served { size, content }) => (
             [
@@ -400,7 +424,7 @@ async fn download(
         Ok(NpmTarball::PolicyUnavailable { retry_after }) => {
             undecided("policy cannot be asked right now; retry later", retry_after)
         }
-        Ok(NpmTarball::NotKept) if is_anonymous(asked.caller) => unauthorized(),
+        Ok(NpmTarball::NotKept) if is_anonymous(caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
         Err(failed) => {
             tracing::error!(%failed, "the npm packages failed a download");

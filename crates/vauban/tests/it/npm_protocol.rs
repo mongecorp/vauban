@@ -809,3 +809,155 @@ async fn answers_bad_gateway_when_a_remote_s_upstream_serves_a_tarball_its_integ
 
     assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
 }
+
+/// A local npm repository holding `left-pad@1.0.0`, whose tarball is `hello`, that anyone may read.
+async fn holding_left_pad(serving: &Serving) -> String {
+    let (publisher, bearer) = token_holder().await;
+    let repository = kept_for(
+        "npm",
+        &[
+            (Action::Read, Holder::Anyone),
+            (Action::Write, Holder::Named(publisher)),
+        ],
+    )
+    .await;
+    let publication = serde_json::json!({
+        "name": "left-pad",
+        "versions": { "1.0.0": {
+            "name": "left-pad",
+            "version": "1.0.0",
+            "dist": { "integrity": "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==" }
+        }},
+        "_attachments": { "left-pad-1.0.0.tgz": { "data": "aGVsbG8=", "length": 5 } }
+    });
+    let published = exchange(
+        &serving.address,
+        "PUT",
+        &format!("/npm/{repository}/left-pad"),
+        &bearer,
+        &publication.to_string(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    repository
+}
+
+/// A virtual npm repository over `member`, that anyone may read.
+async fn a_virtual_over(member: &str) -> String {
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    let (id, name) = (
+        Uuid::now_v7(),
+        format!("npm-all/{}", Uuid::now_v7().simple()),
+    );
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, members)
+         VALUES ($1, $2, 'virtual', 'npm', false, ARRAY[$3])",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(member)
+    .execute(&pool)
+    .await
+    .expect("a repository is insertable");
+    declare_repository_grants(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool.clone()),
+        Resource::repository(id),
+        &[(Action::Read, Holder::Anyone)],
+    )
+    .await
+    .expect("the grants are declared");
+    name
+}
+
+/// What `serve` answers a HEAD of `repository`'s `left-pad@1.0.0` tarball.
+fn head_of_left_pad(serving: &Serving, repository: &str) -> String {
+    exchange(
+        &serving.address,
+        "HEAD",
+        &format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz"),
+        "",
+        "",
+    )
+}
+
+/// Whether `answer` is a 200 with the tarball's length and no body.
+fn is_served_without_its_bytes(answer: &str) -> bool {
+    answer.starts_with("HTTP/1.1 200")
+        && answer
+            .to_ascii_lowercase()
+            .contains("content-length: 5\r\n")
+        && answer.ends_with("\r\n\r\n")
+}
+
+#[tokio::test]
+async fn answers_head_for_a_local_repository_s_tarball_as_get_does_without_its_bytes() {
+    let serving = serving();
+    let repository = holding_left_pad(&serving).await;
+
+    let answer = head_of_left_pad(&serving, &repository);
+
+    assert!(is_served_without_its_bytes(&answer), "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_head_for_a_remote_repository_s_tarball_as_get_does_without_its_bytes() {
+    let upstream = an_npm_upstream().await;
+    let repository = a_remote_of(&upstream, &[(Action::Read, Holder::Anyone)]).await;
+    let serving = serving();
+
+    let answer = head_of_left_pad(&serving, &repository);
+
+    assert!(is_served_without_its_bytes(&answer), "{answer}");
+}
+
+#[tokio::test]
+async fn answers_head_for_a_virtual_repository_s_tarball_as_get_does_without_its_bytes() {
+    let serving = serving();
+    let member = holding_left_pad(&serving).await;
+    let repository = a_virtual_over(&member).await;
+
+    let answer = head_of_left_pad(&serving, &repository);
+
+    assert!(is_served_without_its_bytes(&answer), "{answer}");
+}
+
+#[tokio::test]
+async fn answers_head_for_a_tarball_never_published_as_get_does() {
+    let serving = serving();
+    let repository = readable_by_anyone("npm").await;
+    let path = format!("/npm/{repository}/left-pad/-/left-pad-1.0.0.tgz");
+
+    let (head, get) = (
+        head_of_left_pad(&serving, &repository),
+        get(&serving.address, &path),
+    );
+
+    assert_eq!(head.lines().next(), get.lines().next(), "{head}\n{get}");
+}
+
+#[tokio::test]
+async fn answers_head_at_once_for_a_tarball_policy_has_not_judged_in_a_repository_that_enforces_it()
+{
+    let serving = serving();
+    let repository = holding_left_pad(&serving).await;
+    let pool = PgPool::connect(&database_url())
+        .await
+        .expect("the migrated database `just up` starts");
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(&repository)
+        .execute(&pool)
+        .await
+        .expect("the repository enforces policy");
+    let started = std::time::Instant::now();
+
+    let answer = head_of_left_pad(&serving, &repository);
+
+    assert!(is_served_without_its_bytes(&answer), "{answer}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "held {:?}",
+        started.elapsed()
+    );
+}
