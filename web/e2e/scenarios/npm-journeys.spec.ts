@@ -21,6 +21,12 @@ const REPOSITORY = 'scenarios/npm-js';
 /** An npm repository that enforces policy from the moment it is declared. */
 const ENFORCED = 'scenarios/npm-enforced';
 const VAUBAN = process.env['VAUBAN_URL'] ?? '';
+/** A local npm repository anyone may read, which the remote below pulls through from. */
+const UPSTREAM = 'scenarios/npm-upstream';
+/** A remote npm repository whose upstream is the one above, as Vauban serves it. */
+const MIRROR = 'scenarios/npm-mirror';
+/** A virtual npm repository over the remote and the shared local one. */
+const VIRTUAL = 'scenarios/npm-all';
 /** Where npm reaches the repository: the npm protocol under its own prefix. */
 const REGISTRY = `${VAUBAN}/npm/${REPOSITORY}/`;
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
@@ -51,7 +57,13 @@ async function signedIn(page: Page): Promise<void> {
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   applyDeclaration(
-    `${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR},${ENFORCED};ecosystem=npm;read=${OPERATOR};write=${OPERATOR};enforce`,
+    [
+      `${REPOSITORY};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`,
+      `${ENFORCED};ecosystem=npm;read=${OPERATOR};write=${OPERATOR};enforce`,
+      `${UPSTREAM};ecosystem=npm;anonymous-read;read=${OPERATOR};write=${OPERATOR}`,
+      `${MIRROR}=${VAUBAN}/npm/${UPSTREAM};ecosystem=npm;read=${OPERATOR}`,
+      `${VIRTUAL}=[${MIRROR}+${REPOSITORY}];ecosystem=npm;read=${OPERATOR}`,
+    ].join(','),
   );
 }
 
@@ -570,4 +582,53 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
     await expect(page.getByText('This refusal still stands.')).toBeVisible();
     await expectAccessible(page, 'Denial, npm install refused');
   });
+});
+
+test('through a virtual repository, a package held locally is installed from there, not upstream', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const credential = await vaubanToken(page);
+  const upstream = await developersNpm(page, { credential, repository: UPSTREAM });
+  const local = await developersNpm(page, { credential });
+  const virtual = await developersNpm(page, { credential, repository: VIRTUAL });
+  const name = newPackageName();
+  expect(
+    upstream(['publish'], written(name, '1.0.0', "module.exports = 'upstream';\n")).status,
+  ).toBe(0);
+  expect(
+    upstream(['publish'], written(name, '2.0.0', "module.exports = 'upstream';\n")).status,
+  ).toBe(0);
+  expect(local(['publish'], written(name, '1.0.0', "module.exports = 'local';\n")).status).toBe(0);
+  const directory = project();
+
+  const installed = virtual(['install', `${name}@1.0.0`], directory);
+  const listed = virtual(['view', name, 'versions', '--json'], tmpdir());
+
+  expect(installed.status, installed.out).toBe(0);
+  expect(readFileSync(join(directory, 'node_modules', name, 'index.js'), 'utf8')).toContain(
+    'local',
+  );
+  expect([JSON.parse(listed.printed)].flat()).toEqual(['1.0.0']);
+});
+
+test('through a virtual repository, a package only upstream holds is pulled through its remote', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const credential = await vaubanToken(page);
+  const upstream = await developersNpm(page, { credential, repository: UPSTREAM });
+  const virtual = await developersNpm(page, { credential, repository: VIRTUAL });
+  const name = newPackageName();
+  expect(
+    upstream(['publish'], written(name, '1.0.0', "module.exports = 'upstream';\n")).status,
+  ).toBe(0);
+  const directory = project();
+
+  const installed = virtual(['install', `${name}@1.0.0`], directory);
+
+  expect(installed.status, installed.out).toBe(0);
+  expect(readFileSync(join(directory, 'node_modules', name, 'index.js'), 'utf8')).toContain(
+    'upstream',
+  );
 });
