@@ -29,13 +29,13 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
-    /// Keeps a verdict, found until `valid_until` when the waivers it leaned on bound it: keeping
-    /// one already kept changes nothing.
+    /// Keeps a verdict, found until `valid_until` when a waiver or a time rule bounds it, unless
+    /// one already kept under its key still holds; answers the one kept.
     fn keep(
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+    ) -> impl Future<Output = Result<Verdict, VerdictCacheError>> + Send;
 
     /// What `find` answers for each of a page of keys, in the order asked. An adapter overrides it to
     /// read the page at once.
@@ -57,17 +57,18 @@ pub trait VerdictCache: Send + Sync {
     fn keep_among(
         &self,
         verdicts: &[KeptVerdict],
-    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send {
+    ) -> impl Future<Output = Result<Vec<Verdict>, VerdictCacheError>> + Send {
         async move {
+            let mut held = Vec::with_capacity(verdicts.len());
             for kept in verdicts {
-                self.keep(&kept.verdict, kept.valid_until).await?;
+                held.push(self.keep(&kept.verdict, kept.valid_until).await?);
             }
-            Ok(())
+            Ok(held)
         }
     }
 }
 
-/// A verdict to keep, found until `valid_until` when the waivers it leaned on bound it.
+/// A verdict to keep, found until `valid_until` when a waiver or a time rule bounds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeptVerdict {
     pub verdict: Verdict,
@@ -122,7 +123,7 @@ impl<C: VerdictCache> VerdictCache for &C {
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         (**self).keep(verdict, valid_until).await
     }
 
@@ -133,7 +134,10 @@ impl<C: VerdictCache> VerdictCache for &C {
         (**self).find_among(keys).await
     }
 
-    async fn keep_among(&self, verdicts: &[KeptVerdict]) -> Result<(), VerdictCacheError> {
+    async fn keep_among(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Vec<Verdict>, VerdictCacheError> {
         (**self).keep_among(verdicts).await
     }
 }

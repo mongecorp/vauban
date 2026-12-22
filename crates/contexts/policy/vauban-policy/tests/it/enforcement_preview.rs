@@ -398,8 +398,12 @@ impl VerdictCache for Cached {
         Ok(Some(self.0.clone()))
     }
 
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
-        Ok(())
+    async fn keep(
+        &self,
+        kept: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
+        Ok(kept.clone())
     }
 }
 
