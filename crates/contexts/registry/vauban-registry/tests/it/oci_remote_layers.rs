@@ -111,3 +111,37 @@ async fn keep_the_image_out_when_one_cannot_be_had() {
     assert_ne!(status, StatusCode::OK);
     assert!(!mirrored.holds_the_image().await);
 }
+
+#[tokio::test]
+async fn come_from_another_upstream_while_a_slow_one_uses_every_place() {
+    let slow = Registry::start().await;
+    slow.pushed_image_of(LAYERS, "v1").await;
+    let (slow_upstream, held_back) = slow.serve_holding_blobs_back().await;
+    let fast = Registry::start().await;
+    fast.pushed_image_of(LAYERS, "v1").await;
+    let fast_upstream = fast.serve().await;
+    let id = uuid::Uuid::now_v7().simple();
+    let of_the_fast = format!("fast/{id}");
+    let mirror = Registry::declaring_at_most(
+        &[
+            format!("slow/{id}={}", slow_upstream.repository_url(&slow.name)),
+            format!("{of_the_fast}={}", fast_upstream.repository_url(&fast.name)),
+        ],
+        3,
+    )
+    .await;
+    let mirror = Arc::new(mirror);
+    held_back.hold();
+    let waiting = tokio::spawn({
+        let mirror = Arc::clone(&mirror);
+        async move { mirror.manifest("v1").await.status }
+    });
+    held_back.holds(3).await;
+
+    let pulled = mirror.manifest_in(&of_the_fast, "v1");
+    let pulled = tokio::time::timeout(Duration::from_secs(10), pulled).await;
+
+    held_back.release();
+    assert_eq!(pulled.expect("it starts at once").status, StatusCode::OK);
+    assert_eq!(waiting.await.expect("a pull"), StatusCode::OK);
+}

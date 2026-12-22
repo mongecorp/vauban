@@ -53,6 +53,7 @@ pub(super) fn reason_said(reason: UnjudgeableReason) -> &'static str {
         UnjudgeableReason::AttestationsTooLarge => "attestations-too-large",
         UnjudgeableReason::ListsWhatIsNotHeld => "lists-what-is-not-held",
         UnjudgeableReason::BeingFetched => "being-fetched",
+        UnjudgeableReason::TooManyFetchesWaiting => "too-many-fetches-waiting",
         UnjudgeableReason::CouldNotBeFetched => "could-not-be-fetched",
         UnjudgeableReason::NestsTooDeep => "nests-too-deep",
         UnjudgeableReason::ListsTooMany => "lists-too-many",

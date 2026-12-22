@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use futures_util::future::try_join_all;
 use sha2::{Digest as _, Sha256};
-use tokio::sync::Semaphore;
 use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use vauban_policy_contract::Enforcement;
@@ -16,6 +15,7 @@ use crate::application::port::{
     AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
 use crate::domain::{MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome};
+use crate::infrastructure::download_places::DownloadPlaces;
 use crate::infrastructure::joined::Joined;
 use crate::infrastructure::upstream::{HttpUpstream, UpstreamError};
 
@@ -23,7 +23,7 @@ use crate::infrastructure::upstream::{HttpUpstream, UpstreamError};
 #[derive(Clone)]
 pub struct UpstreamDownloads {
     upstream: HttpUpstream,
-    room: Arc<Semaphore>,
+    places: DownloadPlaces,
     running: Joined<(String, Digest), Result<(), OciError>>,
 }
 
@@ -31,7 +31,7 @@ impl UpstreamDownloads {
     pub fn new(upstream: HttpUpstream, at_once: usize) -> Self {
         Self {
             upstream,
-            room: Arc::new(Semaphore::new(at_once)),
+            places: DownloadPlaces::new(at_once),
             running: Joined::default(),
         }
     }
@@ -65,7 +65,7 @@ impl UpstreamDownloads {
         if is_stored {
             return Ok(());
         }
-        let _place = self.room.acquire().await;
+        let _place = self.places.taken_for(upstream.registry()).await;
         let blob = self
             .upstream
             .blob(upstream, &upstream.repository_for(""), digest)

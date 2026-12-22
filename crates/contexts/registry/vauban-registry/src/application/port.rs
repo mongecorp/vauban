@@ -443,6 +443,8 @@ pub enum NotFetched {
     NoUpstream,
     #[error("the upstream did not give the manifest")]
     NotGiven,
+    #[error("too many manifests are waiting to be fetched")]
+    TooManyWaiting,
 }
 
 /// What an artefact's promotion is decided by.

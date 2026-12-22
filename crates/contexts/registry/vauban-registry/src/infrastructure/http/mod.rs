@@ -52,7 +52,7 @@ use vauban_public_origin::PublicOrigin;
 use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 pub use self::remote::UpstreamDownloads;
-pub use self::remote_fetches::RemoteFetches;
+pub use self::remote_fetches::{FETCHED_AT_ONCE, MOST_WAITING, RemoteFetches};
 
 use self::error::OciError;
 use self::remote::PullThrough;

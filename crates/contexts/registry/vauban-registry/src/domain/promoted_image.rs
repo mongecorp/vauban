@@ -60,6 +60,8 @@ pub enum UnjudgeableReason {
     ListsWhatIsNotHeld,
     /// What it lists and its repository does not hold is being fetched from the upstream.
     BeingFetched,
+    /// Too much is waiting to be fetched for what it lists to be fetched too.
+    TooManyFetchesWaiting,
     /// The upstream did not give it.
     CouldNotBeFetched,
     NestsTooDeep,

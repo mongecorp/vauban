@@ -11,13 +11,18 @@ use crate::domain::RepositoryName;
 use crate::infrastructure::joined::Joined;
 
 /// How many manifests are fetched at once, each with all it needs.
-const FETCHED_AT_ONCE: usize = 4;
+pub const FETCHED_AT_ONCE: usize = 4;
+
+/// How many more may wait for their turn.
+pub const MOST_WAITING: usize = 64;
 
 /// Fetches from upstreams, each in a task of its own that whoever asks for the same manifest joins.
 pub struct RemoteFetches<R, M, S> {
     remote: Arc<PullThrough<R, M, S>>,
     running: Joined<(String, String), Result<(), NotFetched>>,
     room: Arc<Semaphore>,
+    /// A place for each fetch under way or waiting.
+    places: Arc<Semaphore>,
 }
 
 impl<R, M, S> RemoteFetches<R, M, S> {
@@ -31,6 +36,7 @@ impl<R, M, S> RemoteFetches<R, M, S> {
             }),
             running: Joined::default(),
             room: Arc::new(Semaphore::new(FETCHED_AT_ONCE)),
+            places: Arc::new(Semaphore::new(FETCHED_AT_ONCE + MOST_WAITING)),
         }
     }
 }
@@ -50,8 +56,10 @@ where
         let fetch = self.running.join(asked, || {
             let (remote, room) = (Arc::clone(&self.remote), Arc::clone(&self.room));
             let (repository, digest) = (repository.clone(), digest.clone());
+            let place = Arc::clone(&self.places).try_acquire_owned();
             async move {
-                let _place = room.acquire_owned().await;
+                let _place = place.map_err(|_| NotFetched::TooManyWaiting)?;
+                let _turn = room.acquire_owned().await;
                 fetched(&remote, &repository, &digest).await
             }
         });
