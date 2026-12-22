@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
+import { ecosystemSaid, packageVersion } from '../named';
 import { verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];
@@ -36,7 +37,9 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                   [routerLink]="'/supply/artefacts/' + artefact.digest"
                   (keydown.arrowdown)="step($event, 1)"
                   (keydown.arrowup)="step($event, -1)"
-                  >{{ artefact.repository }}</a
+                  >{{
+                    artefact.package ? packageVersion(artefact.package) : artefact.repository
+                  }}</a
                 >
                 @for (tag of artefact.tags; track tag) {
                   <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
@@ -46,7 +49,10 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                 }
               </div>
               <div class="text-muted-foreground font-mono text-xs" [title]="artefact.digest">
-                {{ short(artefact.digest) }} · {{ artefact.ecosystem.toUpperCase() }}
+                {{ short(artefact.digest) }} · {{ ecosystemSaid(artefact.ecosystem) }}
+                @if (artefact.package) {
+                  · <ng-container i18n>in {{ artefact.repository }}</ng-container>
+                }
               </div>
             </td>
             <td vbCell class="font-mono text-xs">{{ moment(artefact.pushedAt) }}</td>
@@ -68,6 +74,9 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
 })
 export class ArtefactRows {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected readonly ecosystemSaid = ecosystemSaid;
+  protected readonly packageVersion = packageVersion;
 
   public readonly artefacts = input.required<ListedArtefactView[]>();
 
