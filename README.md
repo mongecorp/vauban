@@ -408,6 +408,9 @@ offers no switch for it, and left out, it stays as it is and the screen decides)
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
 
+Policy is enforced on an image's manifest, by tag or digest. Its layers may be shared with other
+images, so they're served to anyone allowed to read the repository.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
