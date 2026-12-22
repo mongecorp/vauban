@@ -114,3 +114,19 @@ async fn still_serves_a_token_sent_as_the_bearer() {
 
     assert_eq!(answer.status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn takes_basic_credentials_whatever_the_case_of_their_scheme() {
+    let credentials = STANDARD.encode(format!("sam:{TOKEN}"));
+
+    let answer = send(Method::GET, Some(&format!("bASIC {credentials}")), "").await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn takes_a_bearer_token_whatever_the_case_of_its_scheme() {
+    let answer = send(Method::GET, Some(&format!("bearer {TOKEN}")), "").await;
+
+    assert_eq!(answer.status, StatusCode::OK);
+}

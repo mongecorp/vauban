@@ -164,11 +164,16 @@ async fn caller(
         return Ok(Presented::Caller(Caller::anonymous()));
     };
     let authorization = authorization.to_str().unwrap_or_default();
-    if let Some(bearer) = authorization.strip_prefix("Bearer ") {
-        let resolved = identity.resolve(bearer).await?;
+    let (scheme, credentials) = authorization.split_once(' ').unwrap_or_default();
+    if scheme.eq_ignore_ascii_case("Bearer") {
+        let resolved = identity.resolve(credentials).await?;
         return Ok(resolved.map_or(Presented::Refused, Presented::Caller));
     }
-    let Some((name, token)) = authorization.strip_prefix("Basic ").and_then(decoded) else {
+    let basic_credentials = scheme
+        .eq_ignore_ascii_case("Basic")
+        .then(|| decoded(credentials))
+        .flatten();
+    let Some((name, token)) = basic_credentials else {
         return Ok(Presented::Refused);
     };
     Ok(match basic.sign_in(&name, &token, client).await? {
