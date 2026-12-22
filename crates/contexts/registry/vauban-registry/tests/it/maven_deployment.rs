@@ -8,8 +8,9 @@ use sha1::Sha1;
 use sha2::{Digest as _, Sha256, Sha512};
 use vauban_identity_contract::Action;
 use vauban_registry::application::{ChecksumRefused, DeployRefused};
-use vauban_registry::contract::MAVEN_JAR;
+use vauban_registry::contract::{MAVEN_JAR, ReferencedBlobs};
 use vauban_registry::domain::{FileChecksums, MavenChecksum, MavenCoordinates};
+use vauban_registry::infrastructure::postgres::PostgresReferencedBlobs;
 
 /// A jar's bytes, of this spec's own, so no other spec holds its blob.
 fn jar_bytes() -> Vec<u8> {
@@ -446,4 +447,44 @@ async fn refuses_a_checksum_from_a_caller_who_may_only_read_the_repository() {
         ),
         "{refused:?}"
     );
+}
+
+#[tokio::test]
+async fn names_the_repository_a_deployed_file_is_held_in_as_its_blob_s_holder_whatever_its_count() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    sqlx::query("UPDATE blob SET reference_count = 0 WHERE digest = $1")
+        .bind(&digest)
+        .execute(&registry.pool())
+        .await
+        .expect("the count is set");
+
+    let holders = PostgresReferencedBlobs::new(registry.pool())
+        .holders(&digest.parse().expect("a digest"))
+        .await
+        .expect("the references are readable");
+
+    assert_eq!(holders, vec![registry.name.clone()]);
+}
+
+#[tokio::test]
+async fn raises_the_count_of_a_blob_a_deployed_file_holds_back_to_one() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    registry.deployed(None, jar(), &jar_bytes).await.unwrap();
+    let digest = format!("sha256:{}", checksums_of(&jar_bytes).sha256);
+    sqlx::query("UPDATE blob SET reference_count = 0 WHERE digest = $1")
+        .bind(&digest)
+        .execute(&registry.pool())
+        .await
+        .expect("the count is set");
+
+    PostgresReferencedBlobs::new(registry.pool())
+        .raise_low_counts()
+        .await
+        .expect("the references are readable");
+
+    assert_eq!(registry.reference_count(&digest).await, Some(1));
 }
