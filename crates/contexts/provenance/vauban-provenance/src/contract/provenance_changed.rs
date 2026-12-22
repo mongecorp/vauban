@@ -13,12 +13,19 @@ pub struct ProvenanceChanged {
     pub artefact: String,
 }
 
+/// An artefact as a repository holds it, under the declared repository whose trust it is judged by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldUnder {
+    pub artefact: String,
+    pub authority: uuid::Uuid,
+}
+
 /// Each artefact's provenance revision, which moves whenever something is kept of its provenance,
 /// as verdicts are keyed on it.
 pub trait ProvenanceRevisions: Send + Sync {
-    /// One revision per digest, in the order asked; 0 for an artefact nothing is kept of.
+    /// One revision per artefact held, in the order asked; 0 for an artefact nothing is kept of.
     fn provenance_revisions(
         &self,
-        digests: &[String],
+        held: &[HeldUnder],
     ) -> impl Future<Output = Result<Vec<i64>, ReadModelError>> + Send;
 }

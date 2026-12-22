@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
 use vauban_provenance::application::port::ProvenanceRecords;
-use vauban_provenance::contract::ProvenanceRevisions;
+use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions};
 use vauban_provenance::domain::ProvenanceClaim;
 use vauban_provenance::infrastructure::PostgresProvenance;
 
@@ -774,7 +774,10 @@ async fn provenance_kept_of(pool: &PgPool, digest: &str) -> i64 {
         .await
         .expect("the provenance is kept");
     provenance
-        .provenance_revisions(&[digest.to_string()])
+        .provenance_revisions(&[HeldUnder {
+            artefact: digest.to_string(),
+            authority: uuid::Uuid::now_v7(),
+        }])
         .await
         .expect("the revision is readable")[0]
 }

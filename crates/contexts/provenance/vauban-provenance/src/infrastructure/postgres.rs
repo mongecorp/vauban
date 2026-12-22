@@ -6,8 +6,8 @@ use vauban_storage::contract::Digest;
 
 use crate::application::port::{ProvenanceRecords, RecordsError, SignatureCheck, SignatureRecords};
 use crate::contract::{
-    ClaimedLevels, ClaimedProvenance, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims,
-    ProvenanceRevisions, ReadModelError,
+    ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
+    ProvenanceClaims, ProvenanceRevisions, ReadModelError,
 };
 use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal};
 
@@ -169,13 +169,14 @@ async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), Reco
 }
 
 impl ProvenanceRevisions for PostgresProvenance {
-    async fn provenance_revisions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+    async fn provenance_revisions(&self, held: &[HeldUnder]) -> Result<Vec<i64>, ReadModelError> {
+        let digests: Vec<String> = held.iter().map(|held| held.artefact.clone()).collect();
         sqlx::query_scalar!(
             r#"SELECT coalesce((SELECT r.revision FROM provenance_recorded r
                                  WHERE r.artefact_digest = asked.digest), 0) AS "revision!"
                  FROM unnest($1::text[]) WITH ORDINALITY AS asked(digest, n)
                 ORDER BY asked.n"#,
-            digests,
+            &digests,
         )
         .fetch_all(&self.pool)
         .await
