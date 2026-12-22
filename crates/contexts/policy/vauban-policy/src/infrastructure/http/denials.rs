@@ -146,6 +146,8 @@ pub struct DenialView {
     advisory_set: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     standing: Option<DenialStandingView>,
+    /// Whether a waiver can clear the refusal: only one naming a finding can.
+    waivable: bool,
     links: DenialLinks,
 }
 
@@ -227,6 +229,7 @@ impl DenialView {
         }: ReadDenial,
         names: &AuthorNames,
     ) -> Self {
+        let is_waivable = denial.is_waivable();
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
@@ -246,6 +249,7 @@ impl DenialView {
             artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
             advisory_set: judged.as_ref().map(|judged| judged.advisory_set),
             standing: standing.map(DenialStandingView::from),
+            waivable: is_waivable,
             links: DenialLinks {
                 own: link_to(&denial.reference),
                 consequence: waivable.is_some().then(|| Affordance {

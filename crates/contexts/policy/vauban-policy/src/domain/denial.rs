@@ -66,4 +66,10 @@ impl Denial {
             fixed_version: None,
         }
     }
+
+    /// Whether a waiver can clear it: only a refusal naming a finding, since only findings are
+    /// waived.
+    pub fn is_waivable(&self) -> bool {
+        self.advisory.is_some() && self.component.is_some()
+    }
 }
