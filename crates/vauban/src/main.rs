@@ -309,6 +309,14 @@ struct RegistrySettings {
     /// An `.npmrc` with the tokens remote npm repositories send their upstreams.
     #[arg(long, env = "VAUBAN_NPM_UPSTREAM_CREDENTIALS")]
     npm_upstream_credentials: Option<PathBuf>,
+    /// Seconds a remote npm repository answers from a package's kept upstream document before a
+    /// worker reads it again.
+    #[arg(
+        long,
+        env = "VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS",
+        default_value_t = 600
+    )]
+    npm_packument_refresh_seconds: u64,
     /// Bytes of memory the read cache keeps small entries in; zero runs without the tier.
     #[arg(long, env = "VAUBAN_CACHE_MEMORY_SIZE", default_value_t = 0)]
     cache_memory_size: u64,
@@ -1106,6 +1114,7 @@ async fn oci_registry(
     let npm_pull_through = || PackagePullThrough {
         upstream: npm_upstream.clone(),
         packuments: PostgresUpstreamPackuments::new(pool.clone()),
+        refresh_after: Duration::from_secs(settings.npm_packument_refresh_seconds),
     };
     let enforcement = Arc::new(
         PullEnforcement::new(

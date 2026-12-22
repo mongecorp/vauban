@@ -19,7 +19,8 @@ use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
 use vauban_registry::application::{
     DeprecationRefused, Downloaded, PublishRefused, TaggingRefused,
 };
-use vauban_registry::domain::PublishedVersion;
+use vauban_registry::contract::UPSTREAM_PACKUMENT_STALE;
+use vauban_registry::domain::{ListedVersion, PublishedVersion};
 use vauban_storage::contract::Digest;
 
 const LEFT_PAD: &[u8] = b"left-pad 1.0.0";
@@ -41,6 +42,22 @@ type Asked = Arc<Mutex<Vec<String>>>;
 pub(crate) struct Upstream {
     pub(crate) origin: String,
     asked: Asked,
+    serving: Arc<Mutex<Serving>>,
+}
+
+/// What the fake upstream serves for `left-pad`, as it changes after a first read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Serving {
+    /// 1.0.0 and 1.1.0, `latest` at 1.1.0.
+    First,
+    /// 1.2.0 published since, `latest` moved to it.
+    Published,
+    /// 1.0.0 listed with another integrity than its tarball's.
+    Diverged,
+    /// The package no longer known.
+    Gone,
+    /// Every request failed.
+    Failing,
 }
 
 pub(crate) fn sha512(bytes: &[u8]) -> String {
@@ -50,7 +67,36 @@ pub(crate) fn sha512(bytes: &[u8]) -> String {
 impl Upstream {
     /// `left-pad` as an npm upstream lists it: 1.0.0 with its tarball's integrity, and 1.1.0
     /// with an integrity its tarball does not match.
+    pub(crate) fn serve(&self, serving: Serving) {
+        *self.serving.lock().expect("the state is not poisoned") = serving;
+    }
+
+    fn serving(&self) -> Serving {
+        *self.serving.lock().expect("the state is not poisoned")
+    }
+
     fn left_pad(&self) -> Value {
+        let tarball = |version: &str| format!("{}/left-pad/-/left-pad-{version}.tgz", self.origin);
+        let mut document = self.first_left_pad();
+        match self.serving() {
+            Serving::Published => {
+                document["dist-tags"]["latest"] = json!("1.2.0");
+                document["versions"]["1.2.0"] = json!({
+                    "name": "left-pad",
+                    "version": "1.2.0",
+                    "dist": { "tarball": tarball("1.2.0"), "integrity": sha512(b"left-pad 1.2.0") }
+                });
+                document["time"]["1.2.0"] = json!("2016-04-01T08:00:00.000Z");
+            }
+            Serving::Diverged => {
+                document["versions"]["1.0.0"]["dist"]["integrity"] = json!(sha512(b"rewritten"));
+            }
+            Serving::First | Serving::Gone | Serving::Failing => {}
+        }
+        document
+    }
+
+    fn first_left_pad(&self) -> Value {
         let tarball = |version: &str| format!("{}/left-pad/-/left-pad-{version}.tgz", self.origin);
         json!({
             "name": "left-pad",
@@ -89,7 +135,15 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
         .lock()
         .expect("the record is not poisoned")
         .push(path.clone());
-    match path.as_str() {
+    match (upstream.serving(), path.as_str()) {
+        (Serving::Failing, _) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        (Serving::Gone, "/left-pad") => StatusCode::NOT_FOUND.into_response(),
+        (_, path) => answer_path(&upstream, path),
+    }
+}
+
+fn answer_path(upstream: &Upstream, path: &str) -> Response {
+    match path {
         "/left-pad" => axum::Json(upstream.left_pad()).into_response(),
         "/left-pad/-/left-pad-1.0.0.tgz" => LEFT_PAD.to_vec().into_response(),
         "/left-pad/-/left-pad-1.1.0.tgz" => CONTRADICTED.to_vec().into_response(),
@@ -104,6 +158,7 @@ pub(crate) async fn an_upstream() -> Upstream {
     let upstream = Upstream {
         origin: format!("http://{}", listener.local_addr().expect("a bound address")),
         asked: Arc::default(),
+        serving: Arc::new(Mutex::new(Serving::First)),
     };
     let router = Router::new().fallback(answer).with_state(upstream.clone());
     tokio::spawn(async move { axum::serve(listener, router).await });
@@ -283,4 +338,135 @@ async fn refuses_to_deprecate_a_version_in_a_remote() {
         .await;
 
     assert!(matches!(refused, Err(DeprecationRefused::NotLocal(_))));
+}
+
+/// The kept document of `left-pad`, read an hour ago.
+async fn aged(registry: &Registry) {
+    sqlx::query(
+        "UPDATE upstream_packument SET fetched_at = now() - interval '1 hour'
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    )
+    .bind(&registry.name)
+    .execute(&registry.pool())
+    .await
+    .expect("the document was read an hour ago");
+}
+
+async fn refreshes_asked(registry: &Registry) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(UPSTREAM_PACKUMENT_STALE)
+    .bind(&registry.name)
+    .fetch_one(&registry.pool())
+    .await
+    .expect("the outbox is readable")
+}
+
+fn versions_of(listed: &[ListedVersion]) -> Vec<&str> {
+    listed
+        .iter()
+        .map(|version| version.version.as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn answers_a_read_of_a_stale_document_from_it_and_asks_a_worker_to_read_it_again() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.read_versions(None, "left-pad").await;
+    aged(&registry).await;
+    upstream.serve(Serving::Published);
+
+    let listed = registry.read_versions(None, "left-pad").await;
+
+    assert_eq!(versions_of(&listed), ["1.0.0", "1.1.0"]);
+    assert_eq!(upstream.asked(), ["/left-pad"]);
+    assert_eq!(refreshes_asked(&registry).await, 1);
+}
+
+#[tokio::test]
+async fn lists_what_its_upstream_added_once_a_worker_has_read_it_again() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.read_versions(None, "left-pad").await;
+    aged(&registry).await;
+    upstream.serve(Serving::Published);
+
+    registry.refreshed_packument("left-pad").await;
+
+    let listed = registry.read_versions(None, "left-pad").await;
+    assert_eq!(versions_of(&listed), ["1.0.0", "1.1.0", "1.2.0"]);
+    assert_eq!(
+        registry.read_tags(None, "left-pad").await.get("latest"),
+        Some(&"1.2.0".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn keeps_what_it_lists_when_its_upstream_no_longer_knows_the_package() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.read_versions(None, "left-pad").await;
+    aged(&registry).await;
+    upstream.serve(Serving::Gone);
+
+    registry.refreshed_packument("left-pad").await;
+
+    let listed = registry.read_versions(None, "left-pad").await;
+    assert_eq!(versions_of(&listed), ["1.0.0", "1.1.0"]);
+}
+
+#[tokio::test]
+async fn keeps_what_it_lists_and_asks_no_refresh_before_the_interval_when_one_fails() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.read_versions(None, "left-pad").await;
+    aged(&registry).await;
+    registry.read_versions(None, "left-pad").await;
+    upstream.serve(Serving::Failing);
+
+    registry.refreshed_packument("left-pad").await;
+
+    let listed = registry.read_versions(None, "left-pad").await;
+    assert_eq!(versions_of(&listed), ["1.0.0", "1.1.0"]);
+    assert_eq!(refreshes_asked(&registry).await, 1);
+}
+
+#[tokio::test]
+async fn keeps_a_held_version_as_held_and_records_another_integrity_its_upstream_lists() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry
+        .downloaded(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+    aged(&registry).await;
+    upstream.serve(Serving::Diverged);
+
+    registry.refreshed_packument("left-pad").await;
+
+    let listed = registry.read_versions(None, "left-pad").await;
+    assert_eq!(listed[0].integrity, sha512(LEFT_PAD));
+    let diverged: Vec<String> = sqlx::query_scalar(
+        "SELECT d.upstream_integrity FROM package_version_divergence d
+           JOIN repository r ON r.id = d.repository_id WHERE r.name = $1",
+    )
+    .bind(&registry.name)
+    .fetch_all(&registry.pool())
+    .await
+    .expect("the divergences are readable");
+    assert_eq!(diverged, [sha512(b"rewritten")]);
+}
+
+#[tokio::test]
+async fn reads_its_upstream_again_once_however_often_the_refresh_is_delivered() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+    registry.read_versions(None, "left-pad").await;
+    aged(&registry).await;
+
+    registry.refreshed_packument("left-pad").await;
+    registry.refreshed_packument("left-pad").await;
+
+    assert_eq!(upstream.asked(), ["/left-pad", "/left-pad"]);
 }
