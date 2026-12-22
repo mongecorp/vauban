@@ -763,6 +763,7 @@ fn signed_by_a_trusted_signer() -> SignatureStanding {
         identity: "https://github.com/example/app/.github/workflows/release.yml@refs/heads/main"
             .to_owned(),
         issuer: "https://token.actions.githubusercontent.com".to_owned(),
+        is_promised_only: false,
     }
 }
 

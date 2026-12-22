@@ -2867,6 +2867,7 @@ export interface components {
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;
+            signature?: components["schemas"]["VerdictSignatureView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
              *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
@@ -3317,6 +3318,22 @@ export interface components {
             reference?: string | null;
             /** @example no-critical */
             rule: string;
+        };
+        /**
+         * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
+         *     promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
+         *     `keys-not-verified`.
+         */
+        VerdictSignatureView: {
+            identity?: string | null;
+            /**
+             * @description Present for a trusted signature: true when no proof of its inclusion in the log was kept,
+             *     only the log's signed promise.
+             */
+            isPromisedOnly?: boolean | null;
+            issuer?: string | null;
+            /** @example trusted */
+            standing: string;
         };
         /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
         WaiveAffordance: {

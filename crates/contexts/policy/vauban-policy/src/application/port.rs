@@ -516,6 +516,8 @@ pub struct Judgement {
     pub verdict: Verdict,
     pub findings: Vec<JudgedFinding>,
     pub is_kept: bool,
+    /// How its signatures stood when judged; none when nothing was judged of it.
+    pub signature: Option<SignatureStanding>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

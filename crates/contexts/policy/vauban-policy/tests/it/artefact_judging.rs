@@ -875,6 +875,7 @@ async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_w
                 waived_by: None,
             }],
             is_kept: true,
+            signature: Some(SignatureStanding::Untrusted(SignatureShortfall::Unsigned)),
         }
     );
 }

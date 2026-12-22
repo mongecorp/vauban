@@ -5,10 +5,12 @@ use super::{HeldUnder, ReadModelError};
 /// How an artefact's verified signatures stand under the trust of the repository holding it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureStanding {
-    /// Signed by a signer that repository trusts.
+    /// Signed by a signer that repository trusts; only on the log's signed promise when no such
+    /// signature's inclusion in the log is proved.
     Trusted {
         identity: String,
         issuer: String,
+        is_promised_only: bool,
     },
     Untrusted(SignatureShortfall),
 }

@@ -17,6 +17,7 @@ impl SignatureStandings for TrustedUnderOne {
             SignatureStanding::Trusted {
                 identity: "release".to_owned(),
                 issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                is_promised_only: false,
             }
         } else {
             SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)

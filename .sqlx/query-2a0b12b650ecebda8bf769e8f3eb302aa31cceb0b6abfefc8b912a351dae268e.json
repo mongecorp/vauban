@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT identity AS \"identity!\", issuer AS \"issuer!\" FROM signature_fact\n                WHERE artefact_digest = $1 AND refusal IS NULL\n                ORDER BY 1, 2",
+  "query": "SELECT DISTINCT identity AS \"identity!\", issuer AS \"issuer!\",\n                      assurance = 'signed-promise' AS \"is_promised_only!\"\n                 FROM signature_fact\n                WHERE artefact_digest = $1 AND refusal IS NULL\n                ORDER BY 1, 2, 3",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "issuer"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_promised_only!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -33,8 +39,9 @@
     },
     "nullable": [
       true,
-      true
+      true,
+      null
     ]
   },
-  "hash": "c536e4d890292c74de167ec19bc2eb255f11b391900a9073d02218c2180b7161"
+  "hash": "2a0b12b650ecebda8bf769e8f3eb302aa31cceb0b6abfefc8b912a351dae268e"
 }

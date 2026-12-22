@@ -4,6 +4,7 @@ use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
 };
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
+use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -24,6 +25,7 @@ struct Reached {
     verdict: Verdict,
     valid_until: Option<OffsetDateTime>,
     findings: Vec<JudgedFinding>,
+    signature: Option<SignatureStanding>,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -107,6 +109,7 @@ where
                     verdict: Verdict::Unevaluable { key, reason },
                     valid_until: None,
                     findings: Vec::new(),
+                    signature: None,
                 });
             }
         };
@@ -133,6 +136,7 @@ where
             verdict: inherited.judge(key, &facts, now),
             valid_until: facts.waived_until(now),
             findings: facts.judged_findings(now),
+            signature: Some(facts.signature),
         })
     }
 
@@ -342,7 +346,10 @@ where
             .map_err(failed)?;
         let kept = self.cache.find(&key).await.map_err(failed)?;
         let Reached {
-            verdict, findings, ..
+            verdict,
+            findings,
+            signature,
+            ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
@@ -351,11 +358,13 @@ where
                 verdict: kept,
                 findings,
                 is_kept: true,
+                signature,
             },
             None => Judgement {
                 verdict,
                 findings,
                 is_kept: false,
+                signature,
             },
         })
     }

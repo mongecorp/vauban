@@ -48,6 +48,22 @@ async fn signed_by(pool: &PgPool, artefact: &str, signer: &Signer) {
     .expect("a verified signature is kept");
 }
 
+async fn signed_on_the_log_s_promise_by(pool: &PgPool, artefact: &str, signer: &Signer) {
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, identity, issuer,
+                 log_id, integrated_at, assurance)
+         VALUES ($1, $2, $2, 'sha256:root', $3, $4, 'a log', now(), 'signed-promise')",
+    )
+    .bind(artefact)
+    .bind(an_artefact())
+    .bind(&signer.identity)
+    .bind(&signer.issuer)
+    .execute(pool)
+    .await
+    .expect("a verified signature is kept");
+}
+
 async fn refused_signature_of(pool: &PgPool, artefact: &str) {
     sqlx::query(
         "INSERT INTO signature_fact
@@ -101,6 +117,7 @@ async fn an_artefact_signed_by_whom_its_repository_trusts_stands_trusted_by_that
         SignatureStanding::Trusted {
             identity: RELEASE.to_owned(),
             issuer: GITHUB.to_owned(),
+            is_promised_only: false,
         }
     );
 }
@@ -142,5 +159,22 @@ async fn an_artefact_stands_under_the_trust_its_repository_declared_last() {
     assert_eq!(
         standing(&pool, &artefact, repository).await,
         SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted)
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_its_trusted_signer_signed_on_the_log_s_promise_alone_stands_promised_only() {
+    let pool = pool().await;
+    let (artefact, repository) = (an_artefact(), Uuid::now_v7());
+    signed_on_the_log_s_promise_by(&pool, &artefact, &release()).await;
+    trusting(&pool, repository, vec![release()]).await;
+
+    assert_eq!(
+        standing(&pool, &artefact, repository).await,
+        SignatureStanding::Trusted {
+            identity: RELEASE.to_owned(),
+            issuer: GITHUB.to_owned(),
+            is_promised_only: true,
+        }
     );
 }

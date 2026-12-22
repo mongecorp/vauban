@@ -239,16 +239,30 @@ impl ProvenanceClaims for PostgresProvenance {
 
 impl SignatureStandings for PostgresProvenance {
     async fn standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
-        let signed_by = sqlx::query_as!(
-            Signer,
-            r#"SELECT DISTINCT identity AS "identity!", issuer AS "issuer!" FROM signature_fact
+        let signed_by: Vec<(Signer, Assurance)> = sqlx::query!(
+            r#"SELECT DISTINCT identity AS "identity!", issuer AS "issuer!",
+                      assurance = 'signed-promise' AS "is_promised_only!"
+                 FROM signature_fact
                 WHERE artefact_digest = $1 AND refusal IS NULL
-                ORDER BY 1, 2"#,
+                ORDER BY 1, 2, 3"#,
             held.artefact,
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(unreadable)?;
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| {
+            let signer = Signer {
+                identity: row.identity,
+                issuer: row.issuer,
+            };
+            if row.is_promised_only {
+                (signer, Assurance::SignedPromise)
+            } else {
+                (signer, Assurance::InclusionProof)
+            }
+        })
+        .collect();
         let trust = PostgresTrustPolicies::new(self.pool.clone())
             .current(held.authority)
             .await
