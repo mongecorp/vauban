@@ -24,9 +24,9 @@ template, `` $localize`…` `` in TypeScript. `just lint` refuses text that is n
 given as a label, title, heading, accessible name, placeholder, meaning or trail.
 
 The journeys sign in as `VAUBAN_BOOTSTRAP_PRINCIPAL` with `VAUBAN_BOOTSTRAP_PASSWORD`, against
-the `serve` the dev server proxies `/api` to. `just e2e` starts that `serve` itself, with both set,
-over the local stack of `just up`. Set `VAUBAN_URL` to point `pnpm e2e` at a running deployment
-instead of a dev server.
+the `serve` the dev server forwards the API and the registry's paths to (`proxy.conf.json`).
+`just e2e` starts that `serve` itself, with both set, over the local stack of `just up`. Set
+`VAUBAN_URL` to point `pnpm e2e` at a running deployment instead of a dev server.
 
 From the repository root, `just lint`, `just test` and `just e2e` run these same commands
 alongside the Rust ones — that is what CI executes, and `just ci` is the whole set.
