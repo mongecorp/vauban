@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT feed, advisory_id FROM finding WHERE artefact_digest = $1",
+  "query": "SELECT feed, advisory_id, max(severity) AS severity,\n                  bool_or(fixed_version IS NOT NULL) AS \"is_fixed!\"\n             FROM finding WHERE artefact_digest = $1 GROUP BY feed, advisory_id",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,18 @@
             "name": "advisory_id"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_fixed!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -33,8 +45,10 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "34704f9509556af8cf1aaa2f6a559891097d6bf7f9d623a3230bb1d4ec3c9a93"
+  "hash": "f5bc277687561f7ef04b62f516328f2cb563ca56a9f7114acbf806a5d2ee8df9"
 }

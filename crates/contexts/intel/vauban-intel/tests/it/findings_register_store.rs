@@ -335,3 +335,36 @@ async fn reads_each_component_of_each_artefact_an_advisory_affects() {
         ]
     );
 }
+
+#[tokio::test]
+async fn says_no_fix_is_published_when_only_what_others_hold_has_one() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let (theirs, elsewhere) = (unique_digest(), unique_digest());
+    held_with(
+        &pool,
+        &theirs,
+        &[finding(&theirs, &feed, &advisory, "left-pad")],
+        vec![holding(&theirs, "team/app", reader, false)],
+    )
+    .await;
+    let fixed = Finding {
+        fixed_version: Some("1.0.1".to_owned()),
+        ..finding(&elsewhere, &feed, &advisory, "right-pad")
+    };
+    held_with(
+        &pool,
+        &elsewhere,
+        &[fixed],
+        vec![holding(&elsewhere, "elsewhere/app", Uuid::now_v7(), false)],
+    )
+    .await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(reader), None, 50)
+        .await
+        .unwrap();
+
+    assert!(!page[0].is_fix_available);
+}

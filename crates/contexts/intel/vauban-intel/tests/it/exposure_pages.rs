@@ -118,6 +118,10 @@ impl Exposures for Recounted {
         *self.0.lock().unwrap() += 1;
         Ok(())
     }
+
+    async fn recount_drifted(&self) -> Result<bool, ExposureError> {
+        Ok(false)
+    }
 }
 
 fn pages<'a>(
