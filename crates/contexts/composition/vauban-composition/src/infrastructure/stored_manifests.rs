@@ -10,6 +10,9 @@ use crate::application::port::{ImageManifests, ManifestError, SuppliedDocument};
 use crate::domain::IMAGE_MANIFESTS;
 
 const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "application/spdx+json"];
+/// The most of a config read to tell whether it describes a root filesystem; past it, it is taken
+/// for an image's.
+const LARGEST_CONFIG_READ: u64 = 4 * 1024 * 1024;
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -68,7 +71,7 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         }
         let manifest: Manifest = serde_json::from_slice(&self.read(digest).await?)
             .map_err(|error| unreadable(digest, error))?;
-        if !IMAGE_CONFIGS.contains(&manifest.config.media_type.as_str()) {
+        if !self.is_an_image(digest, &manifest.config).await? {
             return Ok(None);
         }
         let layers = manifest
@@ -117,7 +120,62 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
     }
 }
 
+#[derive(Deserialize)]
+struct Config {
+    rootfs: RootFilesystem,
+}
+
+#[derive(Deserialize)]
+struct RootFilesystem {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(rename = "diff_ids")]
+    _layers: Vec<String>,
+}
+
 impl<S: BlobStore> StoredImageManifests<S> {
+    /// Whether `config` is an image's: declared so, or whatever it declares, describing the root
+    /// filesystem a container is built from.
+    async fn is_an_image(
+        &self,
+        manifest: &Digest,
+        config: &Descriptor,
+    ) -> Result<bool, ManifestError> {
+        if IMAGE_CONFIGS.contains(&config.media_type.as_str()) {
+            return Ok(true);
+        }
+        let digest: Digest = config
+            .digest
+            .parse()
+            .map_err(|error| unreadable(manifest, error))?;
+        let Some(bytes) = self.read_at_most(&digest, LARGEST_CONFIG_READ).await? else {
+            return Ok(true);
+        };
+        Ok(serde_json::from_slice::<Config>(&bytes)
+            .is_ok_and(|config| config.rootfs.kind == "layers"))
+    }
+
+    /// The blob's bytes, `None` past `most`.
+    async fn read_at_most(
+        &self,
+        digest: &Digest,
+        most: u64,
+    ) -> Result<Option<Vec<u8>>, ManifestError> {
+        let blob = self
+            .store
+            .get(digest)
+            .await
+            .map_err(|error| ManifestError::StoreUnavailable(Box::new(error)))?
+            .ok_or_else(|| ManifestError::Missing(digest.clone()))?;
+        let mut bytes = Vec::new();
+        blob.content
+            .take(most + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|error| ManifestError::StoreUnavailable(Box::new(error)))?;
+        Ok((bytes.len() as u64 <= most).then_some(bytes))
+    }
+
     async fn read(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
         let blob = self
             .store
