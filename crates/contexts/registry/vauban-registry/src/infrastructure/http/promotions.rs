@@ -269,7 +269,10 @@ fn refused(refusal: Refusal, listed: Option<ListedManifest>) -> Response {
 const FETCHED_SHORTLY: &str = "10";
 
 fn unjudgeable(why: Unjudgeable, source: &RepositoryName) -> Response {
-    let is_being_fetched = why.reason == UnjudgeableReason::BeingFetched;
+    let is_being_fetched = matches!(
+        why.reason,
+        UnjudgeableReason::BeingFetched | UnjudgeableReason::TooManyFetchesWaiting
+    );
     let detail = unjudgeable_said(&why, source);
     let (status, kind) = match is_being_fetched {
         true => (
@@ -307,6 +310,9 @@ fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, 
         }
         (UnjudgeableReason::BeingFetched, false) => {
             "Images it lists are still being fetched from its upstream, so it is not promoted yet. Try again in a moment.".into()
+        }
+        (UnjudgeableReason::TooManyFetchesWaiting, _) => {
+            "Too many images are waiting to be fetched from upstreams, so it is not promoted yet. Try again in a moment.".into()
         }
         (UnjudgeableReason::CouldNotBeFetched, true) => {
             "An image it lists could not be fetched from its upstream, so it is not promoted.".into()
@@ -429,6 +435,24 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn says_to_try_again_when_too_much_waits_to_be_fetched() {
+        let why = Unjudgeable {
+            reason: UnjudgeableReason::TooManyFetchesWaiting,
+            listed: None,
+            missing: Vec::new(),
+        };
+
+        let response = unjudgeable(why, &"team/app".parse().expect("a repository name"));
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(response.headers().contains_key(header::RETRY_AFTER));
+        assert_eq!(
+            answered(UnjudgeableReason::TooManyFetchesWaiting).await["detail"],
+            "Too many images are waiting to be fetched from upstreams, so it is not promoted yet. Try again in a moment."
+        );
+    }
 
     async fn answered(reason: UnjudgeableReason) -> serde_json::Value {
         let why = Unjudgeable {
