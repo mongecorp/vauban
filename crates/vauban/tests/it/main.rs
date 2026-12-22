@@ -26,6 +26,7 @@ mod npm_findings;
 mod npm_findings_register;
 mod npm_judged;
 mod npm_protocol;
+mod operator_trusted_root;
 mod own_database;
 mod package_collection;
 mod preflight;
