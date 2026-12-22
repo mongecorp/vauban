@@ -1699,6 +1699,15 @@ impl Registry {
             .expect("the Maven files answer")
     }
 
+    /// Withdraws the Maven file `coordinates` names as holding the bytes digested as `digest`.
+    pub async fn withdrawn(&self, coordinates: &MavenCoordinates, digest: &str) {
+        let digest: Digest = digest.parse().expect("a digest");
+        PostgresMavenFiles::new(self.pool.clone())
+            .withdraw(&self.repository(), coordinates, &digest)
+            .await
+            .expect("the Maven files are writable");
+    }
+
     /// The checksums of the Maven file `coordinates` names, held in this registry's repository.
     pub async fn kept_file(&self, coordinates: &MavenCoordinates) -> Option<FileChecksums> {
         PostgresMavenFiles::new(self.pool.clone())

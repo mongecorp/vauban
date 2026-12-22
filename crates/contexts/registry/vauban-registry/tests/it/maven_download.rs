@@ -253,6 +253,82 @@ async fn serves_unjudged_the_pom_of_a_release_with_no_main_jar() {
     );
 }
 
+/// A registry whose repository holds a release of `files` beside its pom, and no main jar.
+async fn holding_a_release_without_a_main_jar(files: &[MavenCoordinates]) -> Registry {
+    let registry =
+        Registry::declaring_all(&[format!("{};ecosystem=maven", maven_repository())]).await;
+    registry
+        .deployed(None, pom(), &bytes_of_a("pom"))
+        .await
+        .unwrap();
+    for file in files {
+        registry
+            .deployed(None, file.clone(), &bytes_of_a(&file.extension))
+            .await
+            .unwrap();
+    }
+    registry
+}
+
+#[tokio::test]
+async fn refuses_every_file_of_a_war_release_in_a_repository_that_enforces_policy() {
+    let registry = holding_a_release_without_a_main_jar(&[file(None, "war")]).await;
+    registry.enforcing_policy().await;
+    let policy = Deciding::always(PullDecision::Serve);
+
+    let mut downloads = Vec::new();
+    for downloaded in [file(None, "war"), pom()] {
+        downloads.push(
+            registry
+                .maven_downloaded(None, &downloaded, policy.clone())
+                .await,
+        );
+    }
+
+    assert!(
+        downloads
+            .iter()
+            .all(|downloaded| matches!(downloaded, MavenDownloaded::Unjudgeable)),
+        "every file refused as unjudgeable"
+    );
+    assert_eq!(policy.asked().len(), 0);
+}
+
+#[tokio::test]
+async fn refuses_a_release_holding_only_a_classified_jar_in_a_repository_that_enforces_policy() {
+    let registry = holding_a_release_without_a_main_jar(&[sources()]).await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .maven_downloaded(None, &sources(), Deciding::always(PullDecision::Serve))
+        .await;
+
+    assert!(matches!(downloaded, MavenDownloaded::Unjudgeable));
+}
+
+#[tokio::test]
+async fn serves_a_release_of_a_pom_and_its_signature_in_a_repository_that_enforces_policy() {
+    let registry = holding_a_release_without_a_main_jar(&[file(None, "pom.asc")]).await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .maven_downloaded(None, &pom(), Deciding::always(refused()))
+        .await;
+
+    assert!(matches!(downloaded, MavenDownloaded::Served(_)));
+}
+
+#[tokio::test]
+async fn serves_a_war_release_in_a_repository_that_does_not_enforce_policy() {
+    let registry = holding_a_release_without_a_main_jar(&[file(None, "war")]).await;
+
+    let downloaded = registry
+        .maven_downloaded(None, &file(None, "war"), Deciding::always(refused()))
+        .await;
+
+    assert!(matches!(downloaded, MavenDownloaded::Served(_)));
+}
+
 #[tokio::test]
 async fn leaves_undecided_a_file_policy_is_still_judging_in_a_repository_that_enforces_it() {
     let (registry, _) = holding_a_release().await;
