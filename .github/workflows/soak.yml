@@ -2,10 +2,9 @@ name: soak
 
 # The read cache under four hours of push and pull on a real install, failing on any evicted or
 # restarted serve pod, or one near its ephemeral-storage limit. Skipped unless the repository
-# variable VAUBAN_SOAK_URL names the install: a job's `if` cannot read its environment's variables.
-# The soak environment holds the rest: the namespace and the pushing principal as variables, that
-# principal's token and a kubeconfig that reads the namespace's pods and its nodes' stats, as
-# secrets.
+# variable VAUBAN_SOAK_ENABLED is true: a job's `if` reads neither secrets nor its environment.
+# The soak environment, which only main may deploy to, holds everything that names the install as a
+# secret, so this public log never shows it: a variable would be printed.
 on:
   schedule: [{ cron: '41 1 * * *' }]
   workflow_dispatch:
@@ -15,7 +14,7 @@ permissions:
 
 jobs:
   soak:
-    if: vars.VAUBAN_SOAK_URL != ''
+    if: vars.VAUBAN_SOAK_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: soak
     timeout-minutes: 300
@@ -31,10 +30,16 @@ jobs:
           umask 077
           printf '%s' "$SOAK_KUBECONFIG" >"$RUNNER_TEMP/kubeconfig"
 
+      # Masks hold from the next step on.
       - env:
           KUBECONFIG: '${{ runner.temp }}/kubeconfig'
-          VAUBAN_SOAK_URL: '${{ vars.VAUBAN_SOAK_URL }}'
-          VAUBAN_SOAK_NAMESPACE: '${{ vars.VAUBAN_SOAK_NAMESPACE }}'
-          VAUBAN_SOAK_PRINCIPAL: '${{ vars.VAUBAN_SOAK_PRINCIPAL }}'
+          VAUBAN_SOAK_URL: '${{ secrets.VAUBAN_SOAK_URL }}'
+        run: just soak-masks "$VAUBAN_SOAK_URL"
+
+      - env:
+          KUBECONFIG: '${{ runner.temp }}/kubeconfig'
+          VAUBAN_SOAK_URL: '${{ secrets.VAUBAN_SOAK_URL }}'
+          VAUBAN_SOAK_NAMESPACE: '${{ secrets.VAUBAN_SOAK_NAMESPACE }}'
+          VAUBAN_SOAK_PRINCIPAL: '${{ secrets.VAUBAN_SOAK_PRINCIPAL }}'
           VAUBAN_SOAK_TOKEN: '${{ secrets.VAUBAN_SOAK_TOKEN }}'
         run: just soak "$VAUBAN_SOAK_URL" 14400 "${VAUBAN_SOAK_NAMESPACE:?whose serve pods to watch}"
