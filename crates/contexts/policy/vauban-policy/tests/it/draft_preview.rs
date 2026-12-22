@@ -8,8 +8,7 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{
-    Action, Authorisation, AuthorisationError, Caller, Decision as Authorised, PrincipalId,
-    Resource,
+    Action, Authorisation, AuthorisationError, Caller, PrincipalId, Resource,
 };
 use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet};
 use vauban_policy::application::port::{
@@ -205,7 +204,7 @@ impl Authorisation for Grants {
         actor: PrincipalId,
         action: Action,
         resource: Resource,
-    ) -> Result<Authorised, AuthorisationError> {
+    ) -> Result<vauban_identity_contract::Decision, AuthorisationError> {
         assert_eq!(
             (actor, action, resource),
             (
@@ -216,8 +215,12 @@ impl Authorisation for Grants {
             "asked whether Bob may set the install's policy"
         );
         match self.0 {
-            Some(true) => Ok(Authorised::permitted(actor, action, resource)),
-            Some(false) => Ok(Authorised::denied(actor, action, resource)),
+            Some(true) => Ok(vauban_identity_contract::Decision::permitted(
+                actor, action, resource,
+            )),
+            Some(false) => Ok(vauban_identity_contract::Decision::denied(
+                actor, action, resource,
+            )),
             None => Err(AuthorisationError::Unavailable("grants are down".into())),
         }
     }
