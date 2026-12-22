@@ -29,4 +29,10 @@ expect "pg-floor is the major of the PostgreSQL the gates run on" \
   "$(just image postgres-floor | grep -oE 'postgres:[0-9]+')" "postgres:$(just pg-floor)"
 expect "an image nobody lists is refused" "$(just image nobody-lists-this 2>/dev/null || echo refused)" refused
 
+pinned_rust=$(sed -nE 's/^channel *= *"(.*)"$/\1/p' rust-toolchain.toml)
+expect "the build image carries the toolchain rust-toolchain.toml pins, so a build downloads no other" \
+  "$(sed -nE 's|^FROM .*/library/rust:([0-9.]+)-.*|\1|p' Dockerfile)" "$pinned_rust"
+expect "a cloud session installs that toolchain" \
+  "$(sed -nE 's/^RUST_TOOLCHAIN=([0-9.]+).*/\1/p' .claude/cloud-setup.sh)" "$pinned_rust"
+
 exit $((failures > 0))
