@@ -6357,6 +6357,7 @@ dependencies = [
 name = "vauban-provenance"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "base64 0.22.1",
  "serde",
  "serde_json",
@@ -6366,7 +6367,11 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tower",
+ "tracing",
+ "utoipa",
  "uuid",
+ "vauban-identity-contract",
  "vauban-outbox",
  "vauban-registry",
  "vauban-storage",

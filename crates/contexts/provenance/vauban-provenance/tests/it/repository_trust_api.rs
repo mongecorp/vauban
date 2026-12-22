@@ -1,0 +1,394 @@
+//! `/api/repository-trust/{name}`: whom a repository trusts to sign, read by whoever may read the
+//! repository and declared, over the version read, by whoever may set its policy.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::http::{Method, Request, StatusCode, header};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+use vauban_identity_contract::{
+    Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
+    Decision, IdentityError, PrincipalId, Resource, Sessions,
+};
+use vauban_provenance::application::port::{
+    RepositoriesUnavailable, RepositoryAuthorities, TrustPolicies, TrustPoliciesError,
+};
+use vauban_provenance::domain::{Signer, TrustPolicy};
+use vauban_provenance::infrastructure::http::{RepositoryTrustApi, repository_trust_router};
+
+const SESSION: &str = "vauban_session=a-live-session";
+const HERE: &str = "/api/repository-trust/acme/app";
+const KEY: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ0zV17pJY5lcrJjyWiPoGSBezCXX\n9NKV7UKHQjmSIIZk5UiVQtfrNu7xwUzjchFJsdPIttTevj4Rl8mmtquRLg==\n-----END PUBLIC KEY-----\n";
+
+fn acme_app() -> Uuid {
+    Uuid::from_u128(42)
+}
+
+fn alice() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(7))
+}
+
+fn releases() -> Value {
+    json!({
+        "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+        "issuer": "https://token.actions.githubusercontent.com",
+    })
+}
+
+/// The trust policies kept, by repository.
+#[derive(Clone, Default)]
+struct Kept(Arc<Mutex<HashMap<Uuid, TrustPolicy>>>);
+
+impl Kept {
+    fn holding(policy: TrustPolicy) -> Self {
+        let kept = Self::default();
+        kept.0
+            .lock()
+            .expect("unpoisoned")
+            .insert(policy.repository, policy);
+        kept
+    }
+
+    fn of(&self, repository: Uuid) -> Option<TrustPolicy> {
+        self.0.lock().expect("unpoisoned").get(&repository).cloned()
+    }
+}
+
+impl TrustPolicies for Kept {
+    async fn current(&self, repository: Uuid) -> Result<TrustPolicy, TrustPoliciesError> {
+        Ok(self
+            .of(repository)
+            .unwrap_or_else(|| TrustPolicy::none(repository)))
+    }
+
+    async fn keep(&self, policy: &TrustPolicy) -> Result<(), TrustPoliciesError> {
+        let mut kept = self.0.lock().expect("unpoisoned");
+        let in_force = kept.get(&policy.repository).map_or(0, |kept| kept.version);
+        if in_force + 1 != policy.version {
+            return Err(TrustPoliciesError::Superseded);
+        }
+        kept.insert(policy.repository, policy.clone());
+        Ok(())
+    }
+}
+
+/// The registry's declared repositories: only acme/app.
+struct Declared;
+
+impl RepositoryAuthorities for Declared {
+    async fn authority_named(&self, name: &str) -> Result<Option<Uuid>, RepositoriesUnavailable> {
+        Ok((name == "acme/app").then(acme_app))
+    }
+}
+
+/// What the caller may do on acme/app.
+struct Grants(Vec<Action>);
+
+impl Authorisation for Grants {
+    async fn check(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resource: Resource,
+    ) -> Result<Decision, AuthorisationError> {
+        assert_eq!(resource, Resource::repository(acme_app()));
+        Ok(if self.0.contains(&action) {
+            Decision::permitted(actor, action, resource)
+        } else {
+            Decision::denied(actor, action, resource)
+        })
+    }
+}
+
+/// An event recorded, with the repository its decision was on.
+type Event = (AuditCode, Option<Uuid>);
+
+#[derive(Clone, Default)]
+struct Recorded(Arc<Mutex<Vec<Event>>>);
+
+impl Recorded {
+    fn events(&self) -> Vec<Event> {
+        self.0.lock().expect("unpoisoned").clone()
+    }
+}
+
+impl Audit for Recorded {
+    async fn record(&self, decision: &Decision, event: AuditEvent) -> Result<(), AuditError> {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .push((event.code, decision.resource().repository_id()));
+        Ok(())
+    }
+}
+
+struct Session;
+
+impl Sessions for Session {
+    async fn caller(&self, cookie_header: &str) -> Result<Option<Caller>, IdentityError> {
+        Ok((cookie_header == SESSION).then(|| Caller::unscoped(alice())))
+    }
+}
+
+struct Install {
+    kept: Kept,
+    grants: Vec<Action>,
+    recorded: Recorded,
+}
+
+impl Install {
+    fn granting(grants: &[Action]) -> Self {
+        Self {
+            kept: Kept::default(),
+            grants: grants.to_vec(),
+            recorded: Recorded::default(),
+        }
+    }
+
+    fn holding(policy: TrustPolicy, grants: &[Action]) -> Self {
+        Self {
+            kept: Kept::holding(policy),
+            ..Self::granting(grants)
+        }
+    }
+
+    fn router(&self) -> Router {
+        repository_trust_router(RepositoryTrustApi::new(
+            self.kept.clone(),
+            Declared,
+            Grants(self.grants.clone()),
+            self.recorded.clone(),
+            Session,
+        ))
+    }
+
+    async fn send(&self, request: Request<Body>) -> (StatusCode, Option<String>, Value) {
+        let response = self.router().oneshot(request).await.expect("an answer");
+        let status = response.status();
+        let etag = response
+            .headers()
+            .get(header::ETAG)
+            .map(|value| value.to_str().expect("an ASCII ETag").to_owned());
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("a body");
+        (
+            status,
+            etag,
+            serde_json::from_slice(&body).unwrap_or_default(),
+        )
+    }
+
+    async fn read(&self, path: &str, cookie: &str) -> (StatusCode, Option<String>, Value) {
+        let request = Request::get(path)
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .expect("a request");
+        self.send(request).await
+    }
+
+    async fn declare(
+        &self,
+        path: &str,
+        if_match: Option<&str>,
+        declaration: Value,
+    ) -> (StatusCode, Option<String>, Value) {
+        let mut request = Request::builder()
+            .method(Method::PUT)
+            .uri(path)
+            .header(header::COOKIE, SESSION)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(if_match) = if_match {
+            request = request.header(header::IF_MATCH, if_match);
+        }
+        let body = Body::from(declaration.to_string());
+        self.send(request.body(body).expect("a request")).await
+    }
+}
+
+fn declared_once() -> TrustPolicy {
+    TrustPolicy {
+        repository: acme_app(),
+        version: 1,
+        signers: vec![serde_json::from_value::<Signer>(releases()).expect("a signer")],
+        keys: vec![KEY.to_owned()],
+    }
+}
+
+#[tokio::test]
+async fn a_repository_that_declared_no_trust_policy_trusts_nobody() {
+    let install = Install::granting(&[Action::Read]);
+
+    let (status, etag, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(
+        (status, etag.as_deref(), &trust["signers"], &trust["keys"]),
+        (StatusCode::OK, Some("\"0\""), &json!([]), &json!([]))
+    );
+}
+
+#[tokio::test]
+async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
+    let install = Install::holding(declared_once(), &[Action::Read]);
+
+    let (_, etag, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(
+        (etag.as_deref(), trust),
+        (
+            Some("\"1\""),
+            json!({
+                "repository": "acme/app",
+                "version": 1,
+                "signers": [releases()],
+                "keys": [KEY],
+                "links": { "self": { "method": "GET", "href": HERE } },
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn offers_declaring_to_whoever_may_set_the_repository_s_policy() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(
+        trust["links"]["declare"],
+        json!({ "method": "PUT", "href": HERE })
+    );
+}
+
+#[tokio::test]
+async fn answers_a_repository_the_caller_may_not_read_as_unknown() {
+    let install = Install::granting(&[Action::SetPolicy]);
+
+    let (status, _, _) = install.read(HERE, SESSION).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn answers_a_repository_never_declared_as_unknown() {
+    let install = Install::granting(&[Action::Read]);
+
+    let (status, _, _) = install
+        .read("/api/repository-trust/acme/other", SESSION)
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn asks_whoever_is_signed_out_to_sign_in() {
+    let install = Install::granting(&[Action::Read]);
+
+    let (status, _, _) = install.read(HERE, "vauban_session=expired").await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn keeps_a_declaration_as_the_next_version() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, etag, _) = install
+        .declare(
+            HERE,
+            Some("\"0\""),
+            json!({ "signers": [releases()], "keys": [KEY] }),
+        )
+        .await;
+
+    assert_eq!(
+        (status, etag.as_deref(), install.kept.of(acme_app())),
+        (StatusCode::NO_CONTENT, Some("\"1\""), Some(declared_once()))
+    );
+}
+
+#[tokio::test]
+async fn records_a_declaration_against_the_repository() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [releases()] }))
+        .await;
+
+    assert_eq!(
+        install.recorded.events(),
+        vec![(AuditCode::TrustPolicyDeclared, Some(acme_app()))]
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_declaration_from_whoever_may_only_read_the_repository() {
+    let install = Install::granting(&[Action::Read]);
+
+    let (status, _, _) = install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [releases()] }))
+        .await;
+
+    assert_eq!(
+        (status, install.kept.of(acme_app())),
+        (StatusCode::FORBIDDEN, None)
+    );
+}
+
+#[tokio::test]
+async fn answers_a_declaration_on_a_repository_the_caller_may_not_read_as_unknown() {
+    let install = Install::granting(&[Action::SetPolicy]);
+
+    let (status, _, _) = install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [releases()] }))
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn refuses_a_declaration_over_a_version_since_superseded() {
+    let install = Install::holding(declared_once(), &[Action::Read, Action::SetPolicy]);
+
+    let (status, _, _) = install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [] }))
+        .await;
+
+    assert_eq!(
+        (status, install.kept.of(acme_app())),
+        (StatusCode::PRECONDITION_FAILED, Some(declared_once()))
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_declaration_that_names_no_version_read() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, _) = install
+        .declare(HERE, None, json!({ "signers": [releases()] }))
+        .await;
+
+    assert_eq!(status, StatusCode::PRECONDITION_REQUIRED);
+}
+
+#[tokio::test]
+async fn refuses_a_declaration_with_a_key_nothing_can_be_verified_with_and_keeps_nothing() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, problem) = install
+        .declare(HERE, Some("\"0\""), json!({ "keys": ["not a key"] }))
+        .await;
+
+    assert_eq!(
+        (status, &problem["type"], install.kept.of(acme_app())),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("urn:vauban:problem:trust-policy-unreadable"),
+            None
+        )
+    );
+}

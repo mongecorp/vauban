@@ -1,4 +1,5 @@
 mod artefact_ingested;
+pub mod http;
 mod postgres;
 mod sigstore_bundles;
 mod stored_attestations;
