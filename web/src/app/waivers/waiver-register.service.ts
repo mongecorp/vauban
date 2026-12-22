@@ -36,6 +36,8 @@ export class WaiverRegister {
   readonly grantRefusal = signal<Problem | undefined>(undefined);
   readonly isReviewing = signal(false);
   readonly isGranting = signal(false);
+  /** Whether the last waiver asked for was granted, until another is asked for. */
+  readonly isGranted = signal(false);
 
   readonly isKept = computed(() => !!this.home.affordances().waivers || this.home.isUnreadable());
   readonly expiring = computed(() => this.standing('expiring'));
@@ -66,6 +68,7 @@ export class WaiverRegister {
   /** Asks what the waiver would suppress, before anything is granted. */
   async consider(offered: Affordance, waiver: ConsiderWaiver): Promise<void> {
     this.grantRefusal.set(undefined);
+    this.isGranted.set(false);
     this.isReviewing.set(true);
     const sent = await this.send<ConsequenceView>(offered, waiver);
     this.isReviewing.set(false);
@@ -95,6 +98,7 @@ export class WaiverRegister {
     }
     this.grantRefusal.set(undefined);
     this.consequence.set(undefined);
+    this.isGranted.set(true);
     await this.load();
   }
 

@@ -70,46 +70,47 @@
     - text: Name starts with
     - searchbox "Name starts with"
   - paragraph: Showing every repository you may read.
-  - table:
-    - rowgroup:
-      - row "Name Kind Ecosystem Enforcement":
-        - columnheader "Name"
-        - columnheader "Kind"
-        - columnheader "Ecosystem"
-        - columnheader "Enforcement"
-    - rowgroup:
-      - row "journeys/alex Local OCI Not enforced":
-        - cell "journeys/alex":
-          - link "journeys/alex":
-            - /url: /supply/repositories/journeys/alex
-        - cell "Local"
-        - cell "OCI"
-        - cell "Not enforced"
-      - row "journeys/jordan Local OCI Enforced":
-        - cell "journeys/jordan":
-          - link "journeys/jordan":
-            - /url: /supply/repositories/journeys/jordan
-        - cell "Local"
-        - cell "OCI"
-        - cell "Enforced"
-      - row "journeys/npm Local npm Not enforced":
-        - cell "journeys/npm":
-          - link "journeys/npm":
-            - /url: /supply/repositories/journeys/npm
-        - cell "Local"
-        - cell "npm"
-        - cell "Not enforced"
-      - row "journeys/robin Local OCI Not enforced":
-        - cell "journeys/robin":
-          - link "journeys/robin":
-            - /url: /supply/repositories/journeys/robin
-        - cell "Local"
-        - cell "OCI"
-        - cell "Not enforced"
-      - row "journeys/waivers Local OCI Not enforced":
-        - cell "journeys/waivers":
-          - link "journeys/waivers":
-            - /url: /supply/repositories/journeys/waivers
-        - cell "Local"
-        - cell "OCI"
-        - cell "Not enforced"
+  - region "Repositories":
+    - table:
+      - rowgroup:
+        - row "Name Kind Ecosystem Enforcement":
+          - columnheader "Name"
+          - columnheader "Kind"
+          - columnheader "Ecosystem"
+          - columnheader "Enforcement"
+      - rowgroup:
+        - row "journeys/alex Local OCI Not enforced":
+          - cell "journeys/alex":
+            - link "journeys/alex":
+              - /url: /supply/repositories/journeys/alex
+          - cell "Local"
+          - cell "OCI"
+          - cell "Not enforced"
+        - row "journeys/jordan Local OCI Enforced":
+          - cell "journeys/jordan":
+            - link "journeys/jordan":
+              - /url: /supply/repositories/journeys/jordan
+          - cell "Local"
+          - cell "OCI"
+          - cell "Enforced"
+        - row "journeys/npm Local npm Not enforced":
+          - cell "journeys/npm":
+            - link "journeys/npm":
+              - /url: /supply/repositories/journeys/npm
+          - cell "Local"
+          - cell "npm"
+          - cell "Not enforced"
+        - row "journeys/robin Local OCI Not enforced":
+          - cell "journeys/robin":
+            - link "journeys/robin":
+              - /url: /supply/repositories/journeys/robin
+          - cell "Local"
+          - cell "OCI"
+          - cell "Not enforced"
+        - row "journeys/waivers Local OCI Not enforced":
+          - cell "journeys/waivers":
+            - link "journeys/waivers":
+              - /url: /supply/repositories/journeys/waivers
+          - cell "Local"
+          - cell "OCI"
+          - cell "Not enforced"

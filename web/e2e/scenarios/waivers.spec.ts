@@ -1,6 +1,13 @@
 import { pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, expectAccessible, test } from './scenario';
+import {
+  announced,
+  applyDeclaration,
+  expect,
+  expectAccessible,
+  listenForAnnouncements,
+  test,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/waivers';
@@ -72,4 +79,38 @@ test('a person waives a finding of an artefact once shown what it suppresses, th
   await page.goto(`/supply/artefacts/${digest}`);
   await page.getByRole('tab', { name: 'Waivers' }).click();
   await expect(page.getByRole('tabpanel').getByText('No waiver covers it.')).toBeVisible();
+});
+
+test('a person grants a waiver from the keyboard alone, told what changes and never losing their place', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  applyDeclaration(`${REPOSITORY};read=${OPERATOR};write=${OPERATOR};waive=${OPERATOR}`);
+  await page.goto('/supply/waivers');
+  await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
+  await page.getByLabel('Advisory (required)').fill(RECORD);
+  await page.getByLabel('Artefact digest (required)').fill(`sha256:${'0'.repeat(51)}${Date.now()}`);
+  await page.getByLabel('Component purl (required)').fill(PURL);
+  await page.getByLabel('Justification (required)').fill('The service never loads the library.');
+  await listenForAnnouncements(page);
+
+  await page.getByRole('button', { name: 'Review' }).press('Enter');
+
+  await expect(page.getByRole('button', { name: 'Grant waiver' })).toBeFocused();
+  await expect.poll(() => announced(page)).toContain('It would suppress no finding.');
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Change it' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Review' })).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Grant waiver' })).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByRole('heading', { name: 'Grant a waiver' })).toBeFocused();
+  await expect.poll(() => announced(page)).toContain('Waiver granted.');
+  await expectAccessible(page, 'Waivers, one just granted');
 });

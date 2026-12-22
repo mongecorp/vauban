@@ -2,6 +2,9 @@
 -- them. Its ranges go, and it is marked changed in an advisory set, so that the next match takes
 -- its findings away as it does for any withdrawal.
 LOCK TABLE advisory_set IN SHARE ROW EXCLUSIVE MODE;
+-- A sync batch holds its open set FOR SHARE until it commits, and locks an advisory before its
+-- ranges: waiting for it here keeps the two from taking those locks in opposite orders.
+SELECT version FROM advisory_set WHERE committed_at IS NULL FOR UPDATE;
 
 CREATE TEMPORARY TABLE withdrawn_with_ranges ON COMMIT DROP AS
 SELECT DISTINCT advisory.feed, advisory.id

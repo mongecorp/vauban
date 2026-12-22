@@ -12,6 +12,7 @@ const RELEASED = {
   kind: 'local',
   ecosystem: 'oci',
   isEnforcementEnabled: true,
+  resolutionOrder: [],
   links: { self: { method: 'GET', href: '/api/repositories/released/app' } },
 };
 
@@ -20,6 +21,7 @@ const DOCKER_HUB = {
   kind: 'remote',
   ecosystem: 'oci',
   isEnforcementEnabled: false,
+  resolutionOrder: [],
   links: { self: { method: 'GET', href: '/api/repositories/docker-hub' } },
 };
 
@@ -28,6 +30,7 @@ const NPM_RELEASED = {
   kind: 'local',
   ecosystem: 'npm',
   isEnforcementEnabled: false,
+  resolutionOrder: [],
   links: { self: { method: 'GET', href: '/api/repositories/npm-released' } },
 };
 
@@ -95,6 +98,17 @@ describe('Repositories', () => {
     ]);
   });
 
+  it('lets a keyboard scroll the table where it is wider than the page', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened();
+
+    const scrolled = (fixture.nativeElement as HTMLElement).querySelector('table')?.parentElement;
+    expect([scrolled?.tabIndex, scrolled?.getAttribute('role')]).toEqual([0, 'region']);
+    const label = scrolled?.getAttribute('aria-labelledby') ?? '';
+    expect(document.getElementById(label)?.textContent?.trim()).toBe('Repositories');
+  });
+
   it('says in words whether each repository enforces its policy', async () => {
     await served({ repositories: LIST });
 
@@ -107,6 +121,100 @@ describe('Repositories', () => {
       ['docker-hub', 'Remote', 'OCI', 'Not enforced'],
       ['released/app', 'Local', 'OCI', 'Enforced'],
     ]);
+  });
+
+  /** What each row says under its repository's name, by that name. */
+  function saidUnder(fixture: ComponentFixture<Repositories>) {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr td:first-child'),
+      (cell) => [
+        cell.querySelector('a')?.textContent?.trim(),
+        cell.querySelector('p')?.textContent?.trim().replace(/\s+/g, ' '),
+      ],
+    );
+  }
+
+  it('names each remote’s upstream, and whether it answers', async () => {
+    await served({ repositories: LIST });
+    const remote = (name: string, upstream: string, upstreamStanding: object) => ({
+      ...DOCKER_HUB,
+      name,
+      upstream,
+      upstreamStanding,
+    });
+
+    const fixture = await opened({
+      repositories: [
+        remote('central', 'https://repo.maven.apache.org/maven2', { kind: 'unasked' }),
+        remote('docker-hub', 'https://registry-1.docker.io', {
+          kind: 'reachable',
+          since: '2026-12-16T06:00:00Z',
+        }),
+        remote('npmjs', 'https://registry.npmjs.org', {
+          kind: 'servingFromCache',
+          since: '2026-12-16T09:41:00Z',
+        }),
+      ],
+    });
+
+    expect(saidUnder(fixture)).toEqual([
+      ['central', 'From repo.maven.apache.org/maven2 · Not asked yet'],
+      ['docker-hub', 'From registry-1.docker.io · Reachable since 2026-12-16 06:00 UTC'],
+      [
+        'npmjs',
+        'From registry.npmjs.org · ⚠ Unreachable — serving from cache since 2026-12-16 09:41 UTC',
+      ],
+    ]);
+  });
+
+  it('keeps the scheme of an upstream reached without encryption', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({
+      repositories: [
+        {
+          ...DOCKER_HUB,
+          upstream: 'http://mirror.internal',
+          upstreamStanding: { kind: 'unasked' },
+        },
+      ],
+    });
+
+    expect(saidUnder(fixture)).toEqual([
+      ['docker-hub', 'From http://mirror.internal · Not asked yet'],
+    ]);
+  });
+
+  it('lists the members a virtual repository resolves through, in order', async () => {
+    await served({ repositories: LIST });
+    const virtual = (name: string, resolutionOrder: string[]) => ({
+      ...NPM_RELEASED,
+      name,
+      kind: 'virtual',
+      resolutionOrder,
+    });
+
+    const fixture = await opened({
+      repositories: [
+        virtual('npm', ['npm-internal', 'npm-released', 'npmjs']),
+        virtual('npm-one', ['npm-released']),
+        virtual('npm-two', ['npm-released', 'npmjs']),
+      ],
+    });
+
+    expect(saidUnder(fixture)).toEqual([
+      ['npm', 'Resolves through npm-internal, npm-released, then npmjs'],
+      ['npm-one', 'Resolves through npm-released'],
+      ['npm-two', 'Resolves through npm-released, then npmjs'],
+    ]);
+  });
+
+  it('says nothing under a local repository', async () => {
+    await served({ repositories: LIST });
+
+    const fixture = await opened({ repositories: [RELEASED] });
+
+    expect(saidUnder(fixture)).toEqual([['released/app', undefined]]);
   });
 
   it('shows a repository of an ecosystem this page has no name for, as the server names it', async () => {

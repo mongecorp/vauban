@@ -1,11 +1,16 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   LOCALE_ID,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
@@ -138,43 +143,54 @@ const DAYS_BEFORE_EXPIRY = 30;
           }
         }
       </hlm-field>
-      @if (consequence(); as shown) {
-        <div class="flex flex-col gap-2 rounded-md border p-4" aria-live="polite">
-          @if (typeof shown.suppressedFindings === 'number') {
-            <!-- prettier-ignore -->
-            <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
+      <div [class]="consequence() ? 'flex flex-col gap-2 rounded-md border p-4' : 'contents'">
+        <div role="status" class="flex flex-col gap-2" [class.sr-only]="!consequence()">
+          @if (consequence(); as shown) {
+            @if (typeof shown.suppressedFindings === 'number') {
+              <!-- prettier-ignore -->
+              <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
+            }
+            @for (covered of shown.covers; track covered.record) {
+              <p class="text-sm break-all">{{ covering(covered) }}</p>
+            }
+            <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
+            <p class="text-muted-foreground text-sm" i18n>
+              Revoking it ends it at once; either way it stays registered for audit.
+            </p>
           }
-          @for (covered of shown.covers; track covered.record) {
-            <p class="text-sm break-all">{{ covering(covered) }}</p>
-          }
-          <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
-          <p class="text-muted-foreground text-sm" i18n>
-            Revoking it ends it at once; either way it stays registered for audit.
-          </p>
+        </div>
+        @if (consequence(); as shown) {
           <div class="flex gap-2">
-            <button hlmBtn type="button" [disabled]="isGranting()" (click)="granted(shown)">
+            <button
+              #grantButton
+              hlmBtn
+              type="button"
+              [disabled]="isGranting()"
+              (keydown)="ignoreHeld($event)"
+              (click)="granted(shown)"
+            >
               @if (isGranting()) {
                 <ng-container i18n>Granting…</ng-container>
               } @else {
                 <ng-container i18n>Grant waiver</ng-container>
               }
             </button>
-            <button hlmBtn variant="outline" type="button" (click)="change.emit()" i18n>
+            <button hlmBtn variant="outline" type="button" (click)="changed()" i18n>
               Change it
             </button>
           </div>
-        </div>
-      } @else {
-        <div>
-          <button hlmBtn type="submit" [disabled]="isReviewing()">
-            @if (isReviewing()) {
-              <ng-container i18n>Reviewing…</ng-container>
-            } @else {
-              <ng-container i18n>Review</ng-container>
-            }
-          </button>
-        </div>
-      }
+        } @else {
+          <div>
+            <button #reviewButton hlmBtn type="submit" [disabled]="isReviewing()">
+              @if (isReviewing()) {
+                <ng-container i18n>Reviewing…</ng-container>
+              } @else {
+                <ng-container i18n>Review</ng-container>
+              }
+            </button>
+          </div>
+        }
+      </div>
       @if (refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
       }
@@ -183,6 +199,9 @@ const DAYS_BEFORE_EXPIRY = 30;
 })
 export class GrantForm {
   private readonly locale = inject(LOCALE_ID);
+  private readonly injector = inject(Injector);
+  private readonly grantButton = viewChild<ElementRef<HTMLButtonElement>>('grantButton');
+  private readonly reviewButton = viewChild<ElementRef<HTMLButtonElement>>('reviewButton');
 
   /** The repositories the caller may waive in, asked when no prefill fixes one. */
   public readonly grantable = input<string[]>([]);
@@ -235,6 +254,22 @@ export class GrantForm {
       },
     },
   );
+
+  constructor() {
+    effect(() => this.grantButton()?.nativeElement.focus());
+  }
+
+  /** A key still held from Review would grant what nobody has read yet. */
+  protected ignoreHeld(key: KeyboardEvent) {
+    if (key.repeat) {
+      key.preventDefault();
+    }
+  }
+
+  protected changed() {
+    this.change.emit();
+    afterNextRender(() => this.reviewButton()?.nativeElement.focus(), { injector: this.injector });
+  }
 
   protected widen(breadth: Breadth) {
     this.breadth.set(breadth);
