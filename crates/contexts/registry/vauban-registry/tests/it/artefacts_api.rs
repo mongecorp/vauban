@@ -773,11 +773,12 @@ async fn pulled(
     pulled_among(grouped(), held, readable, repository, reference).await
 }
 
-/// `held` as a pull reads it, judged in the places given.
-fn judged_in(judged_in: Vec<Placement>) -> Option<Pulled> {
+/// Read from `named`, with policy enforced on it in the places given.
+fn read_from(named: Placement, enforced_in: Vec<Placement>) -> Option<Pulled> {
     Some(Pulled {
         digest: DIGEST.parse().expect("a digest"),
-        judged_in,
+        named,
+        enforced_in,
     })
 }
 
@@ -796,7 +797,7 @@ async fn reads_a_pull_by_tag_from_the_repository_holding_it() {
 
     let read = pulled(vec![held.clone()], &[1], "released/app", "1.4.2").await;
 
-    assert_eq!(read, judged_in(vec![held]));
+    assert_eq!(read, read_from(held, vec![]));
 }
 
 #[tokio::test]
@@ -814,7 +815,7 @@ async fn reads_a_pull_through_a_virtual_repository_from_the_member_answering_in_
 
     let read = pulled(vec![held.clone()], &[9, 1], "all", "1.4.2").await;
 
-    assert_eq!(read, judged_in(vec![named("all", &held)]));
+    assert_eq!(read, read_from(named("all", &held), vec![]));
 }
 
 #[tokio::test]
@@ -833,21 +834,74 @@ async fn reads_a_pull_at_a_path_below_a_virtual_repository_from_the_member_answe
 
     let read = pulled(vec![held.clone()], &[9, 2], "all/library/nginx", "1.27").await;
 
-    assert_eq!(read, judged_in(vec![named("all/library/nginx", &held)]));
+    assert_eq!(read, read_from(named("all/library/nginx", &held), vec![]));
+}
+
+/// `all` over `released/app` alone, each enforcing policy as `enforced` says.
+fn over_one_member(enforced: [bool; 2]) -> Vec<Repository> {
+    let declared = [
+        declared(9, "all", RepositoryKind::Virtual, &["released/app"]),
+        declared(1, "released/app", RepositoryKind::Local, &[]),
+    ];
+    declared
+        .into_iter()
+        .zip(enforced)
+        .map(|(repository, is_enforced)| match is_enforced {
+            true => enforcing(repository),
+            false => repository,
+        })
+        .collect()
 }
 
 #[tokio::test]
-async fn judges_a_pull_through_a_virtual_repository_in_the_member_answering_while_it_enforces_policy()
- {
-    let declared = vec![
-        declared(9, "all", RepositoryKind::Virtual, &["released/app"]),
-        enforcing(declared(1, "released/app", RepositoryKind::Local, &[])),
-    ];
+async fn enforces_policy_on_a_pull_through_a_virtual_repository_in_the_member_while_it_enforces() {
     let held = placement(1, "released/app", &["1.4.2"]);
 
-    let read = pulled_among(declared, vec![held.clone()], &[9, 1], "all", "1.4.2").await;
+    let read = pulled_among(
+        over_one_member([false, true]),
+        vec![held.clone()],
+        &[9, 1],
+        "all",
+        "1.4.2",
+    )
+    .await;
 
-    assert_eq!(read, judged_in(vec![named("all", &held), held]));
+    assert_eq!(read, read_from(named("all", &held), vec![held]));
+}
+
+#[tokio::test]
+async fn enforces_policy_on_a_pull_in_the_virtual_repository_then_the_member_when_both_enforce() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled_among(
+        over_one_member([true, true]),
+        vec![held.clone()],
+        &[9, 1],
+        "all",
+        "1.4.2",
+    )
+    .await;
+
+    assert_eq!(
+        read,
+        read_from(named("all", &held), vec![named("all", &held), held])
+    );
+}
+
+#[tokio::test]
+async fn enforces_policy_on_a_pull_from_a_repository_that_enforces_it() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled_among(
+        over_one_member([false, true]),
+        vec![held.clone()],
+        &[1],
+        "released/app",
+        "1.4.2",
+    )
+    .await;
+
+    assert_eq!(read, read_from(held.clone(), vec![held]));
 }
 
 #[tokio::test]

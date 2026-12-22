@@ -67,7 +67,7 @@ pub struct ServedRegistry {
     serve: Running,
     _work: Running,
     bearer: String,
-    _database: OwnDatabase,
+    database: OwnDatabase,
 }
 
 impl ServedRegistry {
@@ -83,8 +83,13 @@ impl ServedRegistry {
             serve: running(serve),
             _work: running(database.vauban("work")),
             bearer,
-            _database: database,
+            database,
         }
+    }
+
+    /// The database `serve` and `work` keep the registry in.
+    pub async fn pool(&self) -> sqlx::PgPool {
+        self.database.pool().await
     }
 
     pub fn asks(&self, method: &str, path: &str, media_type: &str, body: &[u8]) -> Answer {

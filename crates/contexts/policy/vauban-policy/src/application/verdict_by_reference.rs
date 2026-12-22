@@ -9,9 +9,9 @@ use super::artefact_verdicts::{VerdictReading, verdict_in};
 use super::port::{ForeseeJudgement, WaiverAccess};
 use super::{ArtefactVerdictsError, RepositoryVerdict};
 
-/// The verdict a pull of `reference` from `repository` would meet, the first refusing it where it
-/// is judged in more than one; none alike for a reference the repository does not hold and one
-/// in a repository the caller may not read.
+/// The verdict a pull of `reference` from `repository` would meet: the first refusal where policy
+/// is enforced on it, else the repository's own verdict; none alike for a reference the
+/// repository does not hold and one in a repository the caller may not read.
 pub async fn verdict_by_reference<J, A, T>(
     placements: &impl PulledPlacements,
     reading: &VerdictReading<'_, J, A, T>,
@@ -28,15 +28,23 @@ where
     let Some(pulled) = placements.pulled(caller, repository, reference).await? else {
         return Ok(None);
     };
-    let mut answered = None;
-    for placement in pulled.judged_in {
+    let mut named = None;
+    for placement in pulled.enforced_in {
+        let is_named = placement.repository == pulled.named.repository;
         let verdict = verdict_in(reading, caller, placement, &pulled.digest, now).await?;
         if is_refused(&verdict.decision) {
             return Ok(Some(verdict));
         }
-        answered.get_or_insert(verdict);
+        if is_named {
+            named = Some(verdict);
+        }
     }
-    Ok(answered)
+    match named {
+        Some(verdict) => Ok(Some(verdict)),
+        None => Ok(Some(
+            verdict_in(reading, caller, pulled.named, &pulled.digest, now).await?,
+        )),
+    }
 }
 
 fn is_refused(decision: &PullDecision) -> bool {

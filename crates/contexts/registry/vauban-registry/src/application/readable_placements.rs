@@ -246,13 +246,30 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         reference: &str,
     ) -> Result<Option<Pulled>, PlacementsError> {
         if let Some((digest, placement)) = self.held_in(readable, repository, reference).await? {
+            let is_enforced = self.is_enforced(repository).await?;
             return Ok(Some(Pulled {
                 digest,
-                judged_in: vec![placement],
+                enforced_in: if is_enforced {
+                    vec![placement.clone()]
+                } else {
+                    Vec::new()
+                },
+                named: placement,
             }));
         }
         self.pulled_through_members(readable, repository, reference)
             .await
+    }
+
+    /// Whether the repository `repository` names enforces policy on every pull.
+    async fn is_enforced(&self, repository: &str) -> Result<bool, PlacementsError> {
+        let Ok(name) = repository.parse::<RepositoryName>() else {
+            return Ok(false);
+        };
+        let reached = reached(&self.repositories, &name)
+            .await
+            .map_err(unreadable)?;
+        Ok(reached.is_some_and(|repository| repository.is_enforcement_enabled()))
     }
 
     /// What `reference` names in `repository` itself, where it holds it under `readable`.
@@ -282,8 +299,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
 
     /// Under a virtual repository under `readable`, what the first of its members under
     /// `readable` holding `reference` holds, in the order a pull resolves through them, named
-    /// and authorised as the virtual repository, then as the member if it enforces policy; none
-    /// under any other name.
+    /// and authorised as the virtual repository; none under any other name.
     async fn pulled_through_members(
         &self,
         readable: &HashSet<uuid::Uuid>,
@@ -319,16 +335,23 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                 .held_in(readable, &member.name().to_string(), reference)
                 .await?;
             if let Some((digest, placement)) = held {
-                let answered = Placement {
+                let named = Placement {
                     repository: repository.to_owned(),
                     authority,
                     ..placement.clone()
                 };
-                let mut judged_in = vec![answered];
-                if member.is_enforcement_enabled() {
-                    judged_in.push(placement);
-                }
-                return Ok(Some(Pulled { digest, judged_in }));
+                let enforced_in = [
+                    (group.is_enforcement_enabled(), named.clone()),
+                    (member.is_enforcement_enabled(), placement),
+                ]
+                .into_iter()
+                .filter_map(|(is_enforced, placement)| is_enforced.then_some(placement))
+                .collect();
+                return Ok(Some(Pulled {
+                    digest,
+                    named,
+                    enforced_in,
+                }));
             }
         }
         Ok(None)

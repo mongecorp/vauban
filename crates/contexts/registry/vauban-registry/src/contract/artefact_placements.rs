@@ -28,13 +28,15 @@ pub trait PulledPlacements: Send + Sync {
     ) -> impl Future<Output = Result<Option<Pulled>, PlacementsError>> + Send;
 }
 
-/// The digest a pull reads, and where it is judged.
+/// The digest a pull reads, where it reads it, and where policy is enforced on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pulled {
     pub digest: Digest,
-    /// Where the pull reads it, named and authorised as the repository asked; then, through a
-    /// virtual repository, the member answering, while that member enforces policy.
-    pub judged_in: Vec<Placement>,
+    /// Where the pull reads it, named and authorised as the repository asked.
+    pub named: Placement,
+    /// Where policy is enforced on the pull, in the order it is asked: the repository asked, then
+    /// the member answering through a virtual repository, each while it enforces policy.
+    pub enforced_in: Vec<Placement>,
 }
 
 /// What an artefact is held as, whoever asks: for a context deciding about it, never for an answer
