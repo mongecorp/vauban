@@ -1,6 +1,6 @@
 use vauban_identity_contract::Caller;
 
-use super::port::{NpmRepositories, NpmRepositoriesUnavailable, NpmRepository};
+use super::port::{FoundRepository, NpmRepositories, NpmRepositoriesUnavailable, NpmRepository};
 
 /// The most path segments a repository name addressed over npm has.
 const DEEPEST_REPOSITORY: usize = 8;
@@ -12,8 +12,9 @@ pub struct Addressed<'p> {
     pub request: &'p str,
 }
 
-/// The repository `path` addresses: the longest declared npm repository the caller may read
-/// whose name the path starts with, at most `DEEPEST_REPOSITORY` segments deep.
+/// The repository `path` addresses: the longest declared npm repository whose name the path
+/// starts with, at most `DEEPEST_REPOSITORY` segments deep, whoever asks; none when the caller
+/// may not read it, as when nobody declared it.
 pub async fn addressed<'p>(
     repositories: &impl NpmRepositories,
     caller: &Caller,
@@ -26,11 +27,15 @@ pub async fn addressed<'p>(
         .collect();
     boundaries.reverse();
     for at in boundaries {
-        if let Some(repository) = repositories.find(caller, &path[..at]).await? {
-            return Ok(Some(Addressed {
-                repository,
-                request: &path[at + 1..],
-            }));
+        match repositories.find(caller, &path[..at]).await? {
+            Some(FoundRepository::Readable(repository)) => {
+                return Ok(Some(Addressed {
+                    repository,
+                    request: &path[at + 1..],
+                }));
+            }
+            Some(FoundRepository::Unreadable) => return Ok(None),
+            None => {}
         }
     }
     Ok(None)
@@ -47,9 +52,11 @@ mod tests {
             &self,
             _: &Caller,
             name: &str,
-        ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
-            Ok(self.0.contains(&name).then(|| NpmRepository {
-                name: name.to_owned(),
+        ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
+            Ok(self.0.contains(&name).then(|| {
+                FoundRepository::Readable(NpmRepository {
+                    name: name.to_owned(),
+                })
             }))
         }
     }
@@ -102,7 +109,7 @@ mod tests {
             &self,
             _: &Caller,
             _: &str,
-        ) -> Result<Option<NpmRepository>, NpmRepositoriesUnavailable> {
+        ) -> Result<Option<FoundRepository>, NpmRepositoriesUnavailable> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(None)
         }
