@@ -87,9 +87,10 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PageVerdicts, PreviewPages, PullEnforcement,
-    RebuiltReleasedJudging, ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing,
-    WhereEnforcedJudging, expiring_waivers, keep_flushing_unevaluated_pulls, lapse_waivers,
+    LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
+    PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
+    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -102,10 +103,11 @@ use vauban_policy::infrastructure::postgres::{
     PostgresUnevaluatedPulls, PostgresVerdictCache, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
-    AuthorisedDenialAccess, AuthorisedWaiverAccess, CompositionUndeterminedHandler,
-    EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler, FindingsChangedHandler,
-    FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified, PolicyPreviewPageHandler,
-    ReleasedJudgingHandler, VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    AnnouncedProgress, AuthorisedDenialAccess, AuthorisedWaiverAccess,
+    CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
+    FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, NothingVerified,
+    PolicyPreviewPageHandler, ReleasedJudgingHandler, VerdictInputsChangedHandler,
+    WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE, RELEASED_JUDGING,
@@ -370,6 +372,17 @@ struct RegistrySettings {
     /// being evaluated.
     #[arg(long, env = "VAUBAN_PULL_JUDGING_TIMEOUT_MS", default_value_t = 300)]
     pull_judging_timeout_ms: u64,
+    /// Seconds a pull whose artefact is still being evaluated is held, at most, before it is
+    /// refused as being evaluated.
+    #[arg(
+        long,
+        env = "VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS",
+        default_value_t = 20
+    )]
+    pull_evaluation_timeout_seconds: u64,
+    /// Pulls held at once until their artefact is evaluated; one more is refused at once.
+    #[arg(long, env = "VAUBAN_PULLS_WAITING_AT_ONCE", default_value_t = PULLS_WAITING_AT_ONCE)]
+    pulls_waiting_at_once: usize,
 }
 
 /// The web session at `/api/session`, served when `DATABASE_URL` is set.
@@ -832,6 +845,7 @@ async fn serve(
                 proxies,
                 public_url,
                 (pulled.clone(), unevaluated.clone()),
+                announcements.clone(),
                 lifetime,
             )
             .await?;
@@ -1186,6 +1200,7 @@ async fn oci_registry(
     proxies: TrustedProxies,
     public_url: Option<String>,
     (pulled, unevaluated): (Arc<PulledManifests>, Arc<UnevaluatedPulls>),
+    announcements: Arc<Announcements>,
     lifetime: SessionLifetime,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
@@ -1258,8 +1273,13 @@ async fn oci_registry(
             ),
             PostgresVerdictCache::new(pool.clone()),
             Arc::new(artefact_judging(pool.clone(), manifests.clone())),
-            Duration::from_millis(settings.pull_judging_timeout_ms),
+            AnnouncedProgress(announcements),
+            PullLimits {
+                judging: Duration::from_millis(settings.pull_judging_timeout_ms),
+                evaluation: Duration::from_secs(settings.pull_evaluation_timeout_seconds),
+            },
         )
+        .waiting_at_most(settings.pulls_waiting_at_once)
         .counting_hours_in(unevaluated),
     );
     let npm = Npm::new(
