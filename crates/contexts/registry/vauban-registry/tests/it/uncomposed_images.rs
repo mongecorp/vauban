@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+use tokio::sync::Mutex as AsyncMutex;
+
 use crate::oci::Registry;
 
 use vauban_composition_contract::{ReadModelError, RecordedCompositions};
@@ -11,6 +13,10 @@ use vauban_registry::application::ingest_uncomposed_images;
 use vauban_registry::application::port::UncomposedManifests;
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::infrastructure::postgres::PostgresManifests;
+
+/// Spec isolation: one run at a time, since a run examines every image held long enough on the
+/// shared database, whichever spec pushed it.
+static EXAMINING: AsyncMutex<()> = AsyncMutex::const_new(());
 
 /// Compositions recorded for every artefact but those named uncomposed.
 struct ComposedBut(HashSet<String>);
@@ -38,6 +44,7 @@ async fn holding(tags: &[&str]) -> (Registry, Vec<String>) {
 /// first tag pushed the earliest.
 async fn holding_long_ago(tags: &[&str]) -> (Registry, Vec<String>) {
     let (registry, digests) = holding(tags).await;
+    examine_what_earlier_specs_left(&registry).await;
     for (position, digest) in digests.iter().enumerate() {
         sqlx::query(
             "UPDATE manifest SET pushed_at = now() - interval '2 hours' + $2 * interval '1 second'
@@ -52,6 +59,18 @@ async fn holding_long_ago(tags: &[&str]) -> (Registry, Vec<String>) {
     (registry, digests)
 }
 
+/// Spec isolation, not behaviour: the images an earlier spec aged and left waiting are examined,
+/// so a run finds only the images of the spec at hand.
+async fn examine_what_earlier_specs_left(registry: &Registry) {
+    ingest_uncomposed_images(
+        &PostgresManifests::new(registry.pool()),
+        &AllComposedNoting::default(),
+        10_000,
+    )
+    .await
+    .expect("the images an earlier spec left waiting are examined");
+}
+
 async fn ingested_again(registry: &Registry, uncomposed: &[String], limit: usize) -> usize {
     ingest_uncomposed_images(
         &PostgresManifests::new(registry.pool()),
@@ -64,6 +83,7 @@ async fn ingested_again(registry: &Registry, uncomposed: &[String], limit: usize
 
 #[tokio::test]
 async fn ingests_again_an_image_that_has_no_composition() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["v1"]).await;
 
     ingested_again(&registry, &digests, 500).await;
@@ -73,6 +93,7 @@ async fn ingests_again_an_image_that_has_no_composition() {
 
 #[tokio::test]
 async fn ingests_again_no_image_that_is_composed() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["v1"]).await;
 
     ingested_again(&registry, &[], 500).await;
@@ -82,6 +103,7 @@ async fn ingests_again_no_image_that_is_composed() {
 
 #[tokio::test]
 async fn ingests_again_no_more_images_a_run_than_its_limit_oldest_first() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["v1", "v2"]).await;
 
     let ingested = ingested_again(&registry, &digests, 1).await;
@@ -98,6 +120,7 @@ async fn ingests_again_no_more_images_a_run_than_its_limit_oldest_first() {
 
 #[tokio::test]
 async fn ingests_again_no_image_pushed_too_recently_for_its_own_ingestion_to_have_run() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding(&["v1"]).await;
 
     ingested_again(&registry, &digests, 500).await;
@@ -107,6 +130,7 @@ async fn ingests_again_no_image_pushed_too_recently_for_its_own_ingestion_to_hav
 
 #[tokio::test]
 async fn ingests_again_an_image_that_never_composes_at_most_once() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["v1"]).await;
 
     ingested_again(&registry, &digests, 500).await;
@@ -117,6 +141,7 @@ async fn ingests_again_an_image_that_never_composes_at_most_once() {
 
 #[tokio::test]
 async fn an_image_two_runs_find_at_once_is_ingested_again_once() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["v1"]).await;
     let found: ArtefactIngested =
         serde_json::from_value(registry.ingested(&digests[0]).await.remove(0))
@@ -134,6 +159,7 @@ async fn an_image_two_runs_find_at_once_is_ingested_again_once() {
 
 #[tokio::test]
 async fn reaches_an_image_held_behind_more_uncomposed_manifests_than_a_run_takes() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["chart-1", "chart-2", "image"]).await;
 
     for _ in 0..3 {
@@ -159,6 +185,7 @@ impl RecordedCompositions for AllComposedNoting {
 
 #[tokio::test]
 async fn a_second_run_examines_none_of_the_images_a_first_found_composed() {
+    let _examining = EXAMINING.lock().await;
     let (registry, digests) = holding_long_ago(&["v1", "v2"]).await;
     let manifests = PostgresManifests::new(registry.pool());
     ingest_uncomposed_images(&manifests, &AllComposedNoting::default(), 500)
