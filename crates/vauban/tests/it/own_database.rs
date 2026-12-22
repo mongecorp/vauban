@@ -1,0 +1,98 @@
+//! A migrated database of one spec's own, where nothing another spec runs can judge, take or clear
+//! what it waits for.
+
+use std::process::Command;
+
+use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
+use uuid::Uuid;
+
+/// The cluster's superuser, as `just up` and CI start it: no role of Vauban's may create a database.
+const SUPERUSER: &str = "postgres:postgres";
+const ROLES: &str = include_str!("../../../../deploy/local/initdb/01-roles.sql");
+
+/// Migrating asks for everything held to be judged again, which would answer for a spec's own event.
+const FORGET_WHAT_MIGRATING_ASKED_FOR: &str = "DELETE FROM vauban.outbox";
+
+pub struct OwnDatabase {
+    name: String,
+}
+
+impl OwnDatabase {
+    pub async fn migrated() -> Self {
+        let name = format!("spec_{}", Uuid::now_v7().simple());
+        execute("postgres", format!("CREATE DATABASE {name}")).await;
+        let database = Self { name };
+        execute(&database.name, schema()).await;
+        let migrated = database
+            .vauban("migrate")
+            .output()
+            .expect("vauban migrate runs");
+        assert!(migrated.status.success(), "{migrated:?}");
+        execute(&database.name, FORGET_WHAT_MIGRATING_ASKED_FOR.to_owned()).await;
+        database
+    }
+
+    /// The `vauban` command `name`, on this database alone.
+    pub fn vauban(&self, name: &str) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_vauban"));
+        command
+            .arg(name)
+            .env("DATABASE_URL", self.url("vauban_app:app_pw"))
+            .env(
+                "VAUBAN_MIGRATION_DATABASE_URL",
+                self.url("vauban_migration:migration_pw"),
+            )
+            .env(
+                "VAUBAN_AUDIT_DATABASE_URL",
+                self.url("vauban_audit_writer:audit_pw"),
+            );
+        command
+    }
+
+    pub async fn pool(&self) -> PgPool {
+        PgPool::connect(&self.url("vauban_app:app_pw"))
+            .await
+            .expect("the spec's own database")
+    }
+
+    fn url(&self, credentials: &str) -> String {
+        url_of(credentials, &self.name)
+    }
+}
+
+impl Drop for OwnDatabase {
+    fn drop(&mut self) {
+        let drop = format!("DROP DATABASE {} WITH (FORCE)", self.name);
+        let dropped = std::thread::spawn(move || {
+            tokio::runtime::Runtime::new()
+                .expect("a runtime to drop the database in")
+                .block_on(execute("postgres", drop));
+        })
+        .join();
+        if dropped.is_err() {
+            eprintln!("the database {} was left behind", self.name);
+        }
+    }
+}
+
+/// The schema and its grants; the roles are the cluster's, and already there.
+fn schema() -> String {
+    ROLES
+        .lines()
+        .filter(|line| line.starts_with("CREATE SCHEMA") || line.starts_with("GRANT"))
+        .collect()
+}
+
+async fn execute(database: &str, statements: String) {
+    let mut session = PgConnection::connect(&url_of(SUPERUSER, database))
+        .await
+        .expect("the cluster `just up` starts");
+    sqlx::raw_sql(AssertSqlSafe(statements))
+        .execute(&mut session)
+        .await
+        .expect("the superuser may create and drop a database");
+}
+
+fn url_of(credentials: &str, database: &str) -> String {
+    format!("postgres://{credentials}@localhost:5432/{database}")
+}
