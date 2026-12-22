@@ -5,8 +5,9 @@ use crate::oci::Registry;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use vauban_registry::application::port::{ArtefactQuery, ListCursor, Placements};
-use vauban_registry::contract::{HeldPackage, NPM_TARBALL};
+use vauban_registry::contract::{HeldMediaTypes, HeldPackage, NPM_TARBALL};
 use vauban_registry::domain::{PublishedVersion, RepositoryName};
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 use vauban_storage::contract::Digest;
 
 fn digest_of(tarball: &[u8]) -> Digest {
@@ -234,5 +235,24 @@ async fn reads_the_image_on_the_page_after_an_npm_version() {
     assert_eq!(
         next.into_iter().map(|row| row.0).collect::<Vec<_>>(),
         [image]
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_is_held_as_npm_s_media_type_and_one_nobody_holds_as_none() {
+    let (registry, packages) = holding_images_and_packages().await;
+    let tarball = a_tarball();
+    registry
+        .published_into(&packages, None, left_pad("1.0.0", &tarball))
+        .await
+        .expect("the version is published");
+    let placements = PostgresPlacements::new(registry.pool());
+
+    let held = placements.media_types_of(&digest_of(&tarball)).await;
+    let unheld = placements.media_types_of(&digest_of(b"held nowhere")).await;
+
+    assert_eq!(
+        (held.expect("readable"), unheld.expect("readable")),
+        (vec![NPM_TARBALL.to_owned()], Vec::<String>::new())
     );
 }

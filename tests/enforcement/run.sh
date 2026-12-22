@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # A refused pull as docker and crane meet it: a pull a repository's policy refuses answers DENIED with the
 # rule and the denial, and with policy's inputs unreadable the same pull is refused as unavailable,
-# 503 with a retry, and counted, so a client can tell a refusal from an outage. The enforcing flag
-# and the verdict are fixtures.
+# 503 with a retry, and counted, so a client can tell a refusal from an outage. No worker composes
+# here, so an image pushed waits for its composition, while an index, never composed, is served. The
+# enforcing flag and the verdict are fixtures.
 
 set -euo pipefail
 
@@ -48,6 +49,7 @@ chmod -R a+rX "${WORK}"
 crane append -f /work/layer.tar -t "${IMAGE}" >/dev/null
 crane mutate --set-platform "linux/$(docker version -f '{{.Server.Arch}}')" "${IMAGE}" >/dev/null
 digest="$(crane digest "${IMAGE}")"
+crane index append -m "${IMAGE}" -t "${IMAGE%:*}:index" >/dev/null
 
 echo "→ enforcing, with a non-compliant verdict under ${digest}'s current key"
 psql_as "${DATABASE_URL}" -v repository="${REPOSITORY}" -v digest="${digest}" <<'SQL'
@@ -75,6 +77,26 @@ if crane manifest "${IMAGE}" > "${WORK}/crane.out" 2>&1; then
 fi
 grep -q "DENIED" "${WORK}/crane.out" && grep -q "dn_sha256" "${WORK}/crane.out" \
   || { cat "${WORK}/crane.out" >&2; echo "crane did not report the refusal" >&2; exit 1; }
+
+# The status and body a pull of the manifest `$1` answers, in ${WORK}/pulled.
+pulled() {
+  curl -s -o "${WORK}/pulled" -w '%{http_code}' \
+    -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+    "${BASE}/v2/${REPOSITORY}/manifests/$1"
+}
+
+echo "→ an image whose composition is not recorded yet is refused as being evaluated"
+echo "waiting" > "${WORK}/payload"
+tar -C "${WORK}" -cf "${WORK}/layer.tar" payload
+crane append -f /work/layer.tar -t "${IMAGE%:*}:waiting" >/dev/null
+status="$(pulled waiting)"
+[[ "${status}" == 503 ]] && grep -q "its composition is not recorded yet" "${WORK}/pulled" \
+  || { cat "${WORK}/pulled" >&2; echo "an image not composed yet answered ${status}" >&2; exit 1; }
+
+echo "→ an index of images is served: each image is judged on its own pull"
+status="$(pulled index)"
+[[ "${status}" == 200 ]] \
+  || { cat "${WORK}/pulled" >&2; echo "an index answered ${status}" >&2; exit 1; }
 
 echo "→ with policy's inputs unreadable, the same pull is refused as unavailable and counted"
 psql_as "${VAUBAN_MIGRATION_DATABASE_URL}" -c "REVOKE SELECT ON verdict FROM vauban_app"

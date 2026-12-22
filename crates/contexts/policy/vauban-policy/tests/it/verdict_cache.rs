@@ -562,3 +562,19 @@ async fn reads_no_state_for_a_verdict_whose_waivers_have_expired() {
 
     assert_eq!(cache.states(&[key]).await.unwrap(), [None]);
 }
+
+#[tokio::test]
+async fn reads_an_artefact_whose_composition_is_not_recorded_yet_as_pending() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let waiting = Verdict::Unevaluable {
+        key: key.clone(),
+        reason: UnevaluableReason::CompositionNotRecorded,
+    };
+    cache.keep(&waiting, None).await.unwrap();
+    assert_eq!(
+        cache.states(&[key]).await.unwrap(),
+        [Some(VerdictState::Pending)]
+    );
+}

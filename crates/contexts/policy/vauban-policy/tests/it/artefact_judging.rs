@@ -6,7 +6,7 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, CompositionQuality, Occurrence, ReadModelError,
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, ReadModelError,
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
@@ -129,6 +129,15 @@ impl ArtefactCompositions for Compositions {
         _: &[String],
     ) -> Result<HashMap<String, Vec<Occurrence>>, ReadModelError> {
         Ok(HashMap::new())
+    }
+}
+
+/// Whether composition will record the artefacts it has recorded nothing of, or unreadable.
+struct Awaited(Result<bool, ()>);
+
+impl AwaitedCompositions for Awaited {
+    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
+        self.0.map_err(|()| ReadModelError("down".into()))
     }
 }
 
@@ -270,6 +279,7 @@ type Judging<'a> = ArtefactJudging<
     Keys,
     &'a Cache,
     Compositions,
+    Awaited,
     Findings,
     AdvisorySet,
     Install,
@@ -283,6 +293,7 @@ fn judging<'a>(cache: &'a Cache, policy: Policy, findings: Vec<PublishedFinding>
         keys: Keys,
         cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(true)),
         findings: Findings(Ok(findings)),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(policy),
@@ -560,6 +571,37 @@ async fn refuses_to_promote_a_non_compliant_artefact_naming_the_rule_and_finding
 }
 
 #[tokio::test]
+async fn an_artefact_composition_never_records_is_unevaluable_as_unknown() {
+    let cache = Cache::default();
+    let judging = Judging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(false)),
+        ..judging(&cache, Policy::default(), vec![])
+    };
+    assert_eq!(
+        judged(&judging).await,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::CompositionUnknown
+        }
+    );
+}
+
+#[tokio::test]
+async fn keeps_no_verdict_when_whether_a_composition_is_awaited_cannot_be_read() {
+    let cache = Cache::default();
+    let judging = Judging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Err(())),
+        ..judging(&cache, Policy::default(), vec![])
+    };
+    let judged = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await;
+    assert!(judged.is_err() && cache.kept.lock().expect("an unpoisoned cache").is_empty());
+}
+
+#[tokio::test]
 async fn refuses_to_promote_an_artefact_composition_has_not_recorded() {
     let cache = Cache::default();
     let judging = Judging {
@@ -751,6 +793,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
         keys: Keys,
         cache: &cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(true)),
         findings: Findings(Ok(vec![critical_finding()])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(only(Rule::SignatureRequired)),
@@ -851,6 +894,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
         keys: Keys,
         cache: &cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(true)),
         findings: Findings(Ok(vec![])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: SavedMeanwhile(above_high()),
@@ -909,6 +953,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by(
         keys: Keys,
         cache: &cache,
         compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(true)),
         findings: Findings(Ok(vec![])),
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(above_high()),

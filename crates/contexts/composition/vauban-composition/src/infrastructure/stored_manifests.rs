@@ -19,6 +19,12 @@ pub struct StoredImageManifests<S> {
     store: Arc<S>,
 }
 
+impl<S> Clone for StoredImageManifests<S> {
+    fn clone(&self) -> Self {
+        Self::new(self.store.clone())
+    }
+}
+
 impl<S> StoredImageManifests<S> {
     pub fn new(store: Arc<S>) -> Self {
         Self { store }
