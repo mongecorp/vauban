@@ -3,6 +3,9 @@ use vauban_storage::contract::Digest;
 
 use super::{Referrer, RepositoryName, TagName};
 
+/// The size registries commonly accept for one manifest, pushed or pulled through.
+pub const LARGEST_MANIFEST: usize = 4 * 1024 * 1024;
+
 /// A manifest whose bytes and referenced blobs are durable, to be recorded under its repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushedManifest {

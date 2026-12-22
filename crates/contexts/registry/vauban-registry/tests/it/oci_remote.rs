@@ -146,6 +146,56 @@ async fn signs_in_to_an_upstream_that_asks_for_a_bearer_token() {
 }
 
 #[tokio::test]
+async fn refuses_an_upstream_manifest_larger_than_a_push_may_be() {
+    let served = oci::upstream_serving_a_manifest_of(5 * 1024 * 1024).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_index_nested_deeper_than_four_indexes() {
+    let served = oci::upstream_serving_indexes_nested(5).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("deep").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_index_listing_more_than_a_thousand_manifests() {
+    let served = oci::upstream_serving_an_index_listing(1001).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("wide").await;
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn keeps_an_upstream_index_listing_a_thousand_manifests() {
+    let served = oci::upstream_serving_an_index_listing(1000).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("wide").await;
+    assert_eq!(
+        response.status,
+        StatusCode::OK,
+        "{:?}",
+        response.error_code()
+    );
+}
+
+#[tokio::test]
+async fn keeps_an_upstream_index_nested_four_indexes_deep() {
+    let served = oci::upstream_serving_indexes_nested(4).await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("deep").await;
+    assert_eq!(
+        response.status,
+        StatusCode::OK,
+        "{:?}",
+        response.error_code()
+    );
+}
+
+#[tokio::test]
 async fn sends_no_credentials_to_a_token_realm_on_another_host() {
     let upstream = Registry::start().await;
     upstream.pushed_manifest("v1").await;
@@ -173,6 +223,16 @@ async fn signs_in_at_a_token_realm_with_the_credentials_kept_for_its_host() {
         tokens.authorizations(),
         [format!("Basic {}", oci::base64("robot:s3cret"))].into()
     );
+}
+
+#[tokio::test]
+async fn refuses_an_upstream_token_answer_past_its_bound() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve_behind_a_token_answer_of(1024 * 1024).await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(response.status, StatusCode::BAD_GATEWAY);
 }
 
 #[tokio::test]

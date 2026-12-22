@@ -16,13 +16,40 @@ use crate::application::port::{AuditTrail, Manifests, Repositories, RepositoryAc
 use crate::domain::{Repository, TagName, Upstream, UpstreamOutcome};
 use crate::infrastructure::upstream::UpstreamError;
 
+/// How many indexes deep an upstream's index may nest, itself counted.
+const DEEPEST_INDEX: usize = 4;
+
+/// How many manifests one pull-through may fetch below the one asked for, at every depth.
+const MOST_FETCHED_MANIFESTS: usize = 1000;
+
 /// Fetches what `reference` names from the upstream, layers and platform manifests first,
 /// then records it as a push would, and answers its digest.
-pub(super) fn pull_through<'a, R, M, S, T, G, E>(
+pub(super) async fn pull_through<R, M, S, T, G, E>(
+    oci: &Oci<R, M, S, T, G, E>,
+    repository: &Repository,
+    upstream: &Upstream,
+    reference: &str,
+) -> Result<Digest, OciError>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + BlobUploads,
+    T: AuditTrail,
+    G: RepositoryAccess,
+    E: Enforcement,
+{
+    pull_through_at(oci, repository, upstream, reference, 1, &mut 0).await
+}
+
+/// [`pull_through`] of a manifest `depth` indexes below the one asked for, itself counted, with
+/// `fetched_below` manifests fetched below that one so far.
+fn pull_through_at<'a, R, M, S, T, G, E>(
     oci: &'a Oci<R, M, S, T, G, E>,
     repository: &'a Repository,
     upstream: &'a Upstream,
     reference: &'a str,
+    depth: usize,
+    fetched_below: &'a mut usize,
 ) -> Pin<Box<dyn Future<Output = Result<Digest, OciError>> + Send + 'a>>
 where
     R: Repositories,
@@ -50,7 +77,12 @@ where
             keep_blob(oci, repository, upstream, &path, &blob).await?;
         }
         for child in listed(&document, &["manifests"], false) {
-            pull_through(oci, repository, upstream, &child.to_string()).await?;
+            *fetched_below += 1;
+            if depth == DEEPEST_INDEX || *fetched_below > MOST_FETCHED_MANIFESTS {
+                return Err(OciError::ManifestInvalid);
+            }
+            let child = child.to_string();
+            pull_through_at(oci, repository, upstream, &child, depth + 1, fetched_below).await?;
         }
         if let Ok(named) = reference.parse::<Digest>()
             && named.to_string() != digest_of(&fetched.bytes)
@@ -164,6 +196,7 @@ fn unreachable(error: UpstreamError) -> OciError {
     tracing::warn!(%error, "the upstream could not answer");
     match error {
         UpstreamError::RateLimited { retry_after } => OciError::TooManyRequests(retry_after),
+        UpstreamError::ManifestTooLarge => OciError::ManifestInvalid,
         _ => OciError::UpstreamUnreachable,
     }
 }

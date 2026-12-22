@@ -17,7 +17,10 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::{Action, Attempt, Policy};
 
 use super::public_address::is_public;
-use crate::domain::Upstream;
+use crate::domain::{LARGEST_MANIFEST, Upstream};
+
+/// The most of a token service's answer read: a token, with room to spare.
+const LARGEST_TOKEN_ANSWER: usize = 64 * 1024;
 
 const MOST_REDIRECTS: usize = 10;
 
@@ -45,6 +48,10 @@ pub enum UpstreamError {
     Refused(reqwest::StatusCode),
     #[error("the upstream is rate limiting")]
     RateLimited { retry_after: Option<String> },
+    #[error("the upstream served a manifest larger than one may be")]
+    ManifestTooLarge,
+    #[error("the upstream's token service answered at greater length than a token takes")]
+    TokenAnswerTooLarge,
     #[error("the upstream names a token realm over plain HTTP")]
     InsecureRealm,
     #[error("the upstream redirects to an address that is not public")]
@@ -185,8 +192,10 @@ impl HttpUpstream {
         if !response.status().is_success() {
             return Err(UpstreamError::Refused(response.status()));
         }
-        let granted: serde_json::Value =
-            serde_json::from_slice(&response.bytes().await?).unwrap_or_default();
+        let answer = read_at_most(response, LARGEST_TOKEN_ANSWER)
+            .await?
+            .ok_or(UpstreamError::TokenAnswerTooLarge)?;
+        let granted: serde_json::Value = serde_json::from_slice(&answer).unwrap_or_default();
         let token = granted["token"]
             .as_str()
             .or(granted["access_token"].as_str());
@@ -235,7 +244,9 @@ impl HttpUpstream {
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_owned();
-        let bytes = response.bytes().await?.to_vec();
+        let bytes = read_at_most(response, LARGEST_MANIFEST)
+            .await?
+            .ok_or(UpstreamError::ManifestTooLarge)?;
         Ok(Some(UpstreamManifest { media_type, bytes }))
     }
 
@@ -282,6 +293,27 @@ impl HttpUpstream {
             content: Box::pin(StreamReader::new(stream)),
         }))
     }
+}
+
+/// The body of `response`, or none once it runs past `limit` bytes.
+async fn read_at_most(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Option<Vec<u8>>, UpstreamError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        return Ok(None);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if body.len() + chunk.len() > limit {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Some(body))
 }
 
 fn held(response: reqwest::Response) -> Result<Option<reqwest::Response>, UpstreamError> {
