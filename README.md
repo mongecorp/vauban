@@ -423,6 +423,12 @@ Where a repository enforces policy, it is enforced on an image's manifest, howev
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
 
+A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
+(`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
+is judged again. An artefact refused for its age stays refused. One refused for old advisory data is
+judged again by the first pull five minutes later, so pulls resume at most five minutes after the
+feeds do.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.

@@ -192,16 +192,21 @@ fn advised_against_left_pad(database: &OwnDatabase) {
 
 /// Puts in force one rule, refusing what has a critical finding.
 async fn critical_is_refused(pool: &PgPool) {
+    let rule = Rule::SeverityThreshold {
+        minimum: Severity::Critical,
+    };
+    only_in_force(pool, "no-critical", rule).await;
+}
+
+async fn only_in_force(pool: &PgPool, id: &str, rule: Rule) {
     let policies = PostgresPolicies::new(pool.clone());
     let (version, _) = policies.current().await.expect("a policy is in force");
     let refusing = Policy::new(vec![AuthoredRule {
-        id: "no-critical".to_owned(),
+        id: id.to_owned(),
         author: "alice".to_owned(),
         modified_at: OffsetDateTime::now_utc(),
         disabled_for: vec![],
-        rule: Rule::SeverityThreshold {
-            minimum: Severity::Critical,
-        },
+        rule,
     }])
     .expect("one rule");
     policies
@@ -265,6 +270,31 @@ fn integrity_of(bytes: &[u8]) -> String {
     )
 }
 
+/// Publishes `package@1.0.0` as `bytes`, and names the path its tarball is downloaded from.
+fn publish(address: &str, repository: &str, bearer: &str, package: &str, bytes: &[u8]) -> String {
+    let publication = serde_json::json!({
+        "name": package,
+        "versions": { "1.0.0": {
+            "name": package,
+            "version": "1.0.0",
+            "dist": { "integrity": integrity_of(bytes) }
+        }},
+        "_attachments": { format!("{package}-1.0.0.tgz"): {
+            "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+            "length": bytes.len()
+        }}
+    });
+    let published = exchange(
+        address,
+        "PUT",
+        &format!("/npm/{repository}/{package}"),
+        bearer,
+        publication.to_string().as_bytes(),
+    );
+    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz")
+}
+
 /// The judged download of `package@1.0.0`, published into an enforcing repository as `bytes`.
 async fn published_as(package: &str, bytes: Vec<u8>) -> String {
     let database = OwnDatabase::migrated().await;
@@ -275,33 +305,21 @@ async fn published_as(package: &str, bytes: Vec<u8>) -> String {
     let repository = enforcing(&pool, "local", None, &publisher).await;
     let (_serve, address) = serving(&database);
     let _work = working(&database);
-    let publication = serde_json::json!({
-        "name": package,
-        "versions": { "1.0.0": {
-            "name": package,
-            "version": "1.0.0",
-            "dist": { "integrity": integrity_of(&bytes) }
-        }},
-        "_attachments": { format!("{package}-1.0.0.tgz"): {
-            "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
-            "length": bytes.len()
-        }}
-    });
-    let published = exchange(
-        &address,
-        "PUT",
-        &format!("/npm/{repository}/{package}"),
-        &bearer,
-        publication.to_string().as_bytes(),
-    );
-    assert!(published.starts_with("HTTP/1.1 201"), "{published}");
+    let tarball = publish(&address, &repository, &bearer, package, &bytes);
+    judged(&address, &tarball, &bearer).await
+}
 
-    judged(
-        &address,
-        &format!("/npm/{repository}/{package}/-/{package}-1.0.0.tgz"),
-        &bearer,
-    )
-    .await
+/// Moves what was published and the verdicts kept 31 days into the past.
+async fn a_month_passes(pool: &PgPool) {
+    for moved in [
+        "UPDATE package_version SET published_at = published_at - interval '31 days'",
+        "UPDATE verdict SET valid_until = valid_until - interval '31 days'",
+    ] {
+        sqlx::query(moved)
+            .execute(pool)
+            .await
+            .expect("instants are movable");
+    }
 }
 
 /// An npm upstream serving `package@1.0.0` as `bytes`.
@@ -590,4 +608,28 @@ async fn maintain_leaves_room_for_pushes_between_the_versions_it_publishes() {
         due_after_the_first(&pool).await,
         [(0, 500), (5, 500), (10, 1)]
     );
+}
+
+#[tokio::test]
+async fn a_version_served_once_is_refused_when_it_outlives_the_age_policy_allows() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let within_30_days = Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    };
+    only_in_force(&pool, "recent", within_30_days).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let bytes = naming_another_version();
+    let tarball = publish(&address, &repository, &bearer, "left-pad", &bytes);
+    let young = judged(&address, &tarball, &bearer).await;
+    assert!(young.starts_with("HTTP/1.1 200"), "{young}");
+
+    a_month_passes(&pool).await;
+
+    let old = judged(&address, &tarball, &bearer).await;
+    assert!(old.starts_with("HTTP/1.1 403"), "{old}");
+    assert!(old.contains("recent"), "{old}");
 }
