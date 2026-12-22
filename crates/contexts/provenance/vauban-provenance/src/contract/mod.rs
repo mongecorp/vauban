@@ -1,3 +1,7 @@
+mod provenance_changed;
+
+pub use provenance_changed::{PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions};
+
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};

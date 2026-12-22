@@ -1,5 +1,6 @@
 //! A SLSA v1 provenance pushed as a referrer of an image is kept as what it claims about that
-//! image — its builder and its source — moving the revision of the image's provenance.
+//! image — its builder and its source — moving the revision of the image's provenance, and
+//! announcing that it changed.
 
 use crate::support::MemoryStore;
 
@@ -10,7 +11,9 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use vauban_outbox::Handler;
-use vauban_provenance::contract::{ClaimedLevels, ProvenanceClaims};
+use vauban_provenance::contract::{
+    ClaimedLevels, PROVENANCE_CHANGED, ProvenanceClaims, ProvenanceRevisions,
+};
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
     StoredAttestations, TrustRoot,
@@ -216,6 +219,51 @@ async fn an_image_with_no_provenance_has_no_revision() {
     deliver(&attested, &pool, &attested.image).await;
 
     assert_eq!(revision(&pool, &attested.image).await, 0);
+}
+
+/// How often a change of the image's provenance was announced.
+async fn announced(pool: &PgPool, image: &Digest) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM outbox WHERE topic = $1 AND payload = $2")
+        .bind(PROVENANCE_CHANGED)
+        .bind(json!({ "artefact": image.to_string() }))
+        .fetch_one(pool)
+        .await
+        .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn a_kept_provenance_announces_that_its_image_s_provenance_changed() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(announced(&pool, &attested.image).await, 1);
+}
+
+#[tokio::test]
+async fn a_replayed_provenance_announces_no_further_change() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(announced(&pool, &attested.image).await, 1);
+}
+
+#[tokio::test]
+async fn reads_each_image_s_revision_in_the_order_asked() {
+    let pool = pool().await;
+    let (with, without) = (attested(), attested());
+    deliver(&with, &pool, &with.attestation).await;
+
+    let revisions = provenance(&pool)
+        .provenance_revisions(&[without.image.to_string(), with.image.to_string()])
+        .await
+        .expect("the read model is readable");
+
+    assert_eq!(revisions, [0, revision(&pool, &with.image).await]);
 }
 
 fn provenance_bundle_padded_past_the_bound(image: &Digest) -> Vec<u8> {

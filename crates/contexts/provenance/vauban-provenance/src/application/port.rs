@@ -3,7 +3,9 @@ use std::future::Future;
 use vauban_registry::contract::ArtefactIngested;
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal, VerifiedSignature};
+use crate::domain::{
+    LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
+};
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
 /// it is delivered.
@@ -119,3 +121,39 @@ impl ProvenanceFailure {
         )
     }
 }
+
+/// Each repository's trust policy, one version after another.
+pub trait TrustPolicies: Send + Sync {
+    /// The policy in force; `TrustPolicy::none` for a repository that declared none.
+    fn current(
+        &self,
+        repository: uuid::Uuid,
+    ) -> impl Future<Output = Result<TrustPolicy, TrustPoliciesError>> + Send;
+
+    /// Keeps `policy` as the version after the one in force; superseded if that is not its version.
+    fn keep(
+        &self,
+        policy: &TrustPolicy,
+    ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TrustPoliciesError {
+    #[error("the trust policy changed meanwhile")]
+    Superseded,
+    #[error("the trust policies are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// The repositories the registry declared, by name.
+pub trait RepositoryAuthorities: Send + Sync {
+    /// The declared repository named `name`; none when no repository is declared under it.
+    fn authority_named(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<uuid::Uuid>, RepositoriesUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the repositories are unavailable: {0}")]
+pub struct RepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
