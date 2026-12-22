@@ -135,12 +135,9 @@ impl Traversal {
         manifest: LanguageManifest,
         mut entry: tar::Entry<impl Read>,
     ) -> Result<(), TraversalError> {
-        let limit = self.limits.package_database_bytes;
+        let limit = self.limits.language_manifest_bytes(manifest);
         if entry.size() > limit {
-            let reading = Reading::unreadable(
-                &path,
-                "a file larger than the package database size limit is not read",
-            );
+            let reading = Reading::unreadable(&path, manifest.too_large());
             self.databases.record_reading(layer, path, reading);
             return Ok(());
         }

@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use super::LanguageManifest;
+
 /// The hard limits on one image's traversal; crossing any of them ends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TraversalLimits {
@@ -12,14 +14,22 @@ pub struct TraversalLimits {
     pub duration: Duration,
 }
 
-/// The largest jar deployed to a Maven repository that is read whole, so a reading stays within
+/// The largest Java archive read whole, deployed or found in a layer, so a reading stays within
 /// `work`'s memory.
-const LARGEST_DEPLOYED_JAR: u64 = 128 << 20;
+const LARGEST_JAVA_ARCHIVE: u64 = 128 << 20;
 
 impl TraversalLimits {
-    /// The largest deployed jar read whole.
-    pub fn deployed_jar_bytes(&self) -> u64 {
-        self.package_database_bytes.min(LARGEST_DEPLOYED_JAR)
+    /// The largest Java archive read whole, and the largest jar inside it.
+    pub fn java_archive_bytes(&self) -> u64 {
+        self.package_database_bytes.min(LARGEST_JAVA_ARCHIVE)
+    }
+
+    /// The largest `manifest` found in a layer that is read whole.
+    pub fn language_manifest_bytes(&self, manifest: LanguageManifest) -> u64 {
+        match manifest {
+            LanguageManifest::JavaArchive => self.java_archive_bytes(),
+            LanguageManifest::NpmPackage => self.package_database_bytes,
+        }
     }
 }
 
@@ -42,7 +52,27 @@ mod tests {
 
     #[test]
     fn reads_a_deployed_jar_whole_up_to_128_mib() {
-        assert_eq!(TraversalLimits::default().deployed_jar_bytes(), 128 << 20);
+        assert_eq!(TraversalLimits::default().java_archive_bytes(), 128 << 20);
+    }
+
+    #[test]
+    fn reads_a_jar_in_a_layer_under_the_same_limit_as_a_deployed_one() {
+        let limits = TraversalLimits::default();
+
+        assert_eq!(
+            limits.language_manifest_bytes(LanguageManifest::JavaArchive),
+            limits.java_archive_bytes()
+        );
+    }
+
+    #[test]
+    fn reads_an_npm_manifest_in_a_layer_under_the_package_database_limit() {
+        let limits = TraversalLimits::default();
+
+        assert_eq!(
+            limits.language_manifest_bytes(LanguageManifest::NpmPackage),
+            limits.package_database_bytes
+        );
     }
 
     #[test]
@@ -52,6 +82,6 @@ mod tests {
             ..TraversalLimits::default()
         };
 
-        assert_eq!(limits.deployed_jar_bytes(), 1 << 20);
+        assert_eq!(limits.java_archive_bytes(), 1 << 20);
     }
 }
