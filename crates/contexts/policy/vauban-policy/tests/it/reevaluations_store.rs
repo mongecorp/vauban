@@ -7,10 +7,11 @@ use uuid::Uuid;
 use vauban_policy::application::port::{
     BecameNonCompliant, JudgeArtefact, Reevaluations, VerdictCache,
 };
-use vauban_policy::application::{JudgingError, ReleasedArtefact, reevaluate_released};
+use vauban_policy::application::{JudgingError, reevaluate_released};
 use vauban_policy::contract::{BecameNonCompliantSince, NonComplianceActivity};
 use vauban_policy::domain::{Denial, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresReevaluations, PostgresVerdictCache};
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -67,9 +68,9 @@ async fn kept(pool: &PgPool, verdict: Verdict) {
 
 async fn before(pool: &PgPool, digest: &str, advisory_set: i64) -> Option<bool> {
     PostgresReevaluations::new(pool.clone())
-        .was_non_compliant_before("releases/app", digest, advisory_set)
+        .were_non_compliant_before(&[key(digest, advisory_set)])
         .await
-        .expect("the record is readable")
+        .expect("the record is readable")[0]
 }
 
 #[tokio::test]
@@ -121,6 +122,30 @@ async fn a_verdict_under_the_set_itself_is_not_an_earlier_one() {
 }
 
 #[tokio::test]
+async fn a_page_of_verdicts_is_answered_in_the_order_asked() {
+    let pool = pool().await;
+    let (refused_before, never_judged, compliant_before) = (
+        a_new_artefact(&pool).await,
+        a_new_artefact(&pool).await,
+        a_new_artefact(&pool).await,
+    );
+    kept(&pool, refused(key(&refused_before, 8))).await;
+    let key_before = key(&compliant_before, 8);
+    kept(&pool, Verdict::Compliant { key: key_before }).await;
+
+    let before = PostgresReevaluations::new(pool)
+        .were_non_compliant_before(&[
+            key(&refused_before, 9),
+            key(&never_judged, 9),
+            key(&compliant_before, 9),
+        ])
+        .await
+        .expect("the record is readable");
+
+    assert_eq!(before, vec![Some(true), None, Some(false)]);
+}
+
+#[tokio::test]
 async fn an_artefact_that_became_non_compliant_is_listed_under_its_set_once() {
     let pool = pool().await;
     let digest = a_new_artefact(&pool).await;
@@ -138,11 +163,11 @@ async fn an_artefact_that_became_non_compliant_is_listed_under_its_set_once() {
     kept(&pool, verdict.clone()).await;
     let reevaluations = PostgresReevaluations::new(pool.clone());
     reevaluations
-        .became_non_compliant(&became)
+        .became_non_compliant(std::slice::from_ref(&became))
         .await
         .expect("it is kept");
     reevaluations
-        .became_non_compliant(&became)
+        .became_non_compliant(std::slice::from_ref(&became))
         .await
         .expect("keeping it again changes nothing");
 
@@ -190,9 +215,10 @@ async fn a_released_artefact_judged_by_maintain_and_by_work_became_non_compliant
     .await;
     let refused_now = refused(key(&digest, 9));
     kept(&pool, refused_now.clone()).await;
-    let released = ReleasedArtefact {
+    let released = Holding {
         repository: "releases/app".to_owned(),
         authority: Uuid::now_v7(),
+        is_released: true,
         digest: digest.parse().expect("a digest"),
         pushed_at: OffsetDateTime::now_utc(),
     };
@@ -262,7 +288,7 @@ async fn became_under(pool: &PgPool, advisory_set: i64) {
     };
     kept(pool, verdict.clone()).await;
     PostgresReevaluations::new(pool.clone())
-        .became_non_compliant(&became)
+        .became_non_compliant(std::slice::from_ref(&became))
         .await
         .expect("it is kept");
 }

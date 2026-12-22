@@ -6,6 +6,7 @@ mod findings_register;
 mod matching;
 mod npm_remote;
 mod outbox_backlog;
+mod page_judging;
 mod pull_enforcement;
 mod round_trips;
 mod waiver_register;
