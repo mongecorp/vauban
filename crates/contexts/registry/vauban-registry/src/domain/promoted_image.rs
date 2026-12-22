@@ -1,0 +1,50 @@
+use time::OffsetDateTime;
+use vauban_policy_contract::Unevaluable;
+use vauban_storage::contract::Digest;
+
+/// How many indexes deep an index may nest, itself counted.
+pub const DEEPEST_INDEX: usize = 4;
+
+/// How many manifests an index may list, at every depth.
+pub const MOST_LISTED_MANIFESTS: usize = 1000;
+
+/// A manifest as an index lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedManifest {
+    pub digest: Digest,
+    pub platform: Option<Platform>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Platform {
+    pub os: String,
+    pub architecture: String,
+    pub variant: Option<String>,
+}
+
+/// An image policy judges when an artefact is promoted: the artefact itself, or one its index
+/// lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromotedImage {
+    pub digest: Digest,
+    pub pushed_at: OffsetDateTime,
+    /// How the index lists it; none for an artefact promoted by itself.
+    pub listed: Option<ListedManifest>,
+}
+
+/// Why an artefact cannot be judged, and the manifest its index lists that is behind it, if one is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unjudgeable {
+    pub reason: UnjudgeableReason,
+    pub listed: Option<ListedManifest>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnjudgeableReason {
+    Unevaluable(Unevaluable),
+    ListsNoImage,
+    ListsWhatIsNoImage,
+    ListsWhatIsNotHeld,
+    NestsTooDeep,
+    ListsTooMany,
+}

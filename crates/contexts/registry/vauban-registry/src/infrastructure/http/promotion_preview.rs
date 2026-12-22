@@ -13,13 +13,14 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
-use vauban_policy_contract::{PromotionDecision, PromotionPreview, Refusal, Unevaluable};
+use vauban_policy_contract::{PromotionPreview, Refusal};
 use vauban_storage::contract::Digest;
 
+use super::listed_image::{ListedImageView, reason_said};
 use super::promotions::PROMOTIONS;
 use super::repositories::{Affordance, Problem, caller, problem};
-use crate::application::port::{Promoting, Repositories};
-use crate::application::{PromotionPreviewError, PromotionPreviews};
+use crate::application::port::{PromotedImages, Promoting, Repositories};
+use crate::application::{Foreseen, PromotionPreviewError, PromotionPreviews};
 use crate::contract::ArtefactPlacements;
 use crate::domain::Repository;
 
@@ -27,18 +28,26 @@ pub use crate::contract::PROMOTION_TARGETS;
 pub const PROMOTION_PREVIEW: &str = "/api/artefacts/{digest}/promotion-preview";
 
 /// What the promotion preview answers from, and who is calling.
-pub struct ArtefactPromotionApi<L, R, M, G, S> {
-    previews: PromotionPreviews<L, R, M, G>,
+pub struct ArtefactPromotionApi<L, R, M, I, G, S> {
+    previews: PromotionPreviews<L, R, M, I, G>,
     sessions: S,
 }
 
-impl<L, R, M, G, S> ArtefactPromotionApi<L, R, M, G, S> {
-    pub fn new(placements: L, repositories: R, promoting: M, preview: G, sessions: S) -> Self {
+impl<L, R, M, I, G, S> ArtefactPromotionApi<L, R, M, I, G, S> {
+    pub fn new(
+        placements: L,
+        repositories: R,
+        promoting: M,
+        images: I,
+        preview: G,
+        sessions: S,
+    ) -> Self {
         Self {
             previews: PromotionPreviews {
                 placements,
                 repositories,
                 promoting,
+                images,
                 preview,
             },
             sessions,
@@ -46,7 +55,7 @@ impl<L, R, M, G, S> ArtefactPromotionApi<L, R, M, G, S> {
     }
 }
 
-type Shared<L, R, M, G, S> = State<Arc<ArtefactPromotionApi<L, R, M, G, S>>>;
+type Shared<L, R, M, I, G, S> = State<Arc<ArtefactPromotionApi<L, R, M, I, G, S>>>;
 
 /// The repository the artefact would come from.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -125,10 +134,15 @@ pub struct PromotionPreviewView {
     refusal: Option<ForeseenRefusalView>,
     /// Why it would be refused when it cannot be judged yet: `composition-unknown`,
     /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
-    /// `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
-    /// `policy-inputs-unavailable`.
+    /// `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
+    /// `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
+    /// `lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
+    /// The image a multi-arch image lists that is behind it; absent when it is the artefact
+    /// itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<ListedImageView>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -170,37 +184,20 @@ impl From<Refusal> for ForeseenRefusalView {
     }
 }
 
-fn reason(unevaluable: Unevaluable) -> &'static str {
-    match unevaluable {
-        Unevaluable::CompositionUnknown => "composition-unknown",
-        Unevaluable::CompositionNotRecorded => "composition-not-recorded",
-        Unevaluable::FindingsNotMatched => "findings-not-matched",
-        Unevaluable::CompositionGivenUp => "composition-given-up",
-        Unevaluable::MatchingGivenUp => "matching-given-up",
-        Unevaluable::CompositionPartial => "composition-partial",
-        Unevaluable::ProvenanceUnverifiable => "provenance-unverifiable",
-        Unevaluable::PolicyInputsUnavailable => "policy-inputs-unavailable",
-    }
-}
-
-fn preview_view(
-    from: String,
-    to: String,
-    decision: PromotionDecision,
-) -> Option<PromotionPreviewView> {
-    let (decision, refusal, unevaluable) = match decision {
-        PromotionDecision::Promote => ("promotable", None, None),
-        PromotionDecision::Refuse(refusal) => ("refused", Some(refusal.into()), None),
-        PromotionDecision::RefuseUnevaluable(why) => ("refused", None, Some(reason(why))),
-        PromotionDecision::RefuseUnavailable => return None,
+fn preview_view(from: String, to: String, foreseen: Foreseen) -> PromotionPreviewView {
+    let (decision, refusal, unevaluable, listed) = match foreseen {
+        Foreseen::Promotable => ("promotable", None, None, None),
+        Foreseen::Refused(refusal, listed) => ("refused", Some(refusal.into()), None, listed),
+        Foreseen::Unjudgeable(why) => ("refused", None, Some(reason_said(why.reason)), why.listed),
     };
-    Some(PromotionPreviewView {
+    PromotionPreviewView {
         from,
         to,
         decision,
         refusal,
         unevaluable,
-    })
+        image: listed.map(Into::into),
+    }
 }
 
 fn targets_view(digest: &Digest, from: &str, targets: Vec<Repository>) -> PromotionTargetsView {
@@ -273,8 +270,8 @@ fn failed(error: PromotionPreviewError) -> Response {
         (status = 503, description = "Access could not be asked", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn targets<L, R, M, G, S>(
-    State(api): Shared<L, R, M, G, S>,
+pub async fn targets<L, R, M, I, G, S>(
+    State(api): Shared<L, R, M, I, G, S>,
     Path(digest): Path<String>,
     Query(query): Query<TargetsQuery>,
     headers: HeaderMap,
@@ -283,6 +280,7 @@ where
     L: ArtefactPlacements,
     R: Repositories,
     M: Promoting,
+    I: PromotedImages,
     G: PromotionPreview,
     S: Sessions,
 {
@@ -316,8 +314,8 @@ where
         (status = 503, description = "Policy or access could not be asked", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn preview<L, R, M, G, S>(
-    State(api): Shared<L, R, M, G, S>,
+pub async fn preview<L, R, M, I, G, S>(
+    State(api): Shared<L, R, M, I, G, S>,
     Path(digest): Path<String>,
     Query(query): Query<PreviewQuery>,
     headers: HeaderMap,
@@ -326,6 +324,7 @@ where
     L: ArtefactPlacements,
     R: Repositories,
     M: Promoting,
+    I: PromotedImages,
     G: PromotionPreview,
     S: Sessions,
 {
@@ -338,26 +337,26 @@ where
         return unknown();
     };
     match api.previews.preview(&caller, &digest, &from, &to).await {
-        Ok(Some(decision)) => match preview_view(from, to, decision) {
-            Some(view) => Json(view).into_response(),
-            None => unavailable(),
-        },
+        Ok(Some(foreseen)) => Json(preview_view(from, to, foreseen)).into_response(),
         Ok(None) => unknown(),
         Err(error) => failed(error),
     }
 }
 
-pub fn artefact_promotion_router<L, R, M, G, S>(api: ArtefactPromotionApi<L, R, M, G, S>) -> Router
+pub fn artefact_promotion_router<L, R, M, I, G, S>(
+    api: ArtefactPromotionApi<L, R, M, I, G, S>,
+) -> Router
 where
     L: ArtefactPlacements + 'static,
     R: Repositories + 'static,
     M: Promoting + 'static,
+    I: PromotedImages + 'static,
     G: PromotionPreview + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(PROMOTION_TARGETS, get(targets::<L, R, M, G, S>))
-        .route(PROMOTION_PREVIEW, get(preview::<L, R, M, G, S>))
+        .route(PROMOTION_TARGETS, get(targets::<L, R, M, I, G, S>))
+        .route(PROMOTION_PREVIEW, get(preview::<L, R, M, I, G, S>))
         .with_state(Arc::new(api))
 }
 

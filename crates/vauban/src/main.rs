@@ -120,18 +120,21 @@ use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance, StoredAttestations,
 };
 use vauban_public_origin::PublicOrigin;
-use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
+use vauban_registry::application::port::{
+    DeclarationTurns, JsonDocumentError, JsonDocuments, Repositories, RepositoriesError,
+};
 use vauban_registry::application::{
-    PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
-    PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements, ReferrerAttachment,
-    apply_retention, declare_repositories, ingest_uncomposed_package_versions, keep_flushing,
-    retire_undeclared_repositories,
+    ListedImages, PackageDeprecation, PackageDownload, PackagePublication, PackagePullThrough,
+    PackageReading, PackageTagging, PromotionPreviews, PulledManifests, ReadablePlacements,
+    ReferrerAttachment, apply_retention, declare_repositories, ingest_uncomposed_package_versions,
+    keep_flushing, retire_undeclared_repositories,
 };
 use vauban_registry::contract::{
     ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED,
     UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
+use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading as RegistryReading;
 use vauban_registry::infrastructure::http::{
@@ -639,18 +642,19 @@ impl DurableSettings {
 
     fn manifests(&self) -> InstalledManifests {
         let store = self.store.clone().store().map(Arc::new);
-        InstalledManifests(store.map(StoredImageManifests::new).map_err(Arc::from))
+        InstalledManifests(store.map_err(Arc::from))
     }
 }
 
 /// The manifests in the durable store; on an install without one, why none can be read.
 #[derive(Clone)]
-struct InstalledManifests(Result<StoredImageManifests<S3BlobStore>, Arc<str>>);
+struct InstalledManifests(Result<Arc<S3BlobStore>, Arc<str>>);
 
 impl InstalledManifests {
-    fn stored(&self) -> Result<&StoredImageManifests<S3BlobStore>, ManifestError> {
+    fn stored(&self) -> Result<StoredImageManifests<S3BlobStore>, ManifestError> {
         self.0
-            .as_ref()
+            .clone()
+            .map(StoredImageManifests::new)
             .map_err(|missing| ManifestError::StoreUnavailable(missing.to_string().into()))
     }
 }
@@ -670,6 +674,20 @@ impl ImageManifests for InstalledManifests {
         media_type: &str,
     ) -> Result<Option<SuppliedDocument>, ManifestError> {
         self.stored()?.supplied_sbom(digest, media_type).await
+    }
+}
+
+impl JsonDocuments for InstalledManifests {
+    async fn read(
+        &self,
+        digest: &Digest,
+        at_most: usize,
+    ) -> Result<Option<Vec<u8>>, JsonDocumentError> {
+        let store = self
+            .0
+            .clone()
+            .map_err(|missing| JsonDocumentError(missing.to_string().into()))?;
+        StoredJsonDocuments(store).read(digest, at_most).await
     }
 }
 
@@ -1330,6 +1348,10 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
+            images: ListedImages {
+                manifests: PostgresManifests::new(pool.clone()),
+                documents: manifests.clone(),
+            },
             trail: trail(),
             access: promotion_access,
             gate: NamedRefusals::new(
@@ -1934,6 +1956,7 @@ async fn web_session(
                     ),
                     repositories: PostgresRepositories::new(pool.clone()),
                     promoting: RegistryReading::new(authorisation()),
+                    images: (),
                     preview: (),
                 },
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -1956,6 +1979,7 @@ async fn web_session(
                     ),
                     repositories: PostgresRepositories::new(pool.clone()),
                     promoting: RegistryReading::new(authorisation()),
+                    images: (),
                     preview: (),
                 },
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -2005,6 +2029,10 @@ async fn web_session(
                 ),
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
+                ListedImages {
+                    manifests: PostgresManifests::new(pool.clone()),
+                    documents: manifests.clone(),
+                },
                 NamedRefusals::new(
                     artefact_judging(pool.clone(), manifests.clone()),
                     PostgresAuditNames::new(pool.clone()),
