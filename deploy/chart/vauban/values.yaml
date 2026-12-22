@@ -222,6 +222,9 @@ gateway:
   enabled: false
   # Also the public URL serve is reached at, https://<host>: passkeys are enrolled for it.
   host: ""
+  # How long a request to serve may take, its whole transfer included; 0s sets no limit. Empty,
+  # the route states none and the Gateway's own default applies: for one that refuses the field.
+  requestTimeout: 0s
   # The chart's own Gateway: its GatewayClass, and the certificate its HTTPS listener presents.
   className: ""
   tlsSecret: ""
