@@ -6407,6 +6407,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utoipa",
  "uuid",
  "vauban-composition-contract",

@@ -1294,6 +1294,33 @@
         "operationId": "read_findings_register",
         "parameters": [
           {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -1316,6 +1343,85 @@
           },
           "400": {
             "description": "A page that was not offered",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The register cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/findings/total": {
+      "get": {
+        "tags": [
+          "findings"
+        ],
+        "operationId": "read_findings_total",
+        "parameters": [
+          {
+            "name": "severity",
+            "in": "query",
+            "description": "Only the advisories a feed states this severity of, one of the page's `severities`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fixAvailable",
+            "in": "query",
+            "description": "Only the advisories a fix is published for in what the caller may read, or only those none\nis published for there.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "releasedOnly",
+            "in": "query",
+            "description": "Only the advisories reaching a released holding.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the register the caller may read counts across every page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingsTotalView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1523,6 +1629,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The password is too short, too long or guessable",
             "content": {
@@ -1675,6 +1801,26 @@
           },
           "409": {
             "description": "That name is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2505,6 +2651,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted",
             "content": {
@@ -3021,6 +3197,36 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -3109,6 +3315,36 @@
           },
           "403": {
             "description": "The passkey did not prove it, or the request came from another origin; or the principal's second factors are its identity provider's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3266,6 +3502,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -3369,6 +3635,26 @@
           },
           "409": {
             "description": "The passkey is already enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3490,6 +3776,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -3586,6 +3902,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The name is empty, too long or holds a control character",
             "content": {
@@ -3660,6 +3996,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3748,6 +4114,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -3875,6 +4271,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many proofs attempted on the principal",
             "headers": {
@@ -3971,6 +4397,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The code is not right",
             "content": {
@@ -4049,6 +4495,26 @@
           },
           "404": {
             "description": "The caller holds no factor by that id",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4162,6 +4628,26 @@
           },
           "409": {
             "description": "The name is taken",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4314,6 +4800,26 @@
           },
           "409": {
             "description": "A token of that name is held, or was",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4505,6 +5011,36 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4715,6 +5251,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The passkey was refused: it did not verify its user, or answered for another site",
             "content": {
@@ -4897,6 +5453,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The code is not right",
             "content": {
@@ -4988,6 +5564,36 @@
           },
           "403": {
             "description": "Sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5123,6 +5729,36 @@
           },
           "403": {
             "description": "The proof is not right, or not one the principal may give; or sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5341,6 +5977,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts on the principal; the pending session has ended",
             "headers": {
@@ -5430,6 +6096,36 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many attempts on the principal; the pending session has ended",
             "headers": {
@@ -5500,6 +6196,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -5579,6 +6305,26 @@
           },
           "403": {
             "description": "Sign-up is closed, or the request was sent from another origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5857,6 +6603,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "A name outside the naming rule, no expiry within a year, or a scope naming no declared repository",
             "content": {
@@ -5910,6 +6676,36 @@
           },
           "401": {
             "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request is malformed: its body lacks a field, or mistypes one",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6105,6 +6901,26 @@
               }
             }
           },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "No declared repository has that name, no feed knows the advisory, or it is one CVE of a record standing for others",
             "content": {
@@ -6177,6 +6993,26 @@
           },
           "403": {
             "description": "The caller may not waive in that repository",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request is malformed: its body is too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is malformed: its body is not sent as `application/json`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7692,7 +8528,9 @@
         "description": "A page of the register, and how to read the next.",
         "required": [
           "advisorySet",
-          "advisories"
+          "advisories",
+          "severities",
+          "total"
         ],
         "properties": {
           "advisories": {
@@ -7724,6 +8562,44 @@
             ],
             "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
             "example": "2026-12-10T11:46:00Z"
+          },
+          "severities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The severities the register may be read by: those the feeds state of its advisories.",
+            "example": [
+              "CRITICAL",
+              "HIGH"
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the register counts across every page, through the same filters."
+          }
+        }
+      },
+      "FindingsTotalView": {
+        "type": "object",
+        "description": "What the register counts across every page.",
+        "required": [
+          "advisories",
+          "holdings"
+        ],
+        "properties": {
+          "advisories": {
+            "type": "integer",
+            "format": "int64",
+            "example": 128,
+            "minimum": 0
+          },
+          "holdings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The holdings any of them reaches, each once; only the released when `releasedOnly`.",
+            "example": 412,
+            "minimum": 0
           }
         }
       },
@@ -9739,7 +10615,7 @@
           },
           "isFixAvailable": {
             "type": "boolean",
-            "description": "A version that fixes it is published."
+            "description": "A version that fixes it is published for a component the caller may read of."
           },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
@@ -9922,6 +10798,7 @@
           "ecosystem",
           "isEnforcementEnabled",
           "isRetired",
+          "resolutionOrder",
           "links"
         ],
         "properties": {
@@ -9945,6 +10822,32 @@
           "name": {
             "type": "string",
             "example": "released/app"
+          },
+          "resolutionOrder": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+          },
+          "upstream": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A remote repository's upstream.",
+            "example": "registry-1.docker.io/library"
+          },
+          "upstreamStanding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpstreamStandingView",
+                "description": "A remote's upstream standing; absent for another kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

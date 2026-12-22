@@ -29,6 +29,8 @@ mod preflight;
 mod progressing_connection;
 mod pulls_held_by_serve;
 mod read_cache_signals;
+mod references_by_blob;
+mod registry_references;
 mod repository_reading;
 mod same_origin;
 mod served_registry;
