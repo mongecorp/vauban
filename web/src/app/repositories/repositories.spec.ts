@@ -212,7 +212,7 @@ describe('Repositories', () => {
     ]);
   });
 
-  it('says how many members of a virtual repository are left unnamed, beside those named', async () => {
+  it('says apart from the resolution how many members of a virtual repository are left unnamed', async () => {
     await served({ repositories: LIST });
     const virtual = (name: string, resolutionOrder: string[], withheldMembers: number) => ({
       ...NPM_RELEASED,
@@ -232,10 +232,13 @@ describe('Repositories', () => {
     });
 
     expect(saidUnder(fixture)).toEqual([
-      ['npm', 'Resolves through npm-released, then npmjs, and 1 member you may not read'],
-      ['npm-one', 'Resolves through npm-released, and 2 members you may not read'],
-      ['npm-none', 'Resolves through 2 members you may not read'],
-      ['npm-single', 'Resolves through 1 member you may not read'],
+      [
+        'npm',
+        'Resolves through npm-released, then npmjs. 1 member is not named: you may not read it.',
+      ],
+      ['npm-one', 'Resolves through npm-released. 2 members are not named: you may not read them.'],
+      ['npm-none', '2 members are not named: you may not read them.'],
+      ['npm-single', '1 member is not named: you may not read it.'],
     ]);
   });
 

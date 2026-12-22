@@ -145,18 +145,29 @@ const QUOTA_WARNING_SHARE = 0.9;
             >
               Resolution order
             </h2>
-            <ol class="list-decimal pl-6 text-sm">
-              @for (member of repository.resolutionOrder; track member) {
-                <li>{{ member }}</li>
+            @if (repository.resolutionOrder.length > 0) {
+              <ol class="list-decimal pl-6 text-sm">
+                @for (member of repository.resolutionOrder; track member) {
+                  <li>{{ member }}</li>
+                }
+              </ol>
+              @if (repository.withheldMembers === 1) {
+                <p class="text-muted-foreground text-sm" i18n>
+                  1 more member is not named: you may not read it.
+                </p>
+              } @else if (repository.withheldMembers > 1) {
+                <p class="text-muted-foreground text-sm" i18n>
+                  {{ repository.withheldMembers }} more members are not named: you may not read
+                  them.
+                </p>
               }
-            </ol>
-            @if (repository.withheldMembers === 1) {
+            } @else if (repository.withheldMembers === 1) {
               <p class="text-muted-foreground text-sm" i18n>
-                1 more member is not named: you may not read it.
+                1 member is not named: you may not read it.
               </p>
             } @else if (repository.withheldMembers > 1) {
               <p class="text-muted-foreground text-sm" i18n>
-                {{ repository.withheldMembers }} more members are not named: you may not read them.
+                {{ repository.withheldMembers }} members are not named: you may not read them.
               </p>
             }
             <p class="text-muted-foreground text-sm" i18n>

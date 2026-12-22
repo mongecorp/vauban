@@ -281,6 +281,26 @@ describe('Repository', () => {
     expect(text(fixture)).toContain('1 more member is not named: you may not read it.');
   });
 
+  it('shows no resolution order when no member is named, only how many are left unnamed', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', resolutionOrder: [], withheldMembers: 2 }),
+    );
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('ol')).toBeNull();
+    expect(text(fixture)).toContain('2 members are not named: you may not read them.');
+    expect(text(fixture)).not.toContain('more');
+  });
+
+  it('says so of a single member left unnamed when no member is named', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', resolutionOrder: [], withheldMembers: 1 }),
+    );
+
+    expect(text(fixture)).toContain('1 member is not named: you may not read it.');
+  });
+
   it('says nothing of unnamed members when every member is named', async () => {
     const { fixture } = await opened(
       'released/app',
