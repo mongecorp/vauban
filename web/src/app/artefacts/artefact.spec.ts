@@ -667,6 +667,53 @@ describe('Artefact', () => {
     );
   });
 
+  it('says which image of a multi-arch image a promotion would be refused for', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'composition-not-recorded',
+      image: { digest: 'sha256:0d5f', platform: 'linux/arm64' },
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'Promotion into releases/app would be refused: its composition is not recorded yet. It concerns its linux/arm64 image.',
+    );
+  });
+
+  it('names by its digest what a multi-arch image lists that is not an image', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'lists-what-is-no-image',
+      image: { digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0' },
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists something that is not an image. It is sha256:4f2a91c4e7b1.',
+    );
+  });
+
+  it('names by its digest an image listed without a platform, whole in its title', async () => {
+    const fixture = await previewed({
+      decision: 'refused',
+      from: 'team/app',
+      to: 'releases/app',
+      unevaluable: 'lists-what-is-not-held',
+      image: { digest: 'sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0' },
+    });
+
+    expect(section(fixture, 'promotion')).toContain(
+      'would be refused: it lists an image that team/app does not hold. It concerns the image sha256:4f2a91c4e7b1 it lists.',
+    );
+    expect(
+      document.querySelector(
+        '[title="sha256:4f2a91c4e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0"]',
+      ),
+    ).not.toBeNull();
+  });
+
   it('offers no promotion while the server offers none', async () => {
     const fixture = await promotable();
 
@@ -769,6 +816,27 @@ describe('Artefact', () => {
       link.getAttribute('href')?.endsWith('/supply/denials/dn_0190'),
     );
     expect(denial).toBeDefined();
+  });
+
+  it('says which image of a multi-arch image a promotion was refused for', async () => {
+    const fixture = await offeredPromotion();
+
+    const asked = await promoted(fixture, '1.4.2');
+    asked.flush(
+      {
+        type: 'urn:vauban:problem:promotion-unevaluable',
+        detail: 'The artefact cannot be judged yet, so it is not promoted.',
+        status: 403,
+        reason: 'composition-not-recorded',
+        image: { digest: 'sha256:0d5f', platform: 'linux/arm64' },
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      'It concerns its linux/arm64 image.',
+    );
   });
 
   it('says why a promotion could not be made when the target refuses it', async () => {

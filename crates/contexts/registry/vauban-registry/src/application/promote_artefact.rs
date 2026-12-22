@@ -1,12 +1,15 @@
 use vauban_identity_contract::{Action, Caller, PrincipalId};
-use vauban_policy_contract::{PromotionDecision, PromotionGate, Refusal, Unevaluable};
+use vauban_policy_contract::{PromotionGate, Refusal};
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    Access, AuditTrail, Manifests, ManifestsError, Repositories, RepositoriesError,
-    RepositoryAccess,
+    Access, AuditTrail, Manifests, ManifestsError, PromotedImages, PromotedImagesError,
+    Repositories, RepositoriesError, RepositoryAccess,
 };
-use crate::domain::{KeptManifest, PushedManifest, Repository, RepositoryName, TagName};
+use super::promoted_images::{Decided, decided};
+use crate::domain::{
+    KeptManifest, ListedManifest, PushedManifest, Repository, RepositoryName, TagName, Unjudgeable,
+};
 
 /// An artefact asked to enter `target` from `source`, under `tag`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +23,9 @@ pub struct PromotionRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Promotion {
     Promoted,
-    Refused(Refusal),
-    Unevaluable(Unevaluable),
+    /// Refused for the artefact, or for the image its index lists.
+    Refused(Refusal, Option<ListedManifest>),
+    Unjudgeable(Unjudgeable),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -44,6 +48,8 @@ pub enum PromotionError {
     Repositories(#[from] RepositoriesError),
     #[error(transparent)]
     Manifests(ManifestsError),
+    #[error(transparent)]
+    Images(#[from] PromotedImagesError),
 }
 
 impl From<ManifestsError> for PromotionError {
@@ -58,18 +64,20 @@ impl From<ManifestsError> for PromotionError {
 
 /// Moves an artefact into another repository when policy, judging it for that repository, lets
 /// it; no bytes move, and a refusal is accounted for.
-pub struct PromoteArtefact<R, M, T, A, G> {
+pub struct PromoteArtefact<R, M, I, T, A, G> {
     pub repositories: R,
     pub manifests: M,
+    pub images: I,
     pub trail: T,
     pub access: A,
     pub gate: G,
 }
 
-impl<R, M, T, A, G> PromoteArtefact<R, M, T, A, G>
+impl<R, M, I, T, A, G> PromoteArtefact<R, M, I, T, A, G>
 where
     R: Repositories,
     M: Manifests,
+    I: PromotedImages,
     T: AuditTrail,
     A: RepositoryAccess,
     G: PromotionGate,
@@ -94,20 +102,26 @@ where
             .await?
             .ok_or(PromotionError::NotFound)?;
         let actor = caller.principal();
-        let decision = self
-            .gate
-            .on_promotion(
-                &target.name().to_string(),
-                target.authority().as_uuid(),
-                &request.digest,
-                kept.pushed_at,
-            )
-            .await;
-        let refused = match decision {
-            PromotionDecision::Promote => None,
-            PromotionDecision::Refuse(refusal) => Some(Promotion::Refused(refusal)),
-            PromotionDecision::RefuseUnevaluable(why) => Some(Promotion::Unevaluable(why)),
-            PromotionDecision::RefuseUnavailable => return Err(PromotionError::PolicyUnavailable),
+        let (repository, authority) = (target.name().to_string(), target.authority().as_uuid());
+        let decided = decided(
+            &self.images,
+            source.name(),
+            &request.digest,
+            |image, pushed_at| {
+                let repository = &repository;
+                async move {
+                    self.gate
+                        .on_promotion(repository, authority, &image, pushed_at)
+                        .await
+                }
+            },
+        )
+        .await?;
+        let refused = match decided {
+            Decided::Promotable => None,
+            Decided::Refused(refusal, listed) => Some(Promotion::Refused(refusal, listed)),
+            Decided::Unjudgeable(why) => Some(Promotion::Unjudgeable(why)),
+            Decided::Unavailable => return Err(PromotionError::PolicyUnavailable),
         };
         if let Some(refused) = refused {
             self.trail

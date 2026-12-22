@@ -10,7 +10,7 @@ import {
 import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { unevaluableBecause } from '../verdicts';
+import { listedImageSaid, unpromotableBecause } from '../listed-image';
 
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
@@ -55,7 +55,14 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
             <p role="status" i18n>Promoted into {{ target.repository }} as {{ tag }}.</p>
           }
           @if (previews()[target.repository]; as foreseen) {
-            <p role="status">{{ foreseenSaid(foreseen) }}</p>
+            <p role="status">
+              {{ foreseenSaid(foreseen) }}
+              @if (foreseen.image; as image) {
+                <span [title]="image.digest">{{
+                  listedImageSaid(image, foreseen.unevaluable)
+                }}</span>
+              }
+            </p>
           }
         </div>
       } @empty {
@@ -74,6 +81,7 @@ export class ArtefactPromotion {
   public readonly preview = output<PromotionTargetView>();
   public readonly promote = output<PromotionTargetView>();
 
+  protected readonly listedImageSaid = listedImageSaid;
   private readonly locale = inject(LOCALE_ID);
 
   protected previewInto(repository: string): string {
@@ -109,7 +117,7 @@ export class ArtefactPromotion {
       return $localize`Promotion into ${to}:to: would be refused by rule ${rule}:rule:, set by ${author}:author: on ${on}:on:.`;
     }
     if (foreseen.unevaluable) {
-      const because = unevaluableBecause(foreseen.unevaluable);
+      const because = unpromotableBecause(foreseen.unevaluable, foreseen.from);
       return $localize`Promotion into ${to}:to: would be refused: ${because}:because:.`;
     }
     return $localize`Promotion into ${to}:to: would be refused.`;
