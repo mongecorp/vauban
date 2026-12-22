@@ -34,7 +34,10 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
   generate-key-pair --output-key-prefix=stranger >/dev/null 2>&1
 
-export RELEASE_PLAIN_HTTP=true COSIGN_PASSWORD=
+docker run --rm -u "$(id -u):$(id -g)" -v "${WORK}:/work" -w /work "${COSIGN_IMAGE}" \
+  signing-config create --out signing-config.json
+
+export RELEASE_PLAIN_HTTP=true COSIGN_PASSWORD='' SIGNING_CONFIG="${WORK}/signing-config.json"
 export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=mongecorp/vauban \
   GITHUB_SHA=0000000000000000000000000000000000000000 GITHUB_REF=refs/heads/main \
   GITHUB_WORKFLOW_REF=mongecorp/vauban/.github/workflows/ci.yml@refs/heads/main \
@@ -54,7 +57,7 @@ refused "no signatures found" release "$(publish unsigned)"
 
 cosign() {
   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work --network host -v "${WORK}:/work" -w /work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" \
-    "$@" --yes --key release.key --tlog-upload=false --use-signing-config=false --allow-http-registry
+    "$@" --yes --key release.key --signing-config signing-config.json --allow-http-registry
 }
 echo '{}' > "${WORK}/predicate.json"
 signed_with_only() {
@@ -77,12 +80,17 @@ refused "none of the attestations matched the predicate type: slsaprovenance1" r
 
 echo "→ a signed artefact verifies offline, its SBOM and provenance with it"
 signed="$(publish signed)"
-SIGNING_KEY="${WORK}/release.key" just sign "${signed}" >/dev/null
-SIGNING_KEY="${WORK}/release.key" just attest-provenance "${signed}" >/dev/null
+SIGNING_KEY="${WORK}/release.key" just sign "${signed}" > "${WORK}/signing.out" 2>&1 \
+  || { cat "${WORK}/signing.out" >&2; exit 1; }
+SIGNING_KEY="${WORK}/release.key" just attest-provenance "${signed}" >> "${WORK}/signing.out" 2>&1 \
+  || { cat "${WORK}/signing.out" >&2; exit 1; }
 VERIFY_KEY="${WORK}/release.pub" just release-verify "${signed}" > "${WORK}/signed.out" 2>&1 \
   || { cat "${WORK}/signed.out" >&2; echo "release-verify refused what sign published" >&2; exit 1; }
 
 echo "→ an artefact signed by anyone else is refused"
 refused "accepted signatures do not match threshold" stranger "${signed}"
+
+echo "→ publishing and verifying use nothing deprecated"
+if grep -i "deprecated" "${WORK}/signing.out" "${WORK}/signed.out" >&2; then exit 1; fi
 
 echo "✓ release artefacts verify offline, and only those sign published"

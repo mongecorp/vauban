@@ -341,9 +341,9 @@ sign artefact source=("registry:" + artefact):
     cosign=$({{ just_executable() }} image cosign)
     subject="${artefact%:*}@$(run "$oras" resolve ${RELEASE_PLAIN_HTTP:+--plain-http} "$artefact")"
     run "$syft" scan "{{ source }}" -q -o cyclonedx-json=/work/sbom.json
-    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
     run "$cosign" sign "${signed[@]}" "$subject"
     run "$cosign" attest "${signed[@]}" --type cyclonedx --predicate sbom.json "$subject"
 
@@ -379,9 +379,9 @@ attest-provenance artefact:
           metadata: { invocationId: "\($server)/\($repository)/actions/runs/\($run)/attempts/\($attempt)" }
         }
       }' > "$work/provenance.json"
-    signed=(--yes ${SIGNING_KEY:+--key signing.key --tlog-upload=false --use-signing-config=false})
+    signed=(--yes ${SIGNING_KEY:+--key signing.key --signing-config signing-config.json})
     signed+=(${RELEASE_PLAIN_HTTP:+--allow-http-registry})
-    [[ -z "${SIGNING_KEY:-}" ]] || cp "$SIGNING_KEY" "$work/signing.key"
+    [[ -z "${SIGNING_KEY:-}" ]] || { cp "$SIGNING_KEY" "$work/signing.key"; cp "$SIGNING_CONFIG" "$work/signing-config.json"; }
     run "$cosign" attest "${signed[@]}" --type slsaprovenance1 --predicate provenance.json "$subject"
 
 # Verifies a published artefact with egress blocked, as an air-gapped operator would.
