@@ -177,11 +177,19 @@ mod tests {
     }
 
     #[test]
+    fn declares_a_maven_repository() {
+        assert_eq!(
+            declared("team/java;ecosystem=maven").ecosystem,
+            Ecosystem::Maven
+        );
+    }
+
+    #[test]
     fn an_ecosystem_no_protocol_answers_to_is_refused() {
         assert_eq!(
-            "team/java;ecosystem=maven".parse::<RepositoryDeclaration>(),
+            "team/py;ecosystem=pypi".parse::<RepositoryDeclaration>(),
             Err(InvalidDeclaration::Ecosystem(UnknownEcosystem(
-                "maven".to_owned()
+                "pypi".to_owned()
             )))
         );
     }

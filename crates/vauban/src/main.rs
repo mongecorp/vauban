@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use clap::Parser;
+use maven_repositories::RegistryMavenRepositories;
 use npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -24,6 +25,7 @@ use vauban_composition::infrastructure::{
     StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
+use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
 use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
     Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
@@ -60,8 +62,8 @@ use vauban_identity::infrastructure::registry_token::{
 };
 use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource};
 use vauban_intel::application::{
-    AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh, feed_age,
-    rebuild_findings, rematch_advisories, sync_advisories,
+    ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
+    ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
@@ -219,6 +221,7 @@ const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
 mod database_pool;
 mod frame;
 mod home;
+mod maven_repositories;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
@@ -780,8 +783,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_policy_previews(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
-            sync_advisory_feeds(&durable, &advisories).await?;
-            maintain(durable, Duration::from_secs(gc_grace_seconds)).await
+            let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
+            let synced = sync_advisory_feeds(&durable, &advisories).await;
+            collected.and(synced)
         }
         Cmd::Migrate {
             database_url,
@@ -1243,6 +1247,17 @@ async fn oci_registry(
         tokens.clone(),
         DEFAULT_LIFETIME,
     );
+    let maven = maven::router(Maven::new(
+        SecretBearerIdentity::new(
+            TokenIdentity::new(tokens.clone(), keys.clone(), DEFAULT_LIFETIME),
+            tokens.clone(),
+            DEFAULT_LIFETIME,
+        ),
+        RegistryMavenRepositories::new(
+            PostgresRepositories::new(pool.clone()),
+            CachedAuthorisation::new(LocalAuthorisation::new(grants.clone()), DEFAULT_LIFETIME),
+        ),
+    ));
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         tokens,
@@ -1387,6 +1402,10 @@ async fn oci_registry(
         vauban_api::ProtocolRoutes {
             prefix: npm::PREFIX,
             router: npm,
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: maven::PREFIX,
+            router: maven,
         },
     ])?
     .merge(token_endpoint)
@@ -2173,11 +2192,11 @@ fn required(value: Option<String>, name: &str) -> Result<String, String> {
 
 /// One garbage collection; any failure fails the run, so the CronJob's failure pages.
 async fn maintain(
-    durable: DurableSettings,
+    durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let ledger = PostgresBlobLedger::new(durable.pool().await?);
-    let store = durable.store()?;
+    let store = durable.store.clone().store()?;
     let collection = collect_garbage(&ledger, &store, grace).await;
     println!(
         "vauban maintain: collected {} blobs",
@@ -2406,6 +2425,7 @@ async fn sync_advisory_feeds(
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresFindings::new(pool.clone()),
         &PostgresMatchingTurns::new(pool.clone()),
+        ADVISORIES_PER_PAGE,
     )
     .await?;
     let mut touched = Vec::new();

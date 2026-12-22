@@ -3,6 +3,7 @@
 pub enum Ecosystem {
     Oci,
     Npm,
+    Maven,
 }
 
 impl Ecosystem {
@@ -11,6 +12,7 @@ impl Ecosystem {
         match self {
             Self::Oci => "oci",
             Self::Npm => "npm",
+            Self::Maven => "maven",
         }
     }
 }
@@ -22,6 +24,7 @@ impl std::str::FromStr for Ecosystem {
         match name {
             "oci" => Ok(Self::Oci),
             "npm" => Ok(Self::Npm),
+            "maven" => Ok(Self::Maven),
             unknown => Err(UnknownEcosystem(unknown.to_owned())),
         }
     }
@@ -54,10 +57,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_maven_from_its_name() {
+        assert_eq!("maven".parse::<Ecosystem>(), Ok(Ecosystem::Maven));
+    }
+
+    #[test]
+    fn names_maven_as_a_declaration_spells_it() {
+        assert_eq!(Ecosystem::Maven.as_str(), "maven");
+    }
+
+    #[test]
     fn refuses_a_name_no_ecosystem_answers_to() {
         assert_eq!(
-            "maven".parse::<Ecosystem>(),
-            Err(UnknownEcosystem("maven".to_owned()))
+            "pypi".parse::<Ecosystem>(),
+            Err(UnknownEcosystem("pypi".to_owned()))
         );
     }
 }

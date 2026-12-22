@@ -37,6 +37,7 @@ mod unknown_ecosystem;
 mod verdicts_after_a_sync;
 mod verdicts_judged_again;
 mod verdicts_judged_again_by_this_release;
+mod verdicts_while_a_set_is_matched;
 mod waiver_authority;
 mod waiver_lapse;
 mod waiver_lifecycle;
