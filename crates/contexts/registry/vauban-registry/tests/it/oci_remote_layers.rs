@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use vauban_registry::application::port::Manifests;
 
-use crate::oci::{HeldBack, Registry, Served};
+use crate::oci::{HeldBack, Registry};
 
 const LAYERS: usize = 5;
 /// Its layers and its config.
@@ -18,7 +18,6 @@ const A_WHILE: Duration = Duration::from_millis(300);
 /// An upstream whose image `v1` has five layers, holding its blobs back, and a remote of it that
 /// downloads a few at once.
 struct Mirrored {
-    upstream: Served,
     held_back: HeldBack,
     mirror: Arc<Registry>,
     digest: String,
@@ -35,7 +34,6 @@ impl Mirrored {
         let mirror = Registry::mirroring_at_most(&url, at_once).await;
         held_back.hold();
         Self {
-            upstream,
             held_back,
             mirror: Arc::new(mirror),
             digest,
@@ -83,7 +81,7 @@ async fn are_downloaded_once_for_two_pulls_at_the_same_time() {
     for pull in pulls {
         assert_eq!(pull.await.expect("a pull"), StatusCode::OK);
     }
-    assert_eq!(mirrored.upstream.requests(), 2 + BLOBS);
+    assert_eq!(mirrored.held_back.asked(), BLOBS);
 }
 
 #[tokio::test]

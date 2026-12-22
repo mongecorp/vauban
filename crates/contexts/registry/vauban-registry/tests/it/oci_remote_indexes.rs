@@ -56,7 +56,7 @@ impl Mirrored {
 async fn is_answered_without_downloading_any_platform() {
     let mirrored = Mirrored::start().await;
 
-    let response = mirrored.mirror.manifest("latest").await;
+    let response = mirrored.mirror.manifest(&mirrored.index).await;
 
     assert_eq!(
         (response.status, mirrored.upstream.requests()),
