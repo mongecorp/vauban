@@ -107,7 +107,7 @@ pub struct VerdictRefusalView {
 pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
-    /// `compliant`, `non-compliant` or `unevaluable`.
+    /// `compliant`, `non-compliant`, `unevaluable`, or `pending` while its composition is not recorded.
     #[schema(example = "non-compliant")]
     verdict: &'static str,
     as_of: VerdictAsOfView,
@@ -115,7 +115,8 @@ pub(super) struct RepositoryVerdictView {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<VerdictRefusalView>,
     /// Why it could not be judged, when unevaluable: `composition-unknown`,
-    /// `composition-partial`, `provenance-unverifiable` or `policy-inputs-unavailable`.
+    /// `composition-not-recorded`, `composition-partial`, `provenance-unverifiable` or
+    /// `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     unevaluable: Option<&'static str>,
     /// The findings it was judged on, waived ones included.
@@ -146,6 +147,7 @@ pub struct ArtefactVerdictsView {
 fn reason(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition-unknown",
+        UnevaluableReason::CompositionNotRecorded => "composition-not-recorded",
         UnevaluableReason::CompositionPartial => "composition-partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance-unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy-inputs-unavailable",
@@ -177,6 +179,9 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 }),
                 None,
             ),
+            PullDecision::RefuseCompositionNotRecorded => {
+                ("pending", None, unevaluable_reason(&judged.verdict))
+            }
             PullDecision::ServeUnevaluated
             | PullDecision::RefuseUnjudged
             | PullDecision::RefuseUnavailable => {

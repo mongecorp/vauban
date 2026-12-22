@@ -5,7 +5,7 @@ use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_from, ecosystem_text};
 use crate::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
-use crate::contract::{HeldPackage, NPM_TARBALL, Placement, PlacementsError};
+use crate::contract::{HeldMediaTypes, HeldPackage, NPM_TARBALL, Placement, PlacementsError};
 
 pub struct PostgresPlacements {
     pool: PgPool,
@@ -27,6 +27,25 @@ fn held_package(name: Option<String>, version: Option<String>) -> Option<HeldPac
         name: name?,
         version: version?,
     })
+}
+
+impl HeldMediaTypes for PostgresPlacements {
+    async fn media_types_of(&self, digest: &Digest) -> Result<Vec<String>, PlacementsError> {
+        sqlx::query_scalar!(
+            r#"SELECT m.media_type AS "media_type!"
+                 FROM artefact a JOIN manifest m ON m.artefact_id = a.id
+                WHERE a.digest = $1
+               UNION
+               SELECT $2
+                 FROM artefact a JOIN package_version v ON v.artefact_id = a.id
+                WHERE a.digest = $1"#,
+            digest.to_string(),
+            NPM_TARBALL,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
 }
 
 impl Placements for PostgresPlacements {

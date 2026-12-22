@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::contract::ArtefactCompositions;
+use vauban_composition::contract::{ArtefactCompositions, AwaitedCompositions};
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, PublishedFinding};
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
@@ -26,10 +26,11 @@ struct Reached {
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
-pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
+pub struct ArtefactJudging<K, C, O, N, F, A, P, W, E> {
     pub keys: K,
     pub cache: C,
     pub compositions: O,
+    pub awaited: N,
     pub findings: F,
     pub advisory_set: A,
     pub policies: P,
@@ -41,11 +42,12 @@ pub struct ArtefactJudging<K, C, O, F, A, P, W, E> {
 #[error("the artefact could not be judged: {0}")]
 pub struct JudgingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-impl<K, C, O, F, A, P, W, E> ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -111,7 +113,7 @@ where
         else {
             let unknown = Verdict::Unevaluable {
                 key,
-                reason: UnevaluableReason::CompositionUnknown,
+                reason: self.why_uncomposed(digest).await?,
             };
             return Ok(Reached {
                 verdict: unknown,
@@ -124,6 +126,14 @@ where
             valid_until: facts.waived_until(now),
             findings: facts.judged_findings(now),
         })
+    }
+
+    /// Why an artefact has no composition: not recorded yet, or never to be, as an image index's.
+    async fn why_uncomposed(&self, digest: &Digest) -> Result<UnevaluableReason, JudgingError> {
+        if self.awaited.is_awaited(digest).await.map_err(failed)? {
+            return Ok(UnevaluableReason::CompositionNotRecorded);
+        }
+        Ok(UnevaluableReason::CompositionUnknown)
     }
 
     /// What judging `inherited` reads of an artefact; none before composition records it.
@@ -177,11 +187,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> JudgeArtefact for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> JudgeArtefact for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -200,11 +211,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> ForeseeVerdict for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> ForeseeVerdict for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -235,11 +247,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> ForeseeJudgement for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> ForeseeJudgement for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -280,11 +293,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> DecideUnderDraft for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> DecideUnderDraft for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -393,11 +407,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> PromotionGate for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> PromotionGate for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -419,11 +434,12 @@ where
     }
 }
 
-impl<K, C, O, F, A, P, W, E> PromotionPreview for ArtefactJudging<K, C, O, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E> PromotionPreview for ArtefactJudging<K, C, O, N, F, A, P, W, E>
 where
     K: VerdictKeys,
     C: VerdictCache,
     O: ArtefactCompositions,
+    N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
     P: Policies,
@@ -460,6 +476,7 @@ fn promotion_decision(judged: Result<Verdict, JudgingError>) -> PromotionDecisio
 fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     match reason {
         UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
+        UnevaluableReason::CompositionNotRecorded => Unevaluable::CompositionNotRecorded,
         UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,
         UnevaluableReason::ProvenanceUnverifiable => Unevaluable::ProvenanceUnverifiable,
         UnevaluableReason::PolicyInputsUnavailable => Unevaluable::PolicyInputsUnavailable,

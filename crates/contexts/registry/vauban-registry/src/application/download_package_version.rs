@@ -174,6 +174,7 @@ where
             }
             PullDecision::Serve
             | PullDecision::RefuseUnjudged
+            | PullDecision::RefuseCompositionNotRecorded
             | PullDecision::RefuseUnavailable => None,
         }
     }

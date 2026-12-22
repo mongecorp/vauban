@@ -67,6 +67,7 @@ pub enum PromotionDecision {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unevaluable {
     CompositionUnknown,
+    CompositionNotRecorded,
     CompositionPartial,
     ProvenanceUnverifiable,
     PolicyInputsUnavailable,
@@ -80,6 +81,8 @@ pub enum PullDecision {
     ServeUnevaluated,
     /// Refused because no verdict could be reached in time: it is being judged, so a retry passes.
     RefuseUnjudged,
+    /// Refused because its composition is not recorded yet: a retry passes once it is.
+    RefuseCompositionNotRecorded,
     /// Refused because policy could not be asked.
     RefuseUnavailable,
 }
@@ -88,7 +91,9 @@ impl PullDecision {
     /// Why policy has not decided the pull yet; none once it has.
     pub fn undecided(&self) -> Option<Undecided> {
         match self {
-            Self::RefuseUnjudged => Some(Undecided::BeingEvaluated),
+            Self::RefuseUnjudged | Self::RefuseCompositionNotRecorded => {
+                Some(Undecided::BeingEvaluated)
+            }
             Self::RefuseUnavailable => Some(Undecided::PolicyUnavailable),
             Self::Serve | Self::Refuse(_) | Self::ServeUnevaluated => None,
         }
@@ -171,6 +176,16 @@ mod tests {
     #[test]
     fn a_pull_being_evaluated_is_undecided_and_retried_shortly() {
         let undecided = PullDecision::RefuseUnjudged.undecided();
+
+        assert_eq!(
+            undecided.map(|undecided| (undecided, undecided.retry_after())),
+            Some((Undecided::BeingEvaluated, Duration::from_secs(5)))
+        );
+    }
+
+    #[test]
+    fn a_pull_whose_composition_is_not_recorded_yet_is_undecided_and_retried_shortly() {
+        let undecided = PullDecision::RefuseCompositionNotRecorded.undecided();
 
         assert_eq!(
             undecided.map(|undecided| (undecided, undecided.retry_after())),

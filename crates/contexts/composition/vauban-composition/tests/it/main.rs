@@ -1,5 +1,6 @@
 mod artefact_composition_api;
 mod artefact_ingested;
+mod awaited_compositions;
 mod canonical_sbom;
 mod complete_compositions;
 mod composition_limits;

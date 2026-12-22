@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.media_type AS \"media_type!\"\n                 FROM artefact a JOIN manifest m ON m.artefact_id = a.id\n                WHERE a.digest = $1\n               UNION\n               SELECT $2\n                 FROM artefact a JOIN package_version v ON v.artefact_id = a.id\n                WHERE a.digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "da1b1377d0b130634e3634a00638f40c660af536207a02da7f9681a614b17c74"
+}

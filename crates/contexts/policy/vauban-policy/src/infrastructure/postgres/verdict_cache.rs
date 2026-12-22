@@ -41,6 +41,8 @@ struct DenialRow {
     fixed_version: Option<String>,
 }
 
+const COMPOSITION_NOT_RECORDED: &str = "composition_not_recorded";
+
 impl CachedVerdictStates for PostgresVerdictCache {
     async fn states(
         &self,
@@ -49,7 +51,7 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let column = |field: fn(&VerdictKey) -> String| keys.iter().map(field).collect::<Vec<_>>();
         let versions = |field: fn(&VerdictKey) -> i64| keys.iter().map(field).collect::<Vec<_>>();
         let rows = sqlx::query!(
-            r#"SELECT k.n AS "n!", v.state
+            r#"SELECT k.n AS "n!", v.state, v.reason
                  FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                              $6::bigint[])
                       WITH ORDINALITY
@@ -72,14 +74,16 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let mut states = vec![None; keys.len()];
         for row in rows {
             let at = usize::try_from(row.n - 1).map_err(|_| malformed("a key's position"))?;
-            states[at] = Some(state_of(&row.state)?);
+            states[at] = Some(state_of(&row.state, row.reason.as_deref())?);
         }
         Ok(states)
     }
 }
 
-fn state_of(text: &str) -> Result<VerdictState, VerdictCacheError> {
+/// An artefact whose composition is not recorded yet waits for its verdict: it has none to show.
+fn state_of(text: &str, reason: Option<&str>) -> Result<VerdictState, VerdictCacheError> {
     match text {
+        "unevaluable" if reason == Some(COMPOSITION_NOT_RECORDED) => Ok(VerdictState::Pending),
         "compliant" => Ok(VerdictState::Compliant),
         "non_compliant" => Ok(VerdictState::NonCompliant),
         "unevaluable" => Ok(VerdictState::Unevaluable),
@@ -231,6 +235,7 @@ fn reason(verdict: &Verdict) -> Option<UnevaluableReason> {
 fn reason_text(reason: UnevaluableReason) -> &'static str {
     match reason {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
+        UnevaluableReason::CompositionNotRecorded => COMPOSITION_NOT_RECORDED,
         UnevaluableReason::CompositionPartial => "composition_partial",
         UnevaluableReason::ProvenanceUnverifiable => "provenance_unverifiable",
         UnevaluableReason::PolicyInputsUnavailable => "policy_inputs_unavailable",
@@ -240,6 +245,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
 fn reason_of(text: &str) -> Result<UnevaluableReason, VerdictCacheError> {
     match text {
         "composition_unknown" => Ok(UnevaluableReason::CompositionUnknown),
+        COMPOSITION_NOT_RECORDED => Ok(UnevaluableReason::CompositionNotRecorded),
         "composition_partial" => Ok(UnevaluableReason::CompositionPartial),
         "provenance_unverifiable" => Ok(UnevaluableReason::ProvenanceUnverifiable),
         "policy_inputs_unavailable" => Ok(UnevaluableReason::PolicyInputsUnavailable),

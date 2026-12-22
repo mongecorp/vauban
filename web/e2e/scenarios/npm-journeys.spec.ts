@@ -551,6 +551,16 @@ test('a version bundling a dependency an advisory affects is refused by npm inst
   });
 });
 
+/** The tarball at `path`, served once its composition is recorded and judged. */
+async function tarballOnceJudged(page: Page, credential: string, path: string): Promise<Buffer> {
+  const download = () =>
+    page.request.get(`/npm/${ENFORCED}/${path}`, {
+      headers: { authorization: `Bearer ${credential}` },
+    });
+  await expect.poll(async () => (await download()).status(), { timeout: 60_000 }).toBe(200);
+  return (await download()).body();
+}
+
 test('the denial an npm install is refused with opens, and the tarball’s verdict reads', async ({
   page,
 }) => {
@@ -560,12 +570,8 @@ test('the denial an npm install is refused with opens, and the tarball’s verdi
   const npm = await developersNpm(page, { credential, repository: ENFORCED });
   const name = newPackageName();
   expect(npm(['publish'], written(name, '1.0.0')).status).toBe(0);
-  const tarball = await page.request.get(`/npm/${ENFORCED}/${name}/-/${name}-1.0.0.tgz`, {
-    headers: { authorization: `Bearer ${credential}` },
-  });
-  const digest = `sha256:${createHash('sha256')
-    .update(await tarball.body())
-    .digest('hex')}`;
+  const tarball = await tarballOnceJudged(page, credential, `${name}/-/${name}-1.0.0.tgz`);
+  const digest = `sha256:${createHash('sha256').update(tarball).digest('hex')}`;
 
   await whileCriticalIsRefused(page, async () => {
     const advisory = advisedAgainst(name);

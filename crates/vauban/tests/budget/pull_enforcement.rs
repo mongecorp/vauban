@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_composition::contract::{AwaitedCompositions, ReadModelError};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::port::{VerdictCache, VerdictKeys};
@@ -75,11 +76,21 @@ async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
         .expect("the verdict is kept");
 }
 
+/// Every artefact here is composed or decided under a draft, so none is awaited.
+struct NoneAwaited;
+
+impl AwaitedCompositions for NoneAwaited {
+    async fn is_awaited(&self, _: &Digest) -> Result<bool, ReadModelError> {
+        Ok(false)
+    }
+}
+
 fn enforcement(pool: &PgPool) -> impl Enforcement + use<> {
     let judging = ArtefactJudging {
         keys: keys(pool),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
+        awaited: NoneAwaited,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),

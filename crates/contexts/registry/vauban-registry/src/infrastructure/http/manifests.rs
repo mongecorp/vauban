@@ -283,6 +283,7 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
             Ok(())
         }
         PullDecision::RefuseUnjudged => Err(OciError::BeingEvaluated),
+        PullDecision::RefuseCompositionNotRecorded => Err(OciError::CompositionNotRecorded),
         PullDecision::RefuseUnavailable => {
             tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
             Err(OciError::PolicyUnavailable)
