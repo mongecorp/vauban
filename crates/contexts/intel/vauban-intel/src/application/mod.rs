@@ -23,7 +23,7 @@ pub use artefact_findings::{ArtefactFindingsError, artefact_findings};
 pub use exposure_pages::{ARTEFACTS_AT_A_TIME, ExposurePages};
 pub use feed_age::feed_age;
 pub use findings_register::{
-    FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register,
+    FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register, register_total,
 };
 pub use match_artefact::{ArtefactMatching, match_artefact};
 pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};

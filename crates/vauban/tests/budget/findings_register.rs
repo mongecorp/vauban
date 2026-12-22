@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_intel::application::port::{Exposures, FindingsRegister, RegisterCursor, RegisterScope};
+use vauban_intel::application::port::{
+    Exposures, FindingsRegister, RegisterCursor, RegisterFilter, RegisterScope,
+};
 use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
 use vauban_storage::contract::Digest;
@@ -142,17 +144,19 @@ async fn the_register_for_a_reader_is_read_from_the_index_alone() {
     );
 }
 
-/// The p95 of reading 40 pages in a row in `scope`.
-async fn p95_of_pages(scope: &RegisterScope) -> Duration {
+/// The p95 of reading 40 pages in a row in `scope` through `filter`, each with the severities it
+/// offers, as a request reads them together.
+async fn p95_of_pages(scope: &RegisterScope, filter: &RegisterFilter) -> Duration {
     let findings = PostgresFindings::new(connected("DATABASE_URL", APP).await);
     let mut took = Vec::new();
     let mut after: Option<RegisterCursor> = None;
     for _ in 0..40 {
         let started = Instant::now();
-        let page = findings
-            .page(scope, after.as_ref(), PAGE)
-            .await
-            .expect("the register is read");
+        let (page, _) = tokio::try_join!(
+            findings.page(scope, filter, after.as_ref(), PAGE),
+            findings.severities(scope),
+        )
+        .expect("the register is read");
         took.push(started.elapsed());
         after = page.last().map(RegisterCursor::from);
     }
@@ -164,7 +168,7 @@ async fn p95_of_pages(scope: &RegisterScope) -> Duration {
 async fn pages_of_the_register_across_the_install_are_read_within_the_list_budget() {
     a_large_register().await;
 
-    let p95 = p95_of_pages(&RegisterScope::Install).await;
+    let p95 = p95_of_pages(&RegisterScope::Install, &RegisterFilter::default()).await;
 
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }
@@ -173,7 +177,56 @@ async fn pages_of_the_register_across_the_install_are_read_within_the_list_budge
 async fn pages_of_the_register_for_a_reader_are_read_within_the_list_budget() {
     a_large_register().await;
 
-    let p95 = p95_of_pages(&RegisterScope::Authorities(a_reader_s())).await;
+    let p95 = p95_of_pages(
+        &RegisterScope::Authorities(a_reader_s()),
+        &RegisterFilter::default(),
+    )
+    .await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+/// Passed by no advisory of the corpus, so a page reads every one of them.
+fn passed_by_none() -> RegisterFilter {
+    RegisterFilter {
+        severity: Some("LOW".to_owned()),
+        is_fix_available: Some(true),
+        is_released_only: true,
+    }
+}
+
+#[tokio::test]
+async fn filtered_pages_of_the_register_across_the_install_are_read_within_the_list_budget() {
+    a_large_register().await;
+
+    let p95 = p95_of_pages(&RegisterScope::Install, &passed_by_none()).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn filtered_pages_of_the_register_for_a_reader_are_read_within_the_list_budget() {
+    a_large_register().await;
+
+    let p95 = p95_of_pages(&RegisterScope::Authorities(a_reader_s()), &passed_by_none()).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+/// Passed by the half of the corpus no fix is published for.
+fn passed_by_half() -> RegisterFilter {
+    RegisterFilter {
+        severity: Some("HIGH".to_owned()),
+        is_fix_available: Some(false),
+        is_released_only: false,
+    }
+}
+
+#[tokio::test]
+async fn pages_half_the_register_passes_are_read_for_a_reader_within_the_list_budget() {
+    a_large_register().await;
+
+    let p95 = p95_of_pages(&RegisterScope::Authorities(a_reader_s()), &passed_by_half()).await;
 
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }
