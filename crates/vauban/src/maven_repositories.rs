@@ -163,6 +163,7 @@ where
             MavenDownloaded::Refused(refusal) => MavenFileDownload::Refused {
                 rule: refusal.rule,
                 denial: refusal.reference.as_str().to_owned(),
+                explanation: refusal.explanation.map(String::from),
             },
             MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive) => {
                 MavenFileDownload::WithoutMainArchive

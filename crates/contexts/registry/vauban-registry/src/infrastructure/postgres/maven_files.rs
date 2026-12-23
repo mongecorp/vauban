@@ -3,6 +3,7 @@
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
+use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{MavenFiles, MavenFilesError};
 use crate::contract::{
@@ -82,7 +83,9 @@ impl MavenFiles for PostgresMavenFiles {
         coordinates: &MavenCoordinates,
         digest: &Digest,
     ) -> Result<(), MavenFilesError> {
-        sqlx::query!(
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let digest = digest.to_string();
+        let withdrawn = sqlx::query!(
             "WITH withdrawn AS (
                DELETE FROM maven_file f USING repository r, artefact held
                WHERE r.id = f.repository_id AND r.name = $1 AND f.group_id = $2
@@ -101,12 +104,17 @@ impl MavenFiles for PostgresMavenFiles {
             coordinates.version,
             classifier(coordinates),
             coordinates.extension,
-            digest.to_string(),
+            digest,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        if withdrawn.rows_affected() > 0 && coordinates.is_main_archive() {
+            publish_holdings_changed(&mut transaction, &digest)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn versions(
@@ -295,6 +303,9 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
         announce_supplied_sbom(transaction, &repository, &file.coordinates).await?;
     }
     if file.coordinates.is_main_archive() {
+        publish_holdings_changed(transaction, &digest)
+            .await
+            .map_err(unavailable)?;
         let ingested = ArtefactIngested {
             repository,
             digest,

@@ -129,12 +129,10 @@ Every recipe is in the justfile, and CI invokes these same names:
 Three roles, not one: `deploy/local/initdb/` creates them, and only `vauban_migration` holds
 DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path production takes.
 
-The devcontainer in `.devcontainer/` has every tool the gates need.
-
 ### Try it on your machine
 
-With Docker, Rust and pnpm installed, this runs Vauban from this repository, with a first operator
-and one repository:
+With Docker, Rust, pnpm, `just`, `curl` and `openssl` installed, this runs Vauban from this
+repository, with a first operator and the repository Get started names:
 
 ```bash
 just up
@@ -152,14 +150,19 @@ export VAUBAN_TOTP_KEYS="local=$(openssl rand -base64 32)"
 cargo run --bin vauban -- serve --listen 127.0.0.1:8080 &
 cargo run --bin vauban -- work --listen 127.0.0.1:0 &
 until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
-VAUBAN_REPOSITORIES="team/app;read=operator;write=operator" \
+VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
   cargo run --bin vauban -- maintain --apply-declaration
 (cd web && pnpm install && pnpm start)
 ```
 
-Then open `http://localhost:4200` and sign in as `operator`. The development server forwards only
-the API, so pushing and pulling with `docker`, `npm` or `mvn` needs an install behind one address:
-[Installing](#installing) covers that. These values are for your machine only.
+Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
+and `docker push` work as shown. The development server forwards the API, `/v2`, `/npm` and
+`/maven` to `serve`, as the chart's edge does. These values are for your machine only;
+[Installing](#installing) covers an install others use.
+
+Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
+and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
+`.devcontainer/` has every one of them.
 
 ## Installing
 
@@ -565,7 +568,8 @@ The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `se
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
 what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it.
+below it. Reading through a virtual repository takes the right to read both the virtual repository
+and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as

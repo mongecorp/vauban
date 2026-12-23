@@ -115,7 +115,7 @@ where
         }
         let composition = match ingested.media_type.as_str() {
             MAVEN_JAR => self.extractor.extract_java_archive(digest).await?,
-            NPM_TARBALL => self.extractor.extract(std::slice::from_ref(digest)).await?,
+            NPM_TARBALL => self.extractor.extract_npm_tarball(digest).await?,
             media_type => match self.manifests.layers(digest, media_type).await? {
                 Some(layers) => self.extractor.extract(&layers).await?,
                 None => return Ok(()),

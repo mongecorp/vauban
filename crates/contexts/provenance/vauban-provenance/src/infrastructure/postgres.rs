@@ -4,15 +4,16 @@
 use sqlx::{PgConnection, PgPool};
 use vauban_storage::contract::Digest;
 
+use super::PostgresTrustPolicies;
 use crate::application::port::{
     ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck,
-    SignatureRecords,
+    SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
-    ProvenanceClaims, ProvenanceRevisions, ReadModelError,
+    ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding, SignatureStandings,
 };
-use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal};
+use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -319,5 +320,39 @@ impl ProvenanceClaims for PostgresProvenance {
         .await
         .map_err(unreadable)?;
         Ok(revision.unwrap_or(0))
+    }
+}
+
+impl SignatureStandings for PostgresProvenance {
+    async fn standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
+        let signed_by: Vec<(Signer, Assurance)> = sqlx::query!(
+            r#"SELECT DISTINCT identity AS "identity!", issuer AS "issuer!",
+                      assurance = 'signed-promise' AS "is_promised_only!"
+                 FROM signature_fact
+                WHERE artefact_digest = $1 AND refusal IS NULL
+                ORDER BY 1, 2, 3"#,
+            held.artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| {
+            let signer = Signer {
+                identity: row.identity,
+                issuer: row.issuer,
+            };
+            if row.is_promised_only {
+                (signer, Assurance::SignedPromise)
+            } else {
+                (signer, Assurance::InclusionProof)
+            }
+        })
+        .collect();
+        let trust = PostgresTrustPolicies::new(self.pool.clone())
+            .current(held.authority)
+            .await
+            .map_err(unreadable)?;
+        Ok(trust.standing(&signed_by))
     }
 }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use sha2::{Digest as _, Sha512};
+use sha2::{Digest as _, Sha256, Sha512};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -20,6 +20,9 @@ use vauban_identity_contract::{Action, PrincipalId, Resource};
 use vauban_policy::application::port::Policies;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
+use vauban_provenance::application::port::TrustPolicies;
+use vauban_provenance::domain::{Signer, TrustDeclaration};
+use vauban_provenance::infrastructure::PostgresTrustPolicies;
 
 use crate::own_database::OwnDatabase;
 
@@ -430,6 +433,28 @@ async fn a_version_fetched_under_an_advised_version_is_refused_when_its_tarball_
     assert!(download.starts_with("HTTP/1.1 403"), "{download}");
 }
 
+/// A tarball packed under `node/` naming `left-pad@1.0.0`, which npm 10.9 installs as it does one
+/// packed under `package/`.
+const NODE_ROOTED_LEFT_PAD: &[u8] = include_bytes!("../npm/node-root-left-pad.tgz");
+/// Its clean twin, naming `right-pad@1.0.0`.
+const NODE_ROOTED_RIGHT_PAD: &[u8] = include_bytes!("../npm/node-root-right-pad.tgz");
+
+#[tokio::test]
+async fn a_version_packed_under_another_root_folder_is_refused_when_its_tarball_names_an_advised_package()
+ {
+    let download = published_as("right-pad", NODE_ROOTED_LEFT_PAD.to_vec()).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+}
+
+#[tokio::test]
+async fn a_version_packed_under_another_root_folder_is_served_when_its_tarball_names_a_clean_package()
+ {
+    let download = published_as("right-pad", NODE_ROOTED_RIGHT_PAD.to_vec()).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
 /// The answer to a GET of `path` once it is refused, asked again until then.
 async fn refused(address: &str, path: &str, bearer: &str) -> String {
     let started = Instant::now();
@@ -607,6 +632,154 @@ async fn maintain_leaves_room_for_pushes_between_the_versions_it_publishes() {
     assert_eq!(
         due_after_the_first(&pool).await,
         [(0, 500), (5, 500), (10, 1)]
+    );
+}
+
+const RELEASE: &str =
+    "https://github.com/example/app/.github/workflows/release.yml@refs/heads/main";
+const GITHUB: &str = "https://token.actions.githubusercontent.com";
+
+/// Puts in force one rule, refusing what no trusted signer signed.
+async fn signature_is_required(pool: &PgPool) {
+    let policies = PostgresPolicies::new(pool.clone());
+    let (version, _) = policies.current().await.expect("a policy is in force");
+    let requiring = Policy::new(vec![AuthoredRule {
+        id: "signed".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: OffsetDateTime::now_utc(),
+        disabled_for: vec![],
+        rule: Rule::SignatureRequired,
+    }])
+    .expect("one rule");
+    policies
+        .supersede(version, &requiring)
+        .await
+        .expect("the policy is in force");
+}
+
+/// `repository` declares that it trusts `signers` alone.
+async fn trusting(pool: &PgPool, repository: &str, signers: Vec<Signer>) {
+    let authority: Uuid = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
+        .bind(repository)
+        .fetch_one(pool)
+        .await
+        .expect("the repository is declared");
+    let policies = PostgresTrustPolicies::new(pool.clone());
+    let declared = policies
+        .current(authority)
+        .await
+        .expect("the trust is readable")
+        .declared(TrustDeclaration {
+            signers,
+            keys: Vec::new(),
+        })
+        .expect("a trustworthy declaration");
+    policies
+        .keep(&declared, repository)
+        .await
+        .expect("the trust is kept");
+}
+
+fn release() -> Signer {
+    Signer {
+        identity: RELEASE.to_owned(),
+        issuer: GITHUB.to_owned(),
+    }
+}
+
+/// The tarball `bytes` carries a signature the release workflow made, verified against the log.
+async fn signed_by_release(pool: &PgPool, bytes: &[u8]) {
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, identity, issuer,
+                 log_id, integrated_at)
+         VALUES ($1, $2, $2, 'sha256:root', $3, $4, 'a log', now())",
+    )
+    .bind(digest_of(bytes))
+    .bind(digest_of(Uuid::now_v7().as_bytes()))
+    .bind(RELEASE)
+    .bind(GITHUB)
+    .execute(pool)
+    .await
+    .expect("a verified signature is kept");
+}
+
+fn digest_of(content: &[u8]) -> String {
+    let hex: String = Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+/// Why the latest refusal of `bytes` found no trusted signature.
+async fn signature_shortfall(pool: &PgPool, bytes: &[u8]) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT signature FROM denial WHERE artefact_digest = $1 ORDER BY ref DESC LIMIT 1",
+    )
+    .bind(digest_of(bytes))
+    .fetch_one(pool)
+    .await
+    .expect("a refusal is kept")
+}
+
+#[tokio::test]
+async fn a_version_signed_by_whom_its_repository_trusts_is_served_until_that_trust_is_withdrawn() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    signature_is_required(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    trusting(&pool, &repository, vec![release()]).await;
+    let bytes = naming_another_package();
+    signed_by_release(&pool, &bytes).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let tarball = publish(&address, &repository, &bearer, "right-pad", &bytes);
+    let before = judged(&address, &tarball, &bearer).await;
+
+    trusting(&pool, &repository, Vec::new()).await;
+
+    let after = refused(&address, &tarball, &bearer).await;
+    assert!(before.starts_with("HTTP/1.1 200"), "{before}");
+    assert!(after.starts_with("HTTP/1.1 403"), "{after}");
+    assert_eq!(
+        signature_shortfall(&pool, &bytes).await.as_deref(),
+        Some("signed-by-untrusted")
+    );
+    assert!(
+        after.contains(&format!(
+            "It is signed only by {RELEASE}, a signer {repository} does not trust."
+        )),
+        "{after}"
+    );
+}
+
+#[tokio::test]
+async fn an_unsigned_version_is_refused_as_unsigned() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    signature_is_required(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    trusting(&pool, &repository, vec![release()]).await;
+    let bytes = naming_another_package();
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let tarball = publish(&address, &repository, &bearer, "right-pad", &bytes);
+
+    let download = judged(&address, &tarball, &bearer).await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+    assert_eq!(
+        signature_shortfall(&pool, &bytes).await.as_deref(),
+        Some("unsigned")
+    );
+    assert!(
+        download.contains(&format!(
+            "It is unsigned. {repository} serves only what a signer it trusts has signed."
+        )),
+        "{download}"
     );
 }
 

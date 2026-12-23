@@ -175,6 +175,12 @@ pub trait ExtractComposition: Send + Sync {
         &self,
         archive: &Digest,
     ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
+
+    /// The composition of an npm tarball, read as npm installs it.
+    fn extract_npm_tarball(
+        &self,
+        tarball: &Digest,
+    ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
 }
 
 /// The layers could not be read at all: the extraction is retried, never recorded.
@@ -202,6 +208,12 @@ pub trait LayerTraversal: Send + Sync {
     fn read_java_archive(
         &self,
         archive: &Digest,
+    ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
+
+    /// Reads an npm tarball, as the one layer `tarball`, each file where npm installs it.
+    fn read_npm_tarball(
+        &self,
+        tarball: &Digest,
     ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
 }
 

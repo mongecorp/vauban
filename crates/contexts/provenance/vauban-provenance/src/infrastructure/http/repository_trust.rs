@@ -141,8 +141,12 @@ pub struct RepositoryTrustView {
     repository: String,
     version: i64,
     signers: Vec<TrustedSignerView>,
-    /// PEM public keys, kept as declared; none yet trusts a signature.
+    /// PEM public keys, kept as declared.
     keys: Vec<String>,
+    /// Whether a signature made with a declared key is verified: not yet, so a repository trusting
+    /// keys alone has every artefact it holds refused where a signature is required.
+    #[serde(rename = "areKeysVerified")]
+    are_keys_verified: bool,
     links: RepositoryTrustLinks,
 }
 
@@ -158,6 +162,7 @@ impl RepositoryTrustView {
             version: trust.policy.version,
             signers: trust.policy.signers.into_iter().map(Into::into).collect(),
             keys: trust.policy.keys,
+            are_keys_verified: false,
             links: RepositoryTrustLinks {
                 own: Affordance {
                     method: "GET",

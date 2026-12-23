@@ -1,6 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, Occurrence};
+use vauban_provenance::contract::SignatureStanding;
 
 use super::{Severity, Waiver};
 
@@ -17,7 +18,7 @@ pub struct ArtefactFacts {
     pub composition: CompositionQuality,
     pub findings: Vec<Finding>,
     pub occurrences: Vec<Occurrence>,
-    pub is_signature_verified: bool,
+    pub signature: SignatureStanding,
     pub provenance: Option<Provenance>,
     pub pushed_at: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
