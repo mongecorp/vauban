@@ -35,7 +35,7 @@ use vauban_identity::application::{
     close_ended_pending_sessions, close_ended_provider_sign_ins, close_ended_sessions,
     declare_repository_grants, forget_expired_invitations, forget_expired_reset_links,
     forget_expired_sign_up_requests, forget_quiet_attempts, require_second_factors_from_install,
-    reseal_totp_secrets,
+    reseal_totp_factors,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
@@ -3171,7 +3171,7 @@ async fn reseal_totp(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let keyring = totp.keyring()?;
     let factors = PostgresTotpFactors::new(durable.pool().await?);
-    let resealing = reseal_totp_secrets(&factors, &keyring).await?;
+    let resealing = reseal_totp_factors(&factors, &keyring).await?;
     println!(
         "vauban maintain: resealed {} TOTP secrets under the newest key",
         resealing.resealed
