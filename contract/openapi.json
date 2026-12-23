@@ -100,16 +100,6 @@
               }
             }
           },
-          "403": {
-            "description": "The caller does not administer the install",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "503": {
             "description": "What the advisory affects cannot be read for now",
             "content": {
@@ -8290,6 +8280,17 @@
           "findings"
         ],
         "properties": {
+          "comparison": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonView",
+                "description": "Absent where no component is recorded of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "findings": {
             "type": "array",
             "items": {
@@ -8300,7 +8301,7 @@
       },
       "ArtefactLinks": {
         "type": "object",
-        "description": "What may be read about the artefact; each other link is offered by the context that answers it.",
+        "description": "What may be read about the artefact; each other link is offered by the context that answers it,\nand none of them for a Maven release that holds only its pom.",
         "required": [
           "self"
         ],
@@ -8943,6 +8944,39 @@
           "maven"
         ]
       },
+      "ComparisonView": {
+        "type": "object",
+        "description": "How many components the artefact holds, each at each path, and how many of them were not compared\nwith any advisory: the install holds none for their ecosystem, or for their distribution's release.",
+        "required": [
+          "components",
+          "uncompared",
+          "uncomparedSystems"
+        ],
+        "properties": {
+          "components": {
+            "type": "integer",
+            "format": "int64",
+            "example": 101,
+            "minimum": 0
+          },
+          "uncompared": {
+            "type": "integer",
+            "format": "int64",
+            "example": 101,
+            "minimum": 0
+          },
+          "uncomparedSystems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What those come from, as people name it, where Vauban knows a name for it.",
+            "example": [
+              "Ubuntu"
+            ]
+          }
+        }
+      },
       "ComponentView": {
         "type": "object",
         "description": "A component at one path of the artefact; one per path, never merged.",
@@ -9404,6 +9438,17 @@
             "type": "string",
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
             "example": "provenance"
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenceShortfallView",
+                "description": "Why the component's licence refused it, for a licence rule."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
@@ -10623,6 +10668,26 @@
           }
         }
       },
+      "LicenceShortfallView": {
+        "type": "object",
+        "description": "Why a licence rule refused the component: `not-allowed`, with the licence as read, or\n`undetermined`. Absent for a refusal kept before this was recorded.",
+        "required": [
+          "shortfall"
+        ],
+        "properties": {
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "GPL-3.0-only"
+          },
+          "shortfall": {
+            "type": "string",
+            "example": "not-allowed"
+          }
+        }
+      },
       "LineageView": {
         "type": "object",
         "description": "A page of the artefacts that contain a component, and how to read the next.",
@@ -10755,7 +10820,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, or `attached`: signatures or attestations served beside their image, not judged.\nNeither of the last two is compliant.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last three is\ncompliant.",
             "example": "pending"
           }
         }
@@ -12170,17 +12235,13 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
+        "required": [
+          "affected"
+        ],
         "properties": {
           "affected": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Affordance",
-                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects, artefact by artefact, among what the caller may read."
           }
         }
       },
@@ -12571,6 +12632,17 @@
             ],
             "description": "The image it is served beside, present when attached.",
             "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "comparison": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonView",
+                "description": "Absent where no component is recorded of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "findings": {
             "type": "array",
@@ -14098,6 +14170,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenceShortfallView",
+                "description": "Why the component's licence refused it, for a licence rule."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "reference": {

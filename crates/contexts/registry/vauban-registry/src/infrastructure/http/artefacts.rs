@@ -32,7 +32,7 @@ use crate::application::{
     ArtefactsPage, JudgedPlacement, ListFacts, Narrowing, ReadablePlacements,
 };
 use crate::contract::ArtefactTags;
-use crate::contract::{ArtefactPlacements, HeldPackage, Placement};
+use crate::contract::{HeldPackage, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
 pub const RESOLVE: &str = "/api/artefacts/resolve";
@@ -123,7 +123,8 @@ impl From<HeldPackage> for HeldPackageView {
     }
 }
 
-/// What may be read about the artefact; each other link is offered by the context that answers it.
+/// What may be read about the artefact; each other link is offered by the context that answers it,
+/// and none of them for a Maven release that holds only its pom.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtefactLinks {
@@ -175,6 +176,13 @@ impl ArtefactView {
         signatures_of: fn(&str) -> String,
     ) -> Self {
         let is_index = placements.first().is_some_and(Placement::is_index);
+        let is_pom = placements.first().is_some_and(Placement::is_pom);
+        let judged_at = |address_of: fn(&str) -> String| {
+            (!is_pom).then(|| Affordance {
+                method: "GET",
+                href: address_of(&digest.to_string()),
+            })
+        };
         Self {
             digest: digest.to_string(),
             media_type: placements
@@ -208,30 +216,12 @@ impl ArtefactView {
                     method: "GET",
                     href: format!("{ARTEFACTS}/{digest}"),
                 },
-                verdicts: Some(Affordance {
-                    method: "GET",
-                    href: verdicts_of(&digest.to_string()),
-                }),
-                waivers: Some(Affordance {
-                    method: "GET",
-                    href: waivers_of(&digest.to_string()),
-                }),
-                composition: Some(Affordance {
-                    method: "GET",
-                    href: composition_of(&digest.to_string()),
-                }),
-                findings: Some(Affordance {
-                    method: "GET",
-                    href: findings_of(&digest.to_string()),
-                }),
-                provenance: Some(Affordance {
-                    method: "GET",
-                    href: provenance_of(&digest.to_string()),
-                }),
-                signatures: Some(Affordance {
-                    method: "GET",
-                    href: signatures_of(&digest.to_string()),
-                }),
+                verdicts: judged_at(verdicts_of),
+                waivers: judged_at(waivers_of),
+                composition: judged_at(composition_of),
+                findings: judged_at(findings_of),
+                provenance: judged_at(provenance_of),
+                signatures: judged_at(signatures_of),
                 images: is_index.then(|| Affordance {
                     method: "GET",
                     href: format!("{ARTEFACTS}/{digest}/images"),
@@ -287,8 +277,9 @@ pub struct ListedArtefactView {
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
-    /// are now, or `attached`: signatures or attestations served beside their image, not judged.
-    /// Neither of the last two is compliant.
+    /// are now, `attached`: signatures or attestations served beside their image, not judged, or
+    /// `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is
+    /// compliant.
     #[schema(example = "pending")]
     verdict: &'static str,
     links: ListedArtefactLinks,
@@ -473,7 +464,10 @@ fn known<T>(text: Option<&str>, parse: impl Fn(&str) -> Option<T>) -> Option<Opt
     }
 }
 
-fn verdict_text(verdict: VerdictState) -> &'static str {
+fn verdict_text(verdict: Option<VerdictState>) -> &'static str {
+    let Some(verdict) = verdict else {
+        return "nothing-to-judge";
+    };
     match verdict {
         VerdictState::Compliant => "compliant",
         VerdictState::NonCompliant => "non-compliant",
@@ -601,7 +595,7 @@ where
     let Ok(digest) = digest.parse::<Digest>() else {
         return unknown();
     };
-    match api.placements.readable(&caller, &digest).await {
+    match api.placements.shown(&caller, &digest).await {
         Ok(placements) if placements.is_empty() => unknown(),
         Ok(placements) => Json(ArtefactView::of(
             &digest,

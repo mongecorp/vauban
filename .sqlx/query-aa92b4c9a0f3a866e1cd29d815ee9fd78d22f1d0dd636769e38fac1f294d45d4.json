@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE maven_file pom SET may_stand_for_release = false\n         FROM repository\n         WHERE repository.id = pom.repository_id AND repository.name = $1\n           AND pom.group_id = $2 AND pom.artifact_id = $3 AND pom.version = $4\n           AND pom.classifier = '' AND pom.extension = 'pom' AND pom.may_stand_for_release\n           AND NOT EXISTS (SELECT FROM pom_only_release alone\n                            WHERE alone.repository_id = pom.repository_id\n                              AND alone.group_id = pom.group_id\n                              AND alone.artifact_id = pom.artifact_id\n                              AND alone.version = pom.version)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa92b4c9a0f3a866e1cd29d815ee9fd78d22f1d0dd636769e38fac1f294d45d4"
+}

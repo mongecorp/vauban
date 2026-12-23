@@ -314,10 +314,13 @@ async fn offers_whoever_administers_the_install_what_each_advisory_affects() {
 }
 
 #[tokio::test]
-async fn offers_no_one_else_what_each_advisory_affects() {
+async fn offers_a_reader_what_each_advisory_affects_among_what_they_may_read() {
     let (_, body) = get(a_page_and_one(), false, "/api/findings", Some(SESSION)).await;
 
-    assert_eq!(body["advisories"][0]["links"], json!({}));
+    assert_eq!(
+        body["advisories"][0]["links"]["affected"],
+        json!({ "method": "GET", "href": "/api/advisories/GHSA-0000/affected" })
+    );
 }
 
 fn listed(body: &Value) -> Vec<&str> {

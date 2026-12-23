@@ -2,7 +2,11 @@
 
 use sqlx::PgPool;
 
-use crate::application::port::{FiledRange, MatchingError, PackageKey, RangesByKey, RangesInOrder};
+use crate::application::port::{
+    EcosystemsHeld, FiledRange, MatchingError, PackageKey, RangesByKey, RangesInForce,
+    RangesInOrder, RangesOfSet,
+};
+use crate::contract::FindingsUnavailable;
 use crate::domain::{AdvisoryRange, UpperBound};
 
 pub struct PostgresAdvisoryRanges {
@@ -47,6 +51,21 @@ impl RangesByKey for PostgresAdvisoryRanges {
                 },
             })
             .collect())
+    }
+}
+
+impl EcosystemsHeld for PostgresAdvisoryRanges {
+    async fn held_among(&self, ecosystems: &[String]) -> Result<Vec<String>, FindingsUnavailable> {
+        sqlx::query_scalar!(
+            r#"SELECT asked.ecosystem AS "ecosystem!"
+               FROM unnest($1::text[]) AS asked(ecosystem)
+               WHERE EXISTS (SELECT FROM advisory_range AS range
+                             WHERE range.ecosystem = asked.ecosystem)"#,
+            ecosystems,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))
     }
 }
 
@@ -102,5 +121,59 @@ impl RangesInOrder for PostgresAdvisoryRanges {
                 },
             })
             .collect())
+    }
+}
+
+impl RangesInForce for PostgresAdvisoryRanges {
+    async fn filed_in_force(&self, keys: &[PackageKey]) -> Result<RangesOfSet, MatchingError> {
+        let unavailable = |error: sqlx::Error| MatchingError::Unavailable(Box::new(error));
+        let mut snapshot = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *snapshot)
+            .await
+            .map_err(unavailable)?;
+        let advisory_set = sqlx::query_scalar!(
+            r#"SELECT coalesce(max(version), 0) AS "version!"
+               FROM advisory_set WHERE committed_at IS NOT NULL"#
+        )
+        .fetch_one(&mut *snapshot)
+        .await
+        .map_err(unavailable)?;
+        let (ecosystems, packages): (Vec<String>, Vec<String>) = keys
+            .iter()
+            .map(|key| (key.ecosystem.clone(), key.package.clone()))
+            .unzip();
+        let rows = sqlx::query!(
+            "SELECT range.ecosystem, range.package, range.feed, range.advisory_id,
+                    advisory.severity, range.introduced, range.fixed, range.last_affected
+             FROM unnest($1::text[], $2::text[]) AS asked(ecosystem, package)
+             JOIN advisory_range AS range
+               ON range.ecosystem = asked.ecosystem AND range.package = asked.package
+             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
+            &ecosystems,
+            &packages,
+        )
+        .fetch_all(&mut *snapshot)
+        .await
+        .map_err(unavailable)?;
+        snapshot.commit().await.map_err(unavailable)?;
+        let ranges = rows
+            .into_iter()
+            .map(|row| FiledRange {
+                feed: row.feed,
+                advisory_id: row.advisory_id,
+                severity: row.severity,
+                range: AdvisoryRange {
+                    ecosystem: row.ecosystem,
+                    package: row.package,
+                    introduced: row.introduced,
+                    upper: upper_bound(row.fixed, row.last_affected),
+                },
+            })
+            .collect();
+        Ok(RangesOfSet {
+            advisory_set,
+            ranges,
+        })
     }
 }

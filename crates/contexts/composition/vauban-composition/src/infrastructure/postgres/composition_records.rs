@@ -17,9 +17,9 @@ use crate::contract::{
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
     ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
     CompositionRecorded, CompositionSource, CompositionUndetermined, CompositionsEnded,
-    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName,
-    PackageOccurrences, ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms,
-    UndeterminedCompositions,
+    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageKind,
+    PackageKinds, PackageName, PackageOccurrences, ReadModelError, RecordedCompositions,
+    SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 use crate::infrastructure::artefact_ingested::COMPOSITION;
@@ -740,6 +740,31 @@ impl ArtefactCompositions for PostgresCompositionRecords {
                 });
         }
         Ok(occurrences)
+    }
+}
+
+impl PackageKinds for PostgresCompositionRecords {
+    async fn kinds_of(&self, digest: &str) -> Result<Vec<PackageKind>, ReadModelError> {
+        let rows = sqlx::query!(
+            r#"SELECT c.purl_type, substring(c.purl from '[?&]distro=([^&#]*)') AS distro,
+                      count(*) AS "components!"
+               FROM artefact_component ac JOIN component c ON c.id = ac.component_id
+               WHERE ac.artefact_digest = $1
+               GROUP BY 1, 2
+               ORDER BY 1, 2"#,
+            digest,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| PackageKind {
+                purl_type: row.purl_type,
+                distro: row.distro,
+                components: row.components.unsigned_abs(),
+            })
+            .collect())
     }
 }
 

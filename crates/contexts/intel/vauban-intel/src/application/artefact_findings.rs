@@ -4,7 +4,9 @@ use vauban_identity_contract::Caller;
 use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
 use vauban_storage::contract::Digest;
 
-use crate::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use crate::contract::{
+    ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtefactFindingsError {
@@ -14,15 +16,28 @@ pub enum ArtefactFindingsError {
     Findings(#[from] FindingsUnavailable),
 }
 
+/// An artefact's findings, and how much of it they answer for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FindingsRead {
+    pub findings: Vec<PublishedFinding>,
+    /// None where no component is recorded of it.
+    pub comparison: Option<Comparison>,
+}
+
 /// None alike when the caller may read the artefact nowhere and when no repository holds it.
 pub async fn artefact_findings(
     placements: &impl ArtefactPlacements,
     findings: &impl ArtefactFindings,
+    compared: &impl ComparedComponents,
     caller: &Caller,
     digest: &Digest,
-) -> Result<Option<Vec<PublishedFinding>>, ArtefactFindingsError> {
+) -> Result<Option<FindingsRead>, ArtefactFindingsError> {
     if placements.readable(caller, digest).await?.is_empty() {
         return Ok(None);
     }
-    Ok(Some(findings.of(&digest.to_string()).await?))
+    let digest = digest.to_string();
+    Ok(Some(FindingsRead {
+        findings: findings.of(&digest).await?,
+        comparison: compared.comparison(&digest).await?,
+    }))
 }
