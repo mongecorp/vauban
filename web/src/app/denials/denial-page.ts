@@ -56,6 +56,13 @@ export class DenialPage {
 
   /** Reads the denial at the address the home's template gives for `reference`. */
   async load(reference: string): Promise<void> {
+    this.denial.set(undefined);
+    this.refusal.set(undefined);
+    this.waiverRefusal.set(undefined);
+    this.consequence.set(undefined);
+    this.isWaived.set(false);
+    this.isReviewing.set(false);
+    this.isGranting.set(false);
     const template = this.home.affordances().denial;
     if (!template) {
       if (this.home.isUnreadable()) {
@@ -99,28 +106,39 @@ export class DenialPage {
 
   /** Grants the waiver the denial offers, as considered, justified and dated. */
   async waive(waiver: GrantWaiver): Promise<void> {
-    const offered = this.denial()?.links.waive;
+    const waived = this.denial();
+    const offered = waived?.links.waive;
     if (!offered) {
       return;
     }
+    const isStillOpen = () => this.denial() === waived;
     this.isGranting.set(true);
     try {
       await firstValueFrom(this.server.waive(offered, waiver));
-      const again = await this.readAgain();
+      if (!isStillOpen()) {
+        return;
+      }
+      const again = await this.readAgain(waived);
+      if (!isStillOpen()) {
+        return;
+      }
       this.waiverRefusal.set(undefined);
       this.isWaived.set(true);
       if (again) {
         this.denial.set(again);
       }
     } catch (refusal) {
+      if (!isStillOpen()) {
+        return;
+      }
       this.waiverRefusal.set(problemOf(refusal));
     }
     this.isGranting.set(false);
   }
 
-  /** The denial read again where it was read, for its standing after a change; none if unread. */
-  private async readAgain(): Promise<DenialView | undefined> {
-    const self = this.denial()?.links.self;
+  /** `denial` read again where it was read, for its standing after a change; none if unread. */
+  private async readAgain(denial: DenialView): Promise<DenialView | undefined> {
+    const self = denial.links.self;
     if (!self) {
       return undefined;
     }

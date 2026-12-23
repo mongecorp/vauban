@@ -938,6 +938,100 @@ describe('Denial', () => {
     expect(document.activeElement).not.toBe(waiverRoute(fixture)!.querySelector('summary'));
   });
 
+  const OTHER = 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f7';
+
+  /** Another denial, as opened from the browser's history in the same page. */
+  function another(overrides: object = {}) {
+    return denial({
+      reference: OTHER,
+      links: { self: { method: 'GET', href: `/api/denials/${OTHER}` }, waive: null },
+      ...overrides,
+    });
+  }
+
+  async function openedAnother(fixture: ComponentFixture<Denial>, answer: object) {
+    fixture.componentRef.setInput('reference', OTHER);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: `/api/denials/${OTHER}` }).flush(answer, OK);
+    await settled(fixture);
+  }
+
+  it('says nothing of a waiver granted on another denial opened before', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await openedAnother(fixture, another({ waivable: false }));
+
+    expect(page(fixture)).toContain('This refusal still stands.');
+    expect(page(fixture)).not.toContain('Waiver granted.');
+  });
+
+  it('offers the waiver of a denial opened after another was waived', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+
+    expect(page(fixture)).not.toContain('Waiver granted.');
+    expect(button(fixture, 'Grant waiver')).not.toBeNull();
+  });
+
+  it('keeps a waiver answered late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    const granting = server.expectOne({ method: 'POST', url: '/api/waivers' });
+
+    await openedAnother(fixture, another({ waivable: false }));
+    granting.flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('Waiver granted.');
+    expect(page(fixture)).toContain('This refusal still stands.');
+  });
+
+  it('keeps a waiver refused late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    const granting = server.expectOne({ method: 'POST', url: '/api/waivers' });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    granting.flush(
+      { type: 'about:blank', detail: 'It outlasts the longest waiver.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('It outlasts the longest waiver.');
+  });
+
   it('shows the server refusing to resolve the reference, in place', async () => {
     const fixture = TestBed.createComponent(Denial);
     fixture.componentRef.setInput('reference', REFERENCE);
