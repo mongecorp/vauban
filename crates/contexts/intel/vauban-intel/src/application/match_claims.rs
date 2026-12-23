@@ -1,3 +1,4 @@
+use super::holding_ranges::holding_ranges;
 use super::port::{FiledRange, PackageKey, RangesInForce};
 use crate::contract::{ClaimedFindings, FindingsOfClaims, FindingsUnavailable, PublishedFinding};
 use crate::domain::Candidate;
@@ -42,11 +43,9 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
         let mut findings: Vec<PublishedFinding> = claimed
             .iter()
             .flat_map(|(purl, candidate, _)| {
-                in_force
-                    .ranges
-                    .iter()
-                    .filter(|filed| filed.range.affects(candidate))
-                    .map(|filed| finding(purl, filed))
+                holding_ranges(candidate, &in_force.ranges)
+                    .into_iter()
+                    .map(|filed| finding(purl, filed, filed.range.compares(candidate)))
             })
             .collect();
         findings.sort_by(|one, other| ordered(one).cmp(&ordered(other)));
@@ -68,14 +67,16 @@ fn comparable(purl: &str) -> Option<(Candidate, PackageKey)> {
 }
 
 /// What `filed` finds in a component claimed as `purl`, which no layer holds.
-fn finding(purl: &str, filed: &FiledRange) -> PublishedFinding {
+fn finding(purl: &str, filed: &FiledRange, is_version_compared: bool) -> PublishedFinding {
     PublishedFinding {
         advisory: filed.advisory_id.clone(),
         feed: filed.feed.clone(),
         component: purl.to_owned(),
         path: String::new(),
         severity: filed.severity.clone(),
+        scoring: filed.scoring,
         fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
+        is_version_compared,
     }
 }
 

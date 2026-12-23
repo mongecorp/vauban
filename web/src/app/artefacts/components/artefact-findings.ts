@@ -1,8 +1,10 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { severitySaid } from '@shared/severity';
+import { isPartlyUncompared, noFindingSaid, uncomparedSaid } from '../comparison';
 
+type ComparisonView = components['schemas']['ComparisonView'];
 type FindingView = components['schemas']['FindingView'];
 
 /** Each advisory that affects the artefact, where, and how to fix it. */
@@ -24,6 +26,9 @@ type FindingView = components['schemas']['FindingView'];
               }
             </div>
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
+            @if (!finding.isVersionCompared) {
+              <p i18n>Its version could not be compared with the advisory, so it may be affected</p>
+            }
             @if (finding.fixedVersion) {
               <p i18n>Fixed in {{ finding.fixedVersion }}</p>
             } @else {
@@ -32,6 +37,11 @@ type FindingView = components['schemas']['FindingView'];
           </li>
         }
       </ul>
+      @if (partlyUncompared(); as comparison) {
+        <p class="text-sm">{{ uncomparedSaid(comparison, locale) }}</p>
+      }
+    } @else if (partlyUncompared(); as comparison) {
+      <p class="text-sm">{{ noFindingSaid(comparison, locale) }}</p>
     } @else {
       @if (asOf(); as advisorySet) {
         <p class="text-sm" i18n>
@@ -50,11 +60,22 @@ type FindingView = components['schemas']['FindingView'];
   `,
 })
 export class ArtefactFindings {
+  protected readonly locale = inject(LOCALE_ID);
+
   public readonly findings = input.required<FindingView[]>();
+  /** How many of its components were compared with an advisory, when the server says. */
+  public readonly comparison = input<ComparisonView>();
   /** The advisory set the findings are read under, when the frame names it. */
   public readonly asOf = input<number>();
 
   protected readonly severitySaid = severitySaid;
+  protected readonly noFindingSaid = noFindingSaid;
+  protected readonly uncomparedSaid = uncomparedSaid;
+
+  protected partlyUncompared(): ComparisonView | undefined {
+    const comparison = this.comparison();
+    return isPartlyUncompared(comparison) ? comparison : undefined;
+  }
 
   protected readAgainst(advisorySet: number): string {
     return $localize`advisory set ${advisorySet}:advisorySet:, which the findings were read against`;

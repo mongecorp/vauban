@@ -13,7 +13,9 @@ use vauban_composition::contract::{
 };
 use vauban_intel::application::port::{AdvisorySets, Findings, MatchingError, MatchingTurns};
 use vauban_intel::application::{ClaimsMatching, match_artefact};
-use vauban_intel::contract::{ClaimedFindings, FindingsOfClaims, PublishedFinding};
+use vauban_intel::contract::{
+    BaseScore, ClaimedFindings, FindingsOfClaims, PublishedFinding, Scoring,
+};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisoryRanges, PostgresAdvisorySets};
 
@@ -159,7 +161,9 @@ async fn matched(pool: &PgPool, component: Component) -> Vec<PublishedFinding> {
             component: finding.component_purl,
             path: finding.path,
             severity: finding.severity,
+            scoring: finding.scoring,
             fixed_version: finding.fixed_version,
+            is_version_compared: finding.is_version_compared,
         })
         .collect()
 }
@@ -207,9 +211,32 @@ async fn a_claim_is_found_with_the_severity_and_fix_the_record_states() {
             component: format!("pkg:npm/{package}@1.0.0"),
             path: String::new(),
             severity: Some("HIGH".to_owned()),
+            scoring: Scoring::NoneStated,
             fixed_version: Some("2.0.0".to_owned()),
+            is_version_compared: true,
         }]
     );
+}
+
+#[tokio::test]
+async fn a_claim_is_found_with_the_score_its_record_states() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    let scored = serde_json::json!({
+        "severity": [
+            { "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N" }
+        ],
+    });
+    kept(&pool, &[filed(&unique("GHSA"), &package, "2.0.0", scored)]).await;
+
+    let claimed = claimed(&pool, &[format!("pkg:npm/{package}@1.0.0")]).await;
+
+    let scores: Vec<Scoring> = claimed
+        .findings
+        .iter()
+        .map(|finding| finding.scoring)
+        .collect();
+    assert_eq!(scores, vec![Scoring::read(BaseScore::new(5.4))]);
 }
 
 #[tokio::test]
@@ -237,6 +264,63 @@ async fn the_findings_of_claims_name_the_advisory_set_they_were_matched_against(
         claimed.advisory_set >= in_force,
         "{claimed:?} under {in_force}"
     );
+}
+
+#[tokio::test]
+async fn a_claim_whose_version_cannot_be_ordered_finds_what_matching_records_without_comparing() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    kept(
+        &pool,
+        &[filed(
+            &unique("GHSA"),
+            &package,
+            "2.0.0",
+            serde_json::json!({}),
+        )],
+    )
+    .await;
+    let component = npm(&package, "1.0");
+
+    let claimed = claimed(&pool, std::slice::from_ref(&component.purl)).await;
+
+    assert_eq!(
+        (
+            claimed.findings.clone(),
+            claimed.findings[0].is_version_compared
+        ),
+        (matched(&pool, component).await, false)
+    );
+}
+
+#[tokio::test]
+async fn a_claim_under_overlapping_ranges_of_one_advisory_finds_it_once_with_its_latest_fix() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    let overlapping = serde_json::json!({
+        "affected": [{
+            "package": { "ecosystem": "npm", "name": package },
+            "ranges": [
+                { "type": "SEMVER", "events": [{ "introduced": "0" }, { "fixed": "1.0.5" }] },
+                { "type": "SEMVER", "events": [{ "introduced": "0" }, { "fixed": "1.4.0" }] },
+            ],
+        }],
+    });
+    kept(
+        &pool,
+        &[filed(&unique("GHSA"), &package, "1.0.5", overlapping)],
+    )
+    .await;
+    let component = npm(&package, "1.0.0");
+
+    let claimed = claimed(&pool, std::slice::from_ref(&component.purl)).await;
+
+    let fixes: Vec<Option<String>> = claimed
+        .findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("1.4.0".to_owned())]);
 }
 
 #[tokio::test]

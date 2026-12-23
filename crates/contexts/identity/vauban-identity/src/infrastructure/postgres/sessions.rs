@@ -36,7 +36,8 @@ impl Sessions for PostgresSessions {
         principal: PrincipalId,
     ) -> Result<(), IdentityStoreError> {
         sqlx::query!(
-            "INSERT INTO session (identifier_hash, principal_id, second_step_at) VALUES ($1, $2, now())",
+            "INSERT INTO session (identifier_hash, principal_id, second_step_at)
+             SELECT $1, id, now() FROM principal WHERE id = $2 AND state = 'active' FOR SHARE",
             &session.0[..],
             principal.as_uuid()
         )
@@ -54,7 +55,8 @@ impl Sessions for PostgresSessions {
     ) -> Result<(), IdentityStoreError> {
         sqlx::query!(
             "INSERT INTO session (identifier_hash, principal_id, second_step_at, began_with_recovery_code)
-             VALUES ($1, $2, now(), $3)",
+             SELECT $1, id, now(), $3 FROM principal
+             WHERE id = $2 AND state = 'active' FOR SHARE",
             &session.0[..],
             principal.as_uuid(),
             proof == SecondStepProof::RecoveryCode
@@ -89,7 +91,7 @@ impl Sessions for PostgresSessions {
                                  WHERE recovery_code.principal_id = principal.id)
                       END AS re_enrolment_codes_left
                FROM session JOIN principal ON principal.id = session.principal_id
-               WHERE session.identifier_hash = $1"#,
+               WHERE session.identifier_hash = $1 AND principal.state = 'active'"#,
             &session.0[..]
         )
         .fetch_optional(&self.pool)

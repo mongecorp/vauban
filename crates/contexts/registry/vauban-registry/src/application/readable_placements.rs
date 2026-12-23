@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_identity_contract::Caller;
+use vauban_intel_contract::{UncomparedComponents, UncomparedUnavailable};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_storage::contract::Digest;
 
@@ -41,17 +42,20 @@ impl Narrowing {
 }
 
 /// What the list asks of other contexts about each placement it reads.
-pub struct ListFacts<V, C, G> {
+pub struct ListFacts<V, C, G, N> {
     pub verdicts: V,
     pub compositions: C,
     pub signatures: G,
+    pub comparisons: N,
 }
 
-/// A placement, and where its verdict stands; none where there is nothing to judge.
+/// A placement, where its verdict stands, none where there is nothing to judge, and how many of the
+/// artefact's components were not compared with any advisory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JudgedPlacement {
     pub listed: ListedPlacement,
     pub verdict: Option<VerdictState>,
+    pub uncompared: u64,
 }
 
 /// A page of the artefacts list, and where the next one starts.
@@ -74,6 +78,8 @@ pub enum ListError {
     Compositions(#[from] ReadModelError),
     #[error(transparent)]
     Signatures(#[from] SignaturesUnavailable),
+    #[error(transparent)]
+    Comparisons(#[from] UncomparedUnavailable),
 }
 
 /// Whether each placement read has an undetermined composition, asked only of a list narrowed so.
@@ -102,6 +108,26 @@ async fn signed_of(
         return Ok(vec![false; read.len()]);
     }
     signatures.signed_among(read).await
+}
+
+/// `page` with the count of each artefact it shows, asked once for them all.
+async fn with_uncompared(
+    mut page: ArtefactsPage,
+    comparisons: &impl UncomparedComponents,
+) -> Result<ArtefactsPage, ListError> {
+    if page.placements.is_empty() {
+        return Ok(page);
+    }
+    let digests: Vec<String> = page
+        .placements
+        .iter()
+        .map(|judged| judged.listed.digest.to_string())
+        .collect();
+    let counts = comparisons.uncompared_among(&digests).await?;
+    for (judged, uncompared) in page.placements.iter_mut().zip(counts) {
+        judged.uncompared = uncompared;
+    }
+    Ok(page)
 }
 
 /// Where the verdict of each placement read stands; none, and not asked, where there is nothing to
@@ -220,7 +246,31 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         query: &ArtefactQuery,
         wanted: Narrowing,
         after: Option<&ListCursor>,
-        facts: &ListFacts<impl VerdictStates, impl UndeterminedCompositions, impl SignedArtefacts>,
+        facts: &ListFacts<
+            impl VerdictStates,
+            impl UndeterminedCompositions,
+            impl SignedArtefacts,
+            impl UncomparedComponents,
+        >,
+    ) -> Result<ArtefactsPage, ListError> {
+        let page = self
+            .judged_page(caller, query, wanted, after, facts)
+            .await?;
+        with_uncompared(page, &facts.comparisons).await
+    }
+
+    async fn judged_page(
+        &self,
+        caller: &Caller,
+        query: &ArtefactQuery,
+        wanted: Narrowing,
+        after: Option<&ListCursor>,
+        facts: &ListFacts<
+            impl VerdictStates,
+            impl UndeterminedCompositions,
+            impl SignedArtefacts,
+            impl UncomparedComponents,
+        >,
     ) -> Result<ArtefactsPage, ListError> {
         let readable: Vec<uuid::Uuid> = self
             .readable_authorities(caller)
@@ -254,7 +304,11 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                     continue;
                 }
                 let cursor = ListCursor::after(&listed);
-                kept.push(JudgedPlacement { listed, verdict });
+                kept.push(JudgedPlacement {
+                    listed,
+                    verdict,
+                    uncompared: 0,
+                });
                 if kept.len() == ARTEFACTS_PAGE as usize {
                     let is_last_of_all = !has_more && last.as_ref() == Some(&cursor);
                     return Ok(ArtefactsPage {

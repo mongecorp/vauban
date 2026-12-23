@@ -182,6 +182,85 @@ fn a_range_never_fixed_affects_every_later_version() {
     assert!(range.affects(&candidate("npm", None, "left-pad", "99.0.0", None)));
 }
 
+#[test]
+fn affects_a_component_whose_version_cannot_be_ordered() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    assert!(range.affects(&candidate("npm", None, "left-pad", "latest", None)));
+}
+
+#[test]
+fn says_a_version_that_cannot_be_ordered_was_not_compared() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    assert!(!range.compares(&candidate("npm", None, "left-pad", "latest", None)));
+}
+
+#[test]
+fn spares_a_component_of_another_package_whose_version_cannot_be_ordered() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    assert!(!range.affects(&candidate("npm", None, "right-pad", "latest", None)));
+}
+
+#[test]
+fn a_range_whose_bound_cannot_be_ordered_affects_every_version_of_its_package() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.x"));
+    assert!(range.affects(&candidate("npm", None, "left-pad", "9.0.0", None)));
+}
+
+#[test]
+fn says_a_version_was_not_compared_with_a_bound_that_cannot_be_ordered() {
+    let range = range("npm", "left-pad", "1.2.x", fixed("1.4.7"));
+    assert!(!range.compares(&candidate("npm", None, "left-pad", "1.3.0", None)));
+}
+
+#[test]
+fn compares_a_version_its_ecosystem_orders_with_bounds_it_orders() {
+    let range = range(
+        "npm",
+        "left-pad",
+        "0",
+        UpperBound::LastAffected("1.4.7".to_owned()),
+    );
+    assert!(range.compares(&candidate("npm", None, "left-pad", "1.3.0", None)));
+}
+
+#[test]
+fn spares_a_version_the_one_bound_that_can_be_ordered_excludes() {
+    let range = range("npm", "left-pad", "2.0.0", fixed("2.4.x"));
+    assert!(!range.affects(&candidate("npm", None, "left-pad", "1.0.0", None)));
+}
+
+#[test]
+fn affects_a_version_too_long_to_order() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    let too_long = "1".repeat(300);
+    assert!(range.affects(&candidate("npm", None, "left-pad", &too_long, None)));
+}
+
+#[test]
+fn says_a_version_too_long_to_order_was_not_compared() {
+    let range = range("npm", "left-pad", "1.2.0", fixed("1.4.7"));
+    let too_long = "1".repeat(300);
+    assert!(!range.compares(&candidate("npm", None, "left-pad", &too_long, None)));
+}
+
+#[test]
+fn reads_an_npm_bound_of_two_parts_with_its_patch_at_zero() {
+    let range = range("npm", "left-pad", "0", fixed("1.2"));
+    assert!(range.compares(&candidate("npm", None, "left-pad", "1.1.9", None)));
+}
+
+#[test]
+fn spares_an_npm_version_at_a_fix_of_one_part() {
+    let range = range("npm", "left-pad", "0", fixed("8"));
+    assert!(!range.affects(&candidate("npm", None, "left-pad", "8.0.0", None)));
+}
+
+#[test]
+fn cannot_order_an_npm_bound_with_a_leading_zero() {
+    let range = range("npm", "left-pad", "0", fixed("2026.05.1"));
+    assert!(!range.compares(&candidate("npm", None, "left-pad", "2026.4.0", None)));
+}
+
 fn key_of(candidate: &Candidate) -> Option<(String, String)> {
     candidate.advisory_key()
 }

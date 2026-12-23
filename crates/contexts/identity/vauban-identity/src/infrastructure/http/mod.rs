@@ -1,9 +1,11 @@
 //! `/api/session`: the web session the SPA signs in to.
 
+mod access;
 mod audit;
 mod cookie;
 mod enrolment;
 mod invitations;
+mod never_stored;
 mod passkey_sign_in;
 mod password_resets;
 mod principals;
@@ -71,9 +73,9 @@ pub use vauban_public_origin::{InvalidTrustedProxy, TrustedProxies};
 use crate::application::{
     AuditNames, AuditRecords, BreachedPasswords, IdentityProvider, IdentityStoreError, Invitations,
     NoSecondFactors, PasskeyCeremonies, Passkeys, PasswordResets, Passwords, PendingSessions,
-    PrincipalDirectory, Principals, ProviderPrincipals, ProviderSignIns, RecoveryCodes,
-    RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    PersonAccess, PrincipalDirectory, Principals, ProviderPrincipals, ProviderSignIns,
+    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    SecondFactorReset, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 use crate::domain::{PasskeyRelyingParty, RegistryHost, SessionLifetime, TotpKeyring};
 use crate::infrastructure::breached_passwords::NoBreachCheck;
@@ -405,6 +407,65 @@ impl<S, P, X, Z, A> SecondFactorResetApi<S, P, X, Z, A> {
             audit,
         }
     }
+}
+
+/// What ending and restoring a person's access needs: whose session asks, where access is kept,
+/// what hashes the password a restored person is left with, and who administers the install.
+pub struct AccessApi<S, X, H, Z, A> {
+    sessions: S,
+    lifetime: SessionLifetime,
+    access: X,
+    passwords: H,
+    authorisation: Z,
+    audit: A,
+    /// Where people reach Vauban, under which a reset link leads.
+    public_url: Option<String>,
+}
+
+impl<S, X, H, Z, A> AccessApi<S, X, H, Z, A> {
+    pub fn new(
+        sessions: S,
+        lifetime: SessionLifetime,
+        access: X,
+        passwords: H,
+        authorisation: Z,
+        audit: A,
+    ) -> Self {
+        Self {
+            sessions,
+            lifetime,
+            access,
+            passwords,
+            authorisation,
+            audit,
+            public_url: None,
+        }
+    }
+
+    /// The same routes, answering each reset link with the page that opens it under `public_url`.
+    pub fn linking_at(self, public_url: &str) -> Self {
+        Self {
+            public_url: Some(public_url.trim_end_matches('/').to_owned()),
+            ..self
+        }
+    }
+}
+
+/// The routes an administrator ends and restores a person's access by.
+pub fn access_router<S, X, H, Z, A>(api: AccessApi<S, X, H, Z, A>) -> Router
+where
+    S: Sessions + 'static,
+    X: PersonAccess + 'static,
+    H: Passwords + 'static,
+    Z: Authorisation + 'static,
+    A: Audit + 'static,
+{
+    Router::new()
+        .route(
+            access::PATH,
+            delete(access::end::<S, X, H, Z, A>).put(access::restore::<S, X, H, Z, A>),
+        )
+        .with_state(Arc::new(api))
 }
 
 /// What listing the install's principals needs: where sessions are held and how long they live,
@@ -1428,6 +1489,8 @@ where
         second_factors::prove_with_passkey,
         session_proof::prove,
         principals::list,
+        access::end,
+        access::restore,
         second_factor_reset::reset,
         second_factor_policy::read,
         second_factor_policy::change,

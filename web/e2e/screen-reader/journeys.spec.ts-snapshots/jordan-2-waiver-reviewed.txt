@@ -94,6 +94,9 @@ paragraph
 It would suppress <n> finding.
 end of paragraph
 paragraph
+It would waive JOURNEYS-ROBIN-<n> for pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n> in artefact sha<n>:…, in journeys/jordan.
+end of paragraph
+paragraph
 Covers JOURNEYS-ROBIN-<n>, also known as CVE-<n>-<n>.
 end of paragraph
 paragraph

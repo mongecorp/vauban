@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pending_session (identifier_hash, principal_id)\n             SELECT $1, id FROM principal WHERE id = $2 AND state = 'active' FOR SHARE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "778d7184e5c10f6608c68ce930e950485e7bcde55c460d0a8fa3bfe2efa591e5"
+}

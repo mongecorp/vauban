@@ -71,8 +71,9 @@ And across them:
   audited.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
-  feed withdraws or no longer lists stops producing findings. Find affected answers which
-  artefacts an advisory reaches; the findings register lists every advisory found.
+  feed withdraws or no longer lists stops producing findings. A version that cannot be compared
+  with an advisory's range is never spared by it. Find affected answers which artefacts an
+  advisory reaches; the findings register lists every advisory found.
 - **Sign-in.** Passwords, an OIDC provider, TOTP, passkeys and recovery codes; invitations, sign-up
   requests an administrator approves, and reset links. Access is granted per repository, and
   clients sign in with tokens that expire.
@@ -662,7 +663,7 @@ rule = { kind = "severity_threshold", minimum = "high" }
 Every other kind of rule, each saying in its comment what it refuses:
 
 ```toml
-# A finding scored 9 or above. Vauban reads no score from advisories yet: it refuses nothing.
+# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
 [[rules]]
 id = "no-high-scores"
 author = "operator"
@@ -986,6 +987,36 @@ A refusal concerns what is pulled from then on. A machine that already holds the
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
 
+A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A
+finding's score is the CVSS base score its advisory states, as the feed publishes it. When an
+advisory states several CVSS versions, v2, v3 or v4, the highest base score counts. A finding whose
+advisory states none, or none that can be read, counts as 10.0 once the advisory is scored, so every
+score rule refuses it, as a finding without a severity counts as critical under
+`severity_threshold`. A refusal names the advisory and its score, and an artefact is judged again
+when the score of one of its findings changes.
+
+A score rule acts on an advisory only once it is scored. One imported from now on is scored as it is
+kept. One kept by a release that did not score it counts against no score rule, as before, until the
+first `maintain` run after the upgrade, on `maintain.schedule`, scores it from the record kept. That
+run then rebuilds the findings so they carry their scores, which needs the room
+[above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
+rule refuses where it refused nothing before.
+
+An advisory affects a component when the component's version falls in the advisory's range, as the
+ecosystem orders versions. A version its ecosystem's rules do not define cannot be ordered: one that
+is not SemVer 2.0.0 for npm, does not follow Debian Policy for Debian, fails apk's own validation for
+Alpine, holds a character RPM packaging refuses for Red Hat, or holds an expression or a character
+Maven's model validator refuses. Neither can a version longer than 256 characters. An npm advisory
+bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
+`1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
+a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
+finding names the fix the advisory names and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
+per advisory: where several of its ranges hold the version, the finding is read from one that
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade
+rebuilds the findings, which needs the room [above](#how-much-disk-postgresql-needs), so that a
+component no comparison spared before is found.
+
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
 is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
@@ -1035,6 +1066,11 @@ why it did not count: none attached, its signature not holding, its signer not t
 builder or source than required. Vauban reads provenance for images only, so the rule refuses every
 npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
 
+In a repository holding an index, a provenance attached to the index that names the required builder
+and source counts for every image the index lists, whoever built that image. It counts where none of
+the image's own does, and the verdict then names the index. Promoting the index counts its provenance
+the same way for the images it brings; an image held or promoted without it counts only its own.
+
 A provenance kept by a release that did not check its signature counts as unverified until it is read
 again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To
 not wait for them, push the attestation again.
@@ -1081,8 +1117,11 @@ plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
-the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,
-or ask for a waiver.
+the reason is on the artefact's page and in the body of a plain GET of the file, which names the rule
+and, where the install states its public address, the address of the denial's page, as
+`curl --user jordan https://vauban.example/maven/maven/com/acme/app/1.0/app-1.0.jar` shows, the token
+given as the password.
+Pin another version, or ask for a waiver.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A
@@ -1190,6 +1229,8 @@ npmPublishRegistry: "https://vauban.example/npm/packages"
 npmAuthToken: "${VAUBAN_TOKEN}"
 npmAlwaysAuth: true
 ```
+
+A package npm already holds in its own cache installs without asking Vauban.
 
 ### Connecting Maven and Gradle
 

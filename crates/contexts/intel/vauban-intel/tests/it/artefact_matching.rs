@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_intel::contract::Scoring;
 
 use vauban_composition::contract::{
     ArtefactCompositions, Component, CompositionQuality, Licence, Occurrence, ReadModelError,
@@ -109,6 +110,7 @@ fn filed(advisory_id: &str, fixed: &str) -> FiledRange {
         feed: "Debian".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("HIGH".to_owned()),
+        scoring: Scoring::NotScoredYet,
         range: AdvisoryRange {
             ecosystem: "Debian:12".to_owned(),
             package: "openssl".to_owned(),
@@ -149,8 +151,166 @@ async fn a_finding_names_the_advisory_component_path_feed_severity_and_fix() {
             feed: "Debian".to_owned(),
             advisory_id: "DSA-5532-1".to_owned(),
             severity: Some("HIGH".to_owned()),
+            scoring: Scoring::NotScoredYet,
             fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
+            is_version_compared: true,
         }]
+    );
+}
+
+#[tokio::test]
+async fn a_finding_of_a_version_that_cannot_be_ordered_says_it_was_not_compared() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
+    )
+    .await;
+    let compared: Vec<bool> = findings
+        .iter()
+        .map(|finding| finding.is_version_compared)
+        .collect();
+    assert_eq!(compared, vec![false]);
+}
+
+#[tokio::test]
+async fn a_finding_under_a_bound_that_cannot_be_ordered_says_it_was_not_compared() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.12-1")],
+        vec![filed("DSA-5532-1", "3.0.11-")],
+    )
+    .await;
+    let compared: Vec<bool> = findings
+        .iter()
+        .map(|finding| finding.is_version_compared)
+        .collect();
+    assert_eq!(compared, vec![false]);
+}
+
+#[tokio::test]
+async fn a_finding_whose_version_was_not_compared_names_the_fix_its_advisory_names() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
+    )
+    .await;
+    let fixes: Vec<Option<String>> = findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("3.0.11-1~deb12u1".to_owned())]);
+}
+
+/// `advisory_id` on two branches of openssl: before 3.0.5-1, and from 3.1.0-1 before 3.1.4-1.
+fn on_two_branches(advisory_id: &str) -> Vec<FiledRange> {
+    let branch = |introduced: &str, fixed: &str| FiledRange {
+        range: AdvisoryRange {
+            introduced: introduced.to_owned(),
+            ..filed(advisory_id, fixed).range
+        },
+        ..filed(advisory_id, fixed)
+    };
+    vec![branch("0", "3.0.5-1"), branch("3.1.0-1", "3.1.4-1")]
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_ordered_is_found_once_by_an_advisory_on_two_branches() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        on_two_branches("DSA-1"),
+    )
+    .await;
+    assert_eq!(findings.len(), 1);
+}
+
+#[tokio::test]
+async fn a_finding_names_the_fix_of_the_branch_its_version_was_compared_with() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.1.2-1")],
+        on_two_branches("DSA-1"),
+    )
+    .await;
+    let fixes: Vec<Option<String>> = findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("3.1.4-1".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_ordered_names_the_latest_fix_of_an_advisory_on_two_branches() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        on_two_branches("DSA-1"),
+    )
+    .await;
+    let fixes: Vec<Option<String>> = findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("3.1.4-1".to_owned())]);
+}
+
+/// `advisory_id` twice over openssl: before 3.0.5-1, and before 3.1.4-1, in that order.
+fn overlapping(advisory_id: &str) -> Vec<FiledRange> {
+    vec![filed(advisory_id, "3.0.5-1"), filed(advisory_id, "3.1.4-1")]
+}
+
+#[tokio::test]
+async fn overlapping_ranges_of_one_advisory_name_its_latest_fix_whichever_comes_first() {
+    let version = || vec![openssl_at("/var/lib/dpkg/status", "3.0.2-1")];
+    let in_order = findings_of(version(), overlapping("DSA-1")).await;
+    let reversed = findings_of(version(), overlapping("DSA-1").into_iter().rev().collect()).await;
+    let fixes = |findings: &[Finding]| -> Vec<Option<String>> {
+        findings
+            .iter()
+            .map(|finding| finding.fixed_version.clone())
+            .collect()
+    };
+    assert_eq!(
+        (fixes(&in_order), fixes(&reversed)),
+        (
+            vec![Some("3.1.4-1".to_owned())],
+            vec![Some("3.1.4-1".to_owned())]
+        )
+    );
+}
+
+/// The fix named for a version that cannot be ordered, under `fixes` of one advisory in that order.
+async fn fix_named_under(fixes: &[&str]) -> Vec<Option<String>> {
+    let ranges = fixes.iter().map(|fixed| filed("DSA-1", fixed)).collect();
+    findings_of(vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")], ranges)
+        .await
+        .into_iter()
+        .map(|finding| finding.fixed_version)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_latest_fix_that_can_be_ordered_is_named_whichever_order_the_fixes_come_in() {
+    let named = [
+        fix_named_under(&["3.0.11-1", "3.0.9-1", "3.0.5_1"]).await,
+        fix_named_under(&["3.0.11-1", "3.0.5_1", "3.0.9-1"]).await,
+        fix_named_under(&["3.0.9-1", "3.0.11-1", "3.0.5_1"]).await,
+        fix_named_under(&["3.0.9-1", "3.0.5_1", "3.0.11-1"]).await,
+        fix_named_under(&["3.0.5_1", "3.0.11-1", "3.0.9-1"]).await,
+        fix_named_under(&["3.0.5_1", "3.0.9-1", "3.0.11-1"]).await,
+    ];
+    assert_eq!(named, [(); 6].map(|_| vec![Some("3.0.11-1".to_owned())]));
+}
+
+#[tokio::test]
+async fn many_ranges_of_one_advisory_with_fixes_some_of_which_cannot_be_ordered_find_it_once() {
+    let fixes: Vec<String> = (1..=40)
+        .map(|patch| match patch % 3 {
+            0 => format!("3.0.{patch}_1"),
+            _ => format!("3.0.{patch}-1"),
+        })
+        .collect();
+    let fixes: Vec<&str> = fixes.iter().map(String::as_str).collect();
+
+    assert_eq!(
+        fix_named_under(&fixes).await,
+        vec![Some("3.0.40-1".to_owned())]
     );
 }
 

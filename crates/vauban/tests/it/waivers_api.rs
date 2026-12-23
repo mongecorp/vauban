@@ -2,6 +2,7 @@
 //! the findings a waiver would suppress before it is granted.
 
 use std::collections::HashMap;
+use vauban_intel::contract::Scoring;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -129,7 +130,9 @@ fn finding(component: &str, path: &str) -> PublishedFinding {
         component: component.to_owned(),
         path: path.to_owned(),
         severity: Some("HIGH".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 

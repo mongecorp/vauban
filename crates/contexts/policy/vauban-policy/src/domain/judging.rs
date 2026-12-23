@@ -39,6 +39,20 @@ impl Policy {
         }
         Decision::Compliant
     }
+
+    /// The index whose provenance the artefact was judged on, where that was not its own: for the
+    /// first rule it falls short of, or, where it falls short of none, the first it meets that way.
+    pub fn provenance_index(&self, facts: &ArtefactFacts) -> Option<String> {
+        let judged: Vec<ProvenanceJudged> = self
+            .rules()
+            .iter()
+            .filter_map(|authored| provenance_judged(&authored.rule, facts))
+            .collect();
+        match judged.iter().find(|judged| judged.shortfall.is_some()) {
+            Some(short) => short.index.clone(),
+            None => judged.into_iter().find_map(|judged| judged.index),
+        }
+    }
 }
 
 /// What made a rule fire: a finding, a component where it was found, a signature, a provenance, an
@@ -63,6 +77,7 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             component: Some(finding.component.clone()),
             path: Some(finding.path.clone()),
             severity: Some(finding.severity),
+            score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial
         },
@@ -96,7 +111,11 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .find(|finding| finding.severity >= *minimum)
             .map(Cause::Finding),
         Rule::ScoreThreshold { minimum } => unwaived(facts, now)
-            .find(|finding| finding.score.is_some_and(|score| score >= *minimum))
+            .find(|finding| {
+                finding
+                    .score_as_stated()
+                    .is_some_and(|score| score.value() >= *minimum)
+            })
             .map(Cause::Finding),
         Rule::FixAvailable { minimum } => unwaived(facts, now)
             .find(|finding| finding.fixed_version.is_some() && finding.severity >= *minimum)
@@ -122,94 +141,174 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
         Rule::ArtefactStaleness { maximum_age_days } => (now - facts.aged_from
             > Duration::days(i64::from(*maximum_age_days)))
         .then_some(Cause::Age(facts.aged_from)),
-        Rule::ProvenanceRequired { builder, source } => {
-            unvouched(&facts.provenance, builder.as_deref(), source.as_deref())
-                .map(|shortfall| Cause::Provenance(shortfall, facts.trusted_by.clone()))
-        }
+        Rule::ProvenanceRequired { .. } => provenance_judged(rule, facts)?
+            .shortfall
+            .map(|shortfall| Cause::Provenance(shortfall, facts.trusted_by.clone())),
         rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
     }
 }
 
-/// Why no provenance a trusted signer vouches for names the `builder` and `source` required,
-/// naming the one that came closest: vouched for, then by an algorithm not accepted, then
-/// signed by an untrusted signer, then unverified; none when one does.
-fn unvouched(
-    read: &ProvenanceRead,
-    builder: Option<&str>,
-    source: Option<&str>,
-) -> Option<ProvenanceShortfall> {
-    let required_builder = builder.map(str::to_owned);
-    let required_source = source.map(str::to_owned);
-    let attached = match read {
-        ProvenanceRead::Attached(attached) => attached,
-        ProvenanceRead::NotReadForPackages => return Some(ProvenanceShortfall::NotReadForPackages),
-        ProvenanceRead::UpstreamNotAsked => {
-            return Some(ProvenanceShortfall::NoneAttached {
-                is_upstream_to_ask: true,
+/// What `rule` judged of the artefact's provenance; none where it requires none.
+fn provenance_judged(rule: &Rule, facts: &ArtefactFacts) -> Option<ProvenanceJudged> {
+    let Rule::ProvenanceRequired { builder, source } = rule else {
+        return None;
+    };
+    let required = RequiredProvenance {
+        builder: builder.as_deref(),
+        source: source.as_deref(),
+    };
+    Some(required.judged(facts))
+}
+
+/// What a rule requiring a provenance judged an artefact by: why none counts, if none does, and the
+/// index it is attached to, where that is not the artefact itself.
+struct ProvenanceJudged {
+    shortfall: Option<ProvenanceShortfall>,
+    index: Option<String>,
+}
+
+/// The builder and the source a rule requires of one same provenance, whichever it names.
+#[derive(Clone, Copy)]
+struct RequiredProvenance<'a> {
+    builder: Option<&'a str>,
+    source: Option<&'a str>,
+}
+
+impl RequiredProvenance<'_> {
+    fn is_named_by(&self, provenance: &AttachedProvenance) -> bool {
+        self.builder
+            .is_none_or(|builder| builder == provenance.builder)
+            && self.source.is_none_or(|source| source == provenance.source)
+    }
+
+    /// The first provenance a trusted signer vouches for naming what is required, the artefact's own
+    /// before an index's; else the first naming it whose algorithm is not read yet; else the
+    /// artefact's own shortfall; else, where it has none, that of the closest of its indexes.
+    fn judged(&self, facts: &ArtefactFacts) -> ProvenanceJudged {
+        let carried = carried(facts);
+        let vouching = carried.iter().find(|(_, provenance)| {
+            matches!(provenance.standing, AttestationStanding::Trusted { .. })
+                && self.is_named_by(provenance)
+        });
+        if let Some((index, _)) = vouching {
+            return ProvenanceJudged {
+                shortfall: None,
+                index: index.map(str::to_owned),
+            };
+        }
+        let awaited = carried
+            .iter()
+            .find(|(_, provenance)| is_yet_to_read(provenance) && self.is_named_by(provenance));
+        let closest_of_indexes = || {
+            carried
+                .iter()
+                .min_by_key(|(_, provenance)| distance(provenance))
+                .filter(|_| facts.provenance == ProvenanceRead::Attached(Vec::new()))
+        };
+        if let Some((index, provenance)) = awaited.or_else(closest_of_indexes) {
+            return ProvenanceJudged {
+                shortfall: Some(self.shortfall_of(provenance)),
+                index: index.map(str::to_owned),
+            };
+        }
+        ProvenanceJudged {
+            shortfall: Some(self.own_shortfall(&facts.provenance)),
+            index: None,
+        }
+    }
+
+    /// Why nothing of what was `read` for the artefact itself counts, naming what came closest.
+    fn own_shortfall(&self, read: &ProvenanceRead) -> ProvenanceShortfall {
+        if *read == ProvenanceRead::NotReadForPackages {
+            return ProvenanceShortfall::NotReadForPackages;
+        }
+        match attached(read).iter().min_by_key(|own| distance(own)) {
+            Some(closest) => self.shortfall_of(closest),
+            None => ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: *read == ProvenanceRead::UpstreamNotAsked,
+                required_builder: self.builder.map(str::to_owned),
+                required_source: self.source.map(str::to_owned),
+            },
+        }
+    }
+
+    fn shortfall_of(&self, closest: &AttachedProvenance) -> ProvenanceShortfall {
+        let attestation = closest.attestation_digest.clone();
+        let required_builder = self.builder.map(str::to_owned);
+        let required_source = self.source.map(str::to_owned);
+        match &closest.standing {
+            AttestationStanding::Trusted { .. } => ProvenanceShortfall::BuiltElsewhere {
+                attestation,
+                builder: closest.builder.clone(),
+                source: closest.source.clone(),
                 required_builder,
                 required_source,
-            });
-        }
-    };
-    let is_required = |provenance: &AttachedProvenance| {
-        builder.is_none_or(|builder| builder == provenance.builder)
-            && source.is_none_or(|source| source == provenance.source)
-    };
-    let is_trusted = |provenance: &&AttachedProvenance| {
-        matches!(provenance.standing, AttestationStanding::Trusted { .. })
-    };
-    if attached.iter().filter(is_trusted).any(is_required) {
-        return None;
-    }
-    let closest = attached
-        .iter()
-        .min_by_key(|provenance| match provenance.standing {
-            AttestationStanding::Trusted { .. } => 0,
-            AttestationStanding::Unaccepted { .. } => 1,
-            AttestationStanding::SignedByUntrusted { .. } => 2,
-            AttestationStanding::Unverified(_) => 3,
-        });
-    let Some(closest) = closest else {
-        return Some(ProvenanceShortfall::NoneAttached {
-            is_upstream_to_ask: false,
-            required_builder,
-            required_source,
-        });
-    };
-    let attestation = closest.attestation_digest.clone();
-    Some(match &closest.standing {
-        AttestationStanding::Trusted { .. } => ProvenanceShortfall::BuiltElsewhere {
-            attestation,
-            builder: closest.builder.clone(),
-            source: closest.source.clone(),
-            required_builder,
-            required_source,
-        },
-        AttestationStanding::SignedByUntrusted { identity, issuer } => {
-            ProvenanceShortfall::SignedByUntrusted {
-                attestation,
-                identity: identity.clone(),
-                issuer: issuer.clone(),
+            },
+            AttestationStanding::SignedByUntrusted { identity, issuer } => {
+                ProvenanceShortfall::SignedByUntrusted {
+                    attestation,
+                    identity: identity.clone(),
+                    issuer: issuer.clone(),
+                }
             }
+            AttestationStanding::Unverified(why) => ProvenanceShortfall::Unverified {
+                attestation,
+                why: why.clone(),
+                is_yet_to_read: false,
+                required_builder,
+                required_source,
+            },
+            AttestationStanding::Unaccepted {
+                why,
+                is_yet_to_read,
+            } => ProvenanceShortfall::Unverified {
+                attestation,
+                why: why.clone(),
+                is_yet_to_read: *is_yet_to_read,
+                required_builder,
+                required_source,
+            },
         }
-        AttestationStanding::Unverified(why) => ProvenanceShortfall::Unverified {
-            attestation,
-            why: why.clone(),
-            is_yet_to_read: false,
-            required_builder,
-            required_source,
-        },
+    }
+}
+
+/// Each provenance that may count for an artefact, its own first, then those of the indexes listing
+/// it, each with its index.
+fn carried(facts: &ArtefactFacts) -> Vec<(Option<&str>, &AttachedProvenance)> {
+    let own = attached(&facts.provenance).iter().map(|own| (None, own));
+    let of_indexes = facts.index_provenances.iter().flat_map(|listing| {
+        let attached = attached(&listing.provenance).iter();
+        attached.map(|provenance| (Some(listing.index.as_str()), provenance))
+    });
+    own.chain(of_indexes).collect()
+}
+
+fn attached(read: &ProvenanceRead) -> &[AttachedProvenance] {
+    match read {
+        ProvenanceRead::Attached(attached) => attached,
+        ProvenanceRead::NotReadForPackages | ProvenanceRead::UpstreamNotAsked => &[],
+    }
+}
+
+fn is_yet_to_read(provenance: &AttachedProvenance) -> bool {
+    matches!(
+        provenance.standing,
         AttestationStanding::Unaccepted {
-            why,
-            is_yet_to_read,
-        } => ProvenanceShortfall::Unverified {
-            attestation,
-            why: why.clone(),
-            is_yet_to_read: *is_yet_to_read,
-            required_builder,
-            required_source,
-        },
-    })
+            is_yet_to_read: true,
+            ..
+        }
+    )
+}
+
+/// How far a provenance is from counting: vouched for, then by an algorithm not accepted, then
+/// signed by an untrusted signer, then unverified.
+fn distance(provenance: &AttachedProvenance) -> u8 {
+    match provenance.standing {
+        AttestationStanding::Trusted { .. } => 0,
+        AttestationStanding::Unaccepted { .. } => 1,
+        AttestationStanding::SignedByUntrusted { .. } => 2,
+        AttestationStanding::Unverified(_) => 3,
+    }
 }
 
 fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {

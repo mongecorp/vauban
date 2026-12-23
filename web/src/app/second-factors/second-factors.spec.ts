@@ -231,6 +231,29 @@ describe('SecondFactors', () => {
     expect(text(fixture)).toContain('Laptop');
   });
 
+  it('puts focus in the first field adding an authenticator app opens', async () => {
+    const fixture = await opened();
+
+    control('Add an authenticator app')!.click();
+    answer(
+      { method: 'POST', url: '/offered/totp' },
+      {
+        id: LAPTOP.id,
+        secret: 'JBSWY3DPEHPK3PXP',
+        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
+        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
+      },
+      CREATED,
+    );
+    await settled(fixture);
+
+    expect(document.activeElement?.id).toBe(
+      Array.from(document.querySelectorAll('label')).find(
+        (label) => label.textContent?.trim() === 'Name of the authenticator app (required)',
+      )?.htmlFor,
+    );
+  });
+
   it('adds a passkey as offered, named by the person', async () => {
     const fixture = await opened();
     passkeys.create.mockResolvedValue({ id: 'created-credential' });
@@ -407,10 +430,34 @@ describe('SecondFactors', () => {
     expect(text(fixture)).not.toContain('Phone');
   });
 
+  it('asks before issuing new recovery codes, saying the codes held stop working', async () => {
+    const fixture = await opened();
+
+    control('Issue new recovery codes…')!.click();
+    await settled(fixture);
+
+    expect(dialog()?.textContent).toContain('Replace your recovery codes?');
+    expect(dialog()?.textContent).toContain('The codes you hold now stop working at once.');
+  });
+
+  it('keeps the recovery codes held when asking is cancelled', async () => {
+    const fixture = await opened();
+
+    control('Issue new recovery codes…')!.click();
+    await settled(fixture);
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    expect(dialog()).toBeNull();
+    expect(text(fixture)).toContain('8 of 10 left');
+  });
+
   it('issues new recovery codes as offered and shows them this once', async () => {
     const fixture = await opened();
 
-    control('Issue new recovery codes')!.click();
+    control('Issue new recovery codes…')!.click();
+    await settled(fixture);
+    control('Issue new codes')!.click();
     answer(
       { method: 'POST', url: ISSUE_RECOVERY_CODES.href },
       { codes: NEW_RECOVERY_CODES },

@@ -54,6 +54,8 @@ pub struct RepositoryVerdict {
     pub signature: Option<SignatureStanding>,
     /// The index whose signature counted for it, where its own did not.
     pub signed_index: Option<String>,
+    /// The index whose provenance it was judged on, where that was not its own.
+    pub provenance_index: Option<String>,
     /// Kept, so a refusal's denial resolves at its reference.
     pub is_kept: bool,
     /// The refusal's finding, where the caller may waive it there.
@@ -62,6 +64,16 @@ pub struct RepositoryVerdict {
     pub is_promotable: bool,
     /// The image it is served beside, not judged: the verdict is not to be read then.
     pub attached_to: Option<Digest>,
+}
+
+impl RepositoryVerdict {
+    /// The verdict with how much of the artefact it answers for; an attachment is not judged.
+    pub(super) fn answering_for(self, comparison: Option<Comparison>) -> Self {
+        Self {
+            comparison: comparison.filter(|_| self.attached_to.is_none()),
+            ..self
+        }
+    }
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
@@ -84,14 +96,17 @@ where
     if readable.is_empty() {
         return Ok(None);
     }
+    let comparison = reading.compared.comparison(&digest.to_string()).await?;
     let mut verdicts = Vec::new();
     for placement in readable {
-        verdicts.push(verdict_in(reading, caller, placement, digest, now).await?);
+        let verdict = verdict_in(reading, caller, placement, digest, now).await?;
+        verdicts.push(verdict.answering_for(comparison.clone()));
     }
     Ok(Some(verdicts))
 }
 
-/// The verdict a pull of `digest` from where `placement` holds it would meet.
+/// The verdict a pull of `digest` from where `placement` holds it would meet, before it is told how
+/// much of the artefact it answers for.
 pub(super) async fn verdict_in<J, B, A, T, C>(
     reading: &VerdictReading<'_, J, B, A, T, C>,
     caller: &Caller,
@@ -116,6 +131,7 @@ where
         is_kept,
         signature,
         signed_index,
+        provenance_index,
     } = reading
         .judging
         .foresee_judgement(
@@ -135,6 +151,7 @@ where
             comparison: None,
             signature: None,
             signed_index: None,
+            provenance_index: None,
             is_kept: false,
             waivable: None,
             is_promotable: false,
@@ -166,9 +183,10 @@ where
         verdict,
         decision,
         findings,
-        comparison: reading.compared.comparison(&digest.to_string()).await?,
+        comparison: None,
         signature,
         signed_index,
+        provenance_index,
         is_kept,
         waivable,
         is_promotable,
