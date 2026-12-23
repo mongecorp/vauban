@@ -16,6 +16,23 @@ impl PostgresFindingsRebuilds {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// Counts what each advisory affects once `indexes` are built: one of them reads the findings
+    /// by advisory, which spares a sort of them all.
+    async fn index_and_count(&self, indexes: &[NextIndex]) -> Result<(), MatchingError> {
+        index_next(&self.pool, indexes).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE advisory_summary_next
+                 (LIKE advisory_summary INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
+             INSERT INTO advisory_summary_next (feed, advisory_id, affected)
+                 SELECT feed, advisory_id, count(DISTINCT artefact_digest)
+                 FROM finding_next GROUP BY feed, advisory_id;",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
 }
 
 impl FindingsRebuilds for PostgresFindingsRebuilds {
@@ -91,20 +108,18 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
     }
 
     async fn swap(&self, request: i64) -> Result<(), MatchingError> {
-        let mut building = self.pool.acquire().await.map_err(unavailable)?;
-        index_next_as(&mut building, "finding").await?;
-        sqlx::raw_sql(
-            "CREATE TABLE advisory_summary_next
-                 (LIKE advisory_summary INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
-             INSERT INTO advisory_summary_next (feed, advisory_id, affected)
-                 SELECT feed, advisory_id, count(DISTINCT artefact_digest)
-                 FROM finding_next GROUP BY feed, advisory_id;",
-        )
-        .execute(&mut *building)
-        .await
-        .map_err(unavailable)?;
-        index_next_as(&mut building, "advisory_summary").await?;
-        drop(building);
+        let (keys, others): (Vec<_>, Vec<_>) = indexes_of(&self.pool, "finding")
+            .await?
+            .into_iter()
+            .partition(|index| index.key.is_some());
+        let (keyed, counted) =
+            tokio::join!(index_next(&self.pool, &keys), self.index_and_count(&others),);
+        keyed?;
+        counted?;
+        make_keys(&self.pool, &keys).await?;
+        let of_the_summary = indexes_of(&self.pool, "advisory_summary").await?;
+        index_next(&self.pool, &of_the_summary).await?;
+        make_keys(&self.pool, &of_the_summary).await?;
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         sqlx::raw_sql(
             "LOCK TABLE finding IN ACCESS EXCLUSIVE MODE;
@@ -149,17 +164,25 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
     }
 }
 
-/// Builds on the table that will replace `table` every index `table` has, as the catalogue defines
-/// it, so a migration stays the only place an index is declared.
-async fn index_next_as(connection: &mut PgConnection, table: &str) -> Result<(), MatchingError> {
-    let statements = sqlx::query_scalar(
-        r"SELECT CASE WHEN keyed.oid IS NOT NULL
-                 THEN format('ALTER TABLE %I ADD CONSTRAINT %I %s', $1 || '_next',
-                             named.relname || '_next', pg_get_constraintdef(keyed.oid))
-                 ELSE regexp_replace(pg_get_indexdef(indexed.indexrelid),
-                                     ' INDEX \S+ ON \S+ USING ',
-                                     format(' INDEX %I ON %I USING ', named.relname || '_next',
-                                            $1 || '_next'))
+/// An index the table that will replace another needs, as the catalogue defines the other's.
+struct NextIndex {
+    build: String,
+    /// What makes a key of it, once it is built.
+    key: Option<String>,
+}
+
+/// The indexes `table` has, for the table that will replace it, so a migration stays the only place
+/// an index is declared.
+async fn indexes_of(pool: &PgPool, table: &str) -> Result<Vec<NextIndex>, MatchingError> {
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        r"SELECT regexp_replace(pg_get_indexdef(indexed.indexrelid), ' INDEX \S+ ON \S+ USING ',
+                                format(' INDEX %I ON %I USING ', named.relname || '_next',
+                                       $1 || '_next')),
+                 CASE WHEN keyed.oid IS NOT NULL
+                 THEN format('ALTER TABLE %I ADD CONSTRAINT %I %s USING INDEX %I', $1 || '_next',
+                             named.relname || '_next',
+                             CASE keyed.contype WHEN 'p' THEN 'PRIMARY KEY' ELSE 'UNIQUE' END,
+                             named.relname || '_next')
                  END
             FROM pg_index AS indexed
             JOIN pg_class AS named ON named.oid = indexed.indexrelid
@@ -169,10 +192,27 @@ async fn index_next_as(connection: &mut PgConnection, table: &str) -> Result<(),
            ORDER BY indexed.indisprimary DESC, named.relname",
     )
     .bind(table)
-    .fetch_all(&mut *connection)
+    .fetch_all(pool)
     .await
     .map_err(unavailable)?;
-    run(connection, statements).await
+    Ok(rows
+        .into_iter()
+        .map(|(build, key)| NextIndex { build, key })
+        .collect())
+}
+
+/// Builds each index, one after the other, without a lock that keeps others from being built.
+async fn index_next(pool: &PgPool, indexes: &[NextIndex]) -> Result<(), MatchingError> {
+    let statements = indexes.iter().map(|index| index.build.clone()).collect();
+    run(&mut *pool.acquire().await.map_err(unavailable)?, statements).await
+}
+
+async fn make_keys(pool: &PgPool, indexes: &[NextIndex]) -> Result<(), MatchingError> {
+    let statements = indexes
+        .iter()
+        .filter_map(|index| index.key.clone())
+        .collect();
+    run(&mut *pool.acquire().await.map_err(unavailable)?, statements).await
 }
 
 /// Gives the indexes of `table`, built while it was the next one, the names they are known by.
