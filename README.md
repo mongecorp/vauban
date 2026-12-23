@@ -644,7 +644,8 @@ A remote Maven repository pulls a file through on its first download, or its fir
 checksum request, and holds it from then on. The file is read as it streams, never whole in memory,
 and held only once it matches the strongest checksum its upstream offers beside it (`.sha512`,
 `.sha256`, `.sha1`, then `.md5`); an upstream that offers none, or whose checksum does not match,
-answers 502 and nothing is held. A redirect within the upstream is followed with its sign-in; one to
+answers 502 and nothing is held. A checksum its upstream fails to answer is passed over for the
+next; a file none is answered for, after a failure, answers 502. A redirect within the upstream is followed with its sign-in; one to
 another origin, as a repository that serves its downloads from object storage sends, is followed
 without it, to a public address only, and any other is refused, the upstream and the place it
 redirected to logged. Its `maven-metadata.xml` lists the versions its upstream lists, read at most

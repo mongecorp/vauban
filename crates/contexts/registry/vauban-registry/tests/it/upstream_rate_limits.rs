@@ -129,3 +129,25 @@ async fn logs_that_its_upstream_is_limiting_requests_and_until_when() {
         "{said}"
     );
 }
+
+#[tokio::test]
+async fn checks_a_file_against_the_next_checksum_where_its_upstream_answers_one_saying_when_to_ask_again()
+ {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    upstream.serve(&format!("{JAR_PATH}.sha256"), limited_as_not_found());
+    let registry = mirroring(&upstream).await;
+
+    assert_eq!(served_bytes(&registry).await, bytes);
+}
+
+#[tokio::test]
+async fn answers_its_upstream_s_failure_when_no_checksum_beside_the_file_is_answered() {
+    let upstream = an_upstream().await;
+    upstream.serve(JAR_PATH, ok(jar_bytes()));
+    upstream.serve(&format!("{JAR_PATH}.sha1"), limited_as_not_found());
+    let registry = mirroring(&upstream).await;
+
+    assert!(is_upstream_failure(&downloaded(&registry).await));
+}
