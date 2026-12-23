@@ -6,8 +6,11 @@ use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
 use vauban_storage::contract::{Blob, BlobStore, BlobUploads};
 
 use super::deploy_maven_file::LARGEST_MAVEN_FILE;
+use vauban_ecosystem::contract::Ecosystem;
+use vauban_identity_contract::Action;
+
 use super::port::{
-    KeptUpstreamVersions, MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories,
+    Access, KeptUpstreamVersions, MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories,
     RepositoryAccess,
 };
 use super::pull_through_maven_file::{
@@ -16,8 +19,8 @@ use super::pull_through_maven_file::{
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
 use crate::domain::{
     ArtifactVersions, HeldSnapshotFile, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository,
-    RepositoryName, SnapshotVersions, UnjudgedRelease, archive_extension, newest_holding,
-    packaging_of,
+    RepositoryKind, RepositoryName, ResolutionOrder, SnapshotVersions, UnjudgedRelease,
+    archive_extension, newest_holding, packaging_of,
 };
 
 /// The most of a pom read for its packaging.
@@ -71,13 +74,16 @@ where
         else {
             return Ok(MavenDownloaded::NotKept);
         };
-        let Some(coordinates) = self.resolved(repository, coordinates).await? else {
+        let Some((holder, coordinates, file)) = self.holder(caller, &kept, coordinates).await?
+        else {
             return Ok(MavenDownloaded::NotKept);
         };
-        let Some(file) = self.held(&kept, &coordinates).await? else {
-            return Ok(MavenDownloaded::NotKept);
-        };
-        if let Some(stopped) = self.judged(&kept, &coordinates).await? {
+        if let Some(stopped) = self.judged(&kept, holder.name(), &coordinates).await? {
+            return Ok(stopped);
+        }
+        if holder.name() != kept.name()
+            && let Some(stopped) = self.judged(&holder, holder.name(), &coordinates).await?
+        {
             return Ok(stopped);
         }
         let blob = self.store.get(&file.digest).await.map_err(unavailable)?;
@@ -95,10 +101,8 @@ where
         else {
             return Ok(None);
         };
-        let Some(coordinates) = self.resolved(repository, coordinates).await? else {
-            return Ok(None);
-        };
-        self.held(&kept, &coordinates).await
+        let holder = self.holder(caller, &kept, coordinates).await?;
+        Ok(holder.map(|(_, _, file)| file))
     }
 
     /// The checksum by `algorithm` of the file `coordinates` names in `repository`, served
@@ -127,12 +131,42 @@ where
         else {
             return Ok(None);
         };
+        if kept.kind() != RepositoryKind::Virtual {
+            return self.versions_in(&kept, group, artifact).await;
+        }
+        let members = self.answering(caller, &kept, group, artifact).await?;
+        let mut merged: Option<ArtifactVersions> = None;
+        let mut failed = None;
+        for member in members {
+            match self.versions_in(&member, group, artifact).await {
+                Ok(listed) => merged = merged_with(merged, listed),
+                Err(PackageReadingUnavailable::UpstreamFailed(error)) => {
+                    tracing::warn!(repository = %kept.name(), member = %member.name(), %error, "a virtual repository lists its other members' versions as one fails it");
+                    failed = Some(error);
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        match (merged, failed) {
+            (None, Some(error)) => Err(PackageReadingUnavailable::UpstreamFailed(error)),
+            (merged, _) => Ok(merged),
+        }
+    }
+
+    /// The versions of `group`'s `artifact` `repository` lists, a remote's its upstream's too.
+    async fn versions_in(
+        &self,
+        kept: &Repository,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Option<ArtifactVersions>, PackageReadingUnavailable> {
+        let repository = kept.name();
         let held = self
             .files
             .versions(repository, group, artifact)
             .await
             .map_err(unavailable)?;
-        let upstream = match self.pull_through.versions(&kept, group, artifact).await {
+        let upstream = match self.pull_through.versions(kept, group, artifact).await {
             Ok(upstream) => upstream,
             Err(failed) if held.is_some() && !matches!(failed, MavenPullThroughFailed::Kept(_)) => {
                 tracing::warn!(repository = %repository, %failed, "a remote lists the versions it holds alone as its upstream fails it");
@@ -153,14 +187,23 @@ where
         artifact: &str,
         version: &str,
     ) -> Result<Option<SnapshotVersions>, PackageReadingUnavailable> {
-        if readable(&self.repositories, &self.access, caller, repository)
-            .await?
-            .is_none()
-        {
+        let Some(kept) = readable(&self.repositories, &self.access, caller, repository).await?
+        else {
             return Ok(None);
+        };
+        let members = match kept.kind() {
+            RepositoryKind::Virtual => self.answering(caller, &kept, group, artifact).await?,
+            _ => vec![kept],
+        };
+        for member in members {
+            let builds = self
+                .builds_of(member.name(), group, artifact, version)
+                .await?;
+            if let Some(snapshot) = SnapshotVersions::of(&builds) {
+                return Ok(Some(snapshot));
+            }
         }
-        let builds = self.builds_of(repository, group, artifact, version).await?;
-        Ok(SnapshotVersions::of(&builds))
+        Ok(None)
     }
 
     /// The file `coordinates` names: under a snapshot's base version, the newest build's that
@@ -196,6 +239,83 @@ where
             .snapshot_files(repository, group, artifact, version)
             .await
             .map_err(unavailable)
+    }
+
+    /// The repository that holds the file `coordinates` names for `kept`, the coordinates it holds
+    /// it under, and the file: `kept` itself unless it is virtual, else the first of its members
+    /// answering for the artifact that holds it or pulls it through. A member that fails to answer
+    /// ends the search.
+    async fn holder(
+        &self,
+        caller: &Caller,
+        kept: &Repository,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<(Repository, MavenCoordinates, KeptMavenFile)>, PackageReadingUnavailable>
+    {
+        let members = match kept.kind() {
+            RepositoryKind::Virtual => {
+                let (group, artifact) = (&coordinates.group, &coordinates.artifact);
+                self.answering(caller, kept, group, artifact).await?
+            }
+            _ => vec![kept.clone()],
+        };
+        for member in members {
+            let Some(resolved) = self.resolved(member.name(), coordinates).await? else {
+                continue;
+            };
+            if let Some(file) = self.held(&member, &resolved).await? {
+                return Ok(Some((member, resolved, file)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The members of the virtual `group` that answer for `group_id`'s `artifact`: its Maven
+    /// members the caller may read, local before remote, and only the local ones once any local
+    /// member holds the artifact.
+    async fn answering(
+        &self,
+        caller: &Caller,
+        virtual_repository: &Repository,
+        group_id: &str,
+        artifact: &str,
+    ) -> Result<Vec<Repository>, PackageReadingUnavailable> {
+        let mut members = Vec::new();
+        let mut readable_members = Vec::new();
+        for name in virtual_repository.members() {
+            let Some(member) = self.repositories.find(name).await.map_err(unavailable)? else {
+                continue;
+            };
+            if member.ecosystem() != Ecosystem::Maven {
+                continue;
+            }
+            match self.access.decide(caller, Action::Read, &member).await {
+                Access::Granted => readable_members.push(member.name().clone()),
+                Access::Refused => {}
+                Access::Undecidable => return Err(unavailable(Undecidable)),
+            }
+            members.push(member);
+        }
+        let order = ResolutionOrder::new(members);
+        let mut is_held_locally = false;
+        for local in order
+            .repositories()
+            .iter()
+            .filter(|member| member.kind() == RepositoryKind::Local)
+        {
+            let held = self.files.versions(local.name(), group_id, artifact).await;
+            if held.map_err(unavailable)?.is_some() {
+                is_held_locally = true;
+                break;
+            }
+        }
+        Ok(order
+            .repositories()
+            .iter()
+            .filter(|member| readable_members.contains(member.name()))
+            .filter(|member| !is_held_locally || member.kind() == RepositoryKind::Local)
+            .cloned()
+            .collect())
     }
 
     /// The file `coordinates` names as `repository` holds it; a remote's pulled through when it
@@ -307,16 +427,19 @@ where
         }))
     }
 
+    /// What `repository`'s policy stops the download of `coordinates` with, its release read in
+    /// `holder`; none where it enforces none.
     async fn judged(
         &self,
         repository: &Repository,
+        holder: &RepositoryName,
         coordinates: &MavenCoordinates,
     ) -> Result<Option<MavenDownloaded>, PackageReadingUnavailable> {
         if !repository.is_enforcement_enabled() {
             return Ok(None);
         }
         let name = repository.name();
-        let main_archive = match self.main_archive(name, coordinates).await? {
+        let main_archive = match self.main_archive(holder, coordinates).await? {
             Ok(main_archive) => main_archive,
             Err(unjudged) => return Ok(unjudged.map(MavenDownloaded::Unjudgeable)),
         };
@@ -385,3 +508,24 @@ fn listed_with(
         last_updated: last_updated.max(held.last_updated),
     })
 }
+
+/// `listed` merged into `merged`: each version once, in the order first listed, the latest change.
+fn merged_with(
+    merged: Option<ArtifactVersions>,
+    listed: Option<ArtifactVersions>,
+) -> Option<ArtifactVersions> {
+    let (Some(mut merged), Some(listed)) = (merged.clone(), listed.clone()) else {
+        return merged.or(listed);
+    };
+    for version in listed.versions {
+        if !merged.versions.contains(&version) {
+            merged.versions.push(version);
+        }
+    }
+    merged.last_updated = merged.last_updated.max(listed.last_updated);
+    Some(merged)
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("whether the caller may read a member cannot be told")]
+struct Undecidable;
