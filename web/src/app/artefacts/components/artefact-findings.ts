@@ -26,6 +26,9 @@ type FindingView = components['schemas']['FindingView'];
               }
             </div>
             <p class="font-mono text-xs break-all">{{ finding.component }}</p>
+            @if (!finding.isVersionCompared) {
+              <p i18n>Its version could not be compared with the advisory, so it may be affected</p>
+            }
             @if (finding.fixedVersion) {
               <p i18n>Fixed in {{ finding.fixedVersion }}</p>
             } @else {

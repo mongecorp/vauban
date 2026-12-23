@@ -85,6 +85,7 @@ fn critical(advisory: &str) -> PublishedFinding {
         severity: Some("CRITICAL".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 

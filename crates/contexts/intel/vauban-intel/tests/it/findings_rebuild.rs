@@ -181,6 +181,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
                 severity: None,
                 scoring: Scoring::NotScoredYet,
                 fixed_version: None,
+                is_version_compared: true,
             }],
         )
         .await
@@ -806,6 +807,62 @@ async fn two_versions_alike_in_what_is_ordered_are_found_apart_each_under_its_ow
     );
 }
 
+#[tokio::test]
+async fn a_rebuild_finds_a_version_that_cannot_be_ordered_without_comparing_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let artifact = unique("app");
+    kept_affecting_maven(&app, &unique("GHSA"), &artifact).await;
+    let holding = recorded_holding(&app, &too_long_to_order(&artifact, '1')).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    let compared: Vec<bool> =
+        sqlx::query_scalar("SELECT is_version_compared FROM finding WHERE artefact_digest = $1")
+            .bind(&holding)
+            .fetch_all(&app)
+            .await
+            .expect("findings are readable");
+    assert_eq!(compared, vec![false]);
+}
+
+/// Commits `id` on `artifact` in a feed of its own, affecting two branches: before 2.0.0, and from
+/// 3.0.0 before 3.1.0.
+async fn kept_affecting_two_maven_branches(pool: &PgPool, id: &str, artifact: &str) {
+    let json = format!(
+        r#"{{ "id": "{id}", "modified": "2026-12-01T00:00:00Z",
+              "affected": [{{ "package": {{ "ecosystem": "Maven", "name": "com.acme:{artifact}" }},
+                              "ranges": [{{ "type": "ECOSYSTEM",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "2.0.0" }},
+                                                       {{ "introduced": "3.0.0" }}, {{ "fixed": "3.1.0" }}] }}] }}] }}"#
+    );
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.record(
+        set,
+        &unique("feed"),
+        &[Advisory::from_osv(json.as_bytes()).expect("an OSV record")],
+    )
+    .await
+    .expect("the advisory is kept");
+    sets.commit(set).await.expect("the set commits");
+}
+
+#[tokio::test]
+async fn a_rebuild_finds_a_version_that_cannot_be_ordered_once_under_an_advisory_on_two_branches() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let artifact = unique("app");
+    kept_affecting_two_maven_branches(&app, &unique("GHSA"), &artifact).await;
+    let holding = recorded_holding(&app, &too_long_to_order(&artifact, '1')).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    assert_eq!(found_purls(&app, &holding).await.len(), 1);
+}
+
 const CRITICAL: &str =
     r#"[{ "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]"#;
 const NO_VECTOR: &str = "[]";
@@ -858,6 +915,7 @@ async fn carried_by_a_finding(app: &PgPool, feed: &str, package: &str, artefact:
                 severity: None,
                 scoring: Scoring::NotScoredYet,
                 fixed_version: Some("1.0.1".to_owned()),
+                is_version_compared: true,
             }],
         )
         .await

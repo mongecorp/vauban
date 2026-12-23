@@ -42,6 +42,7 @@ fn finding(digest: &str, advisory: &AdvisoryReference, component: &str) -> Findi
         severity: None,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 

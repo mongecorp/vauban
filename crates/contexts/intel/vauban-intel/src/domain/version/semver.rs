@@ -13,6 +13,43 @@ impl VersionOrdering for SemVer {
         compare_core(left_core, right_core)
             .then_with(|| compare_prerelease(left_prerelease, right_prerelease))
     }
+
+    /// SemVer 2.0.0's grammar, with the leading `v` npm accepts.
+    fn follows_the_rules(&self, version: &str) -> bool {
+        let version = version.strip_prefix('v').unwrap_or(version);
+        let (version, build) = match version.split_once('+') {
+            Some((version, build)) => (version, Some(build)),
+            None => (version, None),
+        };
+        let (core, prerelease) = match version.split_once('-') {
+            Some((core, prerelease)) => (core, Some(prerelease)),
+            None => (version, None),
+        };
+        core.split('.').count() == 3
+            && core.split('.').all(is_numeric_identifier)
+            && prerelease.is_none_or(|prerelease| {
+                prerelease.split('.').all(|identifier| {
+                    is_numeric_identifier(identifier)
+                        || (is_alphanumeric_identifier(identifier)
+                            && !identifier.bytes().all(|c| c.is_ascii_digit()))
+                })
+            })
+            && build.is_none_or(|build| build.split('.').all(is_alphanumeric_identifier))
+    }
+}
+
+/// Digits, without a leading zero.
+fn is_numeric_identifier(identifier: &str) -> bool {
+    !identifier.is_empty()
+        && identifier.bytes().all(|c| c.is_ascii_digit())
+        && (identifier == "0" || !identifier.starts_with('0'))
+}
+
+fn is_alphanumeric_identifier(identifier: &str) -> bool {
+    !identifier.is_empty()
+        && identifier
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
 fn split(version: &str) -> (&str, Option<&str>) {

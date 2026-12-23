@@ -75,6 +75,18 @@ impl<'a> Cursor<'a> {
         self.token = next;
     }
 
+    /// Whether what is left begins the value its token reads: a part after `.` and a revision
+    /// have a digit, a suffix has a name.
+    fn starts_its_value(&self) -> bool {
+        match self.token {
+            Token::DigitOrZero | Token::RevisionNumber => {
+                self.rest.first().is_some_and(u8::is_ascii_digit)
+            }
+            Token::Suffix => !self.rest.is_empty(),
+            _ => true,
+        }
+    }
+
     fn take_value(&mut self) -> i64 {
         if self.rest.is_empty() {
             self.token = Token::End;
@@ -172,5 +184,25 @@ impl VersionOrdering for Apk {
             return Ordering::Greater;
         }
         right_token.cmp(&left_token)
+    }
+
+    /// As apk's grammar: a digit first, its tokens read to the end, none out of order, each
+    /// starting with what it reads, and one revision at most.
+    fn follows_the_rules(&self, version: &str) -> bool {
+        if !version.starts_with(|c: char| c.is_ascii_digit()) {
+            return false;
+        }
+        let mut cursor = Cursor::new(version);
+        let mut previous = None;
+        while !matches!(cursor.token, Token::End | Token::Invalid) {
+            let is_second_revision =
+                cursor.token == Token::RevisionNumber && previous == Some(Token::RevisionNumber);
+            if is_second_revision || !cursor.starts_its_value() {
+                return false;
+            }
+            previous = Some(cursor.token);
+            cursor.take_value();
+        }
+        cursor.token == Token::End
     }
 }

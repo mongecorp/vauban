@@ -7,6 +7,7 @@ mod compare_components;
 mod exposure_pages;
 mod feed_age;
 mod findings_register;
+mod holding_ranges;
 mod match_artefact;
 mod match_claims;
 pub mod port;

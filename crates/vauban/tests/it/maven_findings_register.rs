@@ -59,6 +59,7 @@ async fn an_advisory_found_in_a_deployed_maven_release_reaches_the_repository_ho
         severity: Some("HIGH".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     };
     let findings = PostgresFindings::new(pool.clone());
     findings
