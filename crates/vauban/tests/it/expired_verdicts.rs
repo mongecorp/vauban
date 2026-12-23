@@ -202,27 +202,49 @@ async fn a_refusal_for_old_advisory_data_is_judged_again_only_once_the_data_is_r
     assert_eq!((while_old, left_to_judge(&pool).await), (0, 1));
 }
 
+/// Keeps two verdicts of `digest`: one that has ended, kept `ended` hours ago, and one that still
+/// holds, kept `holding` hours ago: within the day in which `maintain` removes neither.
+async fn ended_and_holding(pool: &PgPool, digest: &str, ended: i32, holding: i32) {
+    sqlx::query(
+        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version,
+                              matched_facts_version, provenance_revision, policy_version,
+                              waiver_set_version, advisory_set_version, state, valid_until,
+                              is_end_known, kept_at)
+         VALUES ('team/app', $1, 1, 10 - $2, 0, 1, 0, 0, 'compliant', now() - interval '1 minute',
+                 true, now() - make_interval(hours => $2)),
+                ('team/app', $1, 1, 10 - $3, 0, 1, 0, 0, 'compliant', now() + interval '1 day',
+                 true, now() - make_interval(hours => $3))",
+    )
+    .bind(digest)
+    .bind(ended)
+    .bind(holding)
+    .execute(pool)
+    .await
+    .expect("the verdicts are kept");
+}
+
 #[tokio::test]
 async fn an_ended_verdict_another_took_the_place_of_is_left_alone() {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     let digest = held_under(&pool, WITHIN_30_DAYS).await;
-    sqlx::query(
-        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version,
-                              matched_facts_version, provenance_revision, policy_version,
-                              waiver_set_version, advisory_set_version, state, valid_until,
-                              is_end_known)
-         VALUES ('team/app', $1, 1, 1, 0, 1, 0, 0, 'compliant', now() - interval '1 day', true),
-                ('team/app', $1, 1, 2, 0, 1, 0, 0, 'compliant', now() + interval '1 day', true)",
-    )
-    .bind(&digest)
-    .execute(&pool)
-    .await
-    .expect("the verdicts are kept");
+    ended_and_holding(&pool, &digest, 2, 1).await;
 
     maintained(&database);
 
     assert_eq!(left_to_judge(&pool).await, 0);
+}
+
+#[tokio::test]
+async fn an_ended_verdict_is_judged_again_though_one_kept_before_it_still_holds() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let digest = held_under(&pool, WITHIN_30_DAYS).await;
+    ended_and_holding(&pool, &digest, 1, 2).await;
+
+    maintained(&database);
+
+    assert_eq!(left_to_judge(&pool).await, 1);
 }
 
 /// Makes the verdict kept one that an earlier release kept: with no end, and nothing saying so.

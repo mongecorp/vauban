@@ -69,6 +69,10 @@ impl Upkeep {
         steps.run("what npm versions are held as", step).await;
         let step = crate::check_unknown_signatures_again(&durable, &signatures);
         steps.run("the check of unknown signatures", step).await;
+        let step = crate::tell_apart_key_bundles_kept_before(&durable, &signatures);
+        steps.run("the bundles made with a key", step).await;
+        let step = crate::check_key_signatures_left(&durable, &signatures);
+        steps.run("the check of key signatures", step).await;
         let step = crate::collect_unreferenced_blobs(&durable, gc_grace);
         steps.run("the collection of blobs", step).await;
         let step = crate::sync_advisory_feeds(&durable, &advisories);

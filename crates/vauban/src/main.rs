@@ -129,14 +129,17 @@ use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
-use vauban_provenance::application::{ProvenanceRecording, read_attached_before};
-use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
+use vauban_provenance::application::{
+    ProvenanceRecording, check_unchecked_with_keys, read_attached_before, tell_apart_key_bundles,
+};
+use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
-    PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, StoredAttestations, TrustRoot,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, KeyChecks, KeyChecksPageHandler,
+    PostgresProvenance, PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
+    StoredAttestations, TrustChangedKeyChecksHandler, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::ingest_uncomposed_images;
@@ -245,7 +248,14 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
-        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
+        (
+            PROVENANCE,
+            vec![
+                ARTEFACT_INGESTED.to_owned(),
+                KEY_CHECKS_PAGE.to_owned(),
+                REPOSITORY_TRUST_CHANGED.to_owned(),
+            ],
+        ),
         (REGISTRY, vec![UPSTREAM_PACKUMENT_STALE.to_owned()]),
     ]
 }
@@ -1112,9 +1122,19 @@ async fn work(
             ProvenanceRecordingHandler::new(
                 StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
                 PostgresProvenance::new(pool.clone()),
-                signatures,
+                signatures.clone(),
                 PostgresPlacements::new(pool.clone()),
             ),
+        )
+        .subscribe(
+            REPOSITORY_TRUST_CHANGED,
+            PROVENANCE,
+            TrustChangedKeyChecksHandler(key_checks(&custody, &pool, signatures.clone())),
+        )
+        .subscribe(
+            KEY_CHECKS_PAGE,
+            PROVENANCE,
+            KeyChecksPageHandler(key_checks(&custody, &pool, signatures)),
         )
         .subscribe(
             COMPONENTS_EXTRACTED,
@@ -1720,6 +1740,25 @@ fn exposure_refresh(pool: PgPool) -> ExposureRefresh<PostgresArtefactHoldings, P
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         exposures: PostgresExposures::new(pool),
     }
+}
+
+type KeyChecking = KeyChecks<
+    PostgresProvenance,
+    StoredAttestations<DurableStore, PostgresPlacements>,
+    SigstoreSignatures,
+>;
+
+/// What checks signatures made with a key against the keys in force, a page at a time.
+fn key_checks(
+    custody: &Arc<DurableStore>,
+    pool: &PgPool,
+    signatures: SigstoreSignatures,
+) -> KeyChecking {
+    KeyChecks::new(
+        PostgresProvenance::new(pool.clone()),
+        StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
+        signatures,
+    )
 }
 
 type Exposing = ExposurePages<
@@ -2725,6 +2764,50 @@ async fn publish_what_versions_are_held_as_once(
 
 /// How many refused signatures are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
+
+/// How many signatures made with a key are looked at a time.
+const KEY_SIGNATURES_PER_BATCH: usize = 500;
+
+/// Tells apart the bundles made with a key kept before as refused for another reason.
+async fn tell_apart_key_bundles_kept_before(
+    durable: &DurableSettings,
+    signatures: &SigstoreSignatures,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let store = Arc::new(durable.store.clone().store()?);
+    let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
+    let records = PostgresProvenance::new(pool);
+    let now = OffsetDateTime::now_utc();
+    let told_apart = tell_apart_key_bundles(
+        &records,
+        &documents,
+        signatures,
+        KEY_SIGNATURES_PER_BATCH,
+        now,
+    )
+    .await?;
+    println!("vauban maintain: told apart {told_apart} bundles made with a key kept before");
+    Ok(())
+}
+
+/// Checks every signature made with a key against each key in force it was not checked against.
+async fn check_key_signatures_left(
+    durable: &DurableSettings,
+    signatures: &SigstoreSignatures,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let store = Arc::new(durable.store.clone().store()?);
+    let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
+    let records = PostgresProvenance::new(pool);
+    let swept =
+        check_unchecked_with_keys(&records, &documents, signatures, KEY_SIGNATURES_PER_BATCH)
+            .await?;
+    println!(
+        "vauban maintain: checked {} signatures made with a key against the keys in force; {} left to the next run",
+        swept.checked, swept.failed
+    );
+    Ok(())
+}
 
 /// Checks again the signatures refused by a trusted root that did not know their log or authority.
 async fn check_unknown_signatures_again(
