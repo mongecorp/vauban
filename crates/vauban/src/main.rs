@@ -1575,6 +1575,7 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
+            documents: manifests.clone(),
             images: FetchedImages {
                 listed: ListedImages {
                     manifests: PostgresManifests::new(pool.clone()),
