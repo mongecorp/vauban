@@ -55,7 +55,9 @@ pub use promoted_images::ListedImages;
 pub use publish_package_version::{PackagePublication, PublishRefused};
 pub use publish_what_versions_are_held_as::publish_what_versions_are_held_as;
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
-pub use pull_through_maven_file::{MavenPullThrough, MavenPullThroughFailed};
+pub use pull_through_maven_file::{
+    MavenPullThrough, MavenPullThroughFailed, forget_artifacts_upstreams_lack,
+};
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
 pub use reached_repository::reached;
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
