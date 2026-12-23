@@ -1887,8 +1887,16 @@ export interface components {
             component?: string | null;
             /** @description The version that fixes the finding, as known when it was judged. */
             fixedVersion?: string | null;
+            /**
+             * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
+             *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
+             *     was recorded whose kind nothing it holds tells.
+             * @example provenance
+             */
+            kind: string;
             links: components["schemas"]["DenialLinks"];
             path?: string | null;
+            provenance?: components["schemas"]["ProvenanceShortfallView"] | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             /**
@@ -1922,8 +1930,8 @@ export interface components {
             signedByIssuer?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
             /**
-             * @description The declared repository whose trust judged the signatures, for a refusal requiring one:
-             *     the repository judged, or the declared one above it.
+             * @description The declared repository whose trust judged the signatures or the provenance, for a refusal
+             *     requiring one: the repository judged, or the declared one above it.
              * @example acme/releases
              */
             trustDeclaredBy?: string | null;
@@ -2759,6 +2767,32 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:second-factor-proof-required */
             type: string;
+        };
+        /**
+         * @description Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,
+         *     `signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.
+         */
+        ProvenanceShortfallView: {
+            attestation?: string | null;
+            /** @description What the provenance claims, for `built-elsewhere`. */
+            builder?: string | null;
+            /**
+             * @description A sentence, for `unverified`.
+             * @example It is about another artefact.
+             */
+            notVerifiedBecause?: string | null;
+            /** @description What the rule requires, where it requires it. */
+            requiredBuilder?: string | null;
+            requiredSource?: string | null;
+            /** @example built-elsewhere */
+            shortfall: string;
+            signedBy?: components["schemas"]["ProvenanceSignerView"] | null;
+            source?: string | null;
+        };
+        /** @description The identity a keyless certificate names, and the issuer that vouched. */
+        ProvenanceSignerView: {
+            identity: string;
+            issuer: string;
         };
         /** @description The session began with a recovery code: how many are left, and where to enrol a factor again. */
         ReEnrolmentView: {

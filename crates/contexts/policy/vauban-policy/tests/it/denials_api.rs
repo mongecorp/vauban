@@ -12,7 +12,9 @@ use vauban_policy::application::port::{
     DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
     VerdictKeys, VerdictKeysError,
 };
-use vauban_policy::domain::{Denial, DenialRef, Judged, Severity, Verdict, VerdictKey};
+use vauban_policy::domain::{
+    Denial, DenialRef, Judged, ProvenanceShortfall, RefusalKind, Severity, Verdict, VerdictKey,
+};
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
 use vauban_provenance::contract::SignatureShortfall;
 use vauban_storage::contract::Digest;
@@ -269,6 +271,7 @@ async fn a_reader_gets_the_rule_the_finding_and_who_set_the_rule() {
             serde_json::json!({
                 "reference": reference,
                 "rule": "no-critical",
+                "kind": "finding",
                 "ruleAuthor": "alice",
                 "ruleAuthorName": "alice",
                 "ruleModifiedAt": "2026-12-01T09:00:00Z",
@@ -789,3 +792,155 @@ async fn a_refusal_by_a_rule_requiring_no_signature_names_no_signature() {
 
     assert!(body.get("signature").is_none(), "{body}");
 }
+
+fn refused_by(rule: &str) -> Denial {
+    Denial::mint(
+        rule.to_owned(),
+        "alice".to_owned(),
+        datetime!(2026-12-01 09:00 UTC),
+    )
+}
+
+async fn read(denial: Denial) -> serde_json::Value {
+    let reference = denial.reference.as_str().to_owned();
+    get(denial, readers(true), &reference, Some(SESSION))
+        .await
+        .1
+}
+
+#[tokio::test]
+async fn a_denial_names_the_kind_of_rule_that_refused() {
+    let denial = Denial {
+        kind: Some(RefusalKind::AdvisoryData),
+        ..refused_by("fresh-advisories")
+    };
+
+    assert_eq!(read(denial).await["kind"], "advisory-data");
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_its_kind_was_recorded_is_told_from_what_it_holds() {
+    let denial = Denial {
+        component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+        path: Some("/app/node_modules/left-pad/package.json".to_owned()),
+        ..refused_by("no-gpl")
+    };
+
+    assert_eq!(read(denial).await["kind"], "licence");
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_whose_kind_nothing_tells_is_of_an_unknown_kind() {
+    assert_eq!(read(refused_by("fresh")).await["kind"], "unknown");
+}
+
+#[tokio::test]
+async fn a_refusal_for_provenance_built_elsewhere_names_what_it_claims_and_what_is_required() {
+    let denial = Denial {
+        kind: Some(RefusalKind::Provenance),
+        provenance: Some(ProvenanceShortfall::BuiltElsewhere {
+            attestation: ATTESTATION.to_owned(),
+            builder: "https://ci.example/runner".to_owned(),
+            source: "git+https://git.example/fork".to_owned(),
+            required_builder: None,
+            required_source: Some("git+https://git.example/app".to_owned()),
+        }),
+        trusted_by: Some("acme/releases".to_owned()),
+        ..refused_by("built-by-ci")
+    };
+
+    let body = read(denial).await;
+
+    assert_eq!(
+        (&body["provenance"], &body["trustDeclaredBy"]),
+        (
+            &serde_json::json!({
+                "shortfall": "built-elsewhere",
+                "attestation": ATTESTATION,
+                "builder": "https://ci.example/runner",
+                "source": "git+https://git.example/fork",
+                "requiredSource": "git+https://git.example/app",
+            }),
+            &serde_json::json!("acme/releases")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_for_provenance_that_does_not_verify_says_why_in_a_sentence() {
+    let denial = Denial {
+        provenance: Some(ProvenanceShortfall::Unverified {
+            attestation: ATTESTATION.to_owned(),
+            why: "it is about another artefact".to_owned(),
+            required_builder: Some("https://ci.example/runner".to_owned()),
+            required_source: None,
+        }),
+        ..refused_by("built-by-ci")
+    };
+
+    assert_eq!(
+        read(denial).await["provenance"],
+        serde_json::json!({
+            "shortfall": "unverified",
+            "attestation": ATTESTATION,
+            "notVerifiedBecause": "It is about another artefact.",
+            "requiredBuilder": "https://ci.example/runner",
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_for_provenance_signed_by_an_untrusted_signer_names_the_signer() {
+    let denial = Denial {
+        provenance: Some(ProvenanceShortfall::SignedByUntrusted {
+            attestation: ATTESTATION.to_owned(),
+            identity: "ci@example.com".to_owned(),
+            issuer: "https://accounts.google.com".to_owned(),
+        }),
+        ..refused_by("built-by-ci")
+    };
+
+    assert_eq!(
+        read(denial).await["provenance"],
+        serde_json::json!({
+            "shortfall": "signed-by-untrusted",
+            "attestation": ATTESTATION,
+            "signedBy": { "identity": "ci@example.com", "issuer": "https://accounts.google.com" },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_of_a_kind_of_artefact_whose_provenance_is_never_read_says_so() {
+    let denial = Denial {
+        provenance: Some(ProvenanceShortfall::NotReadForPackages),
+        ..refused_by("built-by-ci")
+    };
+
+    assert_eq!(
+        read(denial).await["provenance"],
+        serde_json::json!({ "shortfall": "never-read-for-this-kind" })
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_for_no_provenance_names_what_is_required() {
+    let denial = Denial {
+        provenance: Some(ProvenanceShortfall::NoneAttached {
+            required_builder: Some("https://ci.example/runner".to_owned()),
+            required_source: Some("git+https://git.example/app".to_owned()),
+        }),
+        ..refused_by("built-by-ci")
+    };
+
+    assert_eq!(
+        read(denial).await["provenance"],
+        serde_json::json!({
+            "shortfall": "none-attached",
+            "requiredBuilder": "https://ci.example/runner",
+            "requiredSource": "git+https://git.example/app",
+        })
+    );
+}
+
+const ATTESTATION: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";

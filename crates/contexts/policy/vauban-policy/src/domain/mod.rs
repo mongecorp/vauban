@@ -8,7 +8,7 @@ mod verdict_validity;
 mod waiver;
 
 pub use artefact_facts::{ArtefactFacts, Finding, JudgedFinding};
-pub use denial::{Denial, DenialRef, Judged, ProvenanceShortfall};
+pub use denial::{Denial, DenialRef, Judged, ProvenanceShortfall, RefusalKind};
 pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};
 pub use verdict::{Decision, UnevaluableReason, Verdict, VerdictKey};
