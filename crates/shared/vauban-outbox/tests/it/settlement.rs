@@ -77,6 +77,28 @@ async fn of_a_page_of_digests_only_those_owed_an_event_are_answered() {
 }
 
 #[tokio::test]
+async fn each_digest_of_a_page_is_answered_for_itself_however_often_it_is_asked() {
+    let pool = pool().await;
+    let topic = an_event(&pool).await;
+    sqlx::query("INSERT INTO outbox (id, topic, payload, parked_at) VALUES ($1, $2, $3, now())")
+        .bind(uuid::Uuid::now_v7())
+        .bind(&topic)
+        .bind(json!({ "digest": "sha256:parked" }))
+        .execute(&pool)
+        .await
+        .expect("an event is parked");
+    let page = ["sha256:1", "sha256:parked", "sha256:unknown", "sha256:1"].map(str::to_owned);
+
+    let unsettled = unsettled_among(&pool, &topic, "one", &page).await;
+
+    let owed = HashMap::from([
+        ("sha256:1".to_owned(), Settlement::Awaited),
+        ("sha256:parked".to_owned(), Settlement::GivenUp),
+    ]);
+    assert_eq!(unsettled.expect("the outbox is readable"), owed);
+}
+
+#[tokio::test]
 async fn an_event_about_another_digest_owes_nothing() {
     let pool = pool().await;
     let topic = an_event(&pool).await;
