@@ -2,6 +2,7 @@
 //! read, as a pull there would meet it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -39,6 +40,7 @@ fn placement(repository: &str) -> Placement {
         tags: Vec::new(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }
@@ -101,6 +103,31 @@ impl ForeseeJudgement for Foresee {
             findings: self.1.clone(),
             is_kept: self.2,
             signature: self.3.clone(),
+        })
+    }
+}
+
+/// Compliant, whatever is asked, keeping when each artefact's age was counted from.
+#[derive(Clone, Default)]
+struct AgesAsked(Arc<Mutex<Vec<OffsetDateTime>>>);
+
+impl ForeseeJudgement for AgesAsked {
+    async fn foresee_judgement(
+        &self,
+        repository: &str,
+        _: Uuid,
+        _: &Digest,
+        aged_from: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Judgement, JudgingError> {
+        self.0.lock().expect("an unpoisoned record").push(aged_from);
+        Ok(Judgement {
+            verdict: Verdict::Compliant {
+                key: key(repository),
+            },
+            findings: Vec::new(),
+            is_kept: false,
+            signature: None,
         })
     }
 }
@@ -279,6 +306,34 @@ async fn answered_with(
         .await
         .expect("a body");
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn an_image_fetched_again_is_judged_by_the_age_a_pull_would_judge_it_by() {
+    let first_fetched = datetime!(2026-10-01 09:00 UTC);
+    let fetched_again = Placement {
+        aged_from: first_fetched,
+        ..placement("mirror/app")
+    };
+    let judging = AgesAsked::default();
+    let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
+        Readable(vec![fetched_again]),
+        judging.clone(),
+        Attached::default(),
+        Waiving(Some(false)),
+        Promotable(Some(false)),
+        Session,
+    ));
+    let request = Request::get(format!("/api/artefacts/{DIGEST}/verdicts"))
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router.oneshot(request).await.expect("a response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let asked = judging.0.lock().expect("an unpoisoned record");
+    assert_eq!(*asked, [first_fetched]);
 }
 
 #[tokio::test]

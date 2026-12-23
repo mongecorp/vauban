@@ -128,7 +128,7 @@ async fn a_holding_says_when_its_repository_received_the_artefact() {
         .await
         .expect("the holdings are readable");
 
-    let age = time::OffsetDateTime::now_utc() - held[0].pushed_at;
+    let age = time::OffsetDateTime::now_utc() - held[0].aged_from;
     assert_eq!(age.whole_days(), 40);
 }
 
@@ -259,7 +259,7 @@ async fn a_holding_under_a_declared_repository_says_when_it_received_the_artefac
         .await
         .expect("the holdings are readable");
 
-    let age = time::OffsetDateTime::now_utc() - held[0].pushed_at;
+    let age = time::OffsetDateTime::now_utc() - held[0].aged_from;
     assert_eq!(age.whole_days(), 40);
 }
 

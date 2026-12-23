@@ -49,7 +49,7 @@ fn holding((authority, declared): (Uuid, &str), name: &str, is_released: bool) -
         repository: format!("{declared}/library/{name}"),
         authority,
         is_released,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 

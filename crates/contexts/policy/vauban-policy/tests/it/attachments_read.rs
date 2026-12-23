@@ -60,7 +60,7 @@ impl ArtefactHoldings for HeldIn {
                 repository: self.0.to_owned(),
                 authority: uuid::Uuid::nil(),
                 is_released: false,
-                pushed_at: OffsetDateTime::UNIX_EPOCH,
+                aged_from: OffsetDateTime::UNIX_EPOCH,
             })
             .collect())
     }

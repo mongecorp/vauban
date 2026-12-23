@@ -37,7 +37,7 @@ fn holding(name: &str, is_released: bool) -> Holding {
         repository: format!("{DECLARED}/library/{name}"),
         authority: AUTHORITY,
         is_released,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 
