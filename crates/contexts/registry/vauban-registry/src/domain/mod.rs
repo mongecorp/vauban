@@ -52,6 +52,8 @@ pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
 pub use upstream_integrity::{IntegrityRefused, UpstreamIntegrity};
-pub use upstream_maven_versions::{ListedVersions, MOST_KEPT_VERSIONS, versions_listed_in};
+pub use upstream_maven_versions::{
+    LONGEST_PLUGIN_NAME, ListedVersions, MOST_KEPT_VERSIONS, MavenPlugin, versions_listed_in,
+};
 pub use upstream_outcome::{UpstreamOutcome, UpstreamStanding};
 pub use upstream_packument::{UpstreamPackument, UpstreamVersion};

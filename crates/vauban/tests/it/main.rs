@@ -56,6 +56,7 @@ mod telemetry;
 mod termination;
 mod trusted_keys_rewritten;
 mod unaccounted;
+mod unavailable_pulls;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
 mod unlisted_advisories;

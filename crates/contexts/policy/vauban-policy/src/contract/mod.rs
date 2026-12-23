@@ -31,6 +31,21 @@ pub trait UnevaluatedPullActivity: Send + Sync {
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, PolicyStateUnavailable>> + Send;
 }
 
+/// How many pulls every replica refused because policy could not be asked since a moment, by whole
+/// hours: a client that asks again is counted again.
+pub trait UnavailablePullActivity: Send + Sync {
+    fn unavailable_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, PolicyStateUnavailable>> + Send;
+
+    /// The first hour since a moment in which any replica refused a pull so.
+    fn first_unavailable_since(
+        &self,
+        since: OffsetDateTime,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, PolicyStateUnavailable>> + Send;
+}
+
 /// The released artefacts an advisory set made non-compliant since a moment.
 pub trait NonComplianceActivity: Send + Sync {
     fn became_non_compliant_since(

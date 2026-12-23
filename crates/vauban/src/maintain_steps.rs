@@ -49,6 +49,8 @@ impl Upkeep {
         steps.run("the lapse of waivers", step).await;
         let step = crate::forget_old_unevaluated_pulls(&durable);
         steps.run("the clean-up of unevaluated pulls", step).await;
+        let step = crate::forget_old_unavailable_pulls(&durable);
+        steps.run("the clean-up of unavailable pulls", step).await;
         let step = crate::forget_old_read_cache_signals(&durable);
         steps.run("the clean-up of read cache signals", step).await;
         let step = crate::forget_old_policy_previews(&durable);

@@ -49,8 +49,8 @@ What it does, by ecosystem:
 | | Container images | npm | Maven |
 | --- | --- | --- | --- |
 | Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds |
-| Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Not yet |
-| One name over several repositories | Yes, your own images first | Yes, your own packages first | Not yet |
+| Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Yes, and serves what it holds when the upstream is down |
+| One name over several repositories | Yes, your own images first | Yes, your own packages first | Yes, your own artifacts first |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
 | Match against advisories | Debian, Alpine, npm and Maven packages | Yes | Yes |
 | Refuse a download that policy refuses | Yes | Yes | Yes |
@@ -59,7 +59,8 @@ What it does, by ecosystem:
 And across them:
 
 - **Policy.** Rules on a finding's severity or score, on a fix being available, on licences, on
-  how completely an artefact could be read, and on the age of the artefact or of the advisories.
+  how completely an artefact could be read, on the age of the artefact or of the advisories, on a
+  trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
   outage never reads as a refusal.
@@ -80,9 +81,8 @@ What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
 - Promotion of npm packages and Maven artefacts.
-- Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
-  provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
-  rule requiring either refuses every artefact.
+- Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
+  requiring one refuses every package (see [the provenance rule](#provenance-rule)).
 - Advisories for RPM-based distributions, Go modules, Rust crates and Python packages: their
   packages are read inside images but matched against nothing.
 - Federation between installs.
@@ -559,8 +559,8 @@ A virtual Maven repository answers for an artifact the same way, from its local 
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
-member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
 pulled through a virtual repository is held in the remote member it came through, so that member's
 own trust, policy and retention apply to it there.
 
@@ -603,6 +603,20 @@ day later, so the release before an upgrade can still judge by it. An artefact's
 for as long as nothing supersedes it, as does the last one from before its latest advisory set, which
 tells whether it has become non-compliant. A recorded refusal is never removed.
 
+<a id="provenance-rule"></a>A policy may require a SLSA provenance (`provenance_required`), naming the
+`builder` an image was built by and the `source` it was built from; each is matched exactly, and with
+neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
+only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
+trust policy of the repository holding the image names. The signer states the builder and the source,
+so that trust policy decides whose word counts. A refusal names the attestation that came closest and
+why it did not count: none attached, its signature not holding, its signer not trusted, or another
+builder or source than required. Vauban reads provenance for images only, so the rule refuses every
+npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+
+A provenance kept by a release that did not check its signature counts as unverified until it is read
+again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To
+not wait for them, push the attestation again.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
@@ -638,6 +652,9 @@ once every 10 minutes, and the versions it holds; while its upstream is down, or
 seconds, it answers with the versions it read last, however old, or with those it holds when it never
 read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
 after a while. A file it holds is served whether its upstream answers or not.
+A group's `maven-metadata.xml`, as `org/apache/maven/plugins/maven-metadata.xml`, lists the plugin
+prefixes its upstream maps, kept and read again the same way, so `mvn dependency:tree` resolves its
+plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
@@ -677,6 +694,99 @@ A registry client signs in with a token minted at `/api/tokens` (a person's own)
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
 the password: `docker login vauban.example -u <name> --password-stdin`. The token reaches at most
 what its owner holds, and only the repositories and actions its scope names, if it names any.
+
+### Connecting Maven and Gradle
+
+A Maven repository is at `/maven/<repository>`. With `team;ecosystem=maven` for what you deploy,
+`central=repo.maven.apache.org/maven2;ecosystem=maven` in front of Maven Central, and
+`maven=[team+central];ecosystem=maven` over both, Maven reads everything through the virtual
+repository with this `~/.m2/settings.xml`, the token as the password:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>vauban</id>
+      <username>jordan</username>
+      <password>the-token</password>
+    </server>
+  </servers>
+  <mirrors>
+    <mirror>
+      <id>vauban</id>
+      <mirrorOf>*</mirrorOf>
+      <url>https://vauban.example/maven/maven</url>
+    </mirror>
+  </mirrors>
+  <profiles>
+    <profile>
+      <id>vauban</id>
+      <repositories>
+        <repository>
+          <id>central</id>
+          <url>https://central</url>
+          <snapshots><enabled>true</enabled></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>central</id>
+          <url>https://central</url>
+          <snapshots><enabled>true</enabled></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>vauban</activeProfile>
+  </activeProfiles>
+</settings>
+```
+
+The profile only turns snapshots on for the mirrored repository, which Maven's own Central
+definition turns off; its URL is never asked. Without the mirror, Maven asks the repositories a
+project names after Vauban, and a download Vauban refuses is then asked of Maven Central, coordinates
+and all. A project deploys to the local repository, under the same server id:
+
+```xml
+<distributionManagement>
+  <repository><id>vauban</id><url>https://vauban.example/maven/team</url></repository>
+  <snapshotRepository><id>vauban</id><url>https://vauban.example/maven/team</url></snapshotRepository>
+</distributionManagement>
+```
+
+Gradle reads the same repositories with the credentials in `~/.gradle/gradle.properties`, as
+`vaubanUsername=jordan` and `vaubanPassword=the-token`, and this in `settings.gradle`, which leaves
+a project's dependencies no other repository to ask; a plugin in a `plugins` block that isn't one of
+Gradle's own is still fetched from the Gradle Plugin Portal:
+
+```groovy
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        maven {
+            name = "vauban"
+            url = uri("https://vauban.example/maven/maven")
+            credentials(PasswordCredentials)
+        }
+    }
+}
+```
+
+and publishes with `maven-publish` to the local repository:
+
+```groovy
+publishing {
+    publications { library(MavenPublication) { from components.java } }
+    repositories {
+        maven {
+            name = "vauban"
+            url = uri("https://vauban.example/maven/team")
+            credentials(PasswordCredentials)
+        }
+    }
+}
+```
 
 ## Layout
 
