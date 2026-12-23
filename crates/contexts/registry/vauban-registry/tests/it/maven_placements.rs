@@ -1,4 +1,4 @@
-//! Where a Maven release's main jar is held, as the artefact list and page read it.
+//! Where a Maven release's main archive is held, as the artefact list and page read it.
 
 use crate::oci::Registry;
 
@@ -133,6 +133,23 @@ async fn lists_a_release_once_by_its_main_jar() {
             .map(|listed| (listed.digest, listed.ecosystem, listed.placement.package))
             .collect::<Vec<_>>(),
         [(jar, Ecosystem::Maven, billing_core_at("2.4.0"))]
+    );
+}
+
+#[tokio::test]
+async fn places_and_lists_a_release_whose_main_archive_is_a_war() {
+    let registry = maven_registry().await;
+    let war = deployed(&registry, file("2.4.0", None, "war")).await;
+
+    let placed = registry.placements().of(&war).await.expect("readable");
+    let page = listed(&registry, &ArtefactQuery::default(), None, 50).await;
+
+    assert_eq!(
+        (
+            placed.into_iter().map(|held| held.package).collect(),
+            digests(page)
+        ),
+        (vec![billing_core_at("2.4.0")], vec![war])
     );
 }
 

@@ -3,17 +3,24 @@ use vauban_policy_contract::{EnforcedRepositoryJudging, JudgedUpTo};
 use vauban_registry::contract::{EnforcedHoldings, Holding};
 
 use super::held_rejudging::{cursor_at, judge_page};
-use super::port::{EnforcedRepositoryPages, JudgeArtefact, JudgeEnforcedRepository};
+use super::port::{
+    EnforcedRepositoryPages, JudgeArtefact, JudgeEnforcedRepository, UnjudgedArtefacts,
+};
 use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError};
 
-pub struct NewlyEnforcedJudging<H, J, P> {
+pub struct NewlyEnforcedJudging<H, J, U, P> {
     pub holdings: H,
     pub judging: J,
+    pub unjudged: U,
     pub pages: P,
 }
 
-impl<H: EnforcedHoldings, J: JudgeArtefact, P: EnforcedRepositoryPages> JudgeEnforcedRepository
-    for NewlyEnforcedJudging<H, J, P>
+impl<H, J, U, P> JudgeEnforcedRepository for NewlyEnforcedJudging<H, J, U, P>
+where
+    H: EnforcedHoldings,
+    J: JudgeArtefact,
+    U: UnjudgedArtefacts,
+    P: EnforcedRepositoryPages,
 {
     async fn judge_enforced(
         &self,
@@ -26,7 +33,7 @@ impl<H: EnforcedHoldings, J: JudgeArtefact, P: EnforcedRepositoryPages> JudgeEnf
             .enforced_in(&enforcing.repository, after.as_ref(), HOLDINGS_AT_A_TIME)
             .await
             .map_err(|error| RejudgingError(Box::new(error)))?;
-        let judged = judge_page(&self.judging, &page, now).await;
+        let judged = judge_page(&self.judging, &self.unjudged, &page, now).await?;
         if let (HOLDINGS_AT_A_TIME, Some(last)) = (page.len(), page.last()) {
             self.pages
                 .continue_after(&next_after(enforcing, last))

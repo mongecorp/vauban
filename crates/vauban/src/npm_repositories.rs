@@ -160,18 +160,26 @@ where
             .tarball(caller, &repository, package, version)
             .await
             .map_err(npm_unavailable)?;
-        Ok(match downloaded {
-            Downloaded::Served(blob) => NpmTarball::Served {
-                size: blob.size,
-                content: blob.content,
-            },
-            Downloaded::Refused(refusal) => NpmTarball::Refused {
-                rule: refusal.rule,
-                denial: refusal.reference.as_str().to_owned(),
-            },
-            Downloaded::NotKept => NpmTarball::NotKept,
-            Downloaded::Undecided(undecided) => undecided_tarball(undecided),
-        })
+        Ok(npm_tarball(downloaded))
+    }
+
+    async fn tarball_head(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        let repository = repository
+            .name
+            .parse()
+            .map_err(|error| NpmPackagesUnavailable::Unavailable(Box::new(error)))?;
+        let headed = self
+            .download
+            .head(caller, &repository, package, version)
+            .await
+            .map_err(npm_unavailable)?;
+        Ok(npm_tarball(headed))
     }
 
     async fn tags(
@@ -251,7 +259,7 @@ where
 fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable {
     match failed {
         PackageReadingUnavailable::UpstreamFailed(upstream) => {
-            NpmPackagesUnavailable::UpstreamFailed(Box::new(upstream))
+            NpmPackagesUnavailable::UpstreamFailed(upstream)
         }
         unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
     }
@@ -281,6 +289,23 @@ fn unavailable(
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> NpmRepositoriesUnavailable {
     NpmRepositoriesUnavailable(Box::new(error))
+}
+
+/// What the npm protocol answers for a download as it came out.
+fn npm_tarball(downloaded: Downloaded) -> NpmTarball {
+    match downloaded {
+        Downloaded::Served(blob) => NpmTarball::Served {
+            size: blob.size,
+            content: blob.content,
+        },
+        Downloaded::Refused(refusal) => NpmTarball::Refused {
+            rule: refusal.rule,
+            denial: refusal.reference.as_str().to_owned(),
+            explanation: refusal.explanation.map(String::from),
+        },
+        Downloaded::NotKept => NpmTarball::NotKept,
+        Downloaded::Undecided(undecided) => undecided_tarball(undecided),
+    }
 }
 
 /// The tarball npm is answered while policy has not decided it, asked again when policy says.

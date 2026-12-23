@@ -1,6 +1,6 @@
 //! `serve` and `work` on a database of the spec's own, and a client of the registry they answer.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
@@ -35,19 +35,8 @@ fn running(mut command: Command) -> Running {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        let read = stdout.read_line(&mut line).expect("stdout reads");
-        assert!(read > 0, "the process exited");
-    }
-    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
-    let address = line.trim().rsplit(' ').next().expect("an address");
-    Running {
-        address: address.to_owned(),
-        process,
-    }
+    let address = crate::announced::listening(&mut process);
+    Running { address, process }
 }
 
 /// What an answer says: its status and its body.
@@ -67,7 +56,7 @@ pub struct ServedRegistry {
     serve: Running,
     _work: Running,
     bearer: String,
-    _database: OwnDatabase,
+    pub database: OwnDatabase,
 }
 
 impl ServedRegistry {
@@ -83,7 +72,7 @@ impl ServedRegistry {
             serve: running(serve),
             _work: running(database.vauban("work")),
             bearer,
-            _database: database,
+            database,
         }
     }
 
@@ -98,8 +87,9 @@ impl ServedRegistry {
         )
         .and_then(|()| stream.write_all(body))
         .expect("the request is sent");
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).expect("serve answers");
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).expect("serve answers");
+        let answer = String::from_utf8_lossy(&answer);
         let (head, body) = answer.split_once("\r\n\r\n").expect("a head and a body");
         let status = head.split(' ').nth(1).expect("a status line");
         Answer {

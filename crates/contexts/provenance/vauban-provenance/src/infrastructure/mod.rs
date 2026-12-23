@@ -1,4 +1,5 @@
 mod artefact_ingested;
+mod cosign_tag_signatures;
 pub mod http;
 mod postgres;
 mod signing_certificate;
@@ -8,6 +9,9 @@ mod trust_policies;
 mod trust_root;
 
 pub use artefact_ingested::ArtefactIngestedHandler;
+pub use cosign_tag_signatures::{
+    MOST_SIGNATURES_UNDER_A_TAG, SignedLayer, signed_layer, signed_layers, verify_tag_signature,
+};
 pub use postgres::PostgresProvenance;
 pub use sigstore_bundles::{
     MAX_BUNDLE_BYTES, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, verify_attestation,

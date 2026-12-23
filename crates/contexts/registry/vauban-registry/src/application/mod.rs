@@ -8,7 +8,9 @@ mod download_package_version;
 mod enforce_policy;
 mod expire_idle_uploads;
 mod fetched_images;
+mod indexed_images;
 mod ingest_uncomposed_images;
+mod ingest_uncomposed_maven_files;
 mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
@@ -17,7 +19,9 @@ mod promoted_images;
 mod publish_package_version;
 mod publish_what_versions_are_held_as;
 mod pull_activity;
+mod pull_through_maven_file;
 mod pull_through_package;
+mod reached_repository;
 mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
@@ -41,7 +45,9 @@ pub use expire_idle_uploads::{
     IdleSweep, IdleUploadsError, UPLOAD_IDLE_LIMIT, expire_idle_uploads,
 };
 pub use fetched_images::FetchedImages;
+pub use indexed_images::{IndexedImage, IndexedImages, Lacking, Listing};
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
+pub use ingest_uncomposed_maven_files::{MavenBackfillError, ingest_uncomposed_maven_files};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
@@ -49,7 +55,9 @@ pub use promoted_images::ListedImages;
 pub use publish_package_version::{PackagePublication, PublishRefused};
 pub use publish_what_versions_are_held_as::publish_what_versions_are_held_as;
 pub use pull_activity::{PulledManifests, flush_pulls, keep_flushing};
+pub use pull_through_maven_file::{MavenPullThrough, MavenPullThroughFailed};
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
+pub use reached_repository::reached;
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
     ListedRepository, ReadRepositoriesError, RepositorySettings, readable_repositories,

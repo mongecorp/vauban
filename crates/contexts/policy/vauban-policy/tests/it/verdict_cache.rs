@@ -6,6 +6,7 @@ use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict
 use vauban_policy::domain::{Denial, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
+use vauban_provenance::contract::SignatureShortfall;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -155,6 +156,11 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
         }),
         severity: Some(Severity::Critical),
         fixed_version: Some("3.0.2".to_owned()),
+        trusted_by: Some("acme/releases".to_owned()),
+        signature: Some(SignatureShortfall::SignedByUntrusted {
+            identity: "a stranger".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
+        }),
         ..Denial::mint(
             "severity_threshold".to_owned(),
             "alice".to_owned(),
@@ -658,6 +664,178 @@ async fn reads_no_state_for_a_verdict_whose_waivers_have_expired() {
     assert_eq!(cache.states(&[key]).await.unwrap(), [None]);
 }
 
+fn refused(key: &VerdictKey) -> Verdict {
+    Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            judged: Some(Judged {
+                repository: key.repository.clone(),
+                artefact: key.artefact_digest.clone(),
+                advisory_set: key.advisory_set_version,
+            }),
+            ..denial()
+        }),
+    }
+}
+
+/// A new key whose compliant verdict held until an hour ago.
+async fn key_whose_verdict_expired(pool: &PgPool) -> VerdictKey {
+    let key = key_of_a_new_artefact(pool).await;
+    let compliant = Verdict::Compliant { key: key.clone() };
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let keeping = cache.keep(&compliant, an_hour_ago()).await;
+    keeping.expect("the verdict is kept");
+    key
+}
+
+#[tokio::test]
+async fn a_verdict_that_expired_gives_way_to_the_one_judged_after_it() {
+    let pool = pool().await;
+    let key = key_whose_verdict_expired(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let refusal = refused(&key);
+
+    cache.keep(&refusal, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(refusal));
+}
+
+#[tokio::test]
+async fn a_verdict_judged_before_the_last_one_expired_does_not_come_back_over_its_replacement() {
+    let pool = pool().await;
+    let key = key_whose_verdict_expired(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let refusal = refused(&key);
+    cache.keep(&refusal, None).await.unwrap();
+
+    let judged_too_late = Verdict::Compliant { key: key.clone() };
+    let answered = cache.keep(&judged_too_late, an_hour_ago()).await.unwrap();
+
+    assert_eq!(
+        (Some(answered), cache.find(&key).await.unwrap()),
+        (Some(refusal.clone()), Some(refusal))
+    );
+}
+
+async fn pool_named(name: &str) -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let options = url.parse::<PgConnectOptions>().expect("a database URL");
+    PgPool::connect_with(options.application_name(name))
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+async fn denials_of(pool: &PgPool, key: &VerdictKey) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM denial WHERE artefact_digest = $1")
+        .bind(&key.artefact_digest)
+        .fetch_one(pool)
+        .await
+        .expect("the denials are readable")
+}
+
+/// Completes once `connections` named `name` wait for a lock.
+async fn all_wait_for_a_lock(pool: &PgPool, name: &str, connections: i64) {
+    for _ in 0..500 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+              WHERE application_name = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .expect("the connections are readable");
+        if waiting == connections {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("never all waiting");
+}
+
+#[tokio::test]
+async fn two_refusals_replacing_one_verdict_at_once_leave_one_denial_both_answer_with() {
+    let pool = pool().await;
+    let key = key_whose_verdict_expired(&pool).await;
+    let name = Uuid::now_v7().to_string();
+    let contending = pool_named(&name).await;
+    let mut before_them = pool.begin().await.expect("a transaction");
+    sqlx::query("SELECT 1 FROM verdict WHERE artefact_digest = $1 FOR UPDATE")
+        .bind(&key.artefact_digest)
+        .execute(&mut *before_them)
+        .await
+        .expect("the verdict is lockable");
+
+    let [first, second] = [refused(&key), refused(&key)].map(|refusal| {
+        let cache = PostgresVerdictCache::new(contending.clone());
+        tokio::spawn(async move { cache.keep(&refusal, None).await })
+    });
+    all_wait_for_a_lock(&pool, &name, 2).await;
+    before_them.commit().await.expect("the lock is released");
+    let first = first.await.expect("keeping does not panic").unwrap();
+    let second = second.await.expect("keeping does not panic").unwrap();
+
+    let kept = PostgresVerdictCache::new(pool.clone()).find(&key).await;
+    let denials = denials_of(&pool, &key).await;
+    assert_eq!(kept.unwrap(), Some(first.clone()));
+    assert_eq!((second, denials), (first, 1));
+}
+
+#[tokio::test]
+async fn a_refusal_reached_while_another_first_judgement_is_kept_answers_that_one_and_no_denial_stays()
+ {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let name = Uuid::now_v7().to_string();
+    let contending = pool_named(&name).await;
+    let mut first = pool.begin().await.expect("a transaction");
+    sqlx::query(
+        "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version,
+                              matched_facts_version, provenance_revision, policy_version,
+                              waiver_set_version, advisory_set_version, state)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'compliant')",
+    )
+    .bind(&key.repository)
+    .bind(&key.artefact_digest)
+    .bind(key.artefact_facts_version)
+    .bind(key.matched_facts_version)
+    .bind(key.provenance_revision)
+    .bind(key.policy_version)
+    .bind(key.waiver_set_version)
+    .bind(key.advisory_set_version)
+    .execute(&mut *first)
+    .await
+    .expect("the first verdict is insertable");
+
+    let (cache, refusal) = (PostgresVerdictCache::new(contending), refused(&key));
+    let second = tokio::spawn(async move { cache.keep(&refusal, None).await });
+    all_wait_for_a_lock(&pool, &name, 1).await;
+    first.commit().await.expect("the first verdict is kept");
+
+    let answered = second.await.expect("keeping does not panic").unwrap();
+    let denials = denials_of(&pool, &key).await;
+    assert_eq!((answered, denials), (Verdict::Compliant { key }, 0));
+}
+
+#[tokio::test]
+async fn a_denial_reads_as_recorded_once_its_verdict_has_given_way() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let refusal = refused(&key);
+    cache.keep(&refusal, an_hour_ago()).await.unwrap();
+
+    let compliant = Verdict::Compliant { key: key.clone() };
+    cache.keep(&compliant, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(compliant));
+    let Verdict::NonCompliant { denial, .. } = refusal else {
+        unreachable!("it is refused")
+    };
+    let denials = PostgresDenials::new(pool);
+    let recorded = denials.find(denial.reference.as_str()).await.unwrap();
+    assert_eq!(recorded, Some(*denial));
+}
+
 /// One connection whose `verdict` table takes any reason, as a newer version's migration would.
 async fn pool_of_a_newer_version() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
@@ -726,4 +904,79 @@ async fn reads_no_state_an_earlier_version_kept_while_a_composition_was_not_reco
     };
     cache.keep(&waiting, None).await.unwrap();
     assert_eq!(cache.states(&[key]).await.unwrap(), [None]);
+}
+
+#[tokio::test]
+async fn keeps_one_verdict_for_an_artefact_a_page_holds_twice() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let kept = KeptVerdict {
+        verdict: Verdict::Compliant { key: key.clone() },
+        valid_until: None,
+    };
+    let cache = PostgresVerdictCache::new(pool);
+
+    let keeping = cache.keep_among(&[kept.clone(), kept]).await;
+
+    keeping.expect("the page is kept");
+    let found = cache.find(&key).await.expect("the cache is readable");
+    assert_eq!(found, Some(Verdict::Compliant { key }));
+}
+
+#[tokio::test]
+async fn reads_a_refusal_kept_without_its_signer_s_issuer_as_signed_by_that_identity() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let denial = Denial {
+        judged: Some(Judged {
+            repository: key.repository.clone(),
+            artefact: key.artefact_digest.clone(),
+            advisory_set: key.advisory_set_version,
+        }),
+        ..Denial::mint(
+            "signed".to_owned(),
+            "alice".to_owned(),
+            OffsetDateTime::from_unix_timestamp(1_796_400_000).expect("a valid instant"),
+        )
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let cache = PostgresVerdictCache::new(pool.clone());
+    cache
+        .keep(
+            &Verdict::NonCompliant {
+                key: key.clone(),
+                denial: Box::new(denial),
+            },
+            None,
+        )
+        .await
+        .expect("the refusal is kept");
+    sqlx::query(
+        "UPDATE denial SET signature = 'signed-by-untrusted', signature_signer = 'ci@example.com'
+          WHERE ref = $1",
+    )
+    .bind(&reference)
+    .execute(
+        &PgPool::connect(
+            &std::env::var("VAUBAN_MIGRATION_DATABASE_URL").unwrap_or_else(|_| {
+                "postgres://vauban_migration:migration_pw@localhost:5432/vauban".to_owned()
+            }),
+        )
+        .await
+        .expect("the migration role connects"),
+    )
+    .await
+    .expect("the denial is kept as an older release keeps it");
+
+    let Some(Verdict::NonCompliant { denial, .. }) = cache.find(&key).await.unwrap() else {
+        panic!("the refusal is found");
+    };
+
+    assert_eq!(
+        denial.signature,
+        Some(SignatureShortfall::SignedByUntrusted {
+            identity: "ci@example.com".to_owned(),
+            issuer: None,
+        })
+    );
 }

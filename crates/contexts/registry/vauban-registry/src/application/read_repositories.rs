@@ -26,8 +26,11 @@ pub enum ReadRepositoriesError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedRepository {
     pub repository: Repository,
-    /// A virtual repository's members, in the order a pull resolves through them.
+    /// A virtual repository's members the caller may read, in the order a pull resolves through
+    /// them.
     pub resolution_order: Vec<RepositoryName>,
+    /// How many of its members the caller may not read, and so are not named.
+    pub withheld_members: usize,
     /// A remote's upstream standing; none for another kind.
     pub upstream_standing: Option<UpstreamStanding>,
 }
@@ -38,8 +41,11 @@ pub struct RepositorySettings {
     pub repository: Repository,
     /// Bytes held against the quota; none without a quota.
     pub used_bytes: Option<u64>,
-    /// A virtual repository's members, in the order a pull resolves through them.
+    /// A virtual repository's members the caller may read, in the order a pull resolves through
+    /// them.
     pub resolution_order: Vec<RepositoryName>,
+    /// How many of its members the caller may not read, and so are not named.
+    pub withheld_members: usize,
     /// Whether the caller may make it enforce policy: they may set its policy, its configuration
     /// leaves enforcement to the screen, and it does not yet.
     pub can_enable_enforcement: bool,
@@ -66,23 +72,29 @@ pub async fn readable_repositories(
         .iter()
         .filter(|repository| readable.contains(&repository.authority()))
         .filter(|repository| filter.admits(repository))
-        .map(|repository| ListedRepository {
-            resolution_order: resolved_among(&declared, repository),
-            upstream_standing: standings.get(&repository.id()).copied(),
-            repository: repository.clone(),
+        .map(|repository| {
+            let members = members_among(&declared, repository);
+            let (shown, withheld): (Vec<_>, Vec<_>) = members
+                .into_iter()
+                .partition(|member| readable.contains(&member.authority()));
+            ListedRepository {
+                resolution_order: names_in(&ResolutionOrder::new(shown)),
+                withheld_members: withheld.len(),
+                upstream_standing: standings.get(&repository.id()).copied(),
+                repository: repository.clone(),
+            }
         })
         .collect())
 }
 
-/// The members of `repository` found in `declared`, in the order a pull resolves through them.
-fn resolved_among(declared: &[Repository], repository: &Repository) -> Vec<RepositoryName> {
-    let members = repository
+/// The members of `repository` found in `declared`.
+fn members_among(declared: &[Repository], repository: &Repository) -> Vec<Repository> {
+    repository
         .members()
         .iter()
         .filter_map(|member| declared.iter().find(|kept| kept.name() == member))
         .cloned()
-        .collect();
-    names_in(&ResolutionOrder::new(members))
+        .collect()
 }
 
 /// One declared repository's settings, or none when it was never declared or the caller may
@@ -105,7 +117,8 @@ pub async fn readable_repository(
         Some(_) => Some(usage.usage(name).await?),
         None => None,
     };
-    let resolution_order = resolution_order(repositories, &repository).await?;
+    let (resolution_order, withheld_members) =
+        resolution_order(repositories, reading, caller, &repository).await?;
     let is_left_to_the_screen =
         repository.declared_by().is_none() && repository.rules().enforcement.is_none();
     let may_set_policy = setting.may_set_policy(caller, repository.id()).await?;
@@ -121,6 +134,7 @@ pub async fn readable_repository(
         repository,
         used_bytes,
         resolution_order,
+        withheld_members,
         can_enable_enforcement,
         can_disable_enforcement,
         is_set_policy_missing_to_switch,
@@ -128,18 +142,29 @@ pub async fn readable_repository(
     }))
 }
 
+/// The members the caller may read, in the order a pull resolves through them, and how many
+/// others there are.
 async fn resolution_order(
     repositories: &impl Repositories,
+    reading: &impl RepositoryReading,
+    caller: &Caller,
     repository: &Repository,
-) -> Result<Vec<RepositoryName>, ReadRepositoriesError> {
+) -> Result<(Vec<RepositoryName>, usize), ReadRepositoriesError> {
     if repository.kind() != RepositoryKind::Virtual {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
-    let mut members = Vec::new();
+    let (mut shown, mut withheld) = (Vec::new(), 0);
     for member in repository.members() {
-        members.extend(repositories.find(member).await?);
+        let Some(member) = repositories.find(member).await? else {
+            continue;
+        };
+        if reading.may_read(caller, member.authority()).await? {
+            shown.push(member);
+        } else {
+            withheld += 1;
+        }
     }
-    Ok(names_in(&ResolutionOrder::new(members)))
+    Ok((names_in(&ResolutionOrder::new(shown)), withheld))
 }
 
 fn names_in(order: &ResolutionOrder) -> Vec<RepositoryName> {

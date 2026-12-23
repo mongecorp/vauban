@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::{Caller, PrincipalNames, Sessions};
+use vauban_identity_contract::{Caller, PrincipalId, PrincipalNames, Sessions};
 
 use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
@@ -18,7 +18,12 @@ use crate::application::{
     AuthorNames, CurrentOutcome, CurrentVerdict, ReadDenial, Standing, WaivableFinding,
     author_names, read_denial,
 };
+use vauban_provenance::contract::SignatureShortfall;
+
 use crate::domain::DenialRef;
+
+/// Where provenance answers whom a declared repository trusts.
+const REPOSITORY_TRUST: &str = "/api/repository-trust";
 
 pub const DENIAL: &str = "/api/denials/{reference}";
 
@@ -66,6 +71,18 @@ pub struct DenialLinks {
     /// What that waiver would suppress, asked before granting it.
     #[serde(skip_serializing_if = "Option::is_none")]
     consequence: Option<Affordance>,
+    /// Whom the repository that judged the signatures trusts, for a refusal requiring one, offered
+    /// to whoever is signed in, as only they may read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trust: Option<Affordance>,
+}
+
+/// Where the trust of the declared repository `trusting` is read.
+fn trust_of(trusting: &str) -> Affordance {
+    Affordance {
+        method: "GET",
+        href: format!("{REPOSITORY_TRUST}/{trusting}"),
+    }
 }
 
 /// `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.
@@ -134,6 +151,22 @@ pub struct DenialView {
     /// The version that fixes the finding, as known when it was judged.
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_version: Option<String>,
+    /// Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
+    /// or `keys-not-verified` where the repository trusts keys alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "signed-by-untrusted")]
+    signature: Option<&'static str>,
+    /// The identity of the untrusted signer, for a refusal `signed-by-untrusted`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signed_by: Option<String>,
+    /// The issuer that vouched for that identity: with it, the signer not trusted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signed_by_issuer: Option<String>,
+    /// The declared repository whose trust judged the signatures, for a refusal requiring one:
+    /// the repository judged, or the declared one above it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "acme/releases")]
+    trust_declared_by: Option<String>,
     /// The repository it was judged for. Absent, like what follows, for a denial kept before it
     /// was recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -228,8 +261,13 @@ impl DenialView {
             waivable,
         }: ReadDenial,
         names: &AuthorNames,
+        is_signed_in: bool,
     ) -> Self {
         let is_waivable = denial.is_waivable();
+        let signer = denial
+            .signature
+            .as_ref()
+            .and_then(SignatureShortfall::signer);
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
@@ -245,6 +283,13 @@ impl DenialView {
             path: denial.path,
             severity: denial.severity.map(|severity| severity.as_str()),
             fixed_version: denial.fixed_version,
+            signature: denial
+                .signature
+                .as_ref()
+                .map(|shortfall| shortfall.as_str()),
+            signed_by: signer.map(|(identity, _)| identity.to_owned()),
+            signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
+            trust_declared_by: denial.trusted_by.clone(),
             repository: judged.as_ref().map(|judged| judged.repository.clone()),
             artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
             advisory_set: judged.as_ref().map(|judged| judged.advisory_set),
@@ -257,6 +302,11 @@ impl DenialView {
                     href: CONSEQUENCES.to_owned(),
                 }),
                 waive: waivable.map(WaiveAffordance::from),
+                trust: denial
+                    .signature
+                    .and(denial.trusted_by)
+                    .filter(|_| is_signed_in)
+                    .map(|trusting| trust_of(&trusting)),
             },
         }
     }
@@ -360,7 +410,8 @@ where
             AuthorNames::unread(author)
         }
     };
-    Json(DenialView::of(denial, &names)).into_response()
+    let is_signed_in = caller.principal() != PrincipalId::ANONYMOUS;
+    Json(DenialView::of(denial, &names, is_signed_in)).into_response()
 }
 
 /// Who the session names, or the anonymous principal without one: an address a CLI prints is

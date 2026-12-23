@@ -1,13 +1,14 @@
 //! A layer's tar archive, inflated under T1's limits; only package databases are kept, in memory.
 
+use std::collections::HashSet;
 use std::io::{self, Cursor, Read};
 use std::time::Instant;
 
 use crate::application::port::TraversalError;
 use crate::contract::Limit;
 use crate::domain::{
-    EscapesRoot, LanguageManifest, LayerEntry, PackageDatabases, Reading, TraversalLimits, is_elf,
-    read_embedded_list,
+    EscapesRoot, LanguageManifest, LayerEntry, PackageDatabases, Reading, SAME_FILE_TWICE,
+    TraversalLimits, installed_path, is_elf, read_embedded_list,
 };
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -20,6 +21,8 @@ pub struct Traversal {
     started: Instant,
     entries: usize,
     databases: PackageDatabases,
+    /// For an npm tarball, the paths its files were installed at so far.
+    installed: Option<HashSet<String>>,
 }
 
 impl Traversal {
@@ -30,6 +33,15 @@ impl Traversal {
             started: Instant::now(),
             entries: 0,
             databases: PackageDatabases::default(),
+            installed: None,
+        }
+    }
+
+    /// An npm tarball's traversal: each file is read where npm installs it.
+    pub fn of_npm_tarball(limits: TraversalLimits) -> Self {
+        Self {
+            installed: Some(HashSet::new()),
+            ..Self::new(limits)
         }
     }
 
@@ -104,6 +116,9 @@ impl Traversal {
         if !kind.is_file() {
             return Ok(());
         }
+        let Some(path) = self.installed(layer, path) else {
+            return Ok(());
+        };
         if let Some(manifest) = LanguageManifest::at(&path) {
             return self.apply_manifest(layer, path, manifest, entry);
         }
@@ -127,6 +142,21 @@ impl Traversal {
 }
 
 impl Traversal {
+    /// Where the file written at `path` is read: in an npm tarball, where npm installs it, and
+    /// nowhere when it is at the tarball's top or installed there once already.
+    fn installed(&mut self, layer: usize, path: String) -> Option<String> {
+        let Some(installed) = &mut self.installed else {
+            return Some(path);
+        };
+        let path = installed_path(&path)?;
+        if installed.insert(path.clone()) {
+            return Some(path);
+        }
+        let reading = Reading::unreadable(&path, SAME_FILE_TWICE);
+        self.databases.record_reading(layer, path, reading);
+        None
+    }
+
     /// A language manifest is read whole, within the size limit, for the components it names.
     fn apply_manifest(
         &mut self,
@@ -135,12 +165,9 @@ impl Traversal {
         manifest: LanguageManifest,
         mut entry: tar::Entry<impl Read>,
     ) -> Result<(), TraversalError> {
-        let limit = self.limits.package_database_bytes;
+        let limit = self.limits.language_manifest_bytes(manifest);
         if entry.size() > limit {
-            let reading = Reading::unreadable(
-                &path,
-                "a file larger than the package database size limit is not read",
-            );
+            let reading = Reading::unreadable(&path, manifest.too_large());
             self.databases.record_reading(layer, path, reading);
             return Ok(());
         }

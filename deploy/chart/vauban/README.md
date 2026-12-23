@@ -88,7 +88,8 @@ declared as another kind, leaves the previous declaration in place and fails the
 (`kubectl -n vauban logs job/vauban-declare`). A repository left out of the list is retired, never
 deleted: it keeps what it holds and still serves pulls, but refuses pushes, deletions and
 promotions, and declaring it again returns it to service. Its grants stay as they were; whether
-retiring should take them back is an open question. Then install:
+retiring should take them back is an open question. An emptied list applies nothing, so that one
+left out by mistake retires nothing: every repository stays as last declared. Then install:
 
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
@@ -107,6 +108,11 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are
 every migration is forward-only and leaves the schema usable by the release before it, so the
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
 one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
+
+Upgrade while no database backup is running. A migration that alters a table waits for the
+transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
+default five minutes. The migrate Job's log then names the migration: it changed nothing, so upgrade
+again once the backup ends.
 
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over

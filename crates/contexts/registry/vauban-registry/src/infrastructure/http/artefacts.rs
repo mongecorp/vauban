@@ -132,6 +132,9 @@ pub struct ArtefactLinks {
     /// The advisories that affect what it is made of.
     #[serde(skip_serializing_if = "Option::is_none")]
     findings: Option<Affordance>,
+    /// The images it lists, offered by a multi-arch image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<Affordance>,
 }
 
 /// One artefact, as the caller may read it.
@@ -154,6 +157,7 @@ impl ArtefactView {
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
     ) -> Self {
+        let is_index = placements.first().is_some_and(Placement::is_index);
         Self {
             digest: digest.to_string(),
             media_type: placements
@@ -202,6 +206,10 @@ impl ArtefactView {
                 findings: Some(Affordance {
                     method: "GET",
                     href: findings_of(&digest.to_string()),
+                }),
+                images: is_index.then(|| Affordance {
+                    method: "GET",
+                    href: format!("{ARTEFACTS}/{digest}/images"),
                 }),
             },
         }
@@ -487,7 +495,7 @@ pub struct TagQuery {
 }
 
 /// One answer for an artefact never held and one the caller may read nowhere.
-fn unknown() -> Response {
+pub(super) fn unknown() -> Response {
     problem(
         StatusCode::NOT_FOUND,
         "urn:vauban:problem:artefact-unknown",
@@ -606,7 +614,7 @@ where
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(list, read, resolve),
+    paths(list, read, resolve, super::indexed_images::read),
     tags((name = "artefacts", description = "One artefact by its digest, where the caller may read it."))
 )]
 struct ArtefactsDocument;

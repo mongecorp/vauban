@@ -13,6 +13,8 @@ const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "applicatio
 /// The most of a config read to tell whether it describes a root filesystem; past it, it is taken
 /// for an image's.
 const LARGEST_CONFIG_READ: u64 = 4 * 1024 * 1024;
+/// The most of a supplied SBOM read; past it, the document is not read and claims nothing.
+pub const LARGEST_SUPPLIED_SBOM_READ: u64 = 64 * 1024 * 1024;
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -115,8 +117,12 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
                 .digest
                 .parse()
                 .map_err(|error| unreadable(digest, error))?,
-            content: self.read(&document).await?,
+            content: self.supplied_content(&document).await?,
         }))
+    }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.supplied_content(digest).await
     }
 }
 
@@ -160,6 +166,21 @@ impl<S: BlobStore> StoredImageManifests<S> {
             .await
             .map_err(|error| ManifestError::StoreUnavailable(Box::new(error)))?;
         Ok((bytes.len() as u64 <= most).then_some(bytes))
+    }
+
+    /// The supplied document's bytes, none past the largest read, which an operator is told of.
+    async fn supplied_content(&self, document: &Digest) -> Result<Vec<u8>, ManifestError> {
+        let content = self
+            .read_at_most(document, LARGEST_SUPPLIED_SBOM_READ)
+            .await?;
+        if content.is_none() {
+            tracing::warn!(
+                sbom = %document,
+                largest_read = LARGEST_SUPPLIED_SBOM_READ,
+                "supplied SBOM not read: it is larger than the largest read, so it claims nothing"
+            );
+        }
+        Ok(content.unwrap_or_default())
     }
 
     async fn read(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {

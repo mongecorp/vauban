@@ -1,4 +1,5 @@
 mod announced_progress;
+mod artefacts_unjudged;
 mod authorised_denial_access;
 mod authorised_waiver_access;
 mod composition_undetermined;
@@ -13,10 +14,13 @@ mod policy_preview_page;
 pub mod postgres;
 mod provenance_changed;
 mod released_judging;
+mod repository_trust_changed;
+mod standing_signatures;
 mod verdict_inputs_changed;
 mod waiver_expiry_reached;
 
 pub use announced_progress::AnnouncedProgress;
+pub use artefacts_unjudged::{ArtefactsUnjudgedHandler, LeftToTheDelivery};
 pub use authorised_denial_access::AuthorisedDenialAccess;
 pub use authorised_waiver_access::AuthorisedWaiverAccess;
 pub use composition_undetermined::CompositionUndeterminedHandler;
@@ -29,5 +33,7 @@ pub use nothing_verified::NothingVerified;
 pub use policy_preview_page::PolicyPreviewPageHandler;
 pub use provenance_changed::ProvenanceChangedHandler;
 pub use released_judging::ReleasedJudgingHandler;
+pub use repository_trust_changed::RepositoryTrustChangedHandler;
+pub use standing_signatures::StandingSignatures;
 pub use verdict_inputs_changed::VerdictInputsChangedHandler;
 pub use waiver_expiry_reached::WaiverExpiryReachedHandler;

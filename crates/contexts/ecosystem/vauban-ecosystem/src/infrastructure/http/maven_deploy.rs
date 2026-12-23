@@ -31,8 +31,11 @@ pub(super) async fn deploy(
         return malformed();
     };
     let deployed = match write {
-        MavenWrite::File(file) if file.is_snapshot() => {
-            return plain(StatusCode::BAD_REQUEST, "Snapshots are not taken yet");
+        MavenWrite::File(file) if file.is_a_snapshot_without_its_build() => {
+            return plain(
+                StatusCode::BAD_REQUEST,
+                "A snapshot is deployed under its build's timestamp and number; this file names none",
+            );
         }
         MavenWrite::File(file) => {
             let body = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
@@ -48,7 +51,7 @@ pub(super) async fn deploy(
                 .await
                 .map(|()| MavenDeployed::Created)
         }
-        MavenWrite::ArtifactMetadata => {
+        MavenWrite::ArtifactMetadata { .. } | MavenWrite::VersionMetadata { .. } => {
             if to_bytes(body, LARGEST_METADATA_BYTES).await.is_err() {
                 return plain(StatusCode::PAYLOAD_TOO_LARGE, "The metadata is too large");
             }

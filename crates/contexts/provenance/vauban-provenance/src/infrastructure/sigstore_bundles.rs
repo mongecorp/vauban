@@ -19,12 +19,14 @@ use sigstore_protobuf_specs::dev::sigstore::rekor::v1::TransparencyLogEntry;
 use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
 
+use super::cosign_tag_signatures::{signed_layer, verify_tag_signature};
 use super::signing_certificate::signer_named;
 use super::trust_root::{TrustRoot, milliseconds};
-use crate::application::port::{SignatureCheck, SignatureChecks};
+use crate::application::port::{SignatureCheck, SignatureChecks, TagSignature};
 use crate::domain::{
-    Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal, SignatureVerdict, Signer,
-    VerifiedSignature, is_cosign_signature, names_each_field_once_in_either_spelling,
+    Assurance, Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal,
+    SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature,
+    names_each_field_once_in_either_spelling,
 };
 
 /// Sigstore's public trusted root, as the release that embeds it was built.
@@ -61,13 +63,34 @@ impl SigstoreSignatures {
 }
 
 impl SignatureChecks for SigstoreSignatures {
+    fn trusted_root(&self) -> &str {
+        &self.root.digest
+    }
+
     async fn checked(&self, bundle: &[u8], subject: &Digest) -> Option<SignatureCheck> {
         match verified_signature(bundle, subject, &self.root).await {
             Err(SignatureRefusal::NotABundle(_) | SignatureRefusal::NotASignature) => None,
             outcome => Some(SignatureCheck {
                 trusted_root: self.root.digest.clone(),
+                assurance: Assurance::InclusionProof,
                 outcome,
             }),
+        }
+    }
+
+    async fn checked_under_tag(&self, signed: &TagSignature) -> SignatureCheck {
+        let outcome = match signed_layer(&signed.manifest_content, &signed.signature) {
+            Some(layer) => {
+                verify_tag_signature(&layer, &signed.payload, &signed.image, &self.root).await
+            }
+            None => Err(SignatureRefusal::Invalid(
+                "the signature is not in its manifest".to_owned(),
+            )),
+        };
+        SignatureCheck {
+            trusted_root: self.root.digest.clone(),
+            assurance: Assurance::SignedPromise,
+            outcome,
         }
     }
 }
@@ -97,7 +120,7 @@ async fn verified_signature(
     if let Some(statement) = statement_of(&parsed) {
         about(&statement, artefact)?;
     }
-    verified_signer(parsed, artefact, root).await
+    verified_signer(parsed, artefact, root, Assurance::InclusionProof).await
 }
 
 async fn attested(
@@ -114,7 +137,9 @@ async fn attested(
     let statement = statement_of(&parsed).ok_or(SignatureRefusal::NotAnAttestation)?;
     about(&statement, artefact)?;
     let signer = trusted_signer(
-        verified_signer(parsed, artefact, root).await?.signer,
+        verified_signer(parsed, artefact, root, Assurance::InclusionProof)
+            .await?
+            .signer,
         trusted,
     )?;
     Ok(Attestation {
@@ -125,7 +150,7 @@ async fn attested(
 }
 
 /// The bundle, read once and strictly: never larger than a bundle needs, no field named twice.
-fn parsed(bundle: &[u8]) -> Result<Bundle, SignatureRefusal> {
+pub(super) fn parsed(bundle: &[u8]) -> Result<Bundle, SignatureRefusal> {
     if bundle.len() > MAX_BUNDLE_BYTES {
         return Err(SignatureRefusal::NotABundle(format!(
             "it is larger than {MAX_BUNDLE_BYTES} bytes"
@@ -155,14 +180,15 @@ fn about(statement: &InTotoStatement, artefact: &Digest) -> Result<(), Signature
 }
 
 /// The signer whose certificate the library verified the bundle with, and the one log entry that
-/// vouched for it.
-async fn verified_signer(
+/// vouched for it as `assurance` asks.
+pub(super) async fn verified_signer(
     parsed: Bundle,
     artefact: &Digest,
     root: &TrustRoot,
+    assurance: Assurance,
 ) -> Result<VerifiedSignature, SignatureRefusal> {
     let entry = only_log_entry(&parsed)?;
-    let log_id = logged(root, entry)?;
+    let log_id = logged(root, entry, assurance)?;
     let integrated_time = entry.integrated_time;
     let in_force = root
         .verifier_at(recorded_at(entry))
@@ -186,6 +212,7 @@ async fn verified_signer(
         signer: signer_named(&certificate)?,
         log_id,
         integrated_time,
+        assurance,
     })
 }
 
@@ -286,9 +313,14 @@ fn sha256(artefact: &Digest) -> ArtifactDigest {
 }
 
 /// The id of the log the entry names, once that log, in force when it recorded the entry, vouches
-/// for it: its signed entry timestamp, over the entry's body, time and index, and its inclusion
-/// proof, from the checkpoint the log signed down to the entry's leaf.
-fn logged(root: &TrustRoot, entry: &TransparencyLogEntry) -> Result<String, SignatureRefusal> {
+/// for it: its signed entry timestamp, over the entry's body, time and index, and, unless only its
+/// signed promise is asked, its inclusion proof, from the checkpoint the log signed down to the
+/// entry's leaf.
+fn logged(
+    root: &TrustRoot,
+    entry: &TransparencyLogEntry,
+    assurance: Assurance,
+) -> Result<String, SignatureRefusal> {
     let log_id = entry.log_id.as_ref().ok_or(SignatureRefusal::NotInTheLog)?;
     if !root.knows_log(&log_id.key_id) {
         return Err(SignatureRefusal::UnknownLog);
@@ -300,9 +332,12 @@ fn logged(root: &TrustRoot, entry: &TransparencyLogEntry) -> Result<String, Sign
         .log_key_at(&log_id.key_id, recorded_at(entry))
         .ok_or(SignatureRefusal::NotInTheLog)?;
     let id = hex(&log_id.key_id);
+    let is_proven = || {
+        inclusion_proof(entry)
+            .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok())
+    };
     let is_logged = has_signed_timestamp(entry, &id, key)
-        && inclusion_proof(entry)
-            .is_some_and(|proof| proof.verify(&entry.canonicalized_body, key).is_ok());
+        && (assurance == Assurance::SignedPromise || is_proven());
     is_logged.then_some(id).ok_or(SignatureRefusal::NotInTheLog)
 }
 

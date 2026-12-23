@@ -25,20 +25,21 @@ impl<S> StoredLayerTraversal<S> {
 
 impl<S: BlobStore + 'static> LayerTraversal for StoredLayerTraversal<S> {
     async fn traverse(&self, layers: &[Digest]) -> Result<PackageDatabases, TraversalError> {
-        let store = Arc::clone(&self.store);
-        let limits = self.limits.clone();
-        let layers = layers.to_vec();
-        let handle = Handle::current();
-        tokio::task::spawn_blocking(move || traverse_blocking(&handle, &*store, &layers, limits))
+        let traversal = Traversal::new(self.limits.clone());
+        self.traverse_with(traversal, layers).await
+    }
+
+    async fn read_npm_tarball(&self, tarball: &Digest) -> Result<PackageDatabases, TraversalError> {
+        let traversal = Traversal::of_npm_tarball(self.limits.clone());
+        self.traverse_with(traversal, std::slice::from_ref(tarball))
             .await
-            .map_err(|_| TraversalError::Interrupted)?
     }
 
     async fn read_java_archive(
         &self,
         archive: &Digest,
     ) -> Result<PackageDatabases, TraversalError> {
-        let limit = self.limits.deployed_jar_bytes();
+        let limit = self.limits.java_archive_bytes();
         let blob = self
             .store
             .get(archive)
@@ -61,6 +62,21 @@ impl<S: BlobStore + 'static> LayerTraversal for StoredLayerTraversal<S> {
             .map_err(|source| TraversalError::UnreadableLayer { layer: 0, source })?;
         let path = archive.to_string();
         tokio::task::spawn_blocking(move || java_archive_databases(path, &contents, limit))
+            .await
+            .map_err(|_| TraversalError::Interrupted)?
+    }
+}
+
+impl<S: BlobStore + 'static> StoredLayerTraversal<S> {
+    async fn traverse_with(
+        &self,
+        traversal: Traversal,
+        layers: &[Digest],
+    ) -> Result<PackageDatabases, TraversalError> {
+        let store = Arc::clone(&self.store);
+        let layers = layers.to_vec();
+        let handle = Handle::current();
+        tokio::task::spawn_blocking(move || traverse_blocking(&handle, &*store, &layers, traversal))
             .await
             .map_err(|_| TraversalError::Interrupted)?
     }
@@ -89,9 +105,8 @@ fn traverse_blocking(
     handle: &Handle,
     store: &impl BlobStore,
     layers: &[Digest],
-    limits: TraversalLimits,
+    mut traversal: Traversal,
 ) -> Result<PackageDatabases, TraversalError> {
-    let mut traversal = Traversal::new(limits);
     for (index, digest) in layers.iter().enumerate() {
         let blob = handle
             .block_on(store.get(digest))

@@ -18,9 +18,10 @@ pub use artefact_holdings::{
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
 pub use artefact_placements::{
-    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError,
+    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError, Pulled,
+    PulledPlacements,
 };
-pub use artefact_tags::ArtefactTags;
+pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
@@ -44,6 +45,12 @@ pub const OCI_MANIFEST_TYPES: [&str; 4] = [
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
     "application/vnd.docker.distribution.manifest.v2+json",
+];
+
+/// Those of them that list images: OCI's index and Docker's manifest list.
+pub const OCI_INDEX_TYPES: [&str; 2] = [
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
 ];
 
 /// The media type an npm version's tarball is ingested as: npm registers none of its own.
@@ -135,6 +142,22 @@ pub const UPSTREAM_PACKUMENT_STALE: &str = "registry.upstream_packument_stale";
 pub struct UpstreamPackumentStale {
     pub repository: String,
     pub package: String,
+}
+
+/// The outbox topic of [`MavenSbomSupplied`].
+pub const MAVEN_SBOM_SUPPLIED: &str = "maven.sbom_supplied";
+
+/// A release holds both its main archive and a CycloneDX SBOM its deployer supplied for it:
+/// composition reconciles the SBOM's claims with what it read of the archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MavenSbomSupplied {
+    pub repository: String,
+    /// The digest of the release's main archive.
+    pub subject: String,
+    /// The digest of the SBOM.
+    pub sbom: String,
+    /// The principal who deployed the SBOM.
+    pub supplied_by: String,
 }
 
 /// The outbox topic of [`HoldingsChanged`].

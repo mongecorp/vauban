@@ -2,6 +2,7 @@
 //! supplied SBOM, attributed to whoever pushed it, and reconciled against the image's extracted
 //! composition, whichever arrives first; never merged into it.
 
+use crate::logged::Logged;
 use crate::support;
 
 use std::sync::Arc;
@@ -9,13 +10,13 @@ use std::sync::Arc;
 use serde_json::json;
 use sqlx::PgPool;
 use support::{
-    DPKG_STATUS, Entry, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
+    DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
 };
 use vauban_composition::contract::{CompositionSource, Divergence, SuppliedSboms};
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactIngestedHandler, LARGEST_SUPPLIED_SBOM_READ, PostgresCompositionRecords,
+    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
 use vauban_registry::contract::ArtefactIngested;
@@ -76,6 +77,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool, digest: &Digest, pushed_by: &st
         StoredImageManifests::new(pushed.store.clone()),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
+        Held::As(IMAGE_MANIFEST),
     );
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/debian".to_owned(),
@@ -319,4 +321,43 @@ async fn an_unreadable_supplied_document_claims_nothing_and_is_not_recorded() {
         .await
         .expect("the read model is readable");
     assert!(supplied.is_empty());
+}
+
+/// A CycloneDX document claiming zlib, padded to one byte past the largest read.
+fn one_byte_past_the_largest_read() -> Vec<u8> {
+    let mut document = cyclonedx(&[ZLIB]);
+    let largest = usize::try_from(LARGEST_SUPPLIED_SBOM_READ).expect("the limit fits in memory");
+    document.resize(largest + 1, b' ');
+    document
+}
+
+#[tokio::test]
+async fn a_supplied_document_past_the_largest_read_claims_nothing_and_is_not_recorded() {
+    let pool = pool().await;
+    let pushed = pushed(
+        &[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])],
+        one_byte_past_the_largest_read(),
+    );
+    image_then_sbom(&pushed, &pool).await;
+    let supplied = records(&pool)
+        .supplied(&pushed.image.to_string())
+        .await
+        .expect("the read model is readable");
+    assert!(supplied.is_empty());
+}
+
+#[tokio::test]
+async fn a_supplied_document_past_the_largest_read_is_logged_as_not_read() {
+    let pool = pool().await;
+    let pushed = pushed(
+        &[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])],
+        one_byte_past_the_largest_read(),
+    );
+    let logged = Logged::listening();
+    image_then_sbom(&pushed, &pool).await;
+    assert!(
+        logged.text().contains("supplied SBOM not read"),
+        "{}",
+        logged.text()
+    );
 }

@@ -2,7 +2,8 @@ use std::future::Future;
 use std::io;
 
 use vauban_identity_contract::Caller;
-use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError};
+use vauban_registry::contract::PlacementsError;
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError, MavenSbomSupplied};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{CompositionRecorded, Limit, ReadModelError};
@@ -20,6 +21,12 @@ pub trait ComposeArtefact: Send + Sync {
         &self,
         held: &ArtefactHeldAs,
     ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
+
+    /// Records what an SBOM deployed beside a release's main archive claims of it.
+    fn supply(
+        &self,
+        supplied: &MavenSbomSupplied,
+    ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
 }
 
 /// The artefact could not be composed: retried, unless no attempt ever could.
@@ -35,6 +42,8 @@ pub enum CompositionFailure {
     Records(#[from] RecordsError),
     #[error("the bytes held as a package are not composed yet")]
     NotComposedYet,
+    #[error("which repositories hold the artefact cannot be read: {0}")]
+    Placements(#[from] PlacementsError),
 }
 
 impl CompositionFailure {
@@ -57,7 +66,7 @@ pub trait AttachSbom: Send + Sync {
     ) -> impl Future<Output = Result<(), SbomFailure>> + Send;
 }
 
-/// The SBOM could not be attached: retried, unless no attempt ever could.
+/// The SBOM could not be attached: retried.
 #[derive(Debug, thiserror::Error)]
 pub enum SbomFailure {
     #[error("the recorded digest is not one: {0}")]
@@ -68,13 +77,6 @@ pub enum SbomFailure {
     ReadModel(#[from] ReadModelError),
     #[error(transparent)]
     Attach(#[from] AttachError),
-}
-
-impl SbomFailure {
-    /// Whether no later attempt could attach it: its repository no longer holds the artefact.
-    pub fn is_permanent(&self) -> bool {
-        matches!(self, Self::Attach(AttachError::SubjectNotHeld(_)))
-    }
 }
 
 /// A supplied SBOM's document, and the artefact it was pushed as a referrer of.
@@ -100,6 +102,12 @@ pub trait ImageManifests: Send + Sync {
         digest: &Digest,
         media_type: &str,
     ) -> impl Future<Output = Result<Option<SuppliedDocument>, ManifestError>> + Send;
+
+    /// The bytes of an SBOM deployed on its own; none past the largest one read.
+    fn supplied_document(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<u8>, ManifestError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -167,6 +175,12 @@ pub trait ExtractComposition: Send + Sync {
         &self,
         archive: &Digest,
     ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
+
+    /// The composition of an npm tarball, read as npm installs it.
+    fn extract_npm_tarball(
+        &self,
+        tarball: &Digest,
+    ) -> impl Future<Output = Result<Composition, ExtractionError>> + Send;
 }
 
 /// The layers could not be read at all: the extraction is retried, never recorded.
@@ -194,6 +208,12 @@ pub trait LayerTraversal: Send + Sync {
     fn read_java_archive(
         &self,
         archive: &Digest,
+    ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
+
+    /// Reads an npm tarball, as the one layer `tarball`, each file where npm installs it.
+    fn read_npm_tarball(
+        &self,
+        tarball: &Digest,
     ) -> impl Future<Output = Result<PackageDatabases, TraversalError>> + Send;
 }
 

@@ -3,22 +3,22 @@
 
 use tokio::io::AsyncRead;
 use vauban_ecosystem::application::port::{
-    FoundMavenRepository, MavenDeployRefused, MavenDeployed, MavenDeployments, MavenDownloads,
-    MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories, MavenRepositoriesUnavailable,
-    MavenRepository,
+    ArtifactVersions, FoundMavenRepository, MavenDeployRefused, MavenDeployed, MavenDeployments,
+    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepositories,
+    MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
+use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath, SnapshotFile, SnapshotVersions};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
-    MavenFiles, Repositories, RepositoryAccess, RepositoryReading,
+    MavenFiles, MavenUpstream, Repositories, RepositoryAccess, RepositoryReading,
 };
 use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
     PackageReadingUnavailable,
 };
-use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName};
+use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName, UnjudgedRelease};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 use vauban_storage::contract::{BlobStore, BlobUploads};
@@ -134,15 +134,16 @@ where
 }
 
 /// Maven files, downloaded as the registry downloads any.
-pub struct RegistryMavenDownloads<R, G, F, S, E>(pub MavenDownload<R, G, F, S, E>);
+pub struct RegistryMavenDownloads<R, G, F, S, E, U>(pub MavenDownload<R, G, F, S, E, U>);
 
-impl<R, G, F, S, E> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E>
+impl<R, G, F, S, E, U> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U>
 where
     R: Repositories,
     G: RepositoryAccess,
     F: MavenFiles,
-    S: BlobStore,
+    S: BlobStore + BlobUploads,
     E: Enforcement,
+    U: MavenUpstream,
 {
     async fn file(
         &self,
@@ -163,8 +164,14 @@ where
             MavenDownloaded::Refused(refusal) => MavenFileDownload::Refused {
                 rule: refusal.rule,
                 denial: refusal.reference.as_str().to_owned(),
+                explanation: refusal.explanation.map(String::from),
             },
-            MavenDownloaded::Unjudgeable => MavenFileDownload::Unjudgeable,
+            MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive) => {
+                MavenFileDownload::WithoutMainArchive
+            }
+            MavenDownloaded::Unjudgeable(UnjudgedRelease::SeveralMainArchives) => {
+                MavenFileDownload::WithSeveralMainArchives
+            }
             MavenDownloaded::NotKept => MavenFileDownload::NotKept,
             MavenDownloaded::Undecided(undecided) => undecided_file(undecided),
         })
@@ -201,6 +208,60 @@ where
             .await
             .map_err(download_unavailable)
     }
+
+    async fn artifact_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+    ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
+        let held = self
+            .0
+            .artifact_versions(caller, &readable_name(repository)?, group, artifact)
+            .await
+            .map_err(download_unavailable)?;
+        Ok(held.map(|held| ArtifactVersions {
+            versions: held.versions,
+            last_updated: held.last_updated,
+        }))
+    }
+
+    async fn snapshot_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> Result<Option<SnapshotVersions>, MavenDownloadsUnavailable> {
+        let stated = self
+            .0
+            .snapshot_versions(
+                caller,
+                &readable_name(repository)?,
+                group,
+                artifact,
+                version,
+            )
+            .await
+            .map_err(download_unavailable)?;
+        Ok(stated.map(|stated| SnapshotVersions {
+            timestamp: stated.newest.timestamp,
+            build_number: stated.newest.build_number,
+            files: stated
+                .files
+                .into_iter()
+                .map(|file| SnapshotFile {
+                    classifier: file.coordinates.classifier,
+                    extension: file.coordinates.extension,
+                    version: file.coordinates.version,
+                    updated: file.deployed_at,
+                })
+                .collect(),
+            last_updated: stated.last_updated,
+        }))
+    }
 }
 
 /// The file Maven is answered while policy has not decided its release, asked again when policy
@@ -224,11 +285,16 @@ fn readable_name(
     repository
         .name
         .parse()
-        .map_err(|error| MavenDownloadsUnavailable(Box::new(error)))
+        .map_err(|error| MavenDownloadsUnavailable::Unavailable(Box::new(error)))
 }
 
 fn download_unavailable(failed: PackageReadingUnavailable) -> MavenDownloadsUnavailable {
-    MavenDownloadsUnavailable(Box::new(failed))
+    match failed {
+        PackageReadingUnavailable::UpstreamFailed(upstream) => {
+            MavenDownloadsUnavailable::UpstreamFailed(upstream)
+        }
+        unavailable => MavenDownloadsUnavailable::Unavailable(Box::new(unavailable)),
+    }
 }
 
 fn named(repository: &MavenRepository) -> Result<RepositoryName, MavenDeployRefused> {

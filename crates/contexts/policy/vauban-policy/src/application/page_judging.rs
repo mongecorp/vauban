@@ -43,7 +43,8 @@ impl PageFacts {
             composition,
             findings: findings.cloned().map(judged_finding).collect(),
             occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
-            is_signature_verified: evidence.is_signature_verified,
+            signature: evidence.signature,
+            trusted_by: evidence.trusted_by,
             provenance: evidence.provenance,
             pushed_at: holding.pushed_at,
             advisories_refreshed_at: self.advisories_refreshed_at,
@@ -98,16 +99,21 @@ where
             .filter(|reached| !reached.verdict.is_provisional())
             .cloned()
             .collect();
-        self.cache.keep_among(&kept).await.map_err(failed)?;
-        let mut reached = reached.into_iter();
+        let kept = self.cache.keep_among(&kept).await.map_err(failed)?;
+        let mut kept = kept.into_iter();
+        let mut judged = reached.into_iter().map(|reached| {
+            if reached.verdict.is_provisional() {
+                return reached.verdict;
+            }
+            kept.next().expect("each verdict kept is answered")
+        });
         Ok(cached
             .into_iter()
             .map(|cached| {
                 cached.unwrap_or_else(|| {
-                    let judged = reached.next();
                     judged
+                        .next()
                         .expect("each holding without a verdict was judged")
-                        .verdict
                 })
             })
             .collect())
@@ -137,7 +143,11 @@ where
                     continue;
                 }
             };
-            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let evidence = self
+                .provenance
+                .of(&holding.digest, holding.authority)
+                .await
+                .map_err(failed)?;
             let facts = read.of(holding, composition, evidence);
             let key = VerdictKey {
                 policy_version,
@@ -145,9 +155,10 @@ where
                 ..key
             };
             let inherited = policy.for_repository(&holding.repository);
+            let verdict = inherited.judge(key, &facts, now);
             reached.push(KeptVerdict {
-                verdict: inherited.judge(key, &facts, now),
-                valid_until: facts.waived_until(now),
+                valid_until: inherited.holds_until(&verdict, &facts, now),
+                verdict,
             });
         }
         Ok(reached)

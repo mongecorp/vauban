@@ -53,7 +53,7 @@ test('a deployed release is listed and titled by its group, artifact and version
   await listed.getByRole('link', { name: release }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: release })).toBeVisible();
-  await expect(page.getByText('Maven jar')).toBeVisible();
+  await expect(page.getByText('Maven archive')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Promotion' })).toHaveCount(0);
   await expectAccessible(page, 'Artefact, a Maven release');
 });

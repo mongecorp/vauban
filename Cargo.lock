@@ -5921,6 +5921,7 @@ dependencies = [
  "sqlx",
  "tar",
  "tempfile",
+ "thiserror 2.0.21",
  "time",
  "tokio",
  "tokio-rustls",
@@ -6003,6 +6004,8 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower",
+ "tracing",
+ "tracing-subscriber",
  "utoipa",
  "uuid",
  "vauban-composition-contract",
@@ -6031,8 +6034,10 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "md-5",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.11.3",
  "thiserror 2.0.21",
  "time",
@@ -6283,6 +6288,7 @@ dependencies = [
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
+ "xmlparser",
 ]
 
 [[package]]

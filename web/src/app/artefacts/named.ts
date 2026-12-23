@@ -16,7 +16,7 @@ export function mediaTypeSaid(mediaType: string): string {
     case NPM_TARBALL:
       return $localize`npm package tarball`;
     case MAVEN_JAR:
-      return $localize`Maven jar`;
+      return $localize`Maven archive`;
     default:
       return mediaType;
   }

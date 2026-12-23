@@ -1,7 +1,7 @@
 //! `work` outlives a database fault: it backs off, counts it, and delivers once the database is
 //! back, rather than exiting and losing its pod to a crash loop.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,22 +129,7 @@ fn start_work(database_url: &str) -> (Running, String) {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary starts");
-    let mut stdout = BufReader::new(work.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        assert!(
-            stdout.read_line(&mut line).expect("stdout reads") > 0,
-            "work exited before listening"
-        );
-    }
-    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
-    let address = line
-        .trim()
-        .rsplit(' ')
-        .next()
-        .expect("an address")
-        .to_owned();
+    let address = crate::announced::listening(&mut work);
     (Running(work), address)
 }
 

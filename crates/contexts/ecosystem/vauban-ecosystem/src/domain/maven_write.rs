@@ -1,3 +1,7 @@
+use md5::Md5;
+use sha1::Sha1;
+use sha2::{Digest, Sha256, Sha512};
+
 use super::maven_path::is_coordinate;
 use super::{MalformedMavenPath, MavenPath};
 
@@ -12,7 +16,18 @@ pub enum MavenWrite {
         file: MavenPath,
         algorithm: ChecksumAlgorithm,
     },
-    ArtifactMetadata,
+    ArtifactMetadata {
+        group: String,
+        artifact: String,
+        checksum: Option<ChecksumAlgorithm>,
+    },
+    /// A snapshot's `maven-metadata.xml`, in its base version's directory, or its checksums.
+    VersionMetadata {
+        group: String,
+        artifact: String,
+        version: String,
+        checksum: Option<ChecksumAlgorithm>,
+    },
 }
 
 /// The checksums Maven writes beside a file, by their extension.
@@ -26,8 +41,8 @@ pub enum ChecksumAlgorithm {
 
 impl MavenWrite {
     pub fn read(path: &str) -> Result<Self, MalformedMavenPath> {
-        if is_artifact_metadata(path) {
-            return Ok(Self::ArtifactMetadata);
+        if let Some(metadata) = version_metadata(path).or_else(|| artifact_metadata(path)) {
+            return Ok(metadata);
         }
         let read: MavenPath = path.parse()?;
         let checksum = ChecksumAlgorithm::ALL.into_iter().find_map(|algorithm| {
@@ -55,6 +70,17 @@ impl ChecksumAlgorithm {
         (is_hex && word.len() == self.hex_length()).then(|| word.to_ascii_lowercase())
     }
 
+    /// The checksum of `bytes`, in lowercase hex.
+    pub fn digest(self, bytes: &[u8]) -> String {
+        let digest = match self {
+            Self::Sha1 => Sha1::digest(bytes).to_vec(),
+            Self::Md5 => Md5::digest(bytes).to_vec(),
+            Self::Sha256 => Sha256::digest(bytes).to_vec(),
+            Self::Sha512 => Sha512::digest(bytes).to_vec(),
+        };
+        digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
     const ALL: [Self; 4] = [Self::Sha1, Self::Md5, Self::Sha256, Self::Sha512];
 
     fn extension(self) -> &'static str {
@@ -77,25 +103,63 @@ impl ChecksumAlgorithm {
 }
 
 impl MavenPath {
-    /// Whether the version is a snapshot's, which a release repository does not take yet.
-    pub fn is_snapshot(&self) -> bool {
+    /// Whether the file is named for its snapshot's base version rather than for a build of it,
+    /// as only a deploy that keeps no timestamp names it.
+    pub fn is_a_snapshot_without_its_build(&self) -> bool {
         self.version.ends_with("-SNAPSHOT")
     }
 }
 
 /// `<groupId as directories>/<artifactId>/maven-metadata.xml`, or one of its checksums.
-fn is_artifact_metadata(path: &str) -> bool {
+fn artifact_metadata(path: &str) -> Option<MavenWrite> {
     let segments: Vec<&str> = path.split('/').collect();
-    let [directories @ .., file] = segments.as_slice() else {
-        return false;
+    let [group @ .., artifact, file] = segments.as_slice() else {
+        return None;
     };
-    let is_metadata = *file == METADATA
-        || ChecksumAlgorithm::ALL
+    let checksum = metadata_checksum(file)?;
+    is_coordinates(group, &[*artifact]).then(|| MavenWrite::ArtifactMetadata {
+        group: group.join("."),
+        artifact: (*artifact).to_owned(),
+        checksum,
+    })
+}
+
+/// `<groupId as directories>/<artifactId>/<baseVersion>/maven-metadata.xml` for a snapshot's
+/// base version, or one of its checksums.
+fn version_metadata(path: &str) -> Option<MavenWrite> {
+    let segments: Vec<&str> = path.split('/').collect();
+    let [group @ .., artifact, version, file] = segments.as_slice() else {
+        return None;
+    };
+    let checksum = metadata_checksum(file)?;
+    let is_snapshot = version.ends_with("-SNAPSHOT");
+    (is_snapshot && is_coordinates(group, &[*artifact, *version])).then(|| {
+        MavenWrite::VersionMetadata {
+            group: group.join("."),
+            artifact: (*artifact).to_owned(),
+            version: (*version).to_owned(),
+            checksum,
+        }
+    })
+}
+
+/// Whether `file` is `maven-metadata.xml`, and by which algorithm when it is a checksum of it.
+fn metadata_checksum(file: &str) -> Option<Option<ChecksumAlgorithm>> {
+    match file.strip_prefix(METADATA)? {
+        "" => Some(None),
+        suffix => ChecksumAlgorithm::ALL
             .into_iter()
-            .any(|algorithm| *file == format!("{METADATA}.{}", algorithm.extension()));
-    is_metadata
-        && directories.len() >= 2
-        && directories.iter().all(|segment| is_coordinate(segment))
+            .find(|algorithm| suffix == format!(".{}", algorithm.extension()))
+            .map(Some),
+    }
+}
+
+fn is_coordinates(group: &[&str], named: &[&str]) -> bool {
+    !group.is_empty()
+        && group
+            .iter()
+            .chain(named)
+            .all(|segment| is_coordinate(segment))
 }
 
 #[cfg(test)]
@@ -138,16 +202,39 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_artifact_s_metadata_and_its_checksums() {
+    fn reads_the_artifact_s_metadata_and_its_checksums_as_naming_group_and_artifact() {
+        let metadata = |checksum| {
+            Ok(MavenWrite::ArtifactMetadata {
+                group: "com.acme".to_owned(),
+                artifact: "app".to_owned(),
+                checksum,
+            })
+        };
         assert_eq!(
             [
                 MavenWrite::read("com/acme/app/maven-metadata.xml"),
                 MavenWrite::read("com/acme/app/maven-metadata.xml.sha1"),
             ],
+            [metadata(None), metadata(Some(ChecksumAlgorithm::Sha1))]
+        );
+    }
+
+    #[test]
+    fn reads_a_snapshot_s_metadata_and_its_checksums_as_naming_its_base_version() {
+        let metadata = |checksum| {
+            Ok(MavenWrite::VersionMetadata {
+                group: "com.acme".to_owned(),
+                artifact: "app".to_owned(),
+                version: "1.0-SNAPSHOT".to_owned(),
+                checksum,
+            })
+        };
+        assert_eq!(
             [
-                Ok(MavenWrite::ArtifactMetadata),
-                Ok(MavenWrite::ArtifactMetadata)
-            ]
+                MavenWrite::read("com/acme/app/1.0-SNAPSHOT/maven-metadata.xml"),
+                MavenWrite::read("com/acme/app/1.0-SNAPSHOT/maven-metadata.xml.md5"),
+            ],
+            [metadata(None), metadata(Some(ChecksumAlgorithm::Md5))]
         );
     }
 
@@ -177,6 +264,21 @@ mod tests {
     }
 
     #[test]
+    fn digests_bytes_as_the_lowercase_hex_of_each_algorithm() {
+        let digests = ChecksumAlgorithm::ALL.map(|algorithm| algorithm.digest(b"abc"));
+
+        assert_eq!(
+            digests,
+            [
+                "a9993e364706816aba3e25717850c26c9cd0d89d".to_owned(),
+                "900150983cd24fb0d6963f7d28e17f72".to_owned(),
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".to_owned(),
+                "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
     fn states_no_checksum_of_another_length_or_not_hex() {
         assert_eq!(
             (
@@ -189,13 +291,16 @@ mod tests {
     }
 
     #[test]
-    fn a_version_ending_in_snapshot_is_a_snapshot_s() {
+    fn a_file_named_for_its_snapshot_s_base_version_names_no_build() {
         assert_eq!(
             (
-                file("com/acme/app/1.0-SNAPSHOT/app-1.0-SNAPSHOT.jar").is_snapshot(),
-                file("com/acme/app/1.0/app-1.0.jar").is_snapshot(),
+                file("com/acme/app/1.0-SNAPSHOT/app-1.0-SNAPSHOT.jar")
+                    .is_a_snapshot_without_its_build(),
+                file("com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar")
+                    .is_a_snapshot_without_its_build(),
+                file("com/acme/app/1.0/app-1.0.jar").is_a_snapshot_without_its_build(),
             ),
-            (true, false)
+            (true, false, false)
         );
     }
 }
