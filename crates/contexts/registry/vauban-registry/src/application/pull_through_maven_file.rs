@@ -161,6 +161,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
         let Some(blob) = self.upstream.file(remote, path).await? else {
             return Ok(ListedVersions {
                 versions: Vec::new(),
+                plugins: Vec::new(),
                 last_updated: None,
                 dropped: 0,
             });

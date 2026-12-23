@@ -27,6 +27,11 @@ Signatures are read in the two forms cosign writes them: the Sigstore bundle cos
 image as a referrer, and the layers cosign 2 stores under the image's tag, `sha256-<digest>.sig`.
 A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
 promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
+In a repository that enforces policy, a manifest holding only signatures or attestations about an
+image that repository holds is served beside it, recognised by what it holds: each layer one whole
+cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
+in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
+`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
 
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
@@ -286,19 +291,25 @@ let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-n
 ### How much disk PostgreSQL needs
 
 A full rebuild of the findings holds two `finding` tables side by side until the new one takes the
-place of the old. Each takes about 0.4 GB per million findings, so count the findings to expect:
+place of the old. Each takes about 0.4 GiB per million findings, so count the findings to expect:
 artefacts times findings each.
 
 | Artefacts, at 300 findings each | One `finding` table | Whole database | During a rebuild |
 | --- | --- | --- | --- |
-| 50,000, measured | 6.2 GB | 12 GB | 18 GB |
-| 500,000, ten times that and not measured | 62 GB | 120 GB | 180 GB |
+| 50,000, measured | 6.2 GiB | 12 GiB | 18 GiB |
+| 500,000, ten times that and not measured | 62 GiB | 120 GiB | 180 GiB |
 
-Leave room beyond that for the write-ahead log, and give `migrate.databaseStorageBytes` the size of
-the volume so that `migrate` checks it. If a rebuild fills the disk all the same, the findings in use are
-kept, but the unfinished table keeps the disk full: other writes fail, every `maintain` run stops at
-the rebuild, and PostgreSQL itself stops if its write-ahead log is on that volume. Grow the volume;
-the next `maintain` run starts the rebuild again and completes it.
+Leave room beyond that for the sort that counts the new table, about 0.2 GiB per million findings, and
+for the write-ahead log, about PostgreSQL's `max_wal_size`, 1 GiB by default. Give
+`migrate.databaseStorageBytes` the size of the volume, in bytes; where the log has a volume of its own,
+add 1.25 times `max_wal_size` to it, since the check counts the log with the rest. `migrate` then checks
+the room at each upgrade, for the findings held that day, and `maintain` before each rebuild. Without
+the room, `maintain` starts no rebuild and says how much it lacks, runs its other steps, and tries again
+on its next run: the findings in use stay, and new advisories are still matched into them.
+
+If a rebuild fills the disk all the same, the findings in use are kept, the unfinished table is removed,
+and the next `maintain` run starts the rebuild again. PostgreSQL itself stops if its write-ahead log is on
+that volume: grow the volume, and once it is back that next run completes the rebuild.
 
 ### Signals and alerts
 
@@ -312,7 +323,7 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxFallingBehind` | page | The oldest undelivered outbox event has waited over 15 minutes | Check that `work` runs and reaches PostgreSQL; scale it out, or let `work.autoscaling` do so |
 | `VaubanOutboxUnreachable` | page | `work` has failed to reach PostgreSQL for ten minutes, backing off between tries; the backlog gauges show their last reading meanwhile | Check PostgreSQL and the network between it and `work`: `work` resumes delivering on its own once it reaches the database |
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
-| `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries, and stops the page if it succeeds. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
@@ -410,7 +421,11 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
 On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
-it and meets a verdict.
+it and meets a verdict. Under a trusted root the suite makes for itself, given by
+`VAUBAN_TRUSTED_ROOT`, `work` verifies the signature of an image signed by a signer it knows, and
+refuses one whose log the root does not name. Under a policy requiring a signature, from a
+repository trusting that signer, the signed image is compliant, and the one a stranger signed and
+an unsigned one are refused.
 
 ### Verifying what you install
 
@@ -497,7 +512,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
 | `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
-| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first ([how much](#how-much-disk-postgresql-needs)); zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
+| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` · `maintain` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate, and `maintain` to rebuild the findings, when the database leaves no room for what a full rebuild writes beside it: a second `finding` table, the sort that counts it and the write-ahead log ([how much](#how-much-disk-postgresql-needs)). `maintain` fails that step alone and tries again on its next run; zero or not a number is refused at startup. Unset, no room is checked, since free disk cannot be read over SQL: `maintain` logs what a rebuild may need and starts it |
 | `VAUBAN_MIGRATION_PATIENCE_SECONDS` | `migrate` | How long `migrate` waits in all for transactions open on the tables it alters, a database backup for instance, 40 by default: it tries for 2 s at a time and leaves reads 5 s in between, then fails naming the migration. An index built beside pushes waits to the end instead |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
@@ -544,8 +559,8 @@ A virtual Maven repository answers for an artifact the same way, from its local 
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
-member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
 pulled through a virtual repository is held in the remote member it came through, so that member's
 own trust, policy and retention apply to it there.
 
@@ -635,6 +650,9 @@ once every 10 minutes, and the versions it holds; while its upstream is down, or
 seconds, it answers with the versions it read last, however old, or with those it holds when it never
 read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
 after a while. A file it holds is served whether its upstream answers or not.
+A group's `maven-metadata.xml`, as `org/apache/maven/plugins/maven-metadata.xml`, lists the plugin
+prefixes its upstream maps, kept and read again the same way, so `mvn dependency:tree` resolves its
+plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

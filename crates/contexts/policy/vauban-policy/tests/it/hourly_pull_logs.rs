@@ -1,12 +1,12 @@
-//! The unevaluated pulls each replica writes down by the hour, and the day of them the overview
-//! reads across every replica.
+//! The pulls each replica served without a verdict, or refused because policy could not be asked,
+//! written down by the hour, and the day of them the overview reads across every replica.
 
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
-use vauban_policy::application::port::UnevaluatedPullLog;
-use vauban_policy::contract::UnevaluatedPullActivity;
-use vauban_policy::infrastructure::postgres::PostgresUnevaluatedPulls;
+use vauban_policy::application::port::HourlyPullLog;
+use vauban_policy::contract::{UnavailablePullActivity, UnevaluatedPullActivity};
+use vauban_policy::infrastructure::postgres::{PostgresUnavailablePulls, PostgresUnevaluatedPulls};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -14,11 +14,14 @@ const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban
 static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn log() -> PostgresUnevaluatedPulls {
+    PostgresUnevaluatedPulls::new(pool().await)
+}
+
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    let pool = PgPool::connect(&url)
+    PgPool::connect(&url)
         .await
-        .expect("the migrated database `just up` starts");
-    PostgresUnevaluatedPulls::new(pool)
+        .expect("the migrated database `just up` starts")
 }
 
 /// An hour no other test writes: one in the future, unique to the call.
@@ -123,5 +126,40 @@ async fn names_no_first_hour_when_none_was_served_without_a_verdict_since_a_mome
             .await
             .expect("the pulls are readable"),
         None
+    );
+}
+
+#[tokio::test]
+async fn keeps_the_pulls_refused_as_unavailable_apart_from_those_served_without_a_verdict() {
+    let _turn = TURN.lock().await;
+    let pool = pool().await;
+    let (unavailable, unevaluated) = (
+        PostgresUnavailablePulls::new(pool.clone()),
+        PostgresUnevaluatedPulls::new(pool),
+    );
+    let hour = an_hour_of_its_own();
+    let next = hour + Duration::hours(1);
+
+    unavailable
+        .keep(Uuid::now_v7(), &[(hour, 2)])
+        .await
+        .expect("kept");
+    unavailable
+        .keep(Uuid::now_v7(), &[(hour, 3)])
+        .await
+        .expect("kept");
+
+    let refused = async |moment| {
+        let refused = unavailable.unavailable_since(moment).await;
+        refused.expect("the pulls are readable")
+    };
+    let first = unavailable.first_unavailable_since(hour).await;
+    assert_eq!(
+        (
+            refused(hour).await - refused(next).await,
+            since(&unevaluated, hour).await - since(&unevaluated, next).await,
+            first.expect("the pulls are readable")
+        ),
+        (5, 0, Some(hour))
     );
 }
