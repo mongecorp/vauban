@@ -199,7 +199,7 @@ test('an artefact whose only promotion would go into a repository not declared i
 
   await expect(
     page.getByText(
-      'Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable.',
+      'Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.',
     ),
   ).toBeVisible();
   await expectAccessible(page, 'Artefact, no repository declared immutable to promote into');

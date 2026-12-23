@@ -80,7 +80,7 @@ pub struct PromotionTargetsView {
     /// Why none is a target, when the caller may promote only into repositories that cannot be.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(
-        example = "Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable."
+        example = "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable."
     )]
     explanation: Option<&'static str>,
 }
@@ -230,7 +230,7 @@ fn preview_view(from: String, to: String, foreseen: Foreseen) -> PromotionPrevie
 
 fn targets_view(digest: &Digest, from: &str, reach: Reach) -> PromotionTargetsView {
     let explanation = (reach.targets.is_empty() && reach.has_unreleased).then_some(
-        "Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable.",
+        "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.",
     );
     PromotionTargetsView {
         explanation,

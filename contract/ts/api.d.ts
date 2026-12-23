@@ -2803,7 +2803,7 @@ export interface components {
         PromotionTargetsView: {
             /**
              * @description Why none is a target, when the caller may promote only into repositories that cannot be.
-             * @example Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable.
+             * @example Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.
              */
             explanation?: string | null;
             targets: components["schemas"]["PromotionTargetView"][];

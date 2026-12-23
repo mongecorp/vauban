@@ -399,9 +399,76 @@ async fn says_a_target_is_declared_immutable_where_the_caller_may_promote_only_i
             StatusCode::OK,
             json!({
                 "targets": [],
-                "explanation": "Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable.",
+                "explanation": "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.",
             })
         )
+    );
+}
+
+#[tokio::test]
+async fn says_no_other_repository_is_declared_immutable_where_the_source_is_the_only_one() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+    let installed = vec![
+        declared(2, "releases/app", true),
+        declared(4, "staging/app", false),
+    ];
+
+    let (_, answer) = get_in(
+        installed,
+        vec![placement("releases/app")],
+        DecidedBy::Itself,
+        &foreseen,
+        &targets_of(DIGEST, "releases/app"),
+    )
+    .await;
+
+    assert_eq!(
+        answer["explanation"],
+        "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable."
+    );
+}
+
+/// The caller may promote into the authorities given, and each authority asked about is kept.
+struct AskedAbout {
+    may: Vec<Uuid>,
+    asked: Arc<Mutex<Vec<Uuid>>>,
+}
+
+impl Promoting for AskedAbout {
+    async fn may_promote(&self, _: &Caller, authority: RepositoryId) -> Result<bool, ReadingError> {
+        self.asked
+            .lock()
+            .expect("the asked list")
+            .push(authority.as_uuid());
+        Ok(self.may.contains(&authority.as_uuid()))
+    }
+}
+
+#[tokio::test]
+async fn asks_the_right_to_promote_only_into_released_repositories_once_one_is_a_target() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+
+    PromotionPreviews {
+        placements: Readable(vec![placement("team/app")]),
+        repositories: Declared(install()),
+        promoting: AskedAbout {
+            may: vec![authority(2), authority(4)],
+            asked: asked.clone(),
+        },
+        images: DecidedBy::Itself,
+        preview: Foreseen::deciding(PromotionDecision::Promote),
+    }
+    .targets(
+        &Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7))),
+        &DIGEST.parse().expect("a digest"),
+        "team/app",
+    )
+    .await
+    .expect("where it may be promoted is readable");
+
+    assert_eq!(
+        *asked.lock().expect("the asked list"),
+        vec![authority(2), authority(3)]
     );
 }
 

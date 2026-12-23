@@ -42,7 +42,8 @@ pub enum Foreseen {
 pub struct Reach {
     /// The released repositories, the only ones a promotion may go into.
     pub targets: Vec<Repository>,
-    /// Whether the caller may promote into a repository that is not released.
+    /// Whether the caller may promote into another repository, one that is not released; asked
+    /// only when no released repository is a target.
     pub has_unreleased: bool,
 }
 
@@ -75,14 +76,11 @@ where
         if self.source(caller, digest, source).await?.is_none() {
             return Ok(None);
         }
-        let (targets, unreleased): (Vec<_>, Vec<_>) = self
-            .promotable(caller, source)
-            .await?
-            .into_iter()
-            .partition(|repository| repository.rules().is_immutable);
+        let targets = self.released_targets(caller, source).await?;
+        let has_unreleased = targets.is_empty() && self.has_unreleased(caller, source).await?;
         Ok(Some(Reach {
             targets,
-            has_unreleased: !unreleased.is_empty(),
+            has_unreleased,
         }))
     }
 
@@ -154,29 +152,41 @@ where
         caller: &Caller,
         source: &str,
     ) -> Result<Vec<Repository>, PromotionPreviewError> {
-        let mut promotable = self.promotable(caller, source).await?;
-        promotable.retain(|repository| repository.rules().is_immutable);
-        Ok(promotable)
-    }
-
-    /// Every repository but `source` the caller may promote into, released or not.
-    async fn promotable(
-        &self,
-        caller: &Caller,
-        source: &str,
-    ) -> Result<Vec<Repository>, PromotionPreviewError> {
-        let mut promotable = Vec::new();
+        let mut targets = Vec::new();
         for repository in self.repositories.listed().await? {
-            if repository.name().to_string() != source
+            let is_candidate =
+                repository.rules().is_immutable && repository.name().to_string() != source;
+            if is_candidate
                 && self
                     .promoting
                     .may_promote(caller, repository.authority())
                     .await?
             {
-                promotable.push(repository);
+                targets.push(repository);
             }
         }
-        Ok(promotable)
+        Ok(targets)
+    }
+
+    /// Whether the caller may promote into a repository other than `source` that is not released.
+    async fn has_unreleased(
+        &self,
+        caller: &Caller,
+        source: &str,
+    ) -> Result<bool, PromotionPreviewError> {
+        for repository in self.repositories.listed().await? {
+            let is_candidate =
+                !repository.rules().is_immutable && repository.name().to_string() != source;
+            if is_candidate
+                && self
+                    .promoting
+                    .may_promote(caller, repository.authority())
+                    .await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
