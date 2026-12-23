@@ -2437,6 +2437,21 @@ export interface components {
             next?: components["schemas"]["Affordance"] | null;
             placements: components["schemas"]["PlacementView"][];
         };
+        /** @description A list refused: a problem that names, when they are what it refused, the filters it does not have. */
+        ListRefusedProblem: {
+            detail: string;
+            /**
+             * @description Each query parameter refused, by its name in the address; absent when no filter was refused.
+             * @example [
+             *       "kind"
+             *     ]
+             */
+            filters?: string[] | null;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:repository-filter-invalid */
+            type: string;
+        };
         ListedArtefactLinks: {
             self: components["schemas"]["Affordance"];
         };
@@ -3959,13 +3974,13 @@ export interface operations {
                     "application/json": components["schemas"]["ArtefactsView"];
                 };
             };
-            /** @description An ecosystem or verdict not known, or a page this did not offer */
+            /** @description A filter not known, each named, or a page this did not offer */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ListRefusedProblem"];
                 };
             };
             /** @description No session */
@@ -6385,13 +6400,13 @@ export interface operations {
                     "application/json": components["schemas"]["RepositoriesView"];
                 };
             };
-            /** @description A filter names no kind, ecosystem or enforcement state */
+            /** @description A filter names no kind, ecosystem or enforcement state; each refused is named */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ListRefusedProblem"];
                 };
             };
             /** @description No session */
