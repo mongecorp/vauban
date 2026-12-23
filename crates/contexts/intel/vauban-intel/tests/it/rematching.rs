@@ -373,6 +373,39 @@ async fn an_advisory_whose_bound_cannot_be_ordered_finds_the_version_without_com
     assert_eq!(compared(&pool, &artefact).await, vec![false]);
 }
 
+/// `id` on `package` twice over: before 1.0.5, and before 1.4.0.
+fn overlapping(id: &str, package: &str) -> Advisory {
+    let json = format!(
+        r#"{{ "id": "{id}", "modified": "2026-12-01T00:00:00Z",
+              "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                              "ranges": [{{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.5" }}] }},
+                                         {{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "1.4.0" }}] }}] }}] }}"#
+    );
+    Advisory::from_osv(json.as_bytes()).expect("an OSV record")
+}
+
+#[tokio::test]
+async fn an_advisory_set_names_the_latest_fix_of_overlapping_ranges_of_one_advisory() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    committed(&pool, &feed, &[overlapping("GHSA-1", &package)]).await;
+
+    rematched(&pool, &corpus).await;
+
+    let fixes: Vec<Option<String>> =
+        ArtefactFindings::of(&PostgresFindings::new(pool.clone()), &artefact)
+            .await
+            .expect("the findings are readable")
+            .into_iter()
+            .map(|finding| finding.fixed_version)
+            .collect();
+    assert_eq!(fixes, vec![Some("1.4.0".to_owned())]);
+}
+
 #[tokio::test]
 async fn matching_the_artefact_finds_what_its_advisory_set_found_without_comparing() {
     let _turn = THE_ADVISORY_SET.lock().await;

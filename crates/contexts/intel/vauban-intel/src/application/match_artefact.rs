@@ -1,5 +1,6 @@
 use vauban_composition::contract::{ArtefactCompositions, Occurrence};
 
+use super::holding_ranges::holding_ranges;
 use super::port::{FiledRange, Findings, MatchArtefact, MatchingError, MatchingTurns, RangesByKey};
 use crate::domain::{Candidate, Finding};
 
@@ -20,21 +21,14 @@ pub async fn match_artefact(
         let Some((ecosystem, package)) = candidate.advisory_key() else {
             continue;
         };
-        for filed in ranges.filed_under(&ecosystem, &package).await? {
-            if filed.range.affects(&candidate) {
-                let is_version_compared = filed.range.compares(&candidate);
-                matched.push(finding(digest, &occurrence, &filed, is_version_compared));
-            }
+        let filed = ranges.filed_under(&ecosystem, &package).await?;
+        for filed in holding_ranges(&candidate, &filed) {
+            let is_version_compared = filed.range.compares(&candidate);
+            matched.push(finding(digest, &occurrence, filed, is_version_compared));
         }
     }
-    matched.sort_by(|one, other| {
-        if one.is_same_finding_as(other) {
-            other.is_version_compared.cmp(&one.is_version_compared)
-        } else {
-            one.cmp(other)
-        }
-    });
-    matched.dedup_by(|later, kept| later.is_same_finding_as(kept));
+    matched.sort();
+    matched.dedup();
     findings.replace(digest, facts_version, &matched).await
 }
 
@@ -53,11 +47,7 @@ fn finding(
         advisory_id: filed.advisory_id.clone(),
         severity: filed.severity.clone(),
         scoring: filed.scoring,
-        fixed_version: if is_version_compared {
-            filed.range.upper.fixed_version().map(str::to_owned)
-        } else {
-            None
-        },
+        fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
         is_version_compared,
     }
 }

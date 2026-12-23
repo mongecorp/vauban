@@ -6,6 +6,7 @@ mod artefact_findings;
 mod exposure_pages;
 mod feed_age;
 mod findings_register;
+mod holding_ranges;
 mod match_artefact;
 pub mod port;
 mod rebuild_findings;

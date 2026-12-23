@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use vauban_composition::contract::{Component, PackageName};
 
 use super::{AdvisoryRange, PackageEcosystem, UpperBound};
@@ -96,6 +98,21 @@ impl AdvisoryRange {
             .is_some_and(|ordering| self.orders(ordering, &candidate.version))
     }
 
+    /// Between two ranges of one advisory holding the candidate, which its finding is read from
+    /// first: one that compares its version, then the later fix as the ecosystem orders it.
+    pub fn reads_before(&self, other: &AdvisoryRange, candidate: &Candidate) -> Ordering {
+        other
+            .compares(candidate)
+            .cmp(&self.compares(candidate))
+            .then_with(|| {
+                later_fix_first(
+                    self.ordering(),
+                    self.upper.fixed_version(),
+                    other.upper.fixed_version(),
+                )
+            })
+    }
+
     fn ordering(&self) -> Option<PackageEcosystem> {
         let family = self.ecosystem.split(':').next().unwrap_or_default();
         ECOSYSTEMS
@@ -123,18 +140,38 @@ impl AdvisoryRange {
         if !ordering.is_orderable(version) {
             return true;
         }
-        let orders_out = |bound: &str, spares: fn(std::cmp::Ordering) -> bool| {
+        let orders_out = |bound: &str, spares: fn(Ordering) -> bool| {
             is_bound_orderable(ordering, bound) && spares(ordering.compare_versions(version, bound))
         };
         let is_before_the_start =
-            self.introduced != "0" && orders_out(&self.introduced, std::cmp::Ordering::is_lt);
+            self.introduced != "0" && orders_out(&self.introduced, Ordering::is_lt);
         let is_past_the_end = match &self.upper {
-            UpperBound::Fixed(fixed) => orders_out(fixed, std::cmp::Ordering::is_ge),
-            UpperBound::LastAffected(last) => orders_out(last, std::cmp::Ordering::is_gt),
+            UpperBound::Fixed(fixed) => orders_out(fixed, Ordering::is_ge),
+            UpperBound::LastAffected(last) => orders_out(last, Ordering::is_gt),
             UpperBound::Open => false,
         };
         !is_before_the_start && !is_past_the_end
     }
+}
+
+/// A fix before none, a later fix before an earlier one where the ecosystem orders both, and their
+/// characters otherwise.
+fn later_fix_first(
+    ordering: Option<PackageEcosystem>,
+    one: Option<&str>,
+    other: Option<&str>,
+) -> Ordering {
+    let (Some(one), Some(other)) = (one, other) else {
+        return other.is_some().cmp(&one.is_some());
+    };
+    let in_order = ordering
+        .filter(|&ordering| {
+            is_bound_orderable(ordering, one) && is_bound_orderable(ordering, other)
+        })
+        .map_or(Ordering::Equal, |ordering| {
+            ordering.compare_versions(other, one)
+        });
+    in_order.then_with(|| other.cmp(one))
 }
 
 /// Whether an advisory's `bound` can be ordered: for npm, one that states only its major, or its

@@ -186,6 +186,20 @@ async fn a_finding_under_a_bound_that_cannot_be_ordered_says_it_was_not_compared
     assert_eq!(compared, vec![false]);
 }
 
+#[tokio::test]
+async fn a_finding_whose_version_was_not_compared_names_the_fix_its_advisory_names() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
+    )
+    .await;
+    let fixes: Vec<Option<String>> = findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("3.0.11-1~deb12u1".to_owned())]);
+}
+
 /// `advisory_id` on two branches of openssl: before 3.0.5-1, and from 3.1.0-1 before 3.1.4-1.
 fn on_two_branches(advisory_id: &str) -> Vec<FiledRange> {
     let branch = |introduced: &str, fixed: &str| FiledRange {
@@ -220,6 +234,45 @@ async fn a_finding_names_the_fix_of_the_branch_its_version_was_compared_with() {
         .map(|finding| finding.fixed_version.clone())
         .collect();
     assert_eq!(fixes, vec![Some("3.1.4-1".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_ordered_names_the_latest_fix_of_an_advisory_on_two_branches() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        on_two_branches("DSA-1"),
+    )
+    .await;
+    let fixes: Vec<Option<String>> = findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("3.1.4-1".to_owned())]);
+}
+
+/// `advisory_id` twice over openssl: before 3.0.5-1, and before 3.1.4-1, in that order.
+fn overlapping(advisory_id: &str) -> Vec<FiledRange> {
+    vec![filed(advisory_id, "3.0.5-1"), filed(advisory_id, "3.1.4-1")]
+}
+
+#[tokio::test]
+async fn overlapping_ranges_of_one_advisory_name_its_latest_fix_whichever_comes_first() {
+    let version = || vec![openssl_at("/var/lib/dpkg/status", "3.0.2-1")];
+    let in_order = findings_of(version(), overlapping("DSA-1")).await;
+    let reversed = findings_of(version(), overlapping("DSA-1").into_iter().rev().collect()).await;
+    let fixes = |findings: &[Finding]| -> Vec<Option<String>> {
+        findings
+            .iter()
+            .map(|finding| finding.fixed_version.clone())
+            .collect()
+    };
+    assert_eq!(
+        (fixes(&in_order), fixes(&reversed)),
+        (
+            vec![Some("3.1.4-1".to_owned())],
+            vec![Some("3.1.4-1".to_owned())]
+        )
+    );
 }
 
 #[tokio::test]

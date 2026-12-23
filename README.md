@@ -998,9 +998,10 @@ Maven's model validator refuses. Neither can a version longer than 256 character
 bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
 `1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
 a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
-finding is found once per advisory, names no fixed version, and says its version was not compared
-(`isVersionCompared` is `false`); policy judges it as any other finding. The first `maintain`
-run after the upgrade rebuilds the findings, which needs the room
+finding names the fix the advisory names and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
+per advisory: where several of its ranges hold the version, the finding is read from one that
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade rebuilds the findings, which needs the room
 [above](#how-much-disk-postgresql-needs), so that a component no comparison spared before is found.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
