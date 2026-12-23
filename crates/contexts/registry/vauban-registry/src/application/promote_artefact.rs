@@ -174,8 +174,8 @@ where
     }
 }
 
-/// How many of what refers to one manifest a promotion takes, the first by digest: an image
-/// with thousands of attestations does not make one promotion record them all.
+/// How many of what refers to one manifest a promotion takes: an image with thousands of
+/// attestations does not make one promotion record them all.
 pub const MOST_REFERRERS_PROMOTED: usize = 64;
 
 /// The tags cosign 2 stores what it attaches to a manifest under, after the manifest's digest.
@@ -229,21 +229,22 @@ impl<M: Manifests, D: JsonDocuments> Copies<'_, M, D> {
         }
     }
 
-    /// What refers to `subject` in the source, as referring to it in the target; the first
-    /// [`MOST_REFERRERS_PROMOTED`] by digest.
+    /// What refers to `subject` in the source, as referring to it in the target: the first
+    /// [`MOST_REFERRERS_PROMOTED`] by kind, then by digest.
     async fn referrers(
         &self,
         subject: &Digest,
         into: &mut Vec<PushedManifest>,
     ) -> Result<(), ManifestsError> {
-        let referrers = self.manifests.referrers(self.source, subject, None).await?;
+        let mut referrers = self.manifests.referrers(self.source, subject, None).await?;
+        referrers.sort_by_key(Referrer::kind);
         if let Some(left_behind) = referrers.len().checked_sub(MOST_REFERRERS_PROMOTED)
             && left_behind > 0
         {
             tracing::warn!(
                 %subject,
                 left_behind,
-                "a promotion takes the first {MOST_REFERRERS_PROMOTED} of what refers to a manifest, by digest, and leaves the rest behind"
+                "a promotion takes the first {MOST_REFERRERS_PROMOTED} of what refers to a manifest, its signatures first, and leaves the rest behind"
             );
         }
         for referrer in referrers.into_iter().take(MOST_REFERRERS_PROMOTED) {

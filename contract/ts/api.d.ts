@@ -1935,6 +1935,11 @@ export interface components {
              * @description The advisory set it was judged against.
              */
             advisorySet?: number | null;
+            /**
+             * @description When the artefact's age is counted from, for a refusal for its age.
+             * @example 2026-11-01T09:00:00Z
+             */
+            ageCountedFrom?: string | null;
             /** @description The artefact's digest. */
             artefact?: string | null;
             component?: string | null;
@@ -2744,7 +2749,7 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
              *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
              *     `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,
@@ -2964,7 +2969,7 @@ export interface components {
             signature?: components["schemas"]["VerdictSignatureView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
              *     `policy-inputs-unavailable`.
              */
@@ -3377,7 +3382,7 @@ export interface components {
             explanation: string;
             /**
              * @description `no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,
-             *     `escapes-root` or `unreadable-layer`.
+             *     `escapes-root`, `unreadable-layer` or `unreadable-manifest`.
              * @example limit-crossed
              */
             reason: string;

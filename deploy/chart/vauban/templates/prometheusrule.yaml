@@ -57,6 +57,18 @@ spec:
           annotations:
             summary: No vauban maintain run has succeeded for three of its schedule's intervals.
             runbook_url: {{ $runbook }}
+        # An upstream's failures, 502, are left out. Minutes that saw a failure are counted, as few
+        # requests are made of a quiet install, and its share, as a busy one always has some.
+        - alert: VaubanServeFailing
+          expr: |
+            count_over_time(
+              (sum by (protocol) (increase(vauban_requests_failed_total{ {{- $scraped -}} , status!="502"}[4m])) > 0)[30m:1m]) > 5
+              and sum by (protocol) (increase(vauban_requests_failed_total{ {{- $scraped -}} , status!="502"}[30m]))
+                > 0.1 * sum by (protocol) (increase(vauban_requests_answered_total{ {{- $scraped -}} }[30m]))
+          labels: { severity: page }
+          annotations:
+            summary: serve keeps failing {{ "{{ $labels.protocol }}" }} requests.
+            runbook_url: {{ $runbook }}
         - alert: VaubanReadCacheBypassing
           expr: |
             sum(rate(vauban_read_cache_bypasses_total{ {{- $scraped -}} }[30m]))

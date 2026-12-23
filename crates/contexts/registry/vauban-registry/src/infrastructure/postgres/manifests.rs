@@ -5,7 +5,7 @@ use sqlx::{PgConnection, PgPool};
 use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{
-    Manifests, ManifestsError, RepositoryUsage, UncomposedManifests, UsageError,
+    Manifests, ManifestsError, RemovedFetches, RepositoryUsage, UncomposedManifests, UsageError,
 };
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
 use vauban_identity_contract::PrincipalId;
@@ -57,11 +57,12 @@ impl Manifests for PostgresManifests {
         digest: &Digest,
     ) -> Result<Option<KeptManifest>, ManifestsError> {
         let Some(row) = sqlx::query!(
-            "SELECT manifest.repository_id, manifest.artefact_id, manifest.media_type, manifest.pushed_at
+            r#"SELECT manifest.repository_id, manifest.artefact_id, manifest.media_type,
+                    coalesce(manifest.first_fetched_at, manifest.pushed_at) AS "aged_from!"
              FROM manifest
              JOIN artefact ON artefact.id = manifest.artefact_id
              JOIN repository ON repository.id = manifest.repository_id
-             WHERE repository.name = $1 AND artefact.digest = $2",
+             WHERE repository.name = $1 AND artefact.digest = $2"#,
             repository.to_string(),
             digest.to_string(),
         )
@@ -99,7 +100,7 @@ impl Manifests for PostgresManifests {
             media_type: row.media_type,
             references: digests(&references)?,
             lists: digests(&lists)?,
-            pushed_at: row.pushed_at,
+            aged_from: row.aged_from,
         }))
     }
 
@@ -509,8 +510,14 @@ async fn keep(
     .await
     .map_err(unavailable)?;
     let inserted = sqlx::query_scalar!(
-        "INSERT INTO manifest (repository_id, artefact_id, media_type)
-         SELECT repository.id, artefact.id, $3
+        "WITH fetched_before AS (
+             DELETE FROM removed_fetch USING repository
+             WHERE removed_fetch.repository_id = repository.id
+               AND repository.name = $1 AND removed_fetch.digest = $2
+             RETURNING removed_fetch.first_fetched_at
+         )
+         INSERT INTO manifest (repository_id, artefact_id, media_type, first_fetched_at)
+         SELECT repository.id, artefact.id, $3, (SELECT first_fetched_at FROM fetched_before)
          FROM repository, artefact
          WHERE repository.name = $1 AND artefact.digest = $2
          ON CONFLICT (repository_id, artefact_id) DO NOTHING
@@ -667,17 +674,28 @@ async fn delete(
 ) -> Result<bool, ManifestsError> {
     let (repository, digest) = (repository.to_string(), digest.to_string());
     let deleted = sqlx::query!(
-        "DELETE FROM manifest USING repository, artefact
+        r#"DELETE FROM manifest USING repository, artefact
          WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
-           AND repository.name = $1 AND artefact.digest = $2",
+           AND repository.name = $1 AND artefact.digest = $2
+         RETURNING manifest.repository_id, repository.kind = 'remote' AS "is_fetched!",
+                   coalesce(manifest.first_fetched_at, manifest.pushed_at) AS "aged_from!""#,
         repository,
         digest,
     )
-    .execute(&mut *transaction)
+    .fetch_optional(&mut *transaction)
     .await
     .map_err(unavailable)?;
-    if deleted.rows_affected() == 0 {
+    let Some(deleted) = deleted else {
         return Ok(false);
+    };
+    if deleted.is_fetched {
+        remember_first_fetch(
+            transaction,
+            deleted.repository_id,
+            &digest,
+            deleted.aged_from,
+        )
+        .await?;
     }
     sqlx::query!(
         "DELETE FROM tag USING repository, artefact
@@ -731,6 +749,27 @@ async fn delete(
     Ok(true)
 }
 
+/// Keeps when a remote repository first fetched an image removed from it.
+async fn remember_first_fetch(
+    transaction: &mut PgConnection,
+    repository: uuid::Uuid,
+    digest: &str,
+    first_fetched_at: time::OffsetDateTime,
+) -> Result<(), ManifestsError> {
+    sqlx::query!(
+        "INSERT INTO removed_fetch (repository_id, digest, first_fetched_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (repository_id, digest) DO UPDATE SET removed_at = now()",
+        repository,
+        digest,
+        first_fetched_at,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 fn digests(kept: &[String]) -> Result<Vec<Digest>, ManifestsError> {
     kept.iter()
         .map(|digest| digest.parse().map_err(unavailable))
@@ -739,6 +778,19 @@ fn digests(kept: &[String]) -> Result<Vec<Digest>, ManifestsError> {
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ManifestsError {
     ManifestsError::Unavailable(Box::new(error))
+}
+
+impl RemovedFetches for PostgresManifests {
+    async fn forget_removed_before(
+        &self,
+        moment: time::OffsetDateTime,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!("DELETE FROM removed_fetch WHERE removed_at < $1", moment)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
 }
 
 impl UncomposedManifests for PostgresManifests {
