@@ -415,7 +415,7 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 | --- | --- | --- |
 | PostgreSQL | `DATABASE_URL`, `VAUBAN_MIGRATION_DATABASE_URL`, `VAUBAN_AUDIT_DATABASE_URL` | `serve`, `work`, `maintain`, `migrate` |
 | The S3 durable store | `VAUBAN_S3_ENDPOINT` | `serve`, `maintain` |
-| Upstream registries | a remote repository's registry in `VAUBAN_REPOSITORIES` | `serve`, when a remote repository is read |
+| Upstream registries | a remote repository's registry in `VAUBAN_REPOSITORIES` | `serve`, when a remote repository is read; `work`, for the signature an image was refused without |
 | The OpenID provider | `VAUBAN_OIDC_ISSUER` | `serve`, when someone signs in through it |
 | A Pwned Passwords range endpoint | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve`, when someone chooses a password |
 | Where OSV serves its data | `VAUBAN_ADVISORY_SOURCE` | `maintain`, to download the feeds before importing them |
@@ -486,6 +486,168 @@ unknown, and the images whose signatures it accepts are judged again. Every othe
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
 renew it, or stop naming it, when a release brings a newer one.
 
+### Writing a policy
+
+The policy is one TOML text, under **Policy as text** on the Policies screen, or through
+`/api/policy`. Each rule is a `[[rules]]` table: an `id` of your choosing, the `rule` itself, and
+`disabled_for`, the repositories that do not inherit it, if any. `author` and `modified_at` must be
+there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
+Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
+before it is in force.
+
+A finding of severity `high` or above refuses the artefact. The severities are `low`, `medium`,
+`high` and `critical`, and an advisory that states none counts as `critical`:
+
+```toml
+[[rules]]
+id = "no-high-advisories"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "severity_threshold", minimum = "high" }
+```
+
+Every other kind of rule, each saying in its comment what it refuses:
+
+```toml
+# A finding scored 9 or above. Vauban reads no score from advisories yet: it refuses nothing.
+[[rules]]
+id = "no-high-scores"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "score_threshold", minimum = 9.0 }
+
+# A finding of severity medium or above whose advisory names a version that fixes it.
+[[rules]]
+id = "fixed-upstream"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "fix_available", minimum = "medium" }
+
+# A component whose licence cannot be met by the SPDX licences listed alone.
+[[rules]]
+id = "permissive-only"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "licence_allow", licences = ["MIT", "Apache-2.0", "BSD-3-Clause"] }
+
+# A component whose licence cannot be met without one of the SPDX licences listed.
+[[rules]]
+id = "no-agpl"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"] }
+
+# A component whose licence cannot be read.
+[[rules]]
+id = "known-licences"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "undetermined_licence" }
+
+# An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
+[[rules]]
+id = "complete-composition"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "composition_quality", refuses_partial = true }
+
+# An artefact no signer or key its repository trusts has signed.
+[[rules]]
+id = "signed"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+disabled_for = ["sandbox"]
+rule = { kind = "signature_required" }
+
+# An image with no trusted SLSA provenance naming this builder and this source; either may go.
+[[rules]]
+id = "built-by-ci"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+[rules.rule]
+kind = "provenance_required"
+builder = "https://github.com/actions/runner/github-hosted"
+source = "git+https://github.com/acme/app@refs/heads/main"
+
+# An artefact older than 365 days.
+[[rules]]
+id = "fresh-artefacts"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "artefact_staleness", maximum_age_days = 365 }
+
+# Every artefact, while the advisories were last refreshed more than 48 hours ago.
+[[rules]]
+id = "fresh-advisories"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
+```
+
+Through the API, a session is signed in at `/api/session`, with its second factor at
+`/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's
+address as its `Origin`, and a save names the version it was read at by its `ETag`:
+
+```sh
+umask 077
+VAUBAN=https://vauban.example.com
+
+# Sign in; the password is asked for, and the session is kept in a file until the end.
+printf 'Password: '; read -rs PASSWORD; export PASSWORD
+jq -n '{name: "operator", password: env.PASSWORD}' \
+  | curl --fail-with-body --cookie-jar session -H "Origin: $VAUBAN" --json @- "$VAUBAN/api/session"
+unset PASSWORD
+# Only when the sign-in answered 202, for the second factor:
+printf 'Code: '; read -r CODE
+curl --fail-with-body --cookie session --cookie-jar session -H "Origin: $VAUBAN" \
+  --json "{\"code\": \"$CODE\"}" "$VAUBAN/api/session/totp"
+
+curl --fail-with-body --cookie session -D headers "$VAUBAN/api/policy" | jq -r .text > policy.toml
+# Edit policy.toml, then:
+curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
+  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  --data-binary @policy.toml "$VAUBAN/api/policy"
+```
+
+A 204 puts it in force; a 422 says on which line the text cannot be read.
+
+### Naming whom a repository trusts
+
+Each repository names whom it trusts to sign what it holds: signers, matched exactly by the
+identity their keyless certificate names and the issuer that vouched for it, and up to 16 PEM
+public keys. One that names none trusts nobody, so a rule requiring a signature or a provenance
+refuses all it holds. No screen declares it: whoever may set the repository's policy does,
+through `/api/repository-trust/<repository>`, with a session signed in as
+[for the policy](#writing-a-policy). A declaration replaces the one before, whole:
+
+```json
+{
+  "signers": [
+    {
+      "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+      "issuer": "https://token.actions.githubusercontent.com"
+    }
+  ],
+  "keys": [
+    "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ0zV17pJY5lcrJjyWiPoGSBezCXX\n9NKV7UKHQjmSIIZk5UiVQtfrNu7xwUzjchFJsdPIttTevj4Rl8mmtquRLg==\n-----END PUBLIC KEY-----\n"
+  ]
+}
+```
+
+Saved as `trust.json`, it is declared over the version read, here for `released`:
+
+```sh
+curl --fail-with-body --cookie session -D headers "$VAUBAN/api/repository-trust/released"
+curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
+  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  --json @trust.json "$VAUBAN/api/repository-trust/released"
+rm session headers
+```
+
+A 204 puts it in force, and what the repository holds is judged again under it. The key of a
+`cosign.pub` goes in a string with its line breaks written `\n`: `jq -Rs . cosign.pub` writes it
+so. The answer to a read gives each key's algorithm and fingerprint.
+
 ### Signing for a repository that requires signatures
 
 `cosign sign` reads the image's manifest before it pushes a signature, and a repository whose policy
@@ -547,7 +709,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
+| `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
@@ -605,10 +767,16 @@ attestations held with it have been read, and a pull waits for that as for the r
 attached to an image already judged has it judged again, and the image keeps its verdict until then.
 
 A remote repository fetches with an image what its upstream has attached to it, as referrers or under
-the tags cosign 2 uses, and holds it before the image: 64 referrers at most, the signatures first. What
-it cannot have within ten seconds is left out, and the image is held all the same. A rule requiring a
-signature or provenance then refuses the image saying that its upstream could not be asked, not that it
-is unsigned.
+the tags cosign 2 uses, and holds it before the image: 64 referrers at most, the signatures first. The
+first pull of an image waits for that, ten seconds at most. What it cannot have by then is left out, and
+the image is held all the same. A rule requiring a signature or provenance then refuses the image saying
+that its upstream could not be asked, not that it is unsigned.
+
+An image signed upstream after it was fetched is served without anyone acting. A pull or a promotion
+refused for want of a signature or a provenance has `work` ask the upstream again, at most once every
+ten minutes for an image; what it finds is read, and the image is judged again. So the image is served
+at the latest ten minutes after its signature is upstream, plus the time to the next pull: Kubernetes
+waits up to five minutes between two. An upstream that is down changes nothing of what is held.
 
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
@@ -717,6 +885,7 @@ A repository left out of the list is retired when the list is applied, never del
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
 alone. Declaring it again returns it to service. Both are audited.
 
+Only a repository declared `immutable` can be promoted into.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
 the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
