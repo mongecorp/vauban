@@ -13,7 +13,7 @@ use vauban_composition::contract::{
 };
 use vauban_intel::application::port::{AdvisorySets, Findings, MatchingError, MatchingTurns};
 use vauban_intel::application::{ClaimsMatching, match_artefact};
-use vauban_intel::contract::{ClaimedFindings, FindingsOfClaims, PublishedFinding};
+use vauban_intel::contract::{ClaimedFindings, FindingsOfClaims, PublishedFinding, Scoring};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisoryRanges, PostgresAdvisorySets};
 
@@ -159,6 +159,7 @@ async fn matched(pool: &PgPool, component: Component) -> Vec<PublishedFinding> {
             component: finding.component_purl,
             path: finding.path,
             severity: finding.severity,
+            scoring: finding.scoring,
             fixed_version: finding.fixed_version,
         })
         .collect()
@@ -207,6 +208,7 @@ async fn a_claim_is_found_with_the_severity_and_fix_the_record_states() {
             component: format!("pkg:npm/{package}@1.0.0"),
             path: String::new(),
             severity: Some("HIGH".to_owned()),
+            scoring: Scoring::NoneStated,
             fixed_version: Some("2.0.0".to_owned()),
         }]
     );

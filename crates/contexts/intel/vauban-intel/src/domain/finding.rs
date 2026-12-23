@@ -1,3 +1,5 @@
+use crate::contract::Scoring;
+
 /// One advisory affecting one component at one path of an artefact: a projection, safe to drop
 /// and rebuild.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -8,5 +10,6 @@ pub struct Finding {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
+    pub scoring: Scoring,
     pub fixed_version: Option<String>,
 }

@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::application::port::{AdvisoryReference, FindingsByAdvisory};
+use vauban_intel::contract::Scoring;
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::CurrentVerdictKeys;
@@ -69,6 +70,7 @@ fn finding(digest: &Digest, advisory_id: &str) -> Finding {
         feed: "npm".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: Some("1.0.1".to_owned()),
     }
 }

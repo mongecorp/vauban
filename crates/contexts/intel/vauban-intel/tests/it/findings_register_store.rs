@@ -3,6 +3,7 @@
 //! components each affects.
 
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -39,6 +40,7 @@ fn finding(digest: &str, feed: &str, advisory: &str, component: &str) -> Finding
         feed: feed.to_owned(),
         advisory_id: advisory.to_owned(),
         severity: Some("HIGH".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }

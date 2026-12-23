@@ -75,6 +75,7 @@ fn finding(purl: &str, filed: &FiledRange) -> PublishedFinding {
         component: purl.to_owned(),
         path: String::new(),
         severity: filed.severity.clone(),
+        scoring: filed.scoring,
         fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
     }
 }

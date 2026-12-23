@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use time::OffsetDateTime;
 
+use crate::contract::BaseScore;
+
 /// A vulnerability record in the OSV shape, as one feed asserted it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Advisory {
@@ -9,6 +11,8 @@ pub struct Advisory {
     pub modified: OffsetDateTime,
     /// As the feed states it, e.g. `HIGH`; many distribution records state none.
     pub severity: Option<String>,
+    /// The highest base score of the CVSS vectors the record states.
+    pub score: Option<BaseScore>,
     pub ranges: Vec<AdvisoryRange>,
     /// The record as the feed published it.
     pub document: Vec<u8>,
@@ -59,8 +63,18 @@ struct OsvRecord {
     aliases: Vec<String>,
     #[serde(default)]
     affected: Vec<OsvAffected>,
+    #[serde(default)]
+    severity: Vec<OsvSeverity>,
     database_specific: Option<OsvDatabaseSpecific>,
     withdrawn: Option<String>,
+}
+
+/// A `CVSS_V2`, `CVSS_V3` or `CVSS_V4` vector; other kinds state no CVSS score.
+#[derive(Deserialize)]
+struct OsvSeverity {
+    #[serde(rename = "type")]
+    kind: String,
+    score: String,
 }
 
 #[derive(Deserialize)]
@@ -120,10 +134,43 @@ impl Advisory {
             severity: record
                 .database_specific
                 .and_then(|specific| specific.severity),
+            score: highest_base_score(&record.severity),
             ranges,
             document: document.to_vec(),
         })
     }
+}
+
+/// A vector that cannot be read states no score.
+fn highest_base_score(severity: &[OsvSeverity]) -> Option<BaseScore> {
+    severity
+        .iter()
+        .filter(|stated| matches!(stated.kind.as_str(), "CVSS_V2" | "CVSS_V3" | "CVSS_V4"))
+        .filter_map(|stated| base_metrics(&stated.score).parse::<cvss::Cvss>().ok())
+        .filter_map(|vector| BaseScore::new(vector.score()))
+        .max()
+}
+
+/// The metrics a CVSS v4 vector's base score is computed from, in the order the vector states them.
+const CVSS_V4_BASE_METRICS: [&str; 11] = [
+    "AV", "AC", "AT", "PR", "UI", "VC", "VI", "VA", "SC", "SI", "SA",
+];
+
+/// `vector` without the metrics a CVSS v4 score would also weigh: threat, environmental and
+/// supplemental ones. Earlier versions already score their base metrics alone.
+fn base_metrics(vector: &str) -> String {
+    let Some(metrics) = vector.strip_prefix("CVSS:4.0/") else {
+        return vector.to_owned();
+    };
+    let base = metrics.split('/').filter(|metric| {
+        metric
+            .split_once(':')
+            .is_some_and(|(name, _)| CVSS_V4_BASE_METRICS.contains(&name))
+    });
+    std::iter::once("CVSS:4.0")
+        .chain(base)
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Git ranges name commits, which no component carries, so only version ranges are kept.

@@ -77,6 +77,7 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             component: Some(finding.component.clone()),
             path: Some(finding.path.clone()),
             severity: Some(finding.severity),
+            score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial
         },
@@ -110,7 +111,11 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .find(|finding| finding.severity >= *minimum)
             .map(Cause::Finding),
         Rule::ScoreThreshold { minimum } => unwaived(facts, now)
-            .find(|finding| finding.score.is_some_and(|score| score >= *minimum))
+            .find(|finding| {
+                finding
+                    .score_as_stated()
+                    .is_some_and(|score| score.value() >= *minimum)
+            })
             .map(Cause::Finding),
         Rule::FixAvailable { minimum } => unwaived(facts, now)
             .find(|finding| finding.fixed_version.is_some() && finding.severity >= *minimum)

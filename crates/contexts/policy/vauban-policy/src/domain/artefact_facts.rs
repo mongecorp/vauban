@@ -1,6 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, Occurrence};
+use vauban_intel::contract::{BaseScore, Scoring};
 use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 
 use super::{Severity, Waiver};
@@ -89,8 +90,20 @@ pub struct Finding {
     pub component: String,
     pub path: String,
     pub severity: Severity,
-    pub score: Option<f64>,
+    pub scoring: Scoring,
     pub fixed_version: Option<String>,
+}
+
+impl Finding {
+    /// The score a rule judges it by: what its advisory states, the highest where it states none,
+    /// and none while it is not scored yet.
+    pub fn score_as_stated(&self) -> Option<BaseScore> {
+        match self.scoring {
+            Scoring::Stated(score) => Some(score),
+            Scoring::NoneStated => Some(BaseScore::HIGHEST),
+            Scoring::NotScoredYet => None,
+        }
+    }
 }
 
 /// A finding as a verdict was judged on it, and the waiver that kept it from refusing, if one did.

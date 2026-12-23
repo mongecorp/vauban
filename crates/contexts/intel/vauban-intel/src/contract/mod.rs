@@ -21,7 +21,8 @@ pub use exposure_pages::{
     RepositoryExposurePage,
 };
 pub use findings::{
-    ArtefactFindings, FindingsCount, FindingsUnavailable, Matching, PublishedFinding,
+    ArtefactFindings, BaseScore, FindingsCount, FindingsUnavailable, Matching, PublishedFinding,
+    Scoring,
 };
 pub use findings_changed::{FINDINGS_CHANGED, FindingsChanged, MatchedFactsVersions};
 pub use findings_matched::{FINDINGS_MATCHED, FindingsMatched};

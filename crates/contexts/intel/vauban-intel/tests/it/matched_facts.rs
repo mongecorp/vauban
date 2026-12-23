@@ -3,6 +3,7 @@
 //! found again.
 
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -32,6 +33,7 @@ fn finding(digest: &str, advisory_id: &str) -> Finding {
         feed: "npm".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("HIGH".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: Some("1.0.1".to_owned()),
     }
 }
