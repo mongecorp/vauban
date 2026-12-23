@@ -12,7 +12,8 @@ use vauban_policy::application::port::{
     StandingVerdictsError,
 };
 use vauban_policy::domain::{
-    Denial, DenialRef, Judged, ProvenanceShortfall, RefusalKind, Severity, Verdict, VerdictKey,
+    Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
+    Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
 use vauban_provenance::contract::SignatureShortfall;
@@ -995,3 +996,58 @@ async fn a_refusal_for_a_provenance_its_upstream_could_not_be_asked_for_says_so(
 }
 
 const ATTESTATION: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";
+
+fn refused_for_licence(licence: Option<LicenceShortfall>) -> Denial {
+    Denial {
+        advisory: None,
+        component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+        path: Some("/app/node_modules/left-pad/package.json".to_owned()),
+        kind: Some(RefusalKind::Licence),
+        licence,
+        ..kept()
+    }
+}
+
+async fn licence_read(licence: Option<LicenceShortfall>) -> serde_json::Value {
+    let denial = refused_for_licence(licence);
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body["licence"].clone()
+}
+
+#[tokio::test]
+async fn a_reader_gets_the_licence_a_policy_does_not_allow_as_read() {
+    let licence = licence_read(Some(LicenceShortfall::NotAllowed {
+        expression: "GPL-3.0-only".to_owned(),
+    }))
+    .await;
+
+    assert_eq!(
+        licence,
+        serde_json::json!({ "shortfall": "not-allowed", "expression": "GPL-3.0-only" })
+    );
+}
+
+#[tokio::test]
+async fn a_reader_gets_a_licence_that_could_not_be_determined() {
+    let licence = licence_read(Some(LicenceShortfall::Undetermined)).await;
+
+    assert_eq!(licence, serde_json::json!({ "shortfall": "undetermined" }));
+}
+
+#[tokio::test]
+async fn a_licence_refusal_kept_before_its_shortfall_carries_no_licence() {
+    let licence = licence_read(None).await;
+
+    assert_eq!(licence, serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_refusal_by_another_rule_carries_no_licence() {
+    let denial = kept();
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(body.get("licence"), None);
+}

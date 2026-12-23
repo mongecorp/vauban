@@ -21,7 +21,9 @@ use crate::application::{
 };
 use vauban_provenance::contract::SignatureShortfall;
 
-use crate::domain::{DenialRef, ProvenanceShortfall, RefusalKind, as_a_sentence};
+use crate::domain::{
+    Denial, DenialRef, LicenceShortfall, ProvenanceShortfall, RefusalKind, as_a_sentence,
+};
 
 /// Where provenance answers whom a declared repository trusts.
 const REPOSITORY_TRUST: &str = "/api/repository-trust";
@@ -177,6 +179,9 @@ pub struct DenialView {
     /// Why no provenance counted, for a rule requiring one.
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<ProvenanceShortfallView>,
+    /// Why the component's licence refused it, for a licence rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    licence: Option<LicenceShortfallView>,
     /// The declared repository whose trust judged the signatures or the provenance, for a refusal
     /// requiring one: the repository judged, or the declared one above it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -201,6 +206,32 @@ pub struct DenialView {
     /// Whether a waiver can clear the refusal: only one naming a finding can.
     waivable: bool,
     links: DenialLinks,
+}
+
+/// Why a licence rule refused the component: `not-allowed`, with the licence as read, or
+/// `undetermined`. Absent for a refusal kept before this was recorded.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LicenceShortfallView {
+    #[schema(example = "not-allowed")]
+    shortfall: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "GPL-3.0-only")]
+    expression: Option<String>,
+}
+
+impl LicenceShortfallView {
+    pub(super) fn of(denial: &Denial) -> Option<Self> {
+        Some(match denial.licence.as_ref()? {
+            LicenceShortfall::Undetermined => Self {
+                shortfall: "undetermined",
+                expression: None,
+            },
+            LicenceShortfall::NotAllowed { expression } => Self {
+                shortfall: "not-allowed",
+                expression: Some(expression.clone()),
+            },
+        })
+    }
 }
 
 /// Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`,
@@ -404,6 +435,7 @@ impl DenialView {
             .as_ref()
             .and_then(SignatureShortfall::signer);
         let kind = denial.refusal_kind().map_or("unknown", RefusalKind::as_str);
+        let licence = LicenceShortfallView::of(&denial);
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
@@ -423,6 +455,7 @@ impl DenialView {
                 .map(|shortfall| shortfall.as_str()),
             signed_by: signer.map(|(identity, _)| identity.to_owned()),
             signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
+            licence,
             signature_algorithm: denial
                 .signature
                 .as_ref()

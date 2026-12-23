@@ -4,8 +4,9 @@ use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
 use vauban_policy::domain::{
-    ArtefactFacts, AuthoredRule, Finding, Judged, Policy, ProvenanceShortfall, RefusalKind, Rule,
-    Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    ArtefactFacts, AuthoredRule, Finding, Judged, LONGEST_EXPRESSION_KEPT, LicenceShortfall,
+    Policy, ProvenanceShortfall, RefusalKind, Rule, Severity, UnevaluableReason, Verdict,
+    VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{
@@ -1425,4 +1426,106 @@ fn a_refusal_for_provenance_is_of_the_provenance_kind() {
     let verdict = required(None, None).judge(key(), &provenanced(Vec::new()), NOW);
 
     assert_eq!(kind_refused(verdict), Some(RefusalKind::Provenance));
+}
+
+fn licence_shortfall(verdict: Verdict) -> Option<LicenceShortfall> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.licence,
+        _ => None,
+    }
+}
+
+#[test]
+fn a_licence_outside_the_allow_list_is_refused_as_not_allowed_naming_it() {
+    let verdict = only(Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    })
+    .judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_denied_licence_is_refused_as_not_allowed_naming_it() {
+    let verdict = only(Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    })
+    .judge(key(), &licensed(expression("MIT AND GPL-3.0-only")), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::NotAllowed {
+            expression: "MIT AND GPL-3.0-only".to_owned()
+        })
+    );
+}
+
+#[test]
+fn an_undetermined_licence_is_refused_as_undetermined() {
+    let verdict =
+        only(Rule::UndeterminedLicence).judge(key(), &licensed(Licence::Undetermined), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::Undetermined)
+    );
+}
+
+#[test]
+fn an_expression_no_rule_can_read_is_refused_as_undetermined() {
+    let verdict =
+        only(Rule::UndeterminedLicence).judge(key(), &licensed(expression("MIT OR (")), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::Undetermined)
+    );
+}
+
+#[test]
+fn a_refusal_by_another_rule_names_no_licence() {
+    let verdict = only(Rule::SignatureRequired).judge(
+        key(),
+        &ArtefactFacts {
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            ..clean_facts()
+        },
+        NOW,
+    );
+    assert_eq!(licence_shortfall(verdict), None);
+}
+
+#[test]
+fn a_licence_not_allowed_is_named_on_one_line_its_white_space_collapsed() {
+    let verdict = only(Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    })
+    .judge(
+        key(),
+        &licensed(expression("GPL-3.0-only OR\n\n\tGPL-2.0-only")),
+        NOW,
+    );
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only OR GPL-2.0-only".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_licence_not_allowed_is_named_within_a_bound_marking_the_cut() {
+    let long = vec!["GPL-3.0-only"; 2000].join(" OR ");
+    let verdict = only(Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    })
+    .judge(key(), &licensed(expression(&long)), NOW);
+    let Some(LicenceShortfall::NotAllowed { expression }) = licence_shortfall(verdict) else {
+        panic!("a licence not allowed");
+    };
+    assert_eq!(
+        (expression.chars().count(), expression.ends_with('…')),
+        (LONGEST_EXPRESSION_KEPT + 1, true)
+    );
 }

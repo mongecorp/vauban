@@ -52,6 +52,19 @@ pub struct Denial {
     pub provenance: Option<ProvenanceShortfall>,
     /// The kind of rule that refused; `None` for a denial kept before it was recorded.
     pub kind: Option<RefusalKind>,
+    /// Why a component's licence refused it, for a refusal by a licence rule; `None` for one kept
+    /// before it was recorded.
+    pub licence: Option<LicenceShortfall>,
+}
+
+/// Why a licence rule refused a component.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "shortfall", rename_all = "kebab-case")]
+pub enum LicenceShortfall {
+    /// Its licence, as read, is one the policy does not allow.
+    NotAllowed { expression: String },
+    /// Its licence could not be determined, or not read as an expression.
+    Undetermined,
 }
 
 /// The kind of rule a refusal comes from, which says what to look at to clear it.
@@ -184,6 +197,7 @@ impl Denial {
             age_counted_from: None,
             provenance: None,
             kind: None,
+            licence: None,
         }
     }
 
@@ -241,8 +255,9 @@ impl Denial {
         self.advisory.is_some() && self.component.is_some()
     }
 
-    /// What a client is told of a refusal for its signature, its provenance or its age, and what
-    /// clears it, naming the repository that refused; none for another refusal.
+    /// What a client is told of a refusal for its signature, its provenance, its age or a
+    /// component's licence, and what clears it, naming the repository that refused; none for
+    /// another refusal.
     pub fn explanation(&self) -> Option<String> {
         let refusing = self
             .judged
@@ -254,13 +269,46 @@ impl Denial {
         if let Some(counted_from) = self.age_counted_from {
             return Some(age_explanation(counted_from, refusing));
         }
-        self.provenance
-            .as_ref()
-            .map(|shortfall| provenance_explanation(shortfall, refusing))
+        if let Some(shortfall) = &self.provenance {
+            return Some(provenance_explanation(shortfall, refusing));
+        }
+        let component = self.component.as_deref()?;
+        (self.refusal_kind() == Some(RefusalKind::Licence))
+            .then(|| licence_explanation(self.licence.as_ref(), component, refusing))
     }
 }
 
 const NOT_A_VULNERABILITY: &str = "That is not a known vulnerability.";
+
+fn licence_explanation(
+    shortfall: Option<&LicenceShortfall>,
+    component: &str,
+    refusing: &str,
+) -> String {
+    let not_allowed_clears = format!(
+        "{NOT_A_VULNERABILITY} Replacing {component} with one under a licence {refusing} allows \
+         clears it, as does {refusing}'s policy allowing this licence."
+    );
+    match shortfall {
+        Some(LicenceShortfall::NotAllowed { expression }) => format!(
+            "{component} is licensed under {expression}, which {refusing}'s policy does not allow. \
+             {not_allowed_clears}"
+        ),
+        Some(LicenceShortfall::Undetermined) => format!(
+            "Vauban could not determine the licence of {component}, and {refusing}'s policy \
+             refuses what it cannot tell. {NOT_A_VULNERABILITY} A version of {component} that \
+             declares its licence clears it, as does {refusing}'s policy accepting an \
+             undetermined licence."
+        ),
+        None => format!(
+            "{component} was refused by {refusing}'s policy on licences. {NOT_A_VULNERABILITY} \
+             If its licence is not allowed, replacing {component} with one under a licence \
+             {refusing} allows clears it, as does {refusing}'s policy allowing that licence. If \
+             its licence could not be determined, a version that declares it clears it, as does \
+             {refusing}'s policy accepting an undetermined licence."
+        ),
+    }
+}
 
 fn age_explanation(counted_from: OffsetDateTime, refusing: &str) -> String {
     let date = counted_from.to_offset(UtcOffset::UTC).date();
@@ -936,6 +984,75 @@ mod tests {
                 "It is older than acme/releases-mirror allows: its age is counted from 2026-11-02. \
                  That is not a known vulnerability. Moving to a newer build clears it, as does \
                  acme/releases-mirror's policy allowing an older one."
+            )
+        );
+    }
+
+    const LEFT_PAD: &str = "pkg:npm/left-pad@1.3.0";
+
+    fn refused_for_licence(licence: Option<LicenceShortfall>) -> Denial {
+        Denial {
+            component: Some(LEFT_PAD.to_owned()),
+            path: Some("/app/node_modules/left-pad/package.json".to_owned()),
+            licence,
+            kind: Some(RefusalKind::Licence),
+            judged: Some(Judged {
+                repository: "acme/releases".to_owned(),
+                artefact: "sha256:aaaa".to_owned(),
+                advisory_set: 1,
+            }),
+            ..Denial::mint(
+                "licences".to_owned(),
+                "alice".to_owned(),
+                datetime!(2026-12-01 09:00 UTC),
+            )
+        }
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_licence_the_policy_does_not_allow_naming_it() {
+        let shortfall = LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only".to_owned(),
+        };
+        assert_eq!(
+            refused_for_licence(Some(shortfall))
+                .explanation()
+                .as_deref(),
+            Some(
+                "pkg:npm/left-pad@1.3.0 is licensed under GPL-3.0-only, which acme/releases's \
+                 policy does not allow. That is not a known vulnerability. Replacing \
+                 pkg:npm/left-pad@1.3.0 with one under a licence acme/releases allows clears it, \
+                 as does acme/releases's policy allowing this licence."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_licence_that_could_not_be_determined() {
+        assert_eq!(
+            refused_for_licence(Some(LicenceShortfall::Undetermined))
+                .explanation()
+                .as_deref(),
+            Some(
+                "Vauban could not determine the licence of pkg:npm/left-pad@1.3.0, and \
+                 acme/releases's policy refuses what it cannot tell. That is not a known \
+                 vulnerability. A version of pkg:npm/left-pad@1.3.0 that declares its licence \
+                 clears it, as does acme/releases's policy accepting an undetermined licence."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_licence_refusal_kept_before_its_shortfall_by_both_remedies() {
+        assert_eq!(
+            refused_for_licence(None).explanation().as_deref(),
+            Some(
+                "pkg:npm/left-pad@1.3.0 was refused by acme/releases's policy on licences. That \
+                 is not a known vulnerability. If its licence is not allowed, replacing \
+                 pkg:npm/left-pad@1.3.0 with one under a licence acme/releases allows clears it, \
+                 as does acme/releases's policy allowing that licence. If its licence could not \
+                 be determined, a version that declares it clears it, as does acme/releases's \
+                 policy accepting an undetermined licence."
             )
         );
     }
