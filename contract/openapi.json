@@ -13236,7 +13236,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root` or `unreadable-layer`.",
+            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root`, `unreadable-layer` or `unreadable-manifest`.",
             "example": "limit-crossed"
           }
         }
