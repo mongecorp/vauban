@@ -37,6 +37,7 @@ use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 const REPOSITORY: &str = "team/app";
 const ADVISED_AGAINST_LEFT_PAD: &str = "GHSA-left-pad";
@@ -57,6 +58,7 @@ async fn pulled(pool: &PgPool, digest: &Digest) -> PullDecision {
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresProvenance::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
             PostgresVersionsInForce::new(pool.clone()),
         )

@@ -47,6 +47,7 @@ fn key(digest: &str, advisory_set_version: i64) -> VerdictKey {
         policy_version: 1,
         advisory_set_version,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 

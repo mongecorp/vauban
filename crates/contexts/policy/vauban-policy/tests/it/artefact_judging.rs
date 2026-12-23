@@ -52,6 +52,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 
@@ -279,11 +280,12 @@ impl Waivers for Register {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
-    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            signed_index: None,
         })
     }
 }
@@ -894,6 +896,7 @@ async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_w
             }],
             is_kept: true,
             signature: Some(SignatureStanding::Untrusted(SignatureShortfall::Unsigned)),
+            signed_index: None,
         }
     );
 }

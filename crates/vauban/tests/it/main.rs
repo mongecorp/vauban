@@ -55,6 +55,7 @@ mod served_registry;
 mod settlement_behind_a_backlog;
 mod signatures_held_before;
 mod signed_before_promotion;
+mod signed_on_its_index;
 mod stalled_connections;
 mod telemetry;
 mod termination;

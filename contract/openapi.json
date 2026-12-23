@@ -13417,6 +13417,13 @@
               "null"
             ]
           },
+          "index": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when the signature that counted is an index's listing the artefact, not its own:\nthat index's digest."
+          },
           "isPromisedOnly": {
             "type": [
               "boolean",

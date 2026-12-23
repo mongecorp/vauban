@@ -12,6 +12,7 @@ use vauban_policy::application::port::{VerdictCache, VerdictKeys};
 use vauban_policy::domain::Verdict;
 use vauban_policy::infrastructure::postgres::{PostgresVerdictCache, PostgresVersionsInForce};
 use vauban_provenance::infrastructure::PostgresProvenance;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 use vauban_storage::contract::Digest;
 
 /// The authority these specs judge under: none of them declares a trust policy.
@@ -31,6 +32,7 @@ type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 >;
@@ -40,6 +42,7 @@ fn keys(pool: &PgPool) -> Keys {
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )

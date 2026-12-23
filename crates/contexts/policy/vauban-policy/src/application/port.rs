@@ -263,6 +263,8 @@ pub struct Evidence {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged the signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// The index whose signature counts for the artefact, where its own does not.
+    pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
 }
 
@@ -271,6 +273,7 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        repository: &str,
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 }
@@ -550,6 +553,8 @@ pub struct Judgement {
     pub is_kept: bool,
     /// How its signatures stood when judged; none when nothing was judged of it.
     pub signature: Option<SignatureStanding>,
+    /// The index whose signature counted for it, where its own did not.
+    pub signed_index: Option<String>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

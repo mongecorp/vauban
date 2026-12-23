@@ -8,8 +8,8 @@ use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
 };
 use crate::contract::{
-    AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes, HeldPackage, MAVEN_JAR,
-    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+    AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes, HeldPackage, ListingIndexes,
+    MAVEN_JAR, ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
 };
 
 pub struct PostgresPlacements {
@@ -55,6 +55,52 @@ impl HeldMediaTypes for PostgresPlacements {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)
+    }
+}
+
+impl ListingIndexes for PostgresPlacements {
+    async fn listing(
+        &self,
+        asked: &[(String, String)],
+    ) -> Result<Vec<Vec<Digest>>, PlacementsError> {
+        let repositories: Vec<String> = asked.iter().map(|(name, _)| name.clone()).collect();
+        let digests: Vec<String> = asked.iter().map(|(_, digest)| digest.to_string()).collect();
+        let rows = sqlx::query!(
+            r#"SELECT asked.n AS "n!", a.digest AS "index!"
+                 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS asked(repository, digest, n)
+                 JOIN repository r ON r.name = asked.repository
+                 JOIN listed_manifest l ON l.repository_id = r.id AND l.digest = asked.digest
+                 JOIN artefact a ON a.id = l.artefact_id
+                ORDER BY asked.n, a.digest"#,
+            &repositories,
+            &digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut listing = vec![Vec::new(); asked.len()];
+        for row in rows {
+            let index = row.index.parse().map_err(unavailable)?;
+            let at = usize::try_from(row.n - 1).map_err(unavailable)?;
+            listing[at].push(index);
+        }
+        Ok(listing)
+    }
+
+    async fn listed_by(&self, index: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        sqlx::query_scalar!(
+            "SELECT DISTINCT l.digest
+               FROM listed_manifest l JOIN artefact a ON a.id = l.artefact_id
+              WHERE a.digest = $1
+              ORDER BY 1",
+            index.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .map(|digest| digest.parse().map_err(unavailable))
+        .collect()
     }
 }
 

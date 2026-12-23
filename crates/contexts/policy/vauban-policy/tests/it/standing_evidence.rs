@@ -1,6 +1,8 @@
 use uuid::Uuid;
 use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::StandingEvidence;
+
+use crate::no_indexes::NoIndexes;
 use vauban_provenance::contract::{
     AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceRead, ProvenanceStandings,
     ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
@@ -55,10 +57,11 @@ impl ProvenanceStandings for VouchedUnderOne {
     }
 }
 
-fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne> {
+fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes> {
     StandingEvidence {
         signatures: TrustedUnderOne,
         provenances: VouchedUnderOne,
+        indexes: NoIndexes,
     }
 }
 
@@ -71,7 +74,7 @@ fn digest() -> Digest {
 #[tokio::test]
 async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_holding_it() {
     let evidence = evidence()
-        .of(&digest(), Uuid::from_u128(2))
+        .of(&digest(), "team/app", Uuid::from_u128(2))
         .await
         .expect("the signatures are readable");
 
@@ -83,6 +86,7 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
                 issuer: Some("https://accounts.google.com".to_owned()),
             }),
             trusted_by: Some("released/app".to_owned()),
+            signed_index: None,
             provenance: ProvenanceRead::Attached(vec![AttachedProvenance {
                 attestation_digest: format!("sha256:{}", "55".repeat(32)),
                 builder: "https://ci.example/runner".to_owned(),
@@ -98,7 +102,7 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
 #[tokio::test]
 async fn an_artefact_signed_by_whom_its_holder_trusts_is_judged_signed() {
     let evidence = evidence()
-        .of(&digest(), TRUSTING)
+        .of(&digest(), "team/app", TRUSTING)
         .await
         .expect("the signatures are readable");
 
@@ -111,7 +115,7 @@ async fn an_artefact_signed_by_whom_its_holder_trusts_is_judged_signed() {
 #[tokio::test]
 async fn an_artefact_s_provenance_is_judged_as_it_stands_under_the_authority_holding_it() {
     let evidence = evidence()
-        .of(&digest(), TRUSTING)
+        .of(&digest(), "team/app", TRUSTING)
         .await
         .expect("the provenances are readable");
 

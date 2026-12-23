@@ -158,6 +158,7 @@ impl Install {
             policy_version: 1,
             advisory_set_version: 7,
             waiver_set_version: 1,
+            signing_indexes: String::new(),
         }
     }
 }
@@ -380,11 +381,12 @@ impl Waivers for &Install {
 }
 
 impl ProvenanceEvidence for &Install {
-    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            signed_index: None,
         })
     }
 }

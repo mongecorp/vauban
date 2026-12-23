@@ -18,6 +18,8 @@ use vauban_policy::domain::{Policy, VerdictKey, Waiver};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates};
 use vauban_provenance::contract::ProvenanceRevisions;
 
+use crate::no_indexes::NoIndexes;
+
 const POLICY_VERSION: i64 = 7;
 const ADVISORY_SET: i64 = 42;
 const WAIVER_SET: i64 = 3;
@@ -40,6 +42,7 @@ fn key(repository: &str, digest: &str, facts_version: i64) -> VerdictKey {
         policy_version: POLICY_VERSION,
         advisory_set_version: ADVISORY_SET,
         waiver_set_version: WAIVER_SET,
+        signing_indexes: String::new(),
     }
 }
 
@@ -197,6 +200,7 @@ async fn states_with(
         facts,
         Unmatched,
         provenance,
+        NoIndexes,
         AdvisorySet,
         Install,
         Register,

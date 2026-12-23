@@ -26,7 +26,9 @@ use vauban_policy::infrastructure::postgres::{
 use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_registry::contract::RepositoryHoldings;
-use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresPlacements, PostgresPullLog,
+};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const HELD: usize = 2;
@@ -116,6 +118,7 @@ type Judging = ArtefactJudging<
         PostgresCompositionRecords,
         PostgresFindings,
         PostgresProvenance,
+        PostgresPlacements,
         PostgresAdvisorySets,
         PostgresVersionsInForce,
     >,
@@ -135,6 +138,7 @@ fn artefact_judging(pool: &PgPool) -> Judging {
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresProvenance::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
             PostgresVersionsInForce::new(pool.clone()),
         ),

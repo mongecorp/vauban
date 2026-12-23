@@ -45,6 +45,7 @@ impl PageFacts {
             occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
             signature: evidence.signature,
             trusted_by: evidence.trusted_by,
+            signed_index: evidence.signed_index,
             provenance: evidence.provenance,
             pushed_at: holding.pushed_at,
             advisories_refreshed_at: self.advisories_refreshed_at,
@@ -145,7 +146,7 @@ where
             };
             let evidence = self
                 .provenance
-                .of(&holding.digest, holding.authority)
+                .of(&holding.digest, &holding.repository, holding.authority)
                 .await
                 .map_err(failed)?;
             let facts = read.of(holding, composition, evidence);

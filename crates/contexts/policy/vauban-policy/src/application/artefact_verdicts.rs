@@ -39,6 +39,8 @@ pub struct RepositoryVerdict {
     pub findings: Vec<JudgedFinding>,
     /// How its signatures stood when judged.
     pub signature: Option<SignatureStanding>,
+    /// The index whose signature counted for it, where its own did not.
+    pub signed_index: Option<String>,
     /// Kept, so a refusal's denial resolves at its reference.
     pub is_kept: bool,
     /// The refusal's finding, where the caller may waive it there.
@@ -90,6 +92,7 @@ where
         findings,
         is_kept,
         signature,
+        signed_index,
     } = reading
         .judging
         .foresee_judgement(
@@ -121,6 +124,7 @@ where
         decision,
         findings,
         signature,
+        signed_index,
         is_kept,
         waivable,
         is_promotable,

@@ -37,6 +37,7 @@ async fn key_of_a_new_artefact(pool: &PgPool) -> VerdictKey {
         policy_version: 5,
         advisory_set_version: 7,
         waiver_set_version: 11,
+        signing_indexes: String::new(),
     }
 }
 

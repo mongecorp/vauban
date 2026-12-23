@@ -1,3 +1,5 @@
+use sha2::{Digest as _, Sha256};
+
 use super::Denial;
 
 /// The repository whose policy judges the artefact, and the version of every input the verdict is
@@ -12,6 +14,8 @@ pub struct VerdictKey {
     pub matched_facts_version: i64,
     /// Moved by everything kept of the artefact's provenance.
     pub provenance_revision: i64,
+    /// What was judged of the indexes listing the artefact, as [`signing_indexes`] says it.
+    pub signing_indexes: String,
     pub policy_version: i64,
     pub advisory_set_version: i64,
     pub waiver_set_version: i64,
@@ -118,4 +122,21 @@ impl UnevaluableReason {
                 | Self::MatchingGivenUp
         )
     }
+}
+
+/// The indexes listing an artefact, each by its digest and provenance revision, said in a fixed
+/// size: the SHA-256 of their sorted lines, none where no index lists it.
+pub fn signing_indexes(indexes: &[(String, i64)]) -> String {
+    if indexes.is_empty() {
+        return String::new();
+    }
+    let mut lines: Vec<String> = indexes
+        .iter()
+        .map(|(digest, revision)| format!("{digest}@{revision}"))
+        .collect();
+    lines.sort();
+    Sha256::digest(lines.join("\n"))
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }

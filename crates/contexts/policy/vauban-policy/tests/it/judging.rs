@@ -78,6 +78,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 
@@ -124,6 +125,7 @@ fn clean_facts() -> ArtefactFacts {
         provenance: ProvenanceRead::Attached(vec![attached(ATTESTATION, trusted())]),
         pushed_at: NOW - Duration::days(1),
         advisories_refreshed_at: NOW - Duration::hours(1),
+        signed_index: None,
     }
 }
 

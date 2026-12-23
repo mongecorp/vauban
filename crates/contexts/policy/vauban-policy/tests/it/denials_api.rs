@@ -113,6 +113,7 @@ impl VerdictKeys for Current {
             policy_version: 1,
             advisory_set_version: self.advisory_set,
             waiver_set_version: 1,
+            signing_indexes: String::new(),
         })
     }
 }

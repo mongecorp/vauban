@@ -152,6 +152,10 @@ pub struct VerdictSignatureView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577")]
     key_fingerprint: Option<String>,
+    /// Present when the signature that counted is an index's listing the artefact, not its own:
+    /// that index's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<String>,
 }
 
 impl From<SignatureStanding> for VerdictSignatureView {
@@ -167,6 +171,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 issuer: Some(issuer),
                 is_promised_only: Some(is_promised_only),
                 key_fingerprint: None,
+                index: None,
             },
             SignatureStanding::TrustedKey { fingerprint } => Self {
                 standing: "trusted-key",
@@ -174,6 +179,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 issuer: None,
                 is_promised_only: None,
                 key_fingerprint: Some(fingerprint),
+                index: None,
             },
             SignatureStanding::Untrusted(shortfall) => Self {
                 standing: shortfall.as_str(),
@@ -183,6 +189,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                     .and_then(|(_, issuer)| issuer.map(str::to_owned)),
                 is_promised_only: None,
                 key_fingerprint: None,
+                index: None,
             },
         }
     }
@@ -267,7 +274,10 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .into_iter()
                 .map(VerdictFindingView::from)
                 .collect(),
-            signature: judged.signature.map(VerdictSignatureView::from),
+            signature: judged.signature.map(|standing| VerdictSignatureView {
+                index: judged.signed_index,
+                ..VerdictSignatureView::from(standing)
+            }),
             affordances: VerdictAffordances {
                 consequence: judged.waivable.is_some().then(|| Affordance {
                     method: "POST",

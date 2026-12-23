@@ -26,6 +26,7 @@ struct Reached {
     valid_until: Option<OffsetDateTime>,
     findings: Vec<JudgedFinding>,
     signature: Option<SignatureStanding>,
+    signed_index: Option<String>,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -107,6 +108,7 @@ where
                     valid_until: None,
                     findings: Vec::new(),
                     signature: None,
+                    signed_index: None,
                 });
             }
         };
@@ -134,7 +136,8 @@ where
             valid_until: inherited.holds_until(&verdict, &facts, now),
             verdict,
             findings: facts.judged_findings(now),
-            signature: Some(facts.signature),
+            signature: Some(facts.signature.clone()),
+            signed_index: facts.signed_index.clone(),
         })
     }
 
@@ -192,7 +195,7 @@ where
         };
         let evidence = self
             .provenance
-            .of(digest, authority)
+            .of(digest, repository, authority)
             .await
             .map_err(failed)?;
         Ok(ArtefactFacts {
@@ -211,6 +214,7 @@ where
             occurrences,
             signature: evidence.signature,
             trusted_by: evidence.trusted_by,
+            signed_index: evidence.signed_index,
             provenance: evidence.provenance,
             pushed_at,
             advisories_refreshed_at: self
@@ -348,6 +352,7 @@ where
             verdict,
             findings,
             signature,
+            signed_index,
             ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
@@ -358,12 +363,14 @@ where
                 findings,
                 is_kept: true,
                 signature,
+                signed_index,
             },
             None => Judgement {
                 verdict,
                 findings,
                 is_kept: false,
                 signature,
+                signed_index,
             },
         })
     }
@@ -431,7 +438,7 @@ where
             };
             let evidence = self
                 .provenance
-                .of(&holding.digest, holding.authority)
+                .of(&holding.digest, &holding.repository, holding.authority)
                 .await
                 .map_err(failed)?;
             let facts = read.of(holding, composition.clone(), evidence);

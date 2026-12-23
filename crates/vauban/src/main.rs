@@ -1528,6 +1528,7 @@ async fn oci_registry(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
                 PostgresProvenance::new(pool.clone()),
+                PostgresPlacements::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresVersionsInForce::new(pool.clone()),
             ),
@@ -1704,6 +1705,7 @@ type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 >;
@@ -1720,6 +1722,7 @@ type Judging = ArtefactJudging<
     StandingEvidence<
         StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
         ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+        PostgresPlacements,
     >,
 >;
 
@@ -1836,6 +1839,7 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresProvenance::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
             PostgresVersionsInForce::new(pool.clone()),
         ),
@@ -1859,6 +1863,7 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
                 kept: PostgresProvenance::new(pool.clone()),
                 held: PostgresPlacements::new(pool.clone()),
             },
+            indexes: PostgresPlacements::new(pool.clone()),
         },
     }
 }
@@ -2217,6 +2222,7 @@ async fn web_session(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
                 PostgresProvenance::new(pool.clone()),
+                PostgresPlacements::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresVersionsInForce::new(pool.clone()),
             ),
@@ -2415,6 +2421,7 @@ async fn web_session(
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
                 PostgresProvenance::new(pool.clone()),
+                PostgresPlacements::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresPolicies::new(pool.clone()),
                 PostgresWaivers::new(pool.clone()),
