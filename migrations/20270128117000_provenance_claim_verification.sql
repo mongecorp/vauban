@@ -18,3 +18,7 @@ BEGIN
     END IF;
 END
 $$;
+
+-- A refusal requiring provenance keeps why none counted, naming the attestation that came closest.
+-- A denial kept before this, or by another rule, is NULL.
+ALTER TABLE denial ADD COLUMN provenance jsonb NULL;
