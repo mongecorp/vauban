@@ -9,7 +9,7 @@ mod stored_attestations;
 mod trust_policies;
 mod trust_root;
 
-pub use artefact_ingested::ArtefactIngestedHandler;
+pub use artefact_ingested::{ArtefactIngestedHandler, PROVENANCE};
 pub use cosign_tag_signatures::{
     MOST_SIGNATURES_UNDER_A_TAG, SignedLayer, signed_layer, signed_layers,
     tag_signature_is_signed_with, verify_tag_signature,

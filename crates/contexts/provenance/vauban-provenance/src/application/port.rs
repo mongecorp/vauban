@@ -6,7 +6,8 @@ use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding};
 use crate::domain::{
-    Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
+    Assurance, AttachedContent, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy,
+    VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -26,8 +27,24 @@ pub struct AttachedBundle {
     pub content: Vec<u8>,
 }
 
+/// The layers of a manifest presenting itself as signatures or attestations, each read whole or
+/// `None` past the bound, and the subject it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedLayers {
+    pub subject: Option<Digest>,
+    pub layers: Vec<Option<Vec<u8>>>,
+}
+
 /// Reads a pushed manifest for the attestation it carries.
 pub trait Attestations: Send + Sync {
+    /// The layers of a manifest whose layers or artifact type present it as signatures or
+    /// attestations; `None` for any other.
+    fn attached_layers(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Option<AttachedLayers>, AttestationError>> + Send;
+
     /// The bundle and subject of a referrer carrying a sigstore bundle, or `None` when the
     /// manifest is anything else.
     fn attached_bundle(
@@ -222,6 +239,13 @@ pub trait ProvenanceRecords: Send + Sync {
         subject: &Digest,
         attestation: &Digest,
         claim: &LevelsClaim,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// What `manifest` holds, kept once: what is read of it first stands.
+    fn keep_attached_content(
+        &self,
+        manifest: &Digest,
+        content: &AttachedContent,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 

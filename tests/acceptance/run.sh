@@ -2,13 +2,15 @@
 # What a team meets, end to end with real clients: an image released through a promotion, then an
 # advisory published for a package it holds, which flips its verdict and refuses its next promotion
 # without one byte of it read again from storage; and an enforcing repository that refuses, answers
-# 503 while it cannot judge, and serves once the finding is waived.
+# 503 while it cannot judge, and serves once the finding is waived. Its signature, made with cosign 2
+# before the promotion, is verified by cosign where it is promoted.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
 CRANE_IMAGE="$(just image crane)"
+COSIGN_IMAGE="$(just image cosign-2)"
 PSQL_IMAGE="$(just image postgres-floor)"
 PORT="${VAUBAN_ACCEPTANCE_PORT:-18084}"
 PRINCIPAL="acceptance-$(date +%s)"
@@ -28,6 +30,13 @@ source tests/support/serve.sh
 crane() {
   docker run --rm --network host -v "${WORK}:/work" -w /work -e DOCKER_CONFIG=/work \
     "${CRANE_IMAGE}" "$@"
+}
+
+# cosign, signed in through this run's own config, with the keys it makes in ${WORK}.
+cosign() {
+  docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work \
+    -e DOCKER_CONFIG=/work -e COSIGN_PASSWORD= \
+    "${COSIGN_IMAGE}" "$@"
 }
 
 # docker, signed in through this run's own config, as crane is.
@@ -128,10 +137,10 @@ session="$(curl -sf -i -H 'content-type: application/json' -H 'sec-fetch-site: s
   | sed -n 's/^set-cookie: \([^;]*\).*/\1/Ip' | tr -d '\r')"
 api() { curl -s -H "cookie: ${session}" -H 'sec-fetch-site: same-origin' "$@"; }
 
-echo "→ a policy of one rule, refusing what has a critical finding, which an advisory stating no severity is"
+echo "→ a policy refusing what has a critical finding, which an advisory stating no severity is, and what has no known composition"
 etag="$(api -o "${WORK}/policy.json" -D - "${BASE}/api/policy" | tr -d '\r' | sed -n 's/^etag: //Ip')"
 # The suite's own policy for its run, whatever an earlier suite left in force: put back on exit.
-{ printf '\n[[rules]]\nid = "acceptance-critical-%s"\nauthor = "%s"\nmodified_at = "2026-12-22T00:00:00Z"\n\n[rules.rule]\nkind = "severity_threshold"\nminimum = "critical"\n' "${STAMP}" "${PRINCIPAL}"; } > "${WORK}/policy.toml"
+{ printf '\n[[rules]]\nid = "acceptance-critical-%s"\nauthor = "%s"\nmodified_at = "2026-12-22T00:00:00Z"\n\n[rules.rule]\nkind = "severity_threshold"\nminimum = "critical"\n\n[[rules]]\nid = "acceptance-known-%s"\nauthor = "%s"\nmodified_at = "2026-12-22T00:00:00Z"\n\n[rules.rule]\nkind = "composition_quality"\nrefuses_partial = false\n' "${STAMP}" "${PRINCIPAL}" "${STAMP}" "${PRINCIPAL}"; } > "${WORK}/policy.toml"
 status="$(api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
   --data-binary "@${WORK}/policy.toml" "${BASE}/api/policy")"
 [[ "${status}" == 204 ]] || fail "the policy was not saved: ${status}"
@@ -172,9 +181,33 @@ done
 RELEASED_IMAGE="127.0.0.1:${PORT}/${RELEASED}:v1"
 crane export "${RELEASED_IMAGE}" - >/dev/null || fail "crane did not pull the released image"
 
+# Signs the image in ${STAGING} with the key $1, made for it in ${WORK}.
+signed_with() {
+  cosign generate-key-pair --output-key-prefix "$1" >/dev/null 2>&1
+  cosign sign --key "$1.key" --tlog-upload=false --allow-http-registry --yes \
+    "127.0.0.1:${PORT}/${STAGING}@${digest}" > "${WORK}/sign.out" 2>&1 \
+    || { cat "${WORK}/sign.out" >&2; fail "cosign did not sign with $1"; }
+}
+
+# Whether cosign verifies the image's signature by the key $1 in the repository $2.
+verified_in() {
+  cosign verify --key "$1.pub" --insecure-ignore-tlog --allow-http-registry \
+    "127.0.0.1:${PORT}/$2@${digest}" > "${WORK}/verify.out" 2>&1
+}
+
+echo "→ signed with cosign in ${STAGING}, the image is verified in ${RELEASED} once promoted"
+signed_with first
+verified_in first "${STAGING}" || { cat "${WORK}/verify.out" >&2; fail "cosign did not verify the signature where it was pushed"; }
+status="$(promoted "${RELEASED}")"
+[[ "${status}" == 201 ]] || { cat "${WORK}/promoted" >&2; fail "the signed image's promotion answered ${status}"; }
+verified_in first "${RELEASED}" \
+  || { cat "${WORK}/verify.out" >&2; fail "cosign did not verify the promoted image in ${RELEASED}"; }
+
 until_composed "${digest}"
 # From here only serve and maintain act: the flip is theirs, and nothing else reads the store.
 kill "${WORK_PID}"; wait "${WORK_PID}" 2>/dev/null || true
+# maintain reads once what is attached to the images held, the signature among them: not the flip's.
+./target/debug/vauban maintain >/dev/null
 read_before="$(objects_read)"
 [[ "${read_before}" -gt 0 ]] || fail "the store counted no object read, not even the pull's: is ${GARAGE_METRICS} its metrics?"
 

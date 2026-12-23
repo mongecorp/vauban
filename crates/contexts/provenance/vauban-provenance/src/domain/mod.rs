@@ -1,3 +1,4 @@
+mod attached_content;
 mod attestation;
 mod declared_key;
 mod fields_named_once;
@@ -7,6 +8,7 @@ mod signature;
 mod statement;
 mod trust_policy;
 
+pub use attached_content::{AttachedContent, MOST_ATTACHED_LAYERS};
 pub use attestation::{
     Attestation, AttestationVerdict, InTotoStatement, LONGEST_SUBJECT_NAMED, MOST_SUBJECTS_NAMED,
 };

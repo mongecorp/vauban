@@ -260,6 +260,10 @@ expect "the migrate hook checks room for a rebuild in the storage the operator d
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
 expect "the migrate hook checks no room without a declared storage" \
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
+expect "maintain checks room for a rebuild in the storage the operator declares" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
+expect "maintain checks no room without a declared storage" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
 
 for process in serve work maintain migrate; do
   case $process in
