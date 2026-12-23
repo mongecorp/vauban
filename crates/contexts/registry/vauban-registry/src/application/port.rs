@@ -4,7 +4,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
-use vauban_storage::contract::{Digest, UploadId};
+use vauban_storage::contract::{Blob, Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
@@ -814,6 +814,20 @@ pub enum PackageUpstreamError {
     #[error("the upstream names a tarball on another origin")]
     ElsewhereServed,
 }
+
+/// The Maven repository a remote one pulls its files through from.
+pub trait MavenUpstream: Send + Sync {
+    /// The file at `path` below `upstream`, as it streams; none when the upstream holds none.
+    fn file(
+        &self,
+        upstream: &Upstream,
+        path: &str,
+    ) -> impl Future<Output = Result<Option<Blob>, MavenUpstreamError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream failed: {0}")]
+pub struct MavenUpstreamError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// The package documents a remote repository keeps from its upstream.
 pub trait UpstreamPackuments: Send + Sync {

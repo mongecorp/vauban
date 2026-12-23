@@ -529,6 +529,7 @@ pub enum Holding {
     CompositionGivenUp,
     PolicyUnavailable,
     Unavailable,
+    UpstreamFailing,
 }
 
 /// Maven downloads holding one file, [`FILE_BYTES`], decided as `holding` says.
@@ -544,7 +545,12 @@ impl Downloads {
 
     fn is_kept(self) -> Result<bool, MavenDownloadsUnavailable> {
         match self.holding {
-            Holding::Unavailable => Err(MavenDownloadsUnavailable("the database is down".into())),
+            Holding::Unavailable => Err(MavenDownloadsUnavailable::Unavailable(
+                "the database is down".into(),
+            )),
+            Holding::UpstreamFailing => Err(MavenDownloadsUnavailable::UpstreamFailed(
+                "the upstream is unreachable".into(),
+            )),
             Holding::Nothing => Ok(false),
             _ => Ok(true),
         }
@@ -583,7 +589,9 @@ impl MavenDownloads for Downloads {
             Holding::PolicyUnavailable => MavenFileDownload::PolicyUnavailable {
                 retry_after: Some(Duration::from_secs(30)),
             },
-            Holding::Nothing | Holding::Unavailable => MavenFileDownload::NotKept,
+            Holding::Nothing | Holding::Unavailable | Holding::UpstreamFailing => {
+                MavenFileDownload::NotKept
+            }
         })
     }
 

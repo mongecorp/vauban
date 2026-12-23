@@ -28,14 +28,14 @@ pub enum PackageReadingUnavailable {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The upstream a remote repository pulls through from failed it.
     #[error("the upstream failed: {0}")]
-    UpstreamFailed(#[source] PullThroughFailed),
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl From<PullThroughFailed> for PackageReadingUnavailable {
     fn from(failed: PullThroughFailed) -> Self {
         match failed {
             PullThroughFailed::Kept(error) => Self::Unavailable(error),
-            upstream => Self::UpstreamFailed(upstream),
+            upstream => Self::UpstreamFailed(Box::new(upstream)),
         }
     }
 }

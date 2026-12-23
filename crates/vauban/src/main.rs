@@ -157,7 +157,7 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations}
 
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
-    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
     ingest_uncomposed_maven_files,
 };
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
@@ -1469,7 +1469,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
-    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
+    let downloads = UpstreamDownloads::new(upstream.clone(), settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
@@ -1516,6 +1516,7 @@ async fn oci_registry(
                 files: PostgresMavenFiles::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
+                pull_through: MavenPullThrough::new(upstream),
             }),
         )
         .behind(proxies),

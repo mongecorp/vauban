@@ -14,6 +14,7 @@ mod logged;
 mod maven_deployment;
 mod maven_download;
 mod maven_holdings;
+mod maven_remote;
 mod maven_snapshots;
 mod maven_supplied_sbom;
 mod newer_schema;

@@ -195,8 +195,13 @@ pub enum MavenFileDownload {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the Maven files are unavailable: {0}")]
-pub struct MavenDownloadsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum MavenDownloadsUnavailable {
+    #[error("the Maven files are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from failed it.
+    #[error("the upstream failed: {0}")]
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 /// The declared npm repositories, and whether a caller may read each.
 pub trait NpmRepositories: Send + Sync {

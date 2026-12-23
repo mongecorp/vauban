@@ -8,6 +8,7 @@ use futures_util::TryStreamExt;
 use tokio_util::io::StreamReader;
 use vauban_storage::contract::{Blob, Digest};
 
+use crate::application::port::{MavenUpstream, MavenUpstreamError};
 use crate::contract::OCI_MANIFEST_TYPES;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -183,14 +184,26 @@ impl HttpUpstream {
             tracing::warn!(%upstream, %location, "an upstream redirect to a non-public address is not followed");
             return Err(UpstreamError::RedirectRefused);
         }
-        let mut request = self.elsewhere.request(method.clone(), location.clone());
-        if let Some(accept) = accept {
-            request = request.header(reqwest::header::ACCEPT, accept);
-        }
+        let request = self.redirected(method, &location, accept);
         request.send().await.map_err(|error| {
             tracing::warn!(%upstream, %location, %error, "an upstream redirect is not followed");
             UpstreamError::Unreachable(error)
         })
+    }
+
+    /// The request a redirect to another origin leads to: never signed in, whatever is kept for
+    /// either host.
+    fn redirected(
+        &self,
+        method: &reqwest::Method,
+        location: &Url,
+        accept: Option<&str>,
+    ) -> reqwest::RequestBuilder {
+        let mut request = self.elsewhere.request(method.clone(), location.clone());
+        if let Some(accept) = accept {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+        request
     }
 
     /// The `Authorization` that answers a `WWW-Authenticate` challenge, if one can be given.
@@ -310,6 +323,25 @@ impl HttpUpstream {
             .and_then(|digest| digest.parse().ok()))
     }
 
+    /// The file at `path` below `upstream`, streamed, or none when the upstream does not hold it.
+    pub async fn maven_file(
+        &self,
+        upstream: &Upstream,
+        path: &str,
+    ) -> Result<Option<Blob>, UpstreamError> {
+        let url = format!("{}/{}", upstream.registry(), upstream.repository_for(path));
+        let Some(response) = held(self.send(reqwest::Method::GET, &url, None).await?)? else {
+            return Ok(None);
+        };
+        let size = response.content_length().unwrap_or_default();
+        let stream = response.bytes_stream().map_err(std::io::Error::other);
+        let stream = Box::pin(paced(stream, SLOWEST_PACE));
+        Ok(Some(Blob {
+            size,
+            content: Box::pin(StreamReader::new(stream)),
+        }))
+    }
+
     /// The blob `digest` below `repository`, streamed, or none when the upstream does not hold it.
     pub async fn blob(
         &self,
@@ -416,9 +448,40 @@ fn parameters_of(challenge: &str) -> HashMap<String, String> {
     parameters
 }
 
+impl MavenUpstream for HttpUpstream {
+    async fn file(
+        &self,
+        upstream: &Upstream,
+        path: &str,
+    ) -> Result<Option<Blob>, MavenUpstreamError> {
+        self.maven_file(upstream, path)
+            .await
+            .map_err(|error| MavenUpstreamError(Box::new(error)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sends_no_credentials_where_its_upstream_redirects_to_another_origin() {
+        let config = r#"{"auths":{"repo.example":{"username":"robot","password":"s3cret"},"objects.example":{"username":"robot","password":"s3cret"}}}"#;
+        let upstream = HttpUpstream::with_docker_config(config).unwrap();
+        let location: Url = "https://objects.example/app-1.0.jar".parse().unwrap();
+
+        let request = upstream
+            .redirected(&reqwest::Method::GET, &location, None)
+            .build()
+            .unwrap();
+
+        assert!(
+            request
+                .headers()
+                .get(reqwest::header::AUTHORIZATION)
+                .is_none()
+        );
+    }
 
     #[test]
     fn reads_the_parameters_of_a_bearer_challenge() {

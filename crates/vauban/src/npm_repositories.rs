@@ -259,7 +259,7 @@ where
 fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable {
     match failed {
         PackageReadingUnavailable::UpstreamFailed(upstream) => {
-            NpmPackagesUnavailable::UpstreamFailed(Box::new(upstream))
+            NpmPackagesUnavailable::UpstreamFailed(upstream)
         }
         unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
     }

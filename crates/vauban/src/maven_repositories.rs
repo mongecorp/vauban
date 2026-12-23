@@ -12,7 +12,7 @@ use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath, SnapshotFile, Snaps
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
-    MavenFiles, Repositories, RepositoryAccess, RepositoryReading,
+    MavenFiles, MavenUpstream, Repositories, RepositoryAccess, RepositoryReading,
 };
 use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
@@ -134,15 +134,16 @@ where
 }
 
 /// Maven files, downloaded as the registry downloads any.
-pub struct RegistryMavenDownloads<R, G, F, S, E>(pub MavenDownload<R, G, F, S, E>);
+pub struct RegistryMavenDownloads<R, G, F, S, E, U>(pub MavenDownload<R, G, F, S, E, U>);
 
-impl<R, G, F, S, E> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E>
+impl<R, G, F, S, E, U> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U>
 where
     R: Repositories,
     G: RepositoryAccess,
     F: MavenFiles,
-    S: BlobStore,
+    S: BlobStore + BlobUploads,
     E: Enforcement,
+    U: MavenUpstream,
 {
     async fn file(
         &self,
@@ -284,11 +285,16 @@ fn readable_name(
     repository
         .name
         .parse()
-        .map_err(|error| MavenDownloadsUnavailable(Box::new(error)))
+        .map_err(|error| MavenDownloadsUnavailable::Unavailable(Box::new(error)))
 }
 
 fn download_unavailable(failed: PackageReadingUnavailable) -> MavenDownloadsUnavailable {
-    MavenDownloadsUnavailable(Box::new(failed))
+    match failed {
+        PackageReadingUnavailable::UpstreamFailed(upstream) => {
+            MavenDownloadsUnavailable::UpstreamFailed(upstream)
+        }
+        unavailable => MavenDownloadsUnavailable::Unavailable(Box::new(unavailable)),
+    }
 }
 
 fn named(repository: &MavenRepository) -> Result<RepositoryName, MavenDeployRefused> {
