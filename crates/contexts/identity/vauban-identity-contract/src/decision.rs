@@ -151,9 +151,12 @@ impl Decision {
         }
     }
 
-    /// The same decision, refused by policy under `refusal`: what the grants allowed, policy did
-    /// not.
+    /// The same decision, refused by policy under `refusal` where the grants permitted it; one they
+    /// denied stays as they denied it.
     pub fn refused_by(self, refusal: DecisionReference) -> Self {
+        if self.outcome == Outcome::Denied {
+            return self;
+        }
         Self {
             outcome: Outcome::Denied,
             reference: Some(refusal),
@@ -244,6 +247,21 @@ mod tests {
             (refused.actor(), refused.action(), refused.resource()),
             (permitted.actor(), permitted.action(), permitted.resource())
         );
+    }
+
+    #[test]
+    fn a_decision_the_grants_denied_keeps_its_own_outcome_and_reference_when_refused_by_policy() {
+        let reader = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        let denied = Decision::denied(
+            reader,
+            Action::Read,
+            Resource::repository(uuid::Uuid::now_v7()),
+        )
+        .referenced(DecisionReference::new("core-1".to_owned()));
+        let refused = denied
+            .clone()
+            .refused_by(DecisionReference::new("dn_1".to_owned()));
+        assert_eq!(refused, denied);
     }
 
     #[test]
