@@ -312,7 +312,8 @@ async fn published_as(package: &str, bytes: Vec<u8>) -> String {
     judged(&address, &tarball, &bearer).await
 }
 
-/// Moves what was published and the verdicts kept 31 days into the past.
+/// Moves what was published and the verdicts kept 31 days into the past, with `work` stopped: a
+/// judgement under way would be kept as of the date it read before.
 async fn a_month_passes(pool: &PgPool) {
     for moved in [
         "UPDATE package_version SET published_at = published_at - interval '31 days'",
@@ -794,12 +795,13 @@ async fn a_version_served_once_is_refused_when_it_outlives_the_age_policy_allows
     let (publisher, bearer) = token_holder(&pool).await;
     let repository = enforcing(&pool, "local", None, &publisher).await;
     let (_serve, address) = serving(&database);
-    let _work = working(&database);
+    let work = working(&database);
     let bytes = naming_another_version();
     let tarball = publish(&address, &repository, &bearer, "left-pad", &bytes);
     let young = judged(&address, &tarball, &bearer).await;
     assert!(young.starts_with("HTTP/1.1 200"), "{young}");
 
+    drop(work);
     a_month_passes(&pool).await;
 
     let old = judged(&address, &tarball, &bearer).await;
