@@ -3,8 +3,10 @@
 use sqlx::PgPool;
 
 use crate::application::port::{
-    FiledRange, MatchingError, PackageKey, RangesByKey, RangesInForce, RangesInOrder, RangesOfSet,
+    EcosystemsHeld, FiledRange, MatchingError, PackageKey, RangesByKey, RangesInForce,
+    RangesInOrder, RangesOfSet,
 };
+use crate::contract::FindingsUnavailable;
 use crate::domain::{AdvisoryRange, UpperBound};
 
 pub struct PostgresAdvisoryRanges {
@@ -49,6 +51,21 @@ impl RangesByKey for PostgresAdvisoryRanges {
                 },
             })
             .collect())
+    }
+}
+
+impl EcosystemsHeld for PostgresAdvisoryRanges {
+    async fn held_among(&self, ecosystems: &[String]) -> Result<Vec<String>, FindingsUnavailable> {
+        sqlx::query_scalar!(
+            r#"SELECT asked.ecosystem AS "ecosystem!"
+               FROM unnest($1::text[]) AS asked(ecosystem)
+               WHERE EXISTS (SELECT FROM advisory_range AS range
+                             WHERE range.ecosystem = asked.ecosystem)"#,
+            ecosystems,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))
     }
 }
 

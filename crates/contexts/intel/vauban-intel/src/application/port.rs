@@ -144,6 +144,15 @@ pub trait RangesByKey: Send + Sync {
     ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
 }
 
+/// Which ecosystems the install holds advisories for.
+pub trait EcosystemsHeld: Send + Sync {
+    /// Those of `ecosystems`, named as OSV files them, at least one advisory is filed under.
+    fn held_among(
+        &self,
+        ecosystems: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+}
+
 /// The ranges filed under advisory keys, read with the version of the set in force in one snapshot.
 pub trait RangesInForce: Send + Sync {
     fn filed_in_force(

@@ -11,6 +11,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
 use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
     ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
@@ -194,6 +195,19 @@ impl PromotionTargets for NoTarget {
     }
 }
 
+/// None of the artefact's nineteen components, compared with an advisory.
+struct AllUncompared;
+
+impl ComparedComponents for AllUncompared {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        Ok(Some(Comparison {
+            components: 19,
+            uncompared: 19,
+            uncompared_systems: vec!["Wolfi".to_owned()],
+        }))
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -263,6 +277,7 @@ async fn asked(
         crate::attached::Attached::default(),
         NoWaiving,
         NoTarget,
+        AllUncompared,
         Session,
         Bearers,
     ));
@@ -297,6 +312,7 @@ async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
                     "component": "pkg:deb/debian/openssl@3.0.9-1",
                     "severity": "medium",
                 }],
+                "comparison": { "components": 19, "uncompared": 19, "uncomparedSystems": ["Wolfi"] },
                 "affordances": {},
             })
         )

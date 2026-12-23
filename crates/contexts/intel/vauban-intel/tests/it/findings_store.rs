@@ -2,7 +2,7 @@ use crate::THE_ADVISORY_SET;
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_intel::application::port::{AdvisorySets, Findings, RangesByKey};
+use vauban_intel::application::port::{AdvisorySets, EcosystemsHeld, Findings, RangesByKey};
 use vauban_intel::contract::{ArtefactFindings, FindingsCount, PublishedFinding};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
@@ -208,4 +208,22 @@ async fn an_advisory_no_longer_found_anywhere_is_no_longer_counted() {
     findings.replace(&digest, 1, &[]).await.unwrap();
 
     assert_eq!(findings.advisories_found().await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn an_ecosystem_is_held_once_an_advisory_is_filed_under_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.unwrap();
+    sets.record(set, &unique("test"), &[advisory_on(&unique("pkg"))])
+        .await
+        .unwrap();
+
+    let held = PostgresAdvisoryRanges::new(pool)
+        .held_among(&["npm".to_owned(), unique("Ecosystem")])
+        .await
+        .unwrap();
+
+    assert_eq!(held, ["npm"]);
 }

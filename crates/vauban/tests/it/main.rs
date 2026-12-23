@@ -6,6 +6,7 @@ mod api_home;
 mod attachments_awaited;
 mod attachments_beside_their_image;
 mod audited_registry;
+mod components_not_compared;
 mod composition;
 mod counted_as_listed;
 mod counted_where_received;

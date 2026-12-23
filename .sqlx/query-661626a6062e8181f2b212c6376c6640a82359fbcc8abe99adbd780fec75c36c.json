@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT asked.ecosystem AS \"ecosystem!\"\n               FROM unnest($1::text[]) AS asked(ecosystem)\n               WHERE EXISTS (SELECT FROM advisory_range AS range\n                             WHERE range.ecosystem = asked.ecosystem)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ecosystem!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "661626a6062e8181f2b212c6376c6640a82359fbcc8abe99adbd780fec75c36c"
+}

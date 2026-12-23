@@ -2,6 +2,7 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
+use vauban_intel::contract::ComparedComponents;
 use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::{PromotionTargets, PulledPlacements};
 
@@ -12,9 +13,9 @@ use super::{ArtefactVerdictsError, RepositoryVerdict};
 /// The verdict a pull of `reference` from `repository` would meet: the first refusal where policy
 /// is enforced on it, else the repository's own verdict; none alike for a reference the
 /// repository does not hold and one in a repository the caller may not read.
-pub async fn verdict_by_reference<J, B, A, T>(
+pub async fn verdict_by_reference<J, B, A, T, C>(
     placements: &impl PulledPlacements,
-    reading: &VerdictReading<'_, J, B, A, T>,
+    reading: &VerdictReading<'_, J, B, A, T, C>,
     caller: &Caller,
     repository: &str,
     reference: &str,
@@ -25,6 +26,7 @@ where
     B: Attachments,
     A: WaiverAccess,
     T: PromotionTargets,
+    C: ComparedComponents,
 {
     let Some(pulled) = placements.pulled(caller, repository, reference).await? else {
         return Ok(None);
