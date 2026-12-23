@@ -129,6 +129,13 @@ fn alpine_cannot_order_a_version_apk_refuses() {
         "1.0-r1_p",
         "0.8.21.r2",
         "1.0.",
+        "a",
+        "r1",
+        "-r1",
+        ".1",
+        "1.0-r",
+        "0.1_",
+        "1.0-r1-r2",
         &too_long(),
     ];
     assert_eq!(
