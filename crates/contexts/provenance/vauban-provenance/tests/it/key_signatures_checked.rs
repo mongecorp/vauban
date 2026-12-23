@@ -105,12 +105,11 @@ impl KeyCheckPages for AskedPages {
     }
 }
 
-/// Held by each spec that checks every signature, and by the one that reads a check under way: a
-/// pass from another spec would check its signature, whose document it does not hold, meanwhile.
-static CHECKING_EVERY_SIGNATURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Held by each spec here for all it does: they sign one image with one key, and a signature one
+/// spec keeps unchecked, or a key it declares, would leave another's check under way meanwhile.
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn check_every_signature(pool: &PgPool, store: Arc<MemoryStore>) {
-    let _checking = CHECKING_EVERY_SIGNATURE.lock().await;
     check_with_keys(
         &PostgresProvenance::new(pool.clone()),
         &StoredAttestations::new(store, Untagged),
@@ -125,6 +124,7 @@ async fn check_every_signature(pool: &PgPool, store: Arc<MemoryStore>) {
 
 #[tokio::test]
 async fn a_signature_cosign_2_made_with_a_key_is_checked_at_its_push_against_each_key_in_force() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, stranger) = (pool().await, a_key_of_its_own());
     trusting(&pool, &[RELEASE_KEY, &stranger]).await;
 
@@ -142,6 +142,7 @@ async fn a_signature_cosign_2_made_with_a_key_is_checked_at_its_push_against_eac
 
 #[tokio::test]
 async fn a_bundle_cosign_3_made_with_a_key_is_checked_at_its_push_against_each_key_in_force() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, stranger) = (pool().await, a_key_of_its_own());
     trusting(&pool, &[BUNDLE_KEY, &stranger]).await;
 
@@ -159,6 +160,7 @@ async fn a_bundle_cosign_3_made_with_a_key_is_checked_at_its_push_against_each_k
 
 #[tokio::test]
 async fn a_key_declared_once_a_signature_was_kept_has_it_checked() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, key) = (pool().await, a_key_of_its_own());
     let (store, signature) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
     trusting(&pool, &[&key]).await;
@@ -173,6 +175,7 @@ async fn a_key_declared_once_a_signature_was_kept_has_it_checked() {
 
 #[tokio::test]
 async fn checking_a_signature_against_a_key_moves_its_artefact_s_revision() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, key) = (pool().await, a_key_of_its_own());
     let records = PostgresProvenance::new(pool.clone());
     let (store, _) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
@@ -186,8 +189,10 @@ async fn checking_a_signature_against_a_key_moves_its_artefact_s_revision() {
 
 #[tokio::test]
 async fn a_full_page_asks_for_the_next_after_its_last_signature() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let pool = pool().await;
     let (store, _) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
+    trusting(&pool, &[&a_key_of_its_own()]).await;
     let asked = AskedPages::default();
 
     check_with_keys(
@@ -206,6 +211,7 @@ async fn a_full_page_asks_for_the_next_after_its_last_signature() {
 
 #[tokio::test]
 async fn the_last_page_asks_for_none() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, store) = (pool().await, Arc::new(MemoryStore::default()));
     let asked = AskedPages::default();
 
@@ -225,6 +231,7 @@ async fn the_last_page_asks_for_none() {
 
 #[tokio::test]
 async fn an_image_signed_with_a_key_its_repository_trusts_stands_trusted_by_that_key() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let pool = pool().await;
     let repository = trusting(&pool, &[BUNDLE_KEY]).await;
 
@@ -240,6 +247,7 @@ async fn an_image_signed_with_a_key_its_repository_trusts_stands_trusted_by_that
 
 #[tokio::test]
 async fn an_image_signed_only_with_keys_its_repository_does_not_trust_stands_so() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, stranger) = (pool().await, a_key_of_its_own());
     let repository = trusting(&pool, &[&stranger]).await;
     let (store, _) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
@@ -255,8 +263,8 @@ async fn an_image_signed_only_with_keys_its_repository_does_not_trust_stands_so(
 #[tokio::test]
 async fn an_image_whose_signature_is_not_yet_checked_against_a_key_just_declared_stands_under_way()
 {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, key) = (pool().await, a_key_of_its_own());
-    let _checking = CHECKING_EVERY_SIGNATURE.lock().await;
     deliver_bundle(&pool, BUNDLED_IMAGE).await;
 
     let repository = trusting(&pool, &[&key]).await;
@@ -269,6 +277,7 @@ async fn an_image_whose_signature_is_not_yet_checked_against_a_key_just_declared
 
 #[tokio::test]
 async fn a_signature_whose_document_is_gone_is_checked_as_not_made_with_a_key_declared_since() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, key) = (pool().await, a_key_of_its_own());
     let (_, signature) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
     trusting(&pool, &[&key]).await;
@@ -311,6 +320,7 @@ impl<D: KeptDocuments> KeptDocuments for FailingOn<D> {
 
 #[tokio::test]
 async fn a_document_that_cannot_be_read_holds_back_none_after_it() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let (pool, key) = (pool().await, a_key_of_its_own());
     let (unreadable, readable) = (
         signed(BUNDLED_IMAGE, KEYED_BUNDLE),
@@ -319,7 +329,6 @@ async fn a_document_that_cannot_be_read_holds_back_none_after_it() {
     deliver_under(&unreadable, &pool, TRUSTED_ROOT).await;
     deliver_under(&readable, &pool, TRUSTED_ROOT).await;
     trusting(&pool, &[&key]).await;
-    let _checking = CHECKING_EVERY_SIGNATURE.lock().await;
 
     let checked = check_with_keys(
         &PostgresProvenance::new(pool.clone()),
@@ -352,6 +361,7 @@ async fn a_document_that_cannot_be_read_holds_back_none_after_it() {
 
 #[tokio::test]
 async fn a_signature_checked_without_its_document_is_trusted_once_pushed_again() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let pool = pool().await;
     let records = PostgresProvenance::new(pool.clone());
     let pushed = signed(BUNDLED_IMAGE, KEYED_BUNDLE);
