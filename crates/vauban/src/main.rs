@@ -93,11 +93,11 @@ use vauban_policy::application::port::{
     PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
 };
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
-    PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
-    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers, judge_expired_again,
-    keep_flushing_unevaluated_pulls, lapse_waivers,
+    ArtefactJudging, AttachmentsBeside, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
+    HeldRejudging, LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE,
+    PageVerdicts, PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging,
+    ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    judge_expired_again, keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -114,7 +114,7 @@ use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReadAttachments, ReleasedJudgingHandler,
     RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
     WaiverExpiryReachedHandler,
 };
@@ -1594,6 +1594,10 @@ async fn oci_registry(
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
     );
     let trail = trail();
+    let attachments = ReadAttachments::new(
+        PostgresProvenance::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+    );
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
     let signalled = cache.clone();
@@ -1615,7 +1619,7 @@ async fn oci_registry(
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {
             prefix: oci::PREFIX,
-            router: oci::router(oci.enforcing(enforcement)),
+            router: oci::router(oci.enforcing(AttachmentsBeside::new(attachments, enforcement))),
         },
         vauban_api::ProtocolRoutes {
             prefix: npm::PREFIX,

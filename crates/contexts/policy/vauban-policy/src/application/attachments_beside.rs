@@ -17,10 +17,6 @@ impl<A, E> AttachmentsBeside<A, E> {
             enforcement,
         }
     }
-
-    pub fn enforcement(&self) -> &E {
-        &self.enforcement
-    }
 }
 
 impl<A: Attachments, E: Enforcement> Enforcement for AttachmentsBeside<A, E> {
