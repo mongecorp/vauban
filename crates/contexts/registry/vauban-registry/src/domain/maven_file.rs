@@ -32,6 +32,18 @@ pub enum MavenChecksum {
     Sha512,
 }
 
+impl MavenChecksum {
+    /// The extension of the checksum file beside the file it digests.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Sha1 => "sha1",
+            Self::Md5 => "md5",
+            Self::Sha256 => "sha256",
+            Self::Sha512 => "sha512",
+        }
+    }
+}
+
 impl FileChecksums {
     /// The file's digest by `algorithm`.
     pub fn by(&self, algorithm: MavenChecksum) -> &str {
@@ -111,9 +123,30 @@ impl MavenCoordinates {
         self.classifier.as_deref() == Some("cyclonedx") && self.extension == "json"
     }
 
-    /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
-    pub fn is_pom_or_its_signature(&self) -> bool {
-        self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
+    /// Whether the file is a release's pom or its Gradle module metadata, or a signature of
+    /// either: no code for policy to judge.
+    pub fn holds_no_code(&self) -> bool {
+        self.classifier.is_none()
+            && matches!(
+                self.extension.as_str(),
+                "pom" | "pom.asc" | "module" | "module.asc"
+            )
+    }
+
+    /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`, a
+    /// snapshot build's in its snapshot's directory.
+    pub fn path(&self) -> String {
+        let (artifact, version) = (&self.artifact, &self.version);
+        let classifier = self
+            .classifier
+            .as_ref()
+            .map_or(String::new(), |classifier| format!("-{classifier}"));
+        format!(
+            "{}/{artifact}/{}/{artifact}-{version}{classifier}.{}",
+            self.group.replace('.', "/"),
+            base_version_of(version),
+            self.extension
+        )
     }
 
     /// Whether the file is named for a snapshot's base version, `1.0-SNAPSHOT`, rather than for one
@@ -168,10 +201,16 @@ mod tests {
     }
 
     #[test]
-    fn counts_a_pom_and_its_signature_as_holding_no_code() {
+    fn counts_a_pom_its_module_metadata_and_their_signatures_as_holding_no_code() {
         assert_eq!(
-            [file(None, "pom"), file(None, "pom.asc")].map(|file| file.is_pom_or_its_signature()),
-            [true, true]
+            [
+                file(None, "pom"),
+                file(None, "pom.asc"),
+                file(None, "module"),
+                file(None, "module.asc"),
+            ]
+            .map(|file| file.holds_no_code()),
+            [true; 4]
         );
     }
 
@@ -184,8 +223,47 @@ mod tests {
             file(None, "jar.asc"),
             file(Some("sources"), "jar"),
             file(Some("cyclonedx"), "pom"),
+            file(Some("fast"), "module"),
         ];
 
-        assert!(others.iter().all(|file| !file.is_pom_or_its_signature()));
+        assert!(others.iter().all(|file| !file.holds_no_code()));
+    }
+
+    #[test]
+    fn spells_a_file_s_path_as_a_maven_repository_lays_it_out() {
+        assert_eq!(
+            [file(None, "jar"), file(Some("sources"), "jar")].map(|file| file.path()),
+            [
+                "com/acme/app/1.0/app-1.0.jar",
+                "com/acme/app/1.0/app-1.0-sources.jar"
+            ]
+        );
+    }
+
+    #[test]
+    fn spells_a_snapshot_build_s_path_in_its_snapshot_s_directory() {
+        let build = MavenCoordinates {
+            version: "1.0-20261223.021500-1".to_owned(),
+            ..file(None, "jar")
+        };
+
+        assert_eq!(
+            build.path(),
+            "com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar"
+        );
+    }
+
+    #[test]
+    fn names_each_checksum_file_by_its_algorithm() {
+        assert_eq!(
+            [
+                MavenChecksum::Sha512,
+                MavenChecksum::Sha256,
+                MavenChecksum::Sha1,
+                MavenChecksum::Md5
+            ]
+            .map(MavenChecksum::extension),
+            ["sha512", "sha256", "sha1", "md5"]
+        );
     }
 }

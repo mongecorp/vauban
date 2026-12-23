@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT began_at, is_second_pass, repository_id, artefact_id, is_done\n               FROM attached_reading",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "began_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "attached_reading",
+            "name": "began_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_second_pass",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "attached_reading",
+            "name": "is_second_pass"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "repository_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attached_reading",
+            "name": "repository_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "artefact_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attached_reading",
+            "name": "artefact_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_done",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "attached_reading",
+            "name": "is_done"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b601f697bd5d21afd566e5d36d773bc43d0d15cf884cf2f5af2e043d4f0c1b2f"
+}
