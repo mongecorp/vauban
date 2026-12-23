@@ -29,6 +29,7 @@ does yet.
 | Nowhere to promote, or promotion refused        | "Nowhere you may promote into." / "Promotion into X would be refused by rule …"                                                                       | `scenarios/artefact-states.spec.ts` › "an artefact held where nothing may be promoted into…"; "a promotion that policy would refuse…" |
 | Promotable only into repositories not immutable | "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable." | `scenarios/artefact-states.spec.ts` › "an artefact whose only promotion would go into a repository not declared immutable…"           |
 | An npm version                                  | "@acme/ui@2.3.1", "npm package tarball", and no Promotion section                                                                                     | `scenarios/npm-journeys.spec.ts` › "a published version is listed and titled…"                                                        |
+| A Maven release                                 | "com.acme:billing-core:2.4.0", "Maven archive", and no Promotion section                                                                              | `scenarios/maven-artefacts.spec.ts` › "a deployed release is listed and titled…"                                                      |
 
 ## Checks
 
