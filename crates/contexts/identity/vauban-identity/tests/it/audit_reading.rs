@@ -186,6 +186,28 @@ impl Install {
         (name, PrincipalId::from_uuid(id))
     }
 
+    /// The principal named exactly `name`, created the first time it is asked for.
+    async fn principal_named(&self, name: &str) -> PrincipalId {
+        let held: Option<uuid::Uuid> =
+            sqlx::query_scalar("SELECT id FROM principal WHERE name = $1")
+                .bind(name)
+                .fetch_optional(&self.pool)
+                .await
+                .unwrap();
+        if let Some(id) = held {
+            return PrincipalId::from_uuid(id);
+        }
+        bootstrap_principal(
+            &PostgresPrincipals::new(self.pool.clone()),
+            &Argon2Passwords::new(1),
+            &name.parse().unwrap(),
+            &Password::new(PASSWORD.to_owned()),
+        )
+        .await
+        .unwrap();
+        Box::pin(self.principal_named(name)).await
+    }
+
     /// The session cookie of a principal of its own, signed in.
     async fn signed_in(&self) -> (String, String) {
         let (name, _) = self.principal("jordan").await;
@@ -397,6 +419,129 @@ async fn a_record_names_its_actor_and_authority() {
     let record = &records(&answer)[0];
     assert_eq!(record["actor"]["name"], json!(name));
     assert_eq!(record["authority"]["name"], json!(name));
+}
+
+#[tokio::test]
+async fn a_record_of_what_vauban_did_by_itself_names_vauban() {
+    let repository = uuid::Uuid::now_v7();
+    let repository_name = a_name("releases");
+    let install = install(Declared(HashMap::from([(
+        repository,
+        repository_name.clone(),
+    )])))
+    .await;
+    let cookie = install.administrator().await;
+    install.tag_set(PrincipalId::SYSTEM, repository).await;
+
+    let answer = install
+        .get(&format!("/api/audit?target={repository_name}"), &cookie)
+        .await;
+
+    let record = &records(&answer)[0];
+    assert_eq!(record["actor"]["name"], json!("Vauban (system)"));
+    assert_eq!(record["authority"]["name"], json!("Vauban (system)"));
+}
+
+#[tokio::test]
+async fn a_person_named_vauban_reads_apart_from_vauban_itself() {
+    let repository = uuid::Uuid::now_v7();
+    let repository_name = a_name("releases");
+    let install = install(Declared(HashMap::from([(
+        repository,
+        repository_name.clone(),
+    )])))
+    .await;
+    let cookie = install.administrator().await;
+    let person = install.principal_named("vauban").await;
+    install.tag_set(PrincipalId::SYSTEM, repository).await;
+    install.tag_set(person, repository).await;
+
+    let answer = install
+        .get(&format!("/api/audit?target={repository_name}"), &cookie)
+        .await;
+
+    let actors: Vec<_> = records(&answer)
+        .iter()
+        .map(|record| record["actor"]["name"].clone())
+        .collect();
+    assert_eq!(actors, [json!("vauban"), json!("Vauban (system)")]);
+}
+
+#[tokio::test]
+async fn a_record_of_a_person_since_removed_names_no_one() {
+    let repository = uuid::Uuid::now_v7();
+    let repository_name = a_name("releases");
+    let install = install(Declared(HashMap::from([(
+        repository,
+        repository_name.clone(),
+    )])))
+    .await;
+    let cookie = install.administrator().await;
+    let removed = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    install.tag_set(removed, repository).await;
+
+    let answer = install
+        .get(&format!("/api/audit?target={repository_name}"), &cookie)
+        .await;
+
+    assert_eq!(records(&answer)[0]["actor"]["name"], Value::Null);
+}
+
+#[tokio::test]
+async fn filters_by_vauban_as_who_acted() {
+    let repository = uuid::Uuid::now_v7();
+    let repository_name = a_name("releases");
+    let install = install(Declared(HashMap::from([(
+        repository,
+        repository_name.clone(),
+    )])))
+    .await;
+    let cookie = install.administrator().await;
+    let (_, person) = install.principal("sam").await;
+    install.tag_set(PrincipalId::SYSTEM, repository).await;
+    install.tag_set(person, repository).await;
+
+    let answer = install
+        .get(
+            &format!("/api/audit?actor=Vauban%20(system)&target={repository_name}"),
+            &cookie,
+        )
+        .await;
+
+    let actors: Vec<_> = records(&answer)
+        .iter()
+        .map(|record| record["actor"]["name"].clone())
+        .collect();
+    assert_eq!(actors, [json!("Vauban (system)")]);
+}
+
+#[tokio::test]
+async fn the_export_names_vauban_as_who_acted() {
+    let repository = uuid::Uuid::now_v7();
+    let repository_name = a_name("releases");
+    let install = install(Declared(HashMap::from([(
+        repository,
+        repository_name.clone(),
+    )])))
+    .await;
+    let cookie = install.administrator().await;
+    install.tag_set(PrincipalId::SYSTEM, repository).await;
+
+    let answer = install
+        .get(
+            &format!("/api/audit/export?target={repository_name}"),
+            &cookie,
+        )
+        .await;
+
+    assert!(
+        answer
+            .text
+            .lines()
+            .nth(1)
+            .unwrap()
+            .contains(",Vauban (system),")
+    );
 }
 
 #[tokio::test]

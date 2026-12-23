@@ -100,9 +100,9 @@
           - cell "set_policy policy_imported"
           - cell
           - cell "Permitted"
-        - row "<moment> no longer named · … set_policy enforcement_enabled journeys/jordan Permitted":
+        - row "<moment> Vauban (system) set_policy enforcement_enabled journeys/jordan Permitted":
           - cell "<moment>"
-          - cell "no longer named · …"
+          - cell "Vauban (system)"
           - cell "set_policy enforcement_enabled"
           - cell "journeys/jordan"
           - cell "Permitted"
