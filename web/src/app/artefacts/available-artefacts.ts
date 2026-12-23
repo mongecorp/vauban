@@ -53,6 +53,8 @@ export class AvailableArtefacts {
 
   readonly artefacts = signal<ListedArtefactView[] | undefined>(undefined);
   readonly more = signal<Affordance | undefined>(undefined);
+  /** How many artefacts not judged yet the pages shown passed over, under a verdict filter. */
+  readonly pendingLeftOut = signal(0);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly isServed = signal(true);
   readonly filters = signal<ArtefactFilters>(NO_FILTERS, { equal: isSameFilters });
@@ -139,7 +141,13 @@ export class AvailableArtefacts {
     this.timesFiltered += 1;
     this.filters.set(filters);
     this.artefacts.set(undefined);
+    this.pendingLeftOut.set(0);
     await this.read(offered, chosen(filters));
+  }
+
+  /** Narrows to the artefacts not judged yet, keeping the other filters in force. */
+  narrowToPending(): Promise<void> {
+    return this.filter({ ...this.filters(), verdict: 'pending' });
   }
 
   /** Drops one filter, keeping the others in force. */
@@ -164,6 +172,7 @@ export class AvailableArtefacts {
       this.refusal.set(undefined);
       this.artefacts.update((shown) => [...(shown ?? []), ...page.artefacts]);
       this.more.set(page.next ?? undefined);
+      this.pendingLeftOut.update((left) => left + (page.pendingLeftOut ?? 0));
     } catch (refusal) {
       const problem =
         refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;
