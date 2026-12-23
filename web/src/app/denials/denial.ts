@@ -512,6 +512,12 @@ export class Denial {
     const severity = denial.severity;
     const scored =
       denial.score == null ? undefined : formatNumber(denial.score, this.locale, '1.1-1');
+    if (denial.isScoreStated === false && severity) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:, no CVSS base score stated; counted as 10.0)`;
+    }
+    if (denial.isScoreStated === false) {
+      return $localize`${advisory}:advisory: (no CVSS base score stated; counted as 10.0)`;
+    }
     if (denial.isSeverityStated === false && scored) {
       return $localize`${advisory}:advisory: (no severity stated; counted as critical; CVSS base score ${scored}:score:)`;
     }
