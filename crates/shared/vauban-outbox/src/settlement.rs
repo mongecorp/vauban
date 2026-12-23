@@ -37,20 +37,18 @@ pub async fn unsettled_among(
     digests: &[String],
 ) -> Result<HashMap<String, Settlement>, OutboxError> {
     let owed = sqlx::query!(
-        r#"SELECT owed.digest AS "digest!", bool_or(owed.parked_at IS NULL) AS "is_awaited!"
-           FROM (
-             SELECT o.payload ->> 'digest' AS digest, d.delivered_at,
-                    CASE WHEN d.event_id IS NULL THEN o.parked_at ELSE d.parked_at END AS parked_at
-             FROM outbox o
-             LEFT JOIN LATERAL (
-               SELECT event_id, parked_at, delivered_at FROM outbox_delivery
-               WHERE event_id = o.id AND subscriber = $2
-               OFFSET 0
-             ) d ON true
-             WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3)
-           ) owed
-           WHERE owed.delivered_at IS NULL
-           GROUP BY owed.digest"#,
+        r#"SELECT o.payload ->> 'digest' AS "digest!",
+                  bool_or(CASE WHEN d.is_opened THEN d.parked_at ELSE o.parked_at END IS NULL)
+                      AS "is_awaited!"
+           FROM outbox o
+           CROSS JOIN LATERAL (
+             SELECT count(*) > 0 AS is_opened, max(parked_at) AS parked_at,
+                    count(delivered_at) > 0 AS is_delivered
+             FROM outbox_delivery
+             WHERE event_id = o.id AND subscriber = $2
+           ) d
+           WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3) AND NOT d.is_delivered
+           GROUP BY 1"#,
         topic,
         subscriber,
         digests,
