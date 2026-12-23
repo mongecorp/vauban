@@ -528,6 +528,14 @@ is judged again. An artefact refused for its age stays refused. One refused for 
 judged again by the first pull five minutes later, so pulls resume at most five minutes after the
 feeds do.
 
+Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
+for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+data is still too old, then judged again by the first run after the feeds are back.
+
+Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
+an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
+`vauban maintain` once after the upgrade.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
@@ -537,10 +545,12 @@ manifest and layers of a platform are downloaded when that platform is asked for
 before, when the upstream cannot be reached, answers 502 and says it is not held yet: to have every
 platform at hand, pull each once.
 
-In a Maven repository, `enforce` judges every file of a release by the release's main jar. A
-release with no main jar that holds anything besides its pom and the pom's signature (a war, an
-aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
-those files; a release of a pom alone holds nothing to judge and is served.
+In a Maven repository, `enforce` judges every file of a release by the release's main archive: its
+jar, war, ear or aar without a classifier, read with the jars it holds. A release that holds more
+than one is judged by the one its pom's packaging names, and refused when its pom names none of
+them. A release with no main archive that holds anything besides its pom and the pom's signature
+(a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
+nothing to judge and is served.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

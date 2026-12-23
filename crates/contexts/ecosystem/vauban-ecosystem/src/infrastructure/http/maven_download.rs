@@ -106,13 +106,26 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
             size,
             Body::from_stream(ReaderStream::new(content)),
         ),
-        MavenFileDownload::Refused { rule, denial } => plain(
+        MavenFileDownload::Refused {
+            rule,
+            denial,
+            explanation,
+        } => {
+            let refused =
+                format!("The download is refused by policy: rule `{rule}`, denial {denial}");
+            let message = match explanation {
+                Some(explanation) => format!("{refused}. {explanation}"),
+                None => refused,
+            };
+            plain(StatusCode::FORBIDDEN, &message)
+        }
+        MavenFileDownload::WithoutMainArchive => plain(
             StatusCode::FORBIDDEN,
-            &format!("The download is refused by policy: rule `{rule}`, denial {denial}"),
+            "This release holds no main archive for policy to judge; an enforced repository refuses it",
         ),
-        MavenFileDownload::Unjudgeable => plain(
+        MavenFileDownload::WithSeveralMainArchives => plain(
             StatusCode::FORBIDDEN,
-            "This release's packaging is not judged yet; an enforced repository refuses it",
+            "This release holds more than one main archive and its pom packages none of them; an enforced repository refuses it",
         ),
         MavenFileDownload::BeingEvaluated { retry_after } => undecided(
             "The release is being evaluated by policy; retry shortly",

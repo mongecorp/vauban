@@ -1,7 +1,9 @@
 //! The Maven files repositories hold, each with a reference on its blob.
 
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 
+use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{MavenFiles, MavenFilesError};
 use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested, HeldAs, MAVEN_JAR};
@@ -79,7 +81,9 @@ impl MavenFiles for PostgresMavenFiles {
         coordinates: &MavenCoordinates,
         digest: &Digest,
     ) -> Result<(), MavenFilesError> {
-        sqlx::query!(
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let digest = digest.to_string();
+        let withdrawn = sqlx::query!(
             "WITH withdrawn AS (
                DELETE FROM maven_file f USING repository r, artefact held
                WHERE r.id = f.repository_id AND r.name = $1 AND f.group_id = $2
@@ -98,12 +102,17 @@ impl MavenFiles for PostgresMavenFiles {
             coordinates.version,
             classifier(coordinates),
             coordinates.extension,
-            digest.to_string(),
+            digest,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        if withdrawn.rows_affected() > 0 && coordinates.is_main_archive() {
+            publish_holdings_changed(&mut transaction, &digest)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)
     }
 
     async fn versions(
@@ -168,6 +177,63 @@ impl MavenFiles for PostgresMavenFiles {
             .await
             .map_err(unavailable)
     }
+
+    async fn main_archives_never_ingested_again(
+        &self,
+        deployed_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, MavenFilesError> {
+        let rows = sqlx::query!(
+            "SELECT r.name, a.digest, f.deployed_by, f.group_id, f.artifact_id, f.version
+               FROM maven_file f
+               JOIN repository r ON r.id = f.repository_id
+               JOIN artefact a ON a.id = f.held_artefact_id
+              WHERE f.ingested_again_at IS NULL AND f.deployed_at < $3
+              ORDER BY f.deployed_at, f.repository_id, f.group_id, f.artifact_id, f.version,
+                       f.extension
+             OFFSET $1 LIMIT $2",
+            i64::try_from(skipped).map_err(unavailable)?,
+            i64::try_from(limit).map_err(unavailable)?,
+            deployed_before,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ArtefactIngested {
+                repository: row.name,
+                digest: row.digest,
+                media_type: MAVEN_JAR.to_owned(),
+                pushed_by: Some(row.deployed_by.to_string()),
+                held_as: Some(HeldAs::maven(&row.group_id, &row.artifact_id, &row.version)),
+            })
+            .collect())
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), MavenFilesError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let marked = sqlx::query!(
+            "UPDATE maven_file SET ingested_again_at = now()
+               FROM repository, artefact
+              WHERE repository.id = maven_file.repository_id AND repository.name = $1
+                AND artefact.id = maven_file.held_artefact_id AND artefact.digest = $2
+                AND maven_file.ingested_again_at IS NULL",
+            ingested.repository,
+            ingested.digest,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if marked.rows_affected() == 0 {
+            return Ok(());
+        }
+        vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, ingested)
+            .await
+            .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)
+    }
 }
 
 /// The file, its artefact and a reference on its blob; refused for a file already held.
@@ -231,7 +297,10 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
     {
         return Err(MavenFilesError::QuotaExceeded);
     }
-    if file.coordinates.is_main_jar() {
+    if file.coordinates.is_main_archive() {
+        publish_holdings_changed(transaction, &digest)
+            .await
+            .map_err(unavailable)?;
         let ingested = ArtefactIngested {
             repository,
             digest,

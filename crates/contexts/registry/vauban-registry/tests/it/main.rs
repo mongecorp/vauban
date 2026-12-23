@@ -57,6 +57,7 @@ mod retirement;
 mod stored_json_documents;
 mod tag_history;
 mod uncomposed_images;
+mod uncomposed_maven_files;
 mod uncomposed_package_versions;
 mod upstream_logs;
 mod upstream_packument_events;

@@ -4,6 +4,7 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
+use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
 use crate::contract::{
@@ -381,6 +382,9 @@ async fn hold(
     {
         return Err(PackageVersionsError::QuotaExceeded);
     }
+    publish_holdings_changed(transaction, &tarball)
+        .await
+        .map_err(unavailable)?;
     for tag in &version.tags {
         set_tag(
             transaction,

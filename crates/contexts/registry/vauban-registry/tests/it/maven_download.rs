@@ -13,7 +13,7 @@ use vauban_policy_contract::{
     DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind, Undecided,
 };
 use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
-use vauban_registry::domain::{MavenChecksum, MavenCoordinates};
+use vauban_registry::domain::{MavenChecksum, MavenCoordinates, UnjudgedRelease};
 use vauban_storage::contract::Digest;
 
 /// Answers every pull with one decision, and keeps the digests it was asked about.
@@ -66,6 +66,7 @@ fn refused() -> PullDecision {
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:maven/com.acme/app@1.0".to_owned()),
         path: None,
+        explanation: None,
     })
 }
 
@@ -270,28 +271,124 @@ async fn holding_a_release_without_a_main_jar(files: &[MavenCoordinates]) -> Reg
     registry
 }
 
-#[tokio::test]
-async fn refuses_every_file_of_a_war_release_in_a_repository_that_enforces_policy() {
-    let registry = holding_a_release_without_a_main_jar(&[file(None, "war")]).await;
+fn digest_of(bytes: &[u8]) -> String {
+    format!("sha256:{}", hex(&Sha256::digest(bytes)))
+}
+
+/// A pom declaring `packaging` for `com.acme:app:1.0`.
+fn pom_packaging(packaging: &str) -> Vec<u8> {
+    format!(
+        "<project><groupId>com.acme</groupId><artifactId>app</artifactId><version>1.0</version>\
+         <packaging>{packaging}</packaging><!-- {} --></project>",
+        uuid::Uuid::now_v7()
+    )
+    .into_bytes()
+}
+
+/// A registry enforcing policy whose repository holds `files` of one release, each with bytes of
+/// its own: the registry, and each file's bytes.
+async fn enforcing_a_release_of(files: &[(MavenCoordinates, Vec<u8>)]) -> Registry {
+    let registry =
+        Registry::declaring_all(&[format!("{};ecosystem=maven", maven_repository())]).await;
+    for (file, bytes) in files {
+        registry.deployed(None, file.clone(), bytes).await.unwrap();
+    }
     registry.enforcing_policy().await;
+    registry
+}
+
+#[tokio::test]
+async fn judges_every_file_of_a_war_release_by_its_war() {
+    let war = bytes_of_a("war");
+    let registry =
+        enforcing_a_release_of(&[(pom(), bytes_of_a("pom")), (file(None, "war"), war.clone())])
+            .await;
     let policy = Deciding::always(PullDecision::Serve);
 
-    let mut downloads = Vec::new();
     for downloaded in [file(None, "war"), pom()] {
-        downloads.push(
-            registry
-                .maven_downloaded(None, &downloaded, policy.clone())
-                .await,
-        );
+        registry
+            .maven_downloaded(None, &downloaded, policy.clone())
+            .await;
     }
 
-    assert!(
-        downloads
-            .iter()
-            .all(|downloaded| matches!(downloaded, MavenDownloaded::Unjudgeable)),
-        "every file refused as unjudgeable"
-    );
+    assert_eq!(policy.asked(), vec![digest_of(&war); 2]);
+}
+
+#[tokio::test]
+async fn judges_the_other_files_of_a_release_of_several_main_archives_by_the_one_its_pom_packages()
+{
+    let war = bytes_of_a("war");
+    let registry = enforcing_a_release_of(&[
+        (pom(), pom_packaging("war")),
+        (jar(), bytes_of_a("jar")),
+        (file(None, "war"), war.clone()),
+    ])
+    .await;
+    let policy = Deciding::always(PullDecision::Serve);
+
+    registry
+        .maven_downloaded(None, &pom(), policy.clone())
+        .await;
+
+    assert_eq!(policy.asked(), vec![digest_of(&war)]);
+}
+
+#[tokio::test]
+async fn judges_a_main_archive_its_pom_does_not_package_by_its_own_verdict() {
+    let jar_bytes = bytes_of_a("jar");
+    let registry = enforcing_a_release_of(&[
+        (pom(), pom_packaging("war")),
+        (jar(), jar_bytes.clone()),
+        (file(None, "war"), bytes_of_a("war")),
+    ])
+    .await;
+    let policy = Deciding::always(PullDecision::Serve);
+
+    registry
+        .maven_downloaded(None, &jar(), policy.clone())
+        .await;
+
+    assert_eq!(policy.asked(), vec![digest_of(&jar_bytes)]);
+}
+
+#[tokio::test]
+async fn refuses_the_other_files_of_a_release_of_several_main_archives_its_pom_packages_none_of() {
+    let registry = enforcing_a_release_of(&[
+        (pom(), pom_packaging("ear")),
+        (jar(), bytes_of_a("jar")),
+        (file(None, "war"), bytes_of_a("war")),
+    ])
+    .await;
+    let policy = Deciding::always(PullDecision::Serve);
+
+    let downloaded = registry
+        .maven_downloaded(None, &pom(), policy.clone())
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        MavenDownloaded::Unjudgeable(UnjudgedRelease::SeveralMainArchives)
+    ));
     assert_eq!(policy.asked().len(), 0);
+}
+
+#[tokio::test]
+async fn refuses_the_other_files_of_a_release_of_several_main_archives_without_a_pom() {
+    let registry = enforcing_a_release_of(&[
+        (jar(), bytes_of_a("jar")),
+        (file(None, "war"), bytes_of_a("war")),
+        (sources(), bytes_of_a("sources jar")),
+    ])
+    .await;
+
+    let downloaded = registry
+        .maven_downloaded(None, &sources(), Deciding::always(PullDecision::Serve))
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        MavenDownloaded::Unjudgeable(UnjudgedRelease::SeveralMainArchives)
+    ));
 }
 
 #[tokio::test]
@@ -303,7 +400,10 @@ async fn refuses_a_release_holding_only_a_classified_jar_in_a_repository_that_en
         .maven_downloaded(None, &sources(), Deciding::always(PullDecision::Serve))
         .await;
 
-    assert!(matches!(downloaded, MavenDownloaded::Unjudgeable));
+    assert!(matches!(
+        downloaded,
+        MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive)
+    ));
 }
 
 #[tokio::test]

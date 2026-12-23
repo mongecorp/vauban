@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
+use vauban_provenance::contract::SignatureStanding;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -259,7 +260,7 @@ pub enum WaiversError {
 /// What is verified about where an artefact came from: its signature and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
-    pub is_signature_verified: bool,
+    pub signature: SignatureStanding,
     pub provenance: Option<Provenance>,
 }
 
@@ -268,6 +269,7 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 }
 
@@ -349,6 +351,20 @@ pub trait LapseWaivers: Send + Sync {
         reached: Uuid,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
+}
+
+/// The verdicts past their end that no other has replaced.
+pub trait ExpiredVerdicts: Send + Sync {
+    /// Ends now the verdicts an earlier release kept without knowing when time could change them,
+    /// and answers how many.
+    fn end_those_of_unknown_end(&self) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
+
+    /// The artefacts they were judged of, each once; but for those refused by a rule of
+    /// `left_alone`.
+    fn expired(
+        &self,
+        left_alone: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
 }
 
 /// Where the artefacts a re-judging could not judge are left, to be judged later.
@@ -518,6 +534,8 @@ pub struct Judgement {
     pub verdict: Verdict,
     pub findings: Vec<JudgedFinding>,
     pub is_kept: bool,
+    /// How its signatures stood when judged; none when nothing was judged of it.
+    pub signature: Option<SignatureStanding>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

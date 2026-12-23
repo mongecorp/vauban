@@ -1,11 +1,14 @@
 //! Verdicts cached in PostgreSQL under their key.
 
+use std::collections::HashSet;
+
 use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
 use vauban_policy_contract::VerdictState;
+use vauban_provenance::contract::SignatureShortfall;
 
 use crate::application::port::{CachedVerdictStates, KeptVerdict, VerdictCache, VerdictCacheError};
 use crate::domain::{Denial, DenialRef, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
@@ -42,6 +45,8 @@ struct DenialRow {
     advisory_set_version: Option<i64>,
     severity: Option<String>,
     fixed_version: Option<String>,
+    signature: Option<String>,
+    signature_signer: Option<String>,
 }
 
 impl CachedVerdictStates for PostgresVerdictCache {
@@ -190,17 +195,11 @@ impl VerdictCache for PostgresVerdictCache {
         &self,
         verdicts: &[KeptVerdict],
     ) -> Result<Vec<Verdict>, VerdictCacheError> {
-        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let is_held = held_among(&mut transaction, verdicts).await?;
-        let replacing: Vec<KeptVerdict> = verdicts
-            .iter()
-            .zip(&is_held)
-            .filter(|(_, is_held)| !**is_held)
-            .map(|(kept, _)| kept.clone())
-            .collect();
-        keep_denials(&mut transaction, &replacing).await?;
-        keep_verdicts(&mut transaction, &replacing).await?;
-        transaction.commit().await.map_err(unavailable)?;
+        let replacing = loop {
+            if let Some(replacing) = self.kept_unless_held(verdicts).await? {
+                break replacing;
+            }
+        };
         if replacing.len() == verdicts.len() {
             return Ok(replacing.into_iter().map(|kept| kept.verdict).collect());
         }
@@ -214,6 +213,33 @@ impl VerdictCache for PostgresVerdictCache {
             .zip(verdicts)
             .map(|(found, kept)| found.unwrap_or_else(|| kept.verdict.clone()))
             .collect())
+    }
+}
+
+impl PostgresVerdictCache {
+    /// Keeps each of `verdicts` whose key holds none, once, and answers those kept; or keeps
+    /// nothing and answers none, where another judgement kept one of them meanwhile.
+    async fn kept_unless_held(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Option<Vec<KeptVerdict>>, VerdictCacheError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let is_held = held_among(&mut transaction, verdicts).await?;
+        let mut keys = HashSet::new();
+        let replacing: Vec<KeptVerdict> = verdicts
+            .iter()
+            .zip(is_held)
+            .filter(|(kept, is_held)| !is_held && keys.insert(kept.verdict.key()))
+            .map(|(kept, _)| kept.clone())
+            .collect();
+        keep_denials(&mut transaction, &replacing).await?;
+        let kept = keep_verdicts(&mut transaction, &replacing).await?;
+        if kept < replacing.len() as u64 {
+            transaction.rollback().await.map_err(unavailable)?;
+            return Ok(None);
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(Some(replacing))
     }
 }
 
@@ -275,9 +301,11 @@ async fn keep_denials(
     sqlx::query!(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
-            repository, artefact_digest, advisory_set_version, severity, fixed_version)
+            repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
+            signature_signer)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
-                repository, artefact_digest, advisory_set_version, severity, fixed_version
+                repository, artefact_digest, advisory_set_version, severity, fixed_version,
+                signature, signature_signer
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -289,11 +317,12 @@ async fn keep_denials(
     Ok(())
 }
 
-/// In the order of their keys, for the same reason; each replaces only one that holds no longer.
+/// In the order of their keys, for the same reason; each replaces only one that holds no longer,
+/// and those kept are counted.
 async fn keep_verdicts(
     transaction: &mut PgConnection,
     verdicts: &[KeptVerdict],
-) -> Result<(), VerdictCacheError> {
+) -> Result<u64, VerdictCacheError> {
     let columns = KeyColumns::of(verdicts.iter().map(|kept| kept.verdict.key()));
     let advisory_sets: Vec<i64> = verdicts
         .iter()
@@ -313,13 +342,12 @@ async fn keep_verdicts(
         .collect();
     let valid_until: Vec<Option<OffsetDateTime>> =
         verdicts.iter().map(|kept| kept.valid_until).collect();
-    sqlx::query!(
+    let kept = sqlx::query!(
         "INSERT INTO verdict
            (repository, artefact_digest, artefact_facts_version, matched_facts_version,
             provenance_revision, policy_version, waiver_set_version, advisory_set_version,
-            state, denial_ref, reason, valid_until)
-         SELECT DISTINCT ON (1, 2, 3, 4, 5, 6, 7) *
-           FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
+            state, denial_ref, reason, valid_until, is_end_known)
+         SELECT *, true FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                        $6::bigint[], $7::bigint[], $8::bigint[], $9::text[], $10::text[],
                        $11::text[], $12::timestamptz[])
           ORDER BY 1, 2, 3, 4, 5, 6, 7
@@ -327,7 +355,8 @@ async fn keep_verdicts(
                       provenance_revision, policy_version, waiver_set_version)
          DO UPDATE SET advisory_set_version = excluded.advisory_set_version,
                        state = excluded.state, denial_ref = excluded.denial_ref,
-                       reason = excluded.reason, valid_until = excluded.valid_until
+                       reason = excluded.reason, valid_until = excluded.valid_until,
+                       is_end_known = excluded.is_end_known
           WHERE verdict.valid_until <= now()",
         &columns.repositories,
         &columns.digests,
@@ -345,7 +374,7 @@ async fn keep_verdicts(
     .execute(transaction)
     .await
     .map_err(unavailable)?;
-    Ok(())
+    Ok(kept.rows_affected())
 }
 
 /// The keys verdicts are found under, a column at a time.
@@ -391,6 +420,14 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         advisory_set_version: judged.map(|judged| judged.advisory_set),
         severity: denial.severity.map(|severity| severity.as_str().to_owned()),
         fixed_version: denial.fixed_version.clone(),
+        signature: denial
+            .signature
+            .as_ref()
+            .map(|shortfall| shortfall.as_str().to_owned()),
+        signature_signer: denial
+            .signature
+            .as_ref()
+            .and_then(|shortfall| shortfall.signer().map(str::to_owned)),
     })?;
     row["ref"] = Value::from(denial.reference.as_str());
     Ok(row)
@@ -477,7 +514,8 @@ pub(super) async fn denial_under(
     let row = sqlx::query_as!(
         DenialRow,
         "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
-                repository, artefact_digest, advisory_set_version, severity, fixed_version
+                repository, artefact_digest, advisory_set_version, severity, fixed_version,
+                signature, signature_signer
          FROM denial WHERE ref = $1",
         reference,
     )
@@ -507,6 +545,10 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             .as_deref()
             .map(|stated| Severity::as_stated(Some(stated))),
         fixed_version: row.fixed_version,
+        signature: row
+            .signature
+            .as_deref()
+            .and_then(|stated| SignatureShortfall::from_stated(stated, row.signature_signer)),
     }
 }
 
