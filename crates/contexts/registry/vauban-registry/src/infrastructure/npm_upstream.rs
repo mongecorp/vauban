@@ -57,7 +57,20 @@ impl HttpPackageUpstream {
             request = request.bearer_auth(token);
         }
         let response = request.send().await.map_err(unreachable)?;
-        match response.status() {
+        let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
+        let status = response.status();
+        let is_limiting = !status.is_success()
+            && (retry_after.is_some()
+                || matches!(
+                    status,
+                    StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+                ));
+        if is_limiting {
+            let retry_after = retry_after.as_ref().and_then(|value| value.to_str().ok());
+            tracing::warn!(upstream = %response.url().origin().ascii_serialization(), %status, retry_after = retry_after.unwrap_or("unsaid"), "an upstream is limiting requests");
+            return Err(PackageUpstreamError::Refused(status.as_u16()));
+        }
+        match status {
             StatusCode::NOT_FOUND => Ok(None),
             status if status.is_success() => bounded(response, bound).await.map(Some),
             status => Err(PackageUpstreamError::Refused(status.as_u16())),

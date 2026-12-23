@@ -385,16 +385,26 @@ async fn read_at_most(
 }
 
 fn held(response: reqwest::Response) -> Result<Option<reqwest::Response>, UpstreamError> {
-    match response.status() {
-        status if status.is_success() => Ok(Some(response)),
+    let status = response.status();
+    if status.is_success() {
+        return Ok(Some(response));
+    }
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let is_limiting = retry_after.is_some()
+        || matches!(
+            status,
+            reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+        );
+    if is_limiting {
+        tracing::warn!(upstream = %response.url().origin().ascii_serialization(), %status, retry_after = retry_after.as_deref().unwrap_or("unsaid"), "an upstream is limiting requests");
+        return Err(UpstreamError::RateLimited { retry_after });
+    }
+    match status {
         reqwest::StatusCode::NOT_FOUND => Ok(None),
-        reqwest::StatusCode::TOO_MANY_REQUESTS => Err(UpstreamError::RateLimited {
-            retry_after: response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned),
-        }),
         status => Err(UpstreamError::Refused(status)),
     }
 }
