@@ -1,3 +1,4 @@
+mod attachment;
 mod kept_manifest;
 mod maven_file;
 mod maven_packaging;
@@ -17,9 +18,11 @@ mod tag_move;
 mod tag_name;
 mod upstream;
 mod upstream_integrity;
+mod upstream_maven_versions;
 mod upstream_outcome;
 mod upstream_packument;
 
+pub use attachment::Attachment;
 pub use kept_manifest::KeptManifest;
 pub use maven_file::{
     ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
@@ -49,5 +52,6 @@ pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
 pub use upstream_integrity::{IntegrityRefused, UpstreamIntegrity};
+pub use upstream_maven_versions::{ListedVersions, MOST_KEPT_VERSIONS, versions_listed_in};
 pub use upstream_outcome::{UpstreamOutcome, UpstreamStanding};
 pub use upstream_packument::{UpstreamPackument, UpstreamVersion};
