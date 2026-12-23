@@ -85,7 +85,51 @@ for _ in $(seq 100); do
   sleep 0.3
 done
 
-(cd web && pnpm exec playwright test --config playwright.scenarios.config.ts "$@") || {
-  docker logs scenarios-serve 2>&1 | tail -50
-  exit 1
+# Every value a setting holds that a log could repeat, told as *** instead: whole values only, so a
+# real secret given as part of one (a password inside a URL) would need its own setting here.
+masked() {
+  local line value name
+  while IFS= read -r line; do
+    for name in "${SETTINGS[@]}"; do
+      value=${!name}
+      [[ ${#value} -ge 8 ]] && line=${line//"${value}"/***}
+    done
+    printf '%s\n' "${line}"
+  done
 }
+
+# What serve and work logged during each attempt that failed, a retried one included.
+logs_of_failed_attempts() {
+  jq -r '.. | objects | select(has("tests") and has("title")) | .title as $title
+      | .tests[].results[] | select(.status != "passed" and .status != "skipped")
+      | [$title, .startTime, ((.startTime | sub("\\.[0-9]+Z$"; "Z") | fromdate) + .duration / 1000 + 5 | todate)]
+      | @tsv' "$1" |
+    while IFS=$'\t' read -r title since until; do
+      for container in scenarios-serve scenarios-work; do
+        echo "── ${container} while \"${title}\" failed, ${since} to ${until}"
+        docker logs --since "${since}" --until "${until}" "${container}" 2>&1 | masked ||
+          echo "(${container}'s log could not be read)"
+      done
+    done
+}
+
+# The last lines of serve and work, for a run that failed with no attempt to show.
+last_logs() {
+  for container in scenarios-serve scenarios-work; do
+    echo "── the last lines of ${container}"
+    docker logs --tail 50 "${container}" 2>&1 | masked || echo "(${container}'s log could not be read)"
+  done
+}
+
+results=$(mktemp)
+export SCENARIO_RESULTS="${results}"
+status=0
+(cd web && pnpm exec playwright test --config playwright.scenarios.config.ts "$@") || status=$?
+shown=$(logs_of_failed_attempts "${results}") || echo "the logs could not all be shown" >&2
+if [[ -n "${shown}" ]]; then
+  printf '%s\n' "${shown}"
+elif [[ "${status}" -ne 0 ]]; then
+  last_logs
+fi
+rm -f "${results}"
+exit "${status}"
