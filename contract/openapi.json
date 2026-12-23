@@ -319,11 +319,11 @@
             }
           },
           "400": {
-            "description": "An ecosystem or verdict not known, or a page this did not offer",
+            "description": "A filter not known, each named, or a page this did not offer",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ListRefusedProblem"
                 }
               }
             }
@@ -3392,11 +3392,11 @@
             }
           },
           "400": {
-            "description": "A filter names no kind, ecosystem or enforcement state",
+            "description": "A filter names no kind, ecosystem or enforcement state; each refused is named",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ListRefusedProblem"
                 }
               }
             }
@@ -9143,8 +9143,18 @@
       },
       "DeclareTrust": {
         "type": "object",
-        "description": "Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,\neach with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.",
+        "description": "Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,\neach with its issuer, and PEM public keys; and the algorithms it accepts signatures of. Any may be\nleft out, and nothing else may be named.",
         "properties": {
+          "algorithms": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only algorithms accepted, of a signature's key and of the log that vouched for it, among\n`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and `rsa`. Left out, all of them are."
+          },
           "keys": {
             "type": "array",
             "items": {
@@ -9395,6 +9405,17 @@
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
             "example": "provenance"
           },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenceShortfallView",
+                "description": "Why the component's licence refused it, for a licence rule."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
           },
@@ -9467,8 +9488,16 @@
               "string",
               "null"
             ],
-            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`,\n`upstream-not-asked` when the registry it comes from could not be asked for one,\n`signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`,\n`upstream-not-asked` when the registry it comes from could not be asked for one,\n`signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key\nis being checked, `algorithm-not-accepted` or `log-algorithm-not-accepted` with that\nalgorithm, `algorithm-not-known` until it is read, or `keys-not-verified` as an earlier version\nkept it.",
             "example": "signed-by-untrusted"
+          },
+          "signatureAlgorithm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The algorithm the repository does not accept, of the signature's key or of its log.",
+            "example": "ecdsa-p256"
           },
           "signedBy": {
             "type": [
@@ -10614,6 +10643,26 @@
           }
         }
       },
+      "LicenceShortfallView": {
+        "type": "object",
+        "description": "Why a licence rule refused the component: `not-allowed`, with the licence as read, or\n`undetermined`. Absent for a refusal kept before this was recorded.",
+        "required": [
+          "shortfall"
+        ],
+        "properties": {
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "GPL-3.0-only"
+          },
+          "shortfall": {
+            "type": "string",
+            "example": "not-allowed"
+          }
+        }
+      },
       "LineageView": {
         "type": "object",
         "description": "A page of the artefacts that contain a component, and how to read the next.",
@@ -10636,6 +10685,42 @@
             "items": {
               "$ref": "#/components/schemas/PlacementView"
             }
+          }
+        }
+      },
+      "ListRefusedProblem": {
+        "type": "object",
+        "description": "A list refused: a problem that names, when they are what it refused, the filters it does not have.",
+        "required": [
+          "type",
+          "detail",
+          "status"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "filters": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Each query parameter refused, by its name in the address; absent when no filter was refused.",
+            "example": [
+              "kind"
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:repository-filter-invalid"
           }
         }
       },
@@ -12462,6 +12547,16 @@
           "links"
         ],
         "properties": {
+          "algorithms": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only algorithms accepted, where the repository narrowed them; absent, every one Vauban\nverifies is."
+          },
           "areKeysVerified": {
             "type": "boolean",
             "description": "Whether a signature made with a declared key is verified against it: it is."
@@ -14045,6 +14140,17 @@
               "null"
             ]
           },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenceShortfallView",
+                "description": "Why the component's licence refused it, for a licence rule."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reference": {
             "type": [
               "string",
@@ -14061,16 +14167,31 @@
       },
       "VerdictSignatureView": {
         "type": "object",
-        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,\n`check-under-way`, or `keys-not-verified` as an earlier version kept it.",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,\n`check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or\n`keys-not-verified` as an earlier version kept it.",
         "required": [
           "standing"
         ],
         "properties": {
+          "algorithm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The algorithm the repository does not accept, of the signature's key or of its log.",
+            "example": "ecdsa-p256"
+          },
           "identity": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "index": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when the standing is that of an index listing the artefact, not its own: that\nindex's digest."
           },
           "isPromisedOnly": {
             "type": [

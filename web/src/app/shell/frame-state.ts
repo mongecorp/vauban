@@ -4,6 +4,7 @@ import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { FrameStateService } from './frame-state.service';
+import { IN_PLACE } from './page-focus';
 
 type FrameView = components['schemas']['FrameView'];
 type GettingStarted = components['schemas']['GettingStarted'];
@@ -76,7 +77,7 @@ export class FrameState {
   /** A landing on the overview goes to Get started while it is incomplete. */
   private async leadToGetStarted(view: FrameView): Promise<void> {
     if (view.gettingStarted && this.router.url === OVERVIEW) {
-      await this.router.navigateByUrl(GET_STARTED);
+      await this.router.navigateByUrl(GET_STARTED, { replaceUrl: true, info: IN_PLACE });
     }
   }
 }

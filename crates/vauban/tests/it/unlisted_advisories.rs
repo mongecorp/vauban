@@ -39,6 +39,7 @@ use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 pub const REPOSITORY: &str = "team/app";
 pub const AUTHORITY: Uuid = Uuid::from_u128(7);
@@ -60,6 +61,7 @@ pub fn keys(
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 > {
@@ -67,6 +69,7 @@ pub fn keys(
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )

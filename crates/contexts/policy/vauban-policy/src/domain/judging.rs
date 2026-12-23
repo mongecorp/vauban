@@ -6,8 +6,8 @@ use vauban_provenance::contract::{
 };
 
 use super::{
-    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, ProvenanceShortfall,
-    RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
+    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, LicenceShortfall, Policy,
+    ProvenanceShortfall, RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
 };
 
 impl Policy {
@@ -45,7 +45,7 @@ impl Policy {
 /// age and when it is counted from, or the artefact as a whole.
 enum Cause<'a> {
     Finding(&'a Finding),
-    Occurrence(&'a Occurrence),
+    Licence(&'a Occurrence, LicenceShortfall),
     Signature(SignatureShortfall, Option<String>),
     Age(OffsetDateTime),
     Provenance(ProvenanceShortfall, Option<String>),
@@ -67,9 +67,10 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             fixed_version: finding.fixed_version.clone(),
             ..denial
         },
-        Cause::Occurrence(occurrence) => Denial {
+        Cause::Licence(occurrence, shortfall) => Denial {
             component: Some(occurrence.component.purl.clone()),
             path: Some(occurrence.path.clone()),
+            licence: Some(shortfall),
             ..denial
         },
         Cause::Signature(shortfall, trusted_by) => Denial {
@@ -115,7 +116,7 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .occurrences
             .iter()
             .find(|occurrence| readable(&occurrence.component.licence).is_none())
-            .map(Cause::Occurrence),
+            .map(|occurrence| Cause::Licence(occurrence, LicenceShortfall::Undetermined)),
         Rule::SignatureRequired => match &facts.signature {
             SignatureStanding::Trusted { .. } | SignatureStanding::TrustedKey { .. } => None,
             SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(
@@ -135,8 +136,8 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
 }
 
 /// Why no provenance a trusted signer vouches for names the `builder` and `source` required,
-/// naming the one that came closest: vouched for, then signed by an untrusted signer, then
-/// unverified; none when one does.
+/// naming the one that came closest: vouched for, then by an algorithm not accepted, then
+/// signed by an untrusted signer, then unverified; none when one does.
 fn unvouched(
     read: &ProvenanceRead,
     builder: Option<&str>,
@@ -169,8 +170,9 @@ fn unvouched(
         .iter()
         .min_by_key(|provenance| match provenance.standing {
             AttestationStanding::Trusted { .. } => 0,
-            AttestationStanding::SignedByUntrusted { .. } => 1,
-            AttestationStanding::Unverified(_) => 2,
+            AttestationStanding::Unaccepted { .. } => 1,
+            AttestationStanding::SignedByUntrusted { .. } => 2,
+            AttestationStanding::Unverified(_) => 3,
         });
     let Some(closest) = closest else {
         return Some(ProvenanceShortfall::NoneAttached {
@@ -198,6 +200,17 @@ fn unvouched(
         AttestationStanding::Unverified(why) => ProvenanceShortfall::Unverified {
             attestation,
             why: why.clone(),
+            is_yet_to_read: false,
+            required_builder,
+            required_source,
+        },
+        AttestationStanding::Unaccepted {
+            why,
+            is_yet_to_read,
+        } => ProvenanceShortfall::Unverified {
+            attestation,
+            why: why.clone(),
+            is_yet_to_read: *is_yet_to_read,
             required_builder,
             required_source,
         },
@@ -232,11 +245,35 @@ fn licensed_against<'a>(
     facts: &'a ArtefactFacts,
     refuses: impl Fn(&Expression) -> bool,
 ) -> Option<Cause<'a>> {
-    facts
-        .occurrences
-        .iter()
-        .find(|occurrence| readable(&occurrence.component.licence).is_some_and(|e| refuses(&e)))
-        .map(Cause::Occurrence)
+    facts.occurrences.iter().find_map(|occurrence| {
+        let Licence::Expression(text) = &occurrence.component.licence else {
+            return None;
+        };
+        let expression = Expression::parse(text).ok()?;
+        refuses(&expression).then(|| {
+            let expression = kept_expression(text);
+            Cause::Licence(occurrence, LicenceShortfall::NotAllowed { expression })
+        })
+    })
+}
+
+/// The most of a licence expression a denial keeps, in characters.
+pub const LONGEST_EXPRESSION_KEPT: usize = 200;
+
+/// A licence expression as a denial keeps it: on one line, its white space collapsed, and cut
+/// after [`LONGEST_EXPRESSION_KEPT`] characters, an ellipsis marking the cut.
+fn kept_expression(text: &str) -> String {
+    let collapsed = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(char::is_control, "");
+    if collapsed.chars().count() <= LONGEST_EXPRESSION_KEPT {
+        return collapsed;
+    }
+    let mut kept: String = collapsed.chars().take(LONGEST_EXPRESSION_KEPT).collect();
+    kept.push('…');
+    kept
 }
 
 fn readable(licence: &Licence) -> Option<Expression> {

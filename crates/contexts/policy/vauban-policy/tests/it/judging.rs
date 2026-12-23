@@ -6,8 +6,9 @@ use vauban_composition::contract::{
 use vauban_intel::contract::BaseScore;
 use vauban_intel::contract::Scoring;
 use vauban_policy::domain::{
-    ArtefactFacts, AuthoredRule, Finding, Judged, Policy, ProvenanceShortfall, RefusalKind, Rule,
-    Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    ArtefactFacts, AuthoredRule, Finding, Judged, LONGEST_EXPRESSION_KEPT, LicenceShortfall,
+    Policy, ProvenanceShortfall, RefusalKind, Rule, Severity, UnevaluableReason, Verdict,
+    VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{
@@ -80,6 +81,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 
@@ -126,6 +128,7 @@ fn clean_facts() -> ArtefactFacts {
         provenance: ProvenanceRead::Attached(vec![attached(ATTESTATION, trusted())]),
         aged_from: NOW - Duration::days(1),
         advisories_refreshed_at: NOW - Duration::hours(1),
+        signed_index: None,
     }
 }
 
@@ -507,8 +510,36 @@ fn refuses_provenance_whose_signature_does_not_hold_naming_the_attestation_and_w
     assert_eq!(
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
+            required_builder: None,
+            required_source: None,
+        })
+    );
+}
+
+#[test]
+fn names_the_provenance_a_trusted_signer_made_with_an_algorithm_not_accepted_before_a_stranger_s() {
+    let why = "it is signed with ECDSA P-256, which the repository does not accept";
+    let unaccepted = AttestationStanding::Unaccepted {
+        why: why.to_owned(),
+        is_yet_to_read: false,
+    };
+    let stranger = format!("sha256:{}", "77".repeat(32));
+    let facts = provenanced(vec![
+        attached(&stranger, signed_by_untrusted()),
+        attached(ATTESTATION, unaccepted),
+    ]);
+
+    let verdict = required(None, None).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
+            attestation: ATTESTATION.to_owned(),
+            why: why.to_owned(),
             required_builder: None,
             required_source: None,
         })
@@ -1137,6 +1168,25 @@ fn a_refusal_for_what_an_upstream_could_not_be_asked_for_holds_five_minutes() {
 }
 
 #[test]
+fn a_refusal_for_an_algorithm_not_read_yet_holds_five_minutes() {
+    let without_signature = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown),
+        ..clean_facts()
+    };
+    let yet_to_read = AttestationStanding::Unaccepted {
+        why: "which algorithm its signature was made with is not read yet".to_owned(),
+        is_yet_to_read: true,
+    };
+    let without_provenance = provenanced(vec![attached(ATTESTATION, yet_to_read)]);
+
+    let until = Some(NOW + Duration::minutes(5));
+    let signed = only(Rule::SignatureRequired);
+    assert_eq!(held_until(&signed, &without_signature), until);
+    let vouched_for = required(None, None);
+    assert_eq!(held_until(&vouched_for, &without_provenance), until);
+}
+
+#[test]
 fn a_refusal_of_an_unsigned_artefact_holds_until_its_inputs_change() {
     let unsigned = ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
@@ -1304,6 +1354,7 @@ fn a_refusal_for_unverified_provenance_names_the_builder_and_source_required() {
     assert_eq!(
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
             required_builder: None,
@@ -1425,4 +1476,106 @@ fn a_refusal_for_provenance_is_of_the_provenance_kind() {
     let verdict = required(None, None).judge(key(), &provenanced(Vec::new()), NOW);
 
     assert_eq!(kind_refused(verdict), Some(RefusalKind::Provenance));
+}
+
+fn licence_shortfall(verdict: Verdict) -> Option<LicenceShortfall> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.licence,
+        _ => None,
+    }
+}
+
+#[test]
+fn a_licence_outside_the_allow_list_is_refused_as_not_allowed_naming_it() {
+    let verdict = only(Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    })
+    .judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_denied_licence_is_refused_as_not_allowed_naming_it() {
+    let verdict = only(Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    })
+    .judge(key(), &licensed(expression("MIT AND GPL-3.0-only")), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::NotAllowed {
+            expression: "MIT AND GPL-3.0-only".to_owned()
+        })
+    );
+}
+
+#[test]
+fn an_undetermined_licence_is_refused_as_undetermined() {
+    let verdict =
+        only(Rule::UndeterminedLicence).judge(key(), &licensed(Licence::Undetermined), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::Undetermined)
+    );
+}
+
+#[test]
+fn an_expression_no_rule_can_read_is_refused_as_undetermined() {
+    let verdict =
+        only(Rule::UndeterminedLicence).judge(key(), &licensed(expression("MIT OR (")), NOW);
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::Undetermined)
+    );
+}
+
+#[test]
+fn a_refusal_by_another_rule_names_no_licence() {
+    let verdict = only(Rule::SignatureRequired).judge(
+        key(),
+        &ArtefactFacts {
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            ..clean_facts()
+        },
+        NOW,
+    );
+    assert_eq!(licence_shortfall(verdict), None);
+}
+
+#[test]
+fn a_licence_not_allowed_is_named_on_one_line_its_white_space_collapsed() {
+    let verdict = only(Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    })
+    .judge(
+        key(),
+        &licensed(expression("GPL-3.0-only OR\n\n\tGPL-2.0-only")),
+        NOW,
+    );
+    assert_eq!(
+        licence_shortfall(verdict),
+        Some(LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only OR GPL-2.0-only".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_licence_not_allowed_is_named_within_a_bound_marking_the_cut() {
+    let long = vec!["GPL-3.0-only"; 2000].join(" OR ");
+    let verdict = only(Rule::LicenceAllow {
+        licences: licences(&["MIT"]),
+    })
+    .judge(key(), &licensed(expression(&long)), NOW);
+    let Some(LicenceShortfall::NotAllowed { expression }) = licence_shortfall(verdict) else {
+        panic!("a licence not allowed");
+    };
+    assert_eq!(
+        (expression.chars().count(), expression.ends_with('…')),
+        (LONGEST_EXPRESSION_KEPT + 1, true)
+    );
 }

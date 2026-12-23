@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, provenance AS \"provenance: Json<ProvenanceShortfall>\",\n                  age_counted_from, rule_kind\n           FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\"\n           FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -192,6 +192,17 @@
       },
       {
         "ordinal": 17,
+        "name": "signature_algorithm",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "signature_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
         "name": "provenance: Json<ProvenanceShortfall>",
         "type_info": "Jsonb",
         "origin": {
@@ -202,7 +213,7 @@
         }
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "age_counted_from",
         "type_info": "Timestamptz",
         "origin": {
@@ -213,13 +224,24 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "rule_kind",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "denial",
             "name": "rule_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "licence: Json<LicenceShortfall>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "licence"
           }
         }
       }
@@ -249,8 +271,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "dc5111de530718e158ab275722544f0540ad4dd2a3db011e67c64ab1015d6481"
+  "hash": "09e0f9f735303c4e8bf9b28711a0c57da6122284c22f62208bde972bd348c8a6"
 }

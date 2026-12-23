@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/component: declare
   annotations:
     helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    helm.sh/hook-delete-policy: before-hook-creation
 spec:
   backoffLimit: 1
   template:
@@ -42,6 +42,15 @@ spec:
                   name: {{ .Release.Name }}-repositories
                   key: repositories
             {{- include "vauban.telemetryEnv" . | nindent 12 }}
+            {{- include "vauban.outboundEnv" . | nindent 12 }}
+          {{- with include "vauban.certificateAuthorityMount" . }}
+          volumeMounts:
+            {{- . | nindent 12 }}
+          {{- end }}
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}
+      {{- with include "vauban.certificateAuthorityVolume" . }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
 {{- end }}
