@@ -1,6 +1,6 @@
 //! The verdicts asked for and not answered yet, each announced once in the outbox while asked.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 use sqlx::PgPool;
 use vauban_policy_contract::{HeldArtefact, VERDICTS_WANTED, VerdictsWanted, WantedVerdict};
@@ -21,24 +21,37 @@ impl PostgresVerdictRequests {
 }
 
 impl VerdictRequests for PostgresVerdictRequests {
-    async fn want(&self, held: &[HeldArtefact]) -> Result<(), VerdictsUnasked> {
+    async fn want(&self, held: &[HeldArtefact], at_most: usize) -> Result<(), VerdictsUnasked> {
+        let mut seen = HashSet::new();
         let (repositories, digests): (Vec<&str>, Vec<&str>) = held
             .iter()
             .map(|held| (held.repository.as_str(), held.digest.as_str()))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
+            .filter(|asked| seen.insert(*asked))
             .unzip();
+        let at_most = i64::try_from(at_most).unwrap_or(i64::MAX);
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let asked = sqlx::query_as!(
             WantedVerdict,
             r#"INSERT INTO verdict_wanted (repository, artefact_digest)
-               SELECT * FROM unnest($1::text[], $2::text[])
+               SELECT repository, digest FROM (
+                 SELECT asked.repository, asked.digest
+                   FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
+                          AS asked(repository, digest, position)
+                  WHERE NOT EXISTS (
+                    SELECT 1 FROM verdict_wanted live
+                     WHERE live.repository = asked.repository AND live.artefact_digest = asked.digest
+                       AND live.asked_at >= now() - make_interval(secs => $3))
+                  ORDER BY asked.position
+                  LIMIT $4
+               ) AS next
+               ORDER BY repository, digest
                ON CONFLICT (repository, artefact_digest) DO UPDATE SET asked_at = now()
                  WHERE verdict_wanted.asked_at < now() - make_interval(secs => $3)
                RETURNING repository, artefact_digest AS digest"#,
             &repositories as &[&str],
             &digests as &[&str],
             GIVEN_UP_AFTER_SECONDS,
+            at_most,
         )
         .fetch_all(&mut *transaction)
         .await
@@ -59,7 +72,11 @@ impl VerdictRequests for PostgresVerdictRequests {
             .unzip();
         sqlx::query!(
             "DELETE FROM verdict_wanted
-              WHERE (repository, artefact_digest) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
+              WHERE (repository, artefact_digest) IN (
+                SELECT repository, artefact_digest FROM verdict_wanted
+                 WHERE (repository, artefact_digest) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+                 ORDER BY repository, artefact_digest
+                   FOR UPDATE)",
             &repositories as &[&str],
             &digests as &[&str],
         )

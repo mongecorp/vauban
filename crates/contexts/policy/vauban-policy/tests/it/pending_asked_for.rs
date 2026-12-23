@@ -16,15 +16,21 @@ impl VerdictStates for Judged {
     }
 }
 
-/// What was asked for, each time; failing every time when it is unreachable.
+/// What was asked for, each time, and at most how many; failing every time when it is
+/// unreachable.
 #[derive(Default)]
 struct Asked {
     wanted: Mutex<Vec<Vec<String>>>,
+    at_most: Mutex<Vec<usize>>,
     is_unreachable: bool,
 }
 
 impl VerdictRequests for &Asked {
-    async fn want(&self, held: &[HeldArtefact]) -> Result<(), VerdictsUnasked> {
+    async fn want(&self, held: &[HeldArtefact], at_most: usize) -> Result<(), VerdictsUnasked> {
+        self.at_most
+            .lock()
+            .expect("the record is not poisoned")
+            .push(at_most);
         if self.is_unreachable {
             return Err(VerdictsUnasked("the database is unreachable".into()));
         }
@@ -78,7 +84,7 @@ async fn asks_for_the_verdicts_of_the_artefacts_it_finds_pending() {
 }
 
 #[tokio::test]
-async fn asks_for_no_more_verdicts_at_once_than_its_cap() {
+async fn offers_every_pending_verdict_of_the_page_asking_for_no_more_than_its_cap() {
     let asked = Asked::default();
     let states = PendingAskedFor {
         states: Judged(vec![VerdictState::Pending; VERDICTS_WANTED_AT_ONCE + 5]),
@@ -90,7 +96,17 @@ async fn asks_for_no_more_verdicts_at_once_than_its_cap() {
         .await
         .expect("the states are readable");
 
-    assert_eq!(asked_for(&asked).concat().len(), VERDICTS_WANTED_AT_ONCE);
+    assert_eq!(
+        (
+            asked_for(&asked).concat().len(),
+            asked
+                .at_most
+                .lock()
+                .expect("the record is not poisoned")
+                .clone()
+        ),
+        (VERDICTS_WANTED_AT_ONCE + 5, vec![VERDICTS_WANTED_AT_ONCE])
+    );
 }
 
 #[tokio::test]

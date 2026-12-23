@@ -107,10 +107,12 @@ pub trait CachedVerdictStates: Send + Sync {
 
 /// The verdicts asked for, each asked once at a time however many pages and replicas want it.
 pub trait VerdictRequests: Send + Sync {
-    /// Asks for the verdict of each of `held` not asked for already, or asked for and given up on.
+    /// Asks for the verdicts of the first `at_most` of `held` not asked for already, or asked for
+    /// and given up on.
     fn want(
         &self,
         held: &[HeldArtefact],
+        at_most: usize,
     ) -> impl Future<Output = Result<(), VerdictsUnasked>> + Send;
 
     /// Ends the requests answered, so that a later page may ask again.

@@ -4,7 +4,8 @@ use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictS
 
 use super::port::VerdictRequests;
 
-/// How many pending verdicts one page asks for: the next page read asks for the rest.
+/// How many pending verdicts one page asks for, of those not asked for already: the next page
+/// read asks for the rest.
 pub const VERDICTS_WANTED_AT_ONCE: usize = 25;
 
 pub struct PendingAskedFor<S, R> {
@@ -24,12 +25,11 @@ impl<S: VerdictStates, R: VerdictRequests> VerdictStates for PendingAskedFor<S, 
             .zip(&states)
             .filter(|(_, state)| **state == VerdictState::Pending)
             .map(|(held, _)| held.clone())
-            .take(VERDICTS_WANTED_AT_ONCE)
             .collect();
         if pending.is_empty() {
             return Ok(states);
         }
-        if let Err(error) = self.requests.want(&pending).await {
+        if let Err(error) = self.requests.want(&pending, VERDICTS_WANTED_AT_ONCE).await {
             tracing::warn!(%error, "the pending verdicts of a page could not be asked for");
         }
         Ok(states)

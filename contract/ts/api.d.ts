@@ -1690,8 +1690,8 @@ export interface components {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
             /**
-             * @description How many artefacts a page narrowed by verdict passed over as not judged yet, whose verdicts
-             *     are asked for; absent when none.
+             * @description How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages
+             *     asks for their verdicts, some at each read. Absent when none.
              * @example 3
              */
             pendingLeftOut?: number | null;

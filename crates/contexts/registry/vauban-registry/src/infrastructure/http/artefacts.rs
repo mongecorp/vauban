@@ -303,8 +303,8 @@ pub struct ArtefactsView {
     artefacts: Vec<ListedArtefactView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<Affordance>,
-    /// How many artefacts a page narrowed by verdict passed over as not judged yet, whose verdicts
-    /// are asked for; absent when none.
+    /// How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages
+    /// asks for their verdicts, some at each read. Absent when none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 3)]
     pending_left_out: Option<usize>,

@@ -46,7 +46,7 @@ async fn a_verdict_asked_for_twice_is_announced_once() {
 
     for _ in 0..2 {
         requests
-            .want(std::slice::from_ref(&held))
+            .want(std::slice::from_ref(&held), 25)
             .await
             .expect("the verdict is asked for");
     }
@@ -64,8 +64,8 @@ async fn a_verdict_asked_for_on_two_replicas_at_once_is_announced_once() {
     let held = held();
 
     let (asked_first, asked_second) = tokio::join!(
-        first.want(std::slice::from_ref(&held)),
-        second.want(std::slice::from_ref(&held))
+        first.want(std::slice::from_ref(&held), 25),
+        second.want(std::slice::from_ref(&held), 25)
     );
 
     asked_first
@@ -81,7 +81,7 @@ async fn a_verdict_answered_is_asked_for_again() {
     let held = held();
 
     requests
-        .want(std::slice::from_ref(&held))
+        .want(std::slice::from_ref(&held), 25)
         .await
         .expect("the verdict is asked for");
     requests
@@ -92,7 +92,7 @@ async fn a_verdict_answered_is_asked_for_again() {
         .await
         .expect("the request is forgotten");
     requests
-        .want(std::slice::from_ref(&held))
+        .want(std::slice::from_ref(&held), 25)
         .await
         .expect("the verdict is asked for again");
 
@@ -105,7 +105,7 @@ async fn a_verdict_given_up_on_is_asked_for_again() {
     let requests = PostgresVerdictRequests::new(pool.clone());
     let held = held();
     requests
-        .want(std::slice::from_ref(&held))
+        .want(std::slice::from_ref(&held), 25)
         .await
         .expect("the verdict is asked for");
     sqlx::query(
@@ -119,7 +119,7 @@ async fn a_verdict_given_up_on_is_asked_for_again() {
     .expect("the request is an hour old");
 
     requests
-        .want(std::slice::from_ref(&held))
+        .want(std::slice::from_ref(&held), 25)
         .await
         .expect("the verdict is asked for again");
 
@@ -133,9 +133,53 @@ async fn a_page_naming_an_artefact_twice_asks_for_its_verdict_once() {
     let held = held();
 
     requests
-        .want(&[held.clone(), held.clone()])
+        .want(&[held.clone(), held.clone()], 25)
         .await
         .expect("the verdict is asked for");
 
     assert_eq!(announced(&pool, &held).await, 1);
+}
+
+#[tokio::test]
+async fn asks_for_no_more_verdicts_than_it_may_at_once() {
+    let pool = pool().await;
+    let requests = PostgresVerdictRequests::new(pool.clone());
+    let page = [held(), held(), held()];
+
+    requests
+        .want(&page, 2)
+        .await
+        .expect("the verdicts are asked for");
+
+    let mut announced_each = Vec::new();
+    for held in &page {
+        announced_each.push(announced(&pool, held).await);
+    }
+    assert_eq!(announced_each, [1, 1, 0]);
+}
+
+#[tokio::test]
+async fn asks_for_the_next_verdicts_of_a_page_whose_first_ones_are_asked_for_already() {
+    let pool = pool().await;
+    let requests = PostgresVerdictRequests::new(pool.clone());
+    let asked_already = [held(), held()];
+    let next = held();
+    requests
+        .want(&asked_already, 2)
+        .await
+        .expect("the first verdicts are asked for");
+
+    requests
+        .want(
+            &[
+                asked_already[0].clone(),
+                asked_already[1].clone(),
+                next.clone(),
+            ],
+            2,
+        )
+        .await
+        .expect("the next verdict is asked for");
+
+    assert_eq!(announced(&pool, &next).await, 1);
 }
