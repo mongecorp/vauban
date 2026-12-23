@@ -171,6 +171,21 @@ telemetry:
       name: ""
       key: headers
 
+# How every command goes out of the cluster (README, Through a proxy).
+outbound:
+  proxy:
+    # The proxy everything outside is reached through, e.g. http://proxy.example.com:3128. Empty,
+    # everything is reached directly.
+    url: ""
+    # The hosts, domains and CIDR blocks outside that are reached directly all the same, such as an
+    # identity provider's. The cluster's own names, the store and the collector always are.
+    exceptions: []
+  # A company's certificate authority, PEM, in an existing ConfigMap, trusted beside the public ones:
+  # one that signs a proxy's, the store's or PostgreSQL's certificate. Empty, the public ones alone.
+  certificateAuthorityConfigMap:
+    name: ""
+    key: ca.crt
+
 # What Prometheus scrapes and alerts on; both need the Prometheus Operator's CRDs (README,
 # Signals and alerts). The maintain alert also needs kube-state-metrics.
 monitoring:

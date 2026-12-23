@@ -502,6 +502,59 @@ name. Under a policy requiring a signature and a provenance from a given builder
 repositories trusting that signer, the signed image is compliant and is promoted, while the one a
 stranger signed and an unsigned one are refused, and the unsigned one's promotion with them.
 
+### Through a proxy
+
+On a network that goes out through a proxy, or that signs TLS again with a company's own certificate
+authority, the chart takes both:
+
+```sh
+kubectl -n vauban create configmap company-ca --from-file=ca.crt=company-ca.pem
+```
+
+```yaml
+outbound:
+  proxy:
+    url: http://proxy.example.com:3128
+    exceptions: [login.example.com, 10.0.0.0/8]
+  certificateAuthorityConfigMap:
+    name: company-ca
+```
+
+Create the ConfigMap before installing or upgrading: the migrate hook mounts it first. The proxy is
+used for everything outside the cluster but the exceptions: a host, a domain with all below it, or a
+CIDR block, which matches only an address written as one in a setting. Never through it, whatever
+the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
+address is kept in clear in the pods, so it holds no password.
+
+A Service in the cluster is reached directly when it is written with its `.svc` name, such as
+`http://nexus.tools.svc:8081`, or named in the exceptions: a short name such as `nexus.tools` goes
+through the proxy.
+
+The proxy itself must refuse loopback, private, link-local and unique-local destinations, and its
+own address.
+
+The authority is trusted beside the public ones, for every TLS connection Vauban opens: PostgreSQL's
+with `sslmode=verify-full` and the store's too. Each command reads it when it starts, so restart `serve` and `work` after
+a change of the ConfigMap:
+
+```sh
+kubectl -n vauban rollout restart deployment/vauban-serve deployment/vauban-work
+```
+
+Without the chart, every command but `vauban-web` reads the same from its environment. Name the
+store's host in `NO_PROXY` when it is not outside:
+
+```sh
+HTTPS_PROXY=http://proxy.example.com:3128
+HTTP_PROXY=http://proxy.example.com:3128
+NO_PROXY=localhost,127.0.0.1,s3.example.com
+SSL_CERT_FILE=/etc/vauban/ca.crt
+SSL_CERT_DIR=/etc/ssl/certs
+```
+
+`SSL_CERT_FILE` is the authority's PEM file, mounted into the container. Set alone, it replaces the
+public authorities; `SSL_CERT_DIR` keeps those of the image.
+
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this

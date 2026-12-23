@@ -123,6 +123,7 @@ spec:
               value: {{ . | int64 | quote }}
             {{- end }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
+            {{- include "vauban.outboundEnv" $ | nindent 12 }}
             {{- with $.Values.serve.bootstrapSecret.name }}
             - name: VAUBAN_BOOTSTRAP_PRINCIPAL
               valueFrom:
@@ -151,7 +152,8 @@ spec:
             {{- toYaml $resources | nindent 12 }}
           {{- $upstream := and .Values.registry.enabled .Values.registry.upstreamCredentialsSecret.name }}
           {{- $npmUpstream := and .Values.registry.enabled .Values.registry.npmUpstreamCredentialsSecret.name }}
-          {{- if or $diskCache $upstream $npmUpstream }}
+          {{- $authority := .Values.outbound.certificateAuthorityConfigMap.name }}
+          {{- if or $diskCache $upstream $npmUpstream $authority }}
           volumeMounts:
             {{- if $diskCache }}
             - name: cache
@@ -167,6 +169,7 @@ spec:
               mountPath: /var/run/vauban/npm-upstream
               readOnly: true
             {{- end }}
+            {{- include "vauban.certificateAuthorityMount" . | nindent 12 }}
       volumes:
         {{- if $diskCache }}
         - name: cache
@@ -189,4 +192,5 @@ spec:
               - key: {{ $.Values.registry.npmUpstreamCredentialsSecret.key }}
                 path: .npmrc
         {{- end }}
+        {{- include "vauban.certificateAuthorityVolume" . | nindent 8 }}
           {{- end }}
