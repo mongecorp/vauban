@@ -7,6 +7,7 @@ type ScopeEntry = components['schemas']['ScopeEntry'];
 /** Each action a token may be narrowed to, ticked as chosen, saying where a push also needs read. */
 @Component({
   selector: 'vb-scope-choices',
+  host: { class: 'flex flex-col gap-2' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @for (entry of choices(); track entry.repository + entry.action) {
@@ -21,7 +22,7 @@ type ScopeEntry = components['schemas']['ScopeEntry'];
         <label [for]="idPrefix() + $index" i18n>{{ entry.action }} on {{ entry.repository }}</label>
       </div>
       @if (isImageWrite(entry)) {
-        <p [id]="idPrefix() + $index + '-hint'" role="status" class="text-sm">
+        <p [id]="idPrefix() + $index + '-hint'" role="status" class="pl-6 text-sm empty:-mt-2">
           @if (isChosen(entry) && !isChosen({ repository: entry.repository, action: 'read' })) {
             <ng-container i18n>docker push also needs read on this repository.</ng-container>
           }
