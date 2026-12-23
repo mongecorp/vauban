@@ -143,8 +143,8 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '✓ Feed 14 min old',
       '✓ Outbox 3 s behind',
-      '✓ No pull served without a verdict since yesterday',
       '✓ No pull refused since yesterday because policy could not be asked',
+      '✓ No pull served without a verdict since yesterday',
     ]);
   });
 
@@ -161,8 +161,8 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
       '✓ Feed 14 min old',
-      '✓ No pull served without a verdict since yesterday',
       '✓ No pull refused since yesterday because policy could not be asked',
+      '✓ No pull served without a verdict since yesterday',
     ]);
   });
 
@@ -222,6 +222,23 @@ describe('Overview', () => {
     expect(signals(fixture)[0]).toBe(
       '⚠ 1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database',
     );
+  });
+
+  it('puts the pulls refused because policy could not be asked before those served without a verdict when both are past their threshold', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 3, threshold: 0, isBreaching: true },
+        unavailablePulls: { count: 1, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture).slice(0, 2)).toEqual([
+      '⚠ 1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database',
+      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See pending',
+    ]);
   });
 
   it('counts the pulls refused because policy could not be asked', async () => {
@@ -408,7 +425,7 @@ describe('Overview', () => {
     expect(banners(fixture)).toEqual([
       [
         'Degraded: pull enforcement, for 1 h',
-        'In enforced repositories, a pull that policy cannot judge in time is refused for now and can be retried; it is not a policy refusal. In repositories not enforced, it is served without a verdict, and its artefact will be judged.',
+        'In repositories that enforce policy, a pull is refused for now when policy could not be asked: it can be retried, and it is not a policy refusal. A pull whose artefact policy could not evaluate is served without a verdict. Other repositories serve as usual.',
       ],
     ]);
   });
