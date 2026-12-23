@@ -218,12 +218,28 @@ pub struct ListQuery {
 }
 
 impl ListQuery {
-    /// The filter the query names; none when a criterion names nothing known.
-    fn filter(self) -> Option<RepositoryFilter> {
-        Some(RepositoryFilter {
-            kind: parsed(self.kind, kind_from)?,
-            ecosystem: parsed(self.ecosystem, ecosystem_from)?,
-            is_enforcement_enabled: parsed(self.enforcement, enforcement_from)?,
+    /// The filter the query names, or the name of each criterion that names nothing known.
+    fn filter(self) -> Result<RepositoryFilter, Vec<&'static str>> {
+        let kind = parsed(self.kind, kind_from);
+        let ecosystem = parsed(self.ecosystem, ecosystem_from);
+        let enforcement = parsed(self.enforcement, enforcement_from);
+        let refused = [
+            ("kind", kind.is_none()),
+            ("ecosystem", ecosystem.is_none()),
+            ("enforcement", enforcement.is_none()),
+        ]
+        .into_iter()
+        .filter_map(|(name, is_refused)| is_refused.then_some(name))
+        .collect();
+        let (Some(kind), Some(ecosystem), Some(is_enforcement_enabled)) =
+            (kind, ecosystem, enforcement)
+        else {
+            return Err(refused);
+        };
+        Ok(RepositoryFilter {
+            kind,
+            ecosystem,
+            is_enforcement_enabled,
             name_prefix: self.prefix,
         })
     }
@@ -388,6 +404,39 @@ pub struct Problem {
     pub status: u16,
 }
 
+/// A list refused: a problem that names, when they are what it refused, the filters it does not have.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListRefusedProblem {
+    #[serde(rename = "type")]
+    #[schema(example = "urn:vauban:problem:repository-filter-invalid")]
+    pub kind: &'static str,
+    pub detail: &'static str,
+    pub status: u16,
+    /// Each query parameter refused, by its name in the address; absent when no filter was refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = json!(["kind"]))]
+    pub filters: Option<Vec<&'static str>>,
+}
+
+pub(super) fn list_refused(
+    kind: &'static str,
+    detail: &'static str,
+    filters: Option<Vec<&'static str>>,
+) -> Response {
+    let body = ListRefusedProblem {
+        kind,
+        detail,
+        status: StatusCode::BAD_REQUEST.as_u16(),
+        filters,
+    };
+    (
+        StatusCode::BAD_REQUEST,
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        Json(body),
+    )
+        .into_response()
+}
+
 pub(super) fn problem(status: StatusCode, kind: &'static str, detail: &'static str) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
@@ -410,11 +459,11 @@ fn session_required() -> Response {
     )
 }
 
-fn filter_invalid() -> Response {
-    problem(
-        StatusCode::BAD_REQUEST,
+fn filter_invalid(refused: Vec<&'static str>) -> Response {
+    list_refused(
         "urn:vauban:problem:repository-filter-invalid",
         "Filter by kind local, remote or virtual, ecosystem oci, npm or maven, and enforcement enabled or disabled.",
+        Some(refused),
     )
 }
 
@@ -479,7 +528,7 @@ pub(super) async fn caller(
     params(ListQuery),
     responses(
         (status = 200, description = "The repositories the caller may read, by name", body = RepositoriesView),
-        (status = 400, description = "A filter names no kind, ecosystem or enforcement state", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "A filter names no kind, ecosystem or enforcement state; each refused is named", body = ListRefusedProblem, content_type = "application/problem+json"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Repositories cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
@@ -500,8 +549,9 @@ where
         Ok(caller) => caller,
         Err(refusal) => return refusal.into_response(),
     };
-    let Some(filter) = query.filter() else {
-        return filter_invalid();
+    let filter = match query.filter() {
+        Ok(filter) => filter,
+        Err(refused) => return filter_invalid(refused),
     };
     match readable_repositories(&api.repositories, &api.reading, &caller, &filter).await {
         Ok(listed) => Json(RepositoriesView {

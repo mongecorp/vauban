@@ -321,6 +321,24 @@ async fn the_list_is_filtered_by_kind() {
 }
 
 #[tokio::test]
+async fn names_each_filter_it_refuses_beside_one_it_knows() {
+    let (status, refused) = get(
+        vec![local(1, "released/app")],
+        &[1],
+        "/api/repositories?kind=cloud&ecosystem=oci&enforcement=sometimes",
+        Some(SESSION),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refused["type"],
+        "urn:vauban:problem:repository-filter-invalid"
+    );
+    assert_eq!(refused["filters"], json!(["kind", "enforcement"]));
+}
+
+#[tokio::test]
 async fn a_remote_in_the_list_names_its_upstream_and_whether_it_answered() {
     let (_, listed) = get(
         vec![remote(1, "dockerhub")],
