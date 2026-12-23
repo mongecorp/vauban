@@ -892,27 +892,27 @@ fn integration_tests_link_one_binary_per_crate() {
 }
 
 /// The lines of `text` that compile in a file from under a `tests` directory: a module at such a
-/// path, or one of the `include` macros naming one, however nested.
+/// path, or one of the `include` macros naming one, however nested or wrapped.
 fn test_inclusions(text: &str) -> Vec<usize> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| {
-            ["include!", "include_bytes!", "include_str!", "path ="]
-                .iter()
-                .any(|inclusion| line.contains(inclusion))
-        })
-        .filter(|(_, line)| quoted(line).any(names_a_tests_directory))
-        .map(|(index, _)| index + 1)
-        .collect()
+    let mut lines: Vec<usize> = ["include!(", "include_bytes!(", "include_str!(", "path ="]
+        .iter()
+        .flat_map(|inclusion| text.match_indices(inclusion))
+        .filter(|(at, _)| names_a_tests_directory_before_its_end(&text[*at..]))
+        .map(|(at, _)| text[..at].matches('\n').count() + 1)
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    lines
 }
 
-fn quoted(line: &str) -> impl Iterator<Item = &str> {
-    line.split('"').skip(1).step_by(2)
-}
-
-fn names_a_tests_directory(path: &str) -> bool {
-    path.split(['/', '\\'])
-        .any(|directory| directory == "tests")
+/// Whether a path quoted before the inclusion's end — the next `;`, `]` or `}` — has a `tests`
+/// directory in it.
+fn names_a_tests_directory_before_its_end(inclusion: &str) -> bool {
+    let end = inclusion.find([';', ']', '}']).unwrap_or(inclusion.len());
+    inclusion[..end].split('"').skip(1).step_by(2).any(|path| {
+        path.split(['/', '\\'])
+            .any(|directory| directory == "tests")
+    })
 }
 
 #[test]
@@ -980,6 +980,16 @@ fn including_from_a_directory_merely_ending_in_tests_compiles_in_nothing_the_tes
     assert_eq!(
         test_inclusions(r#"const RULES: &str = include_str!("contests/rules.md");"#),
         Vec::<usize>::new()
+    );
+}
+
+#[test]
+fn including_from_under_tests_with_the_path_on_the_next_line_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(
+            "const ROOT: &str =\n    include_str!(\n        \"../tests/it/root.json\"\n    );"
+        ),
+        vec![2]
     );
 }
 
