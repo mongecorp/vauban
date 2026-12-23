@@ -104,7 +104,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do; `ci` runs `ci-system` on a `just up` database made afresh, as a runner's is |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
-| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
+| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
 | `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
@@ -312,7 +312,8 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxFallingBehind` | page | The oldest undelivered outbox event has waited over 15 minutes | Check that `work` runs and reaches PostgreSQL; scale it out, or let `work.autoscaling` do so |
 | `VaubanOutboxUnreachable` | page | `work` has failed to reach PostgreSQL for ten minutes, backing off between tries; the backlog gauges show their last reading meanwhile | Check PostgreSQL and the network between it and `work`: `work` resumes delivering on its own once it reaches the database |
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
-| `VaubanMaintainFailed` | page | A `maintain` run failed: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries, and stops the page if it succeeds. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
@@ -597,8 +598,11 @@ and held only once it matches the strongest checksum its upstream offers beside 
 answers 502 and nothing is held. A redirect within the upstream is followed with its sign-in; one to
 another origin, as a repository that serves its downloads from object storage sends, is followed
 without it, to a public address only, and any other is refused, the upstream and the place it
-redirected to logged. Its `maven-metadata.xml` is not read from the upstream yet: a pinned version
-resolves through a remote, a version range, `LATEST` or `RELEASE` does not.
+redirected to logged. Its `maven-metadata.xml` lists the versions its upstream lists, read at most
+once every 10 minutes, and the versions it holds; while its upstream is down, or slower than 3
+seconds, it answers with the versions it read last, however old, or with those it holds when it never
+read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
+after a while. A file it holds is served whether its upstream answers or not.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
