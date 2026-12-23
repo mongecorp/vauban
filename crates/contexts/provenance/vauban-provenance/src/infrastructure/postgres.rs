@@ -2,14 +2,16 @@
 //! move, in one transaction.
 
 use sqlx::{PgConnection, PgPool};
-use vauban_registry::contract::ManifestCursor;
+use vauban_outbox::Settlement;
+use vauban_registry::contract::{ARTEFACT_INGESTED, ManifestCursor};
 use vauban_storage::contract::Digest;
 
-use super::PostgresTrustPolicies;
+use super::{PROVENANCE, PostgresTrustPolicies};
 use crate::application::port::{
-    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptSignatureStandings, KeyBundleReading,
-    KeyCheck, KeyCheckPages, KeySignatures, Pass, ProvenanceRecords, RecordsError,
-    RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
+    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptCheck, KeptSignature,
+    KeptSignatureStandings, KeptSignatures, KeyBundleReading, KeyCheck, KeyCheckPages,
+    KeySignatures, Pass, ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures,
+    SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
@@ -658,4 +660,92 @@ impl KeptSignatureStandings for PostgresProvenance {
             .map_err(unreadable)?;
         Ok(trust.standing(&signed_by, &keyed))
     }
+}
+
+impl KeptSignatures for PostgresProvenance {
+    async fn kept_signatures(&self, artefact: &str) -> Result<Vec<KeptSignature>, ReadModelError> {
+        sqlx::query!(
+            r#"SELECT s.signature_digest, s.bundle_digest, s.identity, s.issuer,
+                      s.integrated_at, s.assurance, s.refusal, s.detail,
+                      array(SELECT k.key_fingerprint FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest
+                             ORDER BY 1) AS "fingerprints!",
+                      array(SELECT k.is_verified FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest
+                             ORDER BY k.key_fingerprint) AS "verified!"
+                 FROM signature_fact s
+                WHERE s.artefact_digest = $1
+                ORDER BY s.signature_digest"#,
+            artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| {
+            let check = match (row.refusal, row.identity, row.issuer, row.integrated_at) {
+                (None, Some(identity), Some(issuer), Some(logged_at)) => KeptCheck::Verified {
+                    signer: Signer { identity, issuer },
+                    logged_at,
+                    assurance: assurance_kept(&row.assurance).map_err(unreadable)?,
+                },
+                (Some(refusal), ..) if refusal == "signed-with-a-key" => KeptCheck::WithKey(
+                    KeyChecks(row.fingerprints.into_iter().zip(row.verified).collect()),
+                ),
+                (Some(refusal), ..) => {
+                    KeptCheck::Refused(refusal_kept(&refusal, row.detail).map_err(unreadable)?)
+                }
+                _ => {
+                    return Err(unreadable(RecordsError(
+                        "a verified signature is kept without its signer".into(),
+                    )));
+                }
+            };
+            Ok(KeptSignature {
+                signature_digest: row.signature_digest,
+                bundle_digest: row.bundle_digest,
+                check,
+            })
+        })
+        .collect()
+    }
+
+    async fn is_settled(&self, artefact: &str) -> Result<bool, ReadModelError> {
+        let settlement =
+            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, artefact)
+                .await
+                .map_err(unreadable)?;
+        Ok(settlement != Settlement::Awaited)
+    }
+}
+
+/// The refusal kept as `text`, with the detail kept beside it.
+fn refusal_kept(text: &str, detail: Option<String>) -> Result<SignatureRefusal, RecordsError> {
+    let detail = || detail.clone().unwrap_or_default();
+    Ok(match text {
+        "not-a-bundle" => SignatureRefusal::NotABundle(detail()),
+        "not-a-signature" => SignatureRefusal::NotASignature,
+        "not-an-attestation" => SignatureRefusal::NotAnAttestation,
+        "not-in-the-log" => SignatureRefusal::NotInTheLog,
+        "untimed-entry" => SignatureRefusal::UntimedEntry,
+        "unknown-log" => SignatureRefusal::UnknownLog,
+        "unknown-authority" => SignatureRefusal::UnknownAuthority,
+        "over-another-artefact" => SignatureRefusal::OverAnotherArtefact(
+            detail()
+                .split(", ")
+                .filter(|subject| !subject.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        ),
+        "ambiguous-signer" => SignatureRefusal::AmbiguousSigner,
+        "signed-with-a-key" => SignatureRefusal::SignedWithAKey,
+        "invalid" => SignatureRefusal::Invalid(detail()),
+        _ => {
+            return Err(RecordsError(
+                format!("no signature is kept refused as `{text}`").into(),
+            ));
+        }
+    })
 }

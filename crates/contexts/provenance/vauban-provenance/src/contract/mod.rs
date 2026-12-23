@@ -1,8 +1,10 @@
+mod addresses;
 mod key_checks_page;
 mod provenance_changed;
 mod repository_trust_changed;
 mod signature_standing;
 
+pub use addresses::signatures_of;
 pub use key_checks_page::{KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage};
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,

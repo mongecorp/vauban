@@ -1,8 +1,10 @@
+mod artefact_signatures_api;
 mod attached_read_before;
 mod attestation_verification;
 mod attestations_pushed;
 mod certificate_validity;
 mod claimed_levels;
+mod kept_signatures;
 mod key_signature_verification;
 mod key_signatures_checked;
 mod own_sigstore;

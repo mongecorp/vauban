@@ -1,3 +1,4 @@
+mod artefact_signatures;
 mod check_signatures_again;
 mod check_with_keys;
 pub mod port;
@@ -7,6 +8,10 @@ mod repository_trust;
 mod standings_under_trust;
 mod tell_apart_key_bundles;
 
+pub use artefact_signatures::{
+    ArtefactSignatures, ArtefactSignaturesError, AttachedSignature, NotVerifiedBecause,
+    SignatureVerification, artefact_signatures,
+};
 pub use check_signatures_again::check_signatures_again;
 pub use check_with_keys::{KeyChecksSwept, check_unchecked_with_keys, check_with_keys};
 pub use read_attached_before::{AttachedReadingError, SECOND_PASS_AFTER, read_attached_before};

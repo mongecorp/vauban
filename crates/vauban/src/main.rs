@@ -134,12 +134,13 @@ use vauban_provenance::application::{
 };
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
-    self as provenance_http, RepositoryTrustApi, repository_trust_router,
+    self as provenance_http, ArtefactSignaturesApi, RepositoryTrustApi, artefact_signatures_router,
+    repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, KeyChecks, KeyChecksPageHandler,
-    PostgresProvenance, PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
-    StoredAttestations, TrustChangedKeyChecksHandler, TrustRoot,
+    PROVENANCE, PostgresProvenance, PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT,
+    SigstoreSignatures, StoredAttestations, TrustChangedKeyChecksHandler, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::ingest_uncomposed_images;
@@ -201,7 +202,6 @@ use vauban_telemetry::Sample;
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const POLICY: &str = "policy";
-const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
@@ -2391,6 +2391,7 @@ async fn web_session(
             PostgresCompositionRecords::new(pool.clone()),
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
+            vauban_provenance::contract::signatures_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
@@ -2429,6 +2430,16 @@ async fn web_session(
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),
             authorisation(),
             audit.clone(),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(artefact_signatures_router(ArtefactSignaturesApi::new(
+            ReadablePlacements::new(
+                PostgresPlacements::new(pool.clone()),
+                PostgresRepositories::new(pool.clone()),
+                RegistryReading::new(authorisation()),
+            ),
+            PostgresProvenance::new(pool.clone()),
+            PostgresTrustPolicies::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(policy_router(PolicyApi::new(

@@ -201,6 +201,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/signatures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_signatures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/verdicts": {
         parameters: {
             query?: never;
@@ -1604,6 +1620,7 @@ export interface components {
             findings?: components["schemas"]["Affordance"] | null;
             images?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
+            signatures?: components["schemas"]["Affordance"] | null;
             verdicts?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
         };
@@ -1621,6 +1638,11 @@ export interface components {
             /** @example released/app */
             repository: string;
             tags: string[];
+        };
+        ArtefactSignaturesView: {
+            reading: components["schemas"]["SignatureReading"];
+            /** @description Those attached in a repository the caller may read; none unless `reading` is `read`. */
+            signatures: components["schemas"]["SignatureView"][];
         };
         ArtefactVerdictsView: {
             verdicts: components["schemas"]["RepositoryVerdictView"][];
@@ -2278,6 +2300,16 @@ export interface components {
             name: string;
             secret: string;
         };
+        /** @description A public key a repository's trust declares. */
+        KeyView: {
+            /**
+             * @description `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.
+             * @example ecdsa-p256
+             */
+            algorithm: string;
+            /** @example sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577 */
+            fingerprint: string;
+        };
         LackingView: {
             /** @description The repository downloads it from its upstream once it is pulled. */
             isDownloadedWhenPulled: boolean;
@@ -2325,6 +2357,8 @@ export interface components {
              */
             platform?: string | null;
         };
+        /** @enum {string} */
+        LogProof: "inclusion-proof" | "signed-promise";
         LookUpResetLink: {
             secret: string;
         };
@@ -3165,6 +3199,33 @@ export interface components {
             /** @description Opens sign-up when it is closed, and closes it when it is open. */
             switch: components["schemas"]["Affordance"];
         };
+        /**
+         * @description How far the artefact's signatures are read.
+         * @enum {string}
+         */
+        SignatureReading: "read" | "not-read-yet" | "never-read-for-this-kind";
+        /**
+         * @description A signature attached to the artefact, and whether it verifies. Verifying says who signed it,
+         *     not that a repository trusts them.
+         */
+        SignatureView: {
+            /** @example sha256:9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b */
+            digest: string;
+            /**
+             * @description When the transparency log took it in; present with `signedBy`.
+             * @example 2026-12-01T08:59:30Z
+             */
+            loggedAt?: string | null;
+            /**
+             * @description Present when it does not verify: a sentence.
+             * @example It is about another artefact.
+             */
+            notVerifiedBecause?: string | null;
+            proof?: components["schemas"]["LogProof"] | null;
+            signedBy?: components["schemas"]["SignerView"] | null;
+            signedWithKey?: components["schemas"]["KeyView"] | null;
+            verifies: boolean;
+        };
         SignedOutAffordances: {
             signIn: components["schemas"]["Affordance"];
             signInWithProvider?: components["schemas"]["Affordance"] | null;
@@ -3178,6 +3239,13 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:session-required */
             type: string;
+        };
+        /** @description The identity a keyless certificate names, and the issuer that vouched. */
+        SignerView: {
+            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
+            identity: string;
+            /** @example https://token.actions.githubusercontent.com */
+            issuer: string;
         };
         /**
          * @description Where a waiver stands now.
@@ -4101,6 +4169,56 @@ export interface operations {
                 };
             };
             /** @description Access could not be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_signatures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signatures attached to the artefact, and whether each verifies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactSignaturesView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The signatures cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -6,7 +6,8 @@ use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding};
 use crate::domain::{
-    Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
+    Assurance, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer, TrustPolicy,
+    VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -335,6 +336,41 @@ pub trait KeptSignatureStandings: Send + Sync {
         &self,
         held: &HeldUnder,
     ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+}
+
+/// A signature kept for an artefact: its own digest, the document it was read from, and what
+/// checking it came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptSignature {
+    pub signature_digest: String,
+    pub bundle_digest: String,
+    pub check: KeptCheck,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeptCheck {
+    /// Keyless, and verified against the trusted root, whoever signed it.
+    Verified {
+        signer: Signer,
+        logged_at: OffsetDateTime,
+        assurance: Assurance,
+    },
+    /// Made with a key, and checked against each key in force as said.
+    WithKey(KeyChecks),
+    Refused(SignatureRefusal),
+}
+
+/// The signatures kept for an artefact, and whether what was pushed of it has been read for them.
+pub trait KeptSignatures: Send + Sync {
+    fn kept_signatures(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<Vec<KeptSignature>, ReadModelError>> + Send;
+
+    fn is_settled(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
 /// The names of the repositories the registry declared.
