@@ -413,7 +413,7 @@ describe('Denial', () => {
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('Which algorithm its signature was made with is not read yet.');
     expect(remedy).toContain(
-      'Vauban reads it within hours of its upgrade; pull it again then. Signing this digest again with an algorithm released/api accepts clears it at once.',
+      'Vauban reads it within a day of its upgrade; pull it again then. Signing this digest again with an algorithm released/api accepts clears it at once.',
     );
   });
 

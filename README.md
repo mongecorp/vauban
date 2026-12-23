@@ -745,6 +745,8 @@ Beside `signers` and `keys`, `algorithms` names the only signature algorithms th
   judged again, and a rule requiring a signature or a provenance refuses what rests on that algorithm
   alone, naming it. Signing the artefact again with accepted algorithms clears it; a second trusted
   signature with one keeps it accepted all along.
+- **A trusted key of an algorithm left out stays declared.** The declaration is taken, so an old key
+  never holds a withdrawal back, and nothing signed with that key is accepted.
 - **After an upgrade from a release that kept no algorithm,** a repository with such a list refuses a
   signature until `maintain` has read its algorithm: on its first run after the upgrade, or a day
   later for what an older `work` still kept meanwhile.

@@ -162,7 +162,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                       Which algorithm its signature was made with is not read yet.
                     </p>
                     <p i18n>
-                      That is not a known vulnerability. Vauban reads it within hours of its
+                      That is not a known vulnerability. Vauban reads it within a day of its
                       upgrade; pull it again then. Signing this digest again with an algorithm
                       {{ trusting }} accepts clears it at once.
                     </p>

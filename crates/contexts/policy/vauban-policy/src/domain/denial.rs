@@ -322,7 +322,7 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
         }
         SignatureShortfall::AlgorithmNotKnown => format!(
             "Which algorithm its signature was made with is not read yet. {not_a_vulnerability} \
-             Vauban reads it within hours of its upgrade; pull it again then. Signing this digest \
+             Vauban reads it within a day of its upgrade; pull it again then. Signing this digest \
              again with an algorithm {trusting} accepts clears it at once."
         ),
         SignatureShortfall::KeysNotVerified => format!(
@@ -650,7 +650,7 @@ mod tests {
                 .as_deref(),
             Some(
                 "Which algorithm its signature was made with is not read yet. That is not a known \
-                 vulnerability. Vauban reads it within hours of its upgrade; pull it again then. \
+                 vulnerability. Vauban reads it within a day of its upgrade; pull it again then. \
                  Signing this digest again with an algorithm acme/releases-mirror accepts clears \
                  it at once."
             )
