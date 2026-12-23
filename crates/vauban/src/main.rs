@@ -22,8 +22,9 @@ use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalL
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
-    CompositionRecordedHandler, PostgresCompositionRecords, PostgresLineage,
-    StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
+    CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
+    PostgresLineage, StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal,
+    TemporaryRpmSqlite,
 };
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
@@ -122,8 +123,11 @@ use vauban_policy_contract::{
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::application::StandingsUnderTrust;
 use vauban_provenance::application::check_signatures_again;
-use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
+use vauban_provenance::application::port::{
+    RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
+};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -148,7 +152,7 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
-    REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
+    MAVEN_SBOM_SUPPLIED, REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
@@ -206,6 +210,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 ARTEFACT_HELD_AS.to_owned(),
                 ARTEFACT_INGESTED.to_owned(),
                 COMPOSITION_RECORDED.to_owned(),
+                MAVEN_SBOM_SUPPLIED.to_owned(),
             ],
         ),
         (
@@ -767,6 +772,10 @@ impl ImageManifests for InstalledManifests {
     ) -> Result<Option<SuppliedDocument>, ManifestError> {
         self.stored()?.supplied_sbom(digest, media_type).await
     }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.stored()?.supplied_document(digest).await
+    }
 }
 
 impl JsonDocuments for InstalledManifests {
@@ -1070,6 +1079,7 @@ async fn work(
     let manifests = durable.manifests();
     let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
     let held_as_composer = composer(custody.clone(), pool.clone(), extraction.limits());
+    let supplied_composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let matching = ArtefactMatching {
         compositions: PostgresCompositionRecords::new(pool.clone()),
@@ -1087,6 +1097,11 @@ async fn work(
             ARTEFACT_HELD_AS,
             COMPOSITION,
             ArtefactHeldAsHandler::new(held_as_composer),
+        )
+        .subscribe(
+            MAVEN_SBOM_SUPPLIED,
+            COMPOSITION,
+            MavenSbomSuppliedHandler::new(supplied_composer),
         )
         .subscribe(
             ARTEFACT_INGESTED,
@@ -1657,7 +1672,7 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    StandingSignatures<PostgresProvenance>,
+    StandingSignatures<StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>>,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1787,7 +1802,10 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
+        provenance: StandingSignatures(StandingsUnderTrust {
+            kept: PostgresProvenance::new(pool.clone()),
+            names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+        }),
     }
 }
 
@@ -2448,6 +2466,20 @@ impl RepositoryDirectory for DeclaredRepositories {
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
             .collect())
+    }
+}
+
+impl TrustingRepositoryNames for DeclaredRepositories {
+    async fn name_of(
+        &self,
+        authority: uuid::Uuid,
+    ) -> Result<Option<String>, RepositoriesUnavailable> {
+        let name = self
+            .0
+            .name_of(RepositoryId::from_uuid(authority))
+            .await
+            .map_err(|error| RepositoriesUnavailable(Box::new(error)))?;
+        Ok(name.map(|name| name.to_string()))
     }
 }
 

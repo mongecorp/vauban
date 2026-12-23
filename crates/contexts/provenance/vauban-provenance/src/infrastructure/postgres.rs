@@ -6,13 +6,14 @@ use vauban_storage::contract::Digest;
 
 use super::PostgresTrustPolicies;
 use crate::application::port::{
-    KeyCheck, KeyCheckPages, KeySignatures, ProvenanceRecords, RecordsError, RefusedSignature,
-    RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
+    KeptSignatureStandings, KeyCheck, KeyCheckPages, KeySignatures, ProvenanceRecords,
+    RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords,
+    TrustPolicies,
 };
 use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
     PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions, ReadModelError,
-    SignatureStanding, SignatureStandings,
+    SignatureStanding,
 };
 use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
@@ -425,8 +426,8 @@ impl ProvenanceClaims for PostgresProvenance {
     }
 }
 
-impl SignatureStandings for PostgresProvenance {
-    async fn standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
+impl KeptSignatureStandings for PostgresProvenance {
+    async fn kept_standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
         let signed_by: Vec<(Signer, Assurance)> = sqlx::query!(
             r#"SELECT DISTINCT identity AS "identity!", issuer AS "issuer!",
                       assurance = 'signed-promise' AS "is_promised_only!"

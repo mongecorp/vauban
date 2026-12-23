@@ -8,7 +8,9 @@ pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,
 };
 pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
-pub use signature_standing::{SignatureShortfall, SignatureStanding, SignatureStandings};
+pub use signature_standing::{
+    SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
+};
 
 use std::future::Future;
 

@@ -108,7 +108,8 @@ impl TrustPolicy {
             None => SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             Some((signer, _)) => {
                 SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-                    signer: signer.identity.clone(),
+                    identity: signer.identity.clone(),
+                    issuer: Some(signer.issuer.clone()),
                 })
             }
         }
@@ -268,7 +269,8 @@ mod tests {
         assert_eq!(
             policy.standing(&[proved(release())]),
             SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-                signer: WORKFLOW.to_owned(),
+                identity: WORKFLOW.to_owned(),
+                issuer: Some(GITHUB.to_owned()),
             })
         );
     }
@@ -291,7 +293,8 @@ mod tests {
         assert_eq!(
             TrustPolicy::none(repository()).standing(&[proved(release())]),
             SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-                signer: WORKFLOW.to_owned(),
+                identity: WORKFLOW.to_owned(),
+                issuer: Some(GITHUB.to_owned()),
             })
         );
     }

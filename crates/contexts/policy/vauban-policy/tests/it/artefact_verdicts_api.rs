@@ -768,14 +768,19 @@ async fn names_the_trusted_signer_and_that_the_log_only_promised_its_signature()
 async fn says_why_no_signature_was_trusted() {
     let signature = signature_judged_on(Some(SignatureStanding::Untrusted(
         SignatureShortfall::SignedByUntrusted {
-            signer: "a stranger".to_owned(),
+            identity: "a stranger".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
         },
     )))
     .await;
 
     assert_eq!(
         signature,
-        json!({ "standing": "signed-by-untrusted", "identity": "a stranger" })
+        json!({
+            "standing": "signed-by-untrusted",
+            "identity": "a stranger",
+            "issuer": "https://accounts.google.com"
+        })
     );
 }
 
