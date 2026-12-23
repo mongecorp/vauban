@@ -95,6 +95,22 @@ tests:
         eval_time: 4h20m
         exp_alerts: [*overdue]
 
+  - name: runs that keep failing page once, as failed and not as overdue
+    interval: 1m
+    input_series:
+      - *succeeded_at_0100
+      - *failed_run_of_0200
+      - *started_at_0200
+      - *last_scheduled_at_0200
+      - *next_scheduled_at_0300
+    alert_rule_test:
+      - alertname: VaubanMaintainFailed
+        eval_time: 5h
+        exp_alerts: [*failed]
+      - alertname: VaubanMaintainOverdue
+        eval_time: 5h
+        exp_alerts: []
+
   - name: a suspended schedule is not overdue, as it has no next run
     interval: 1m
     input_series: [*succeeded_at_0100, *last_scheduled_at_0200]
