@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{Assurance, KeyChecks, Signer, described};
+use super::{Assurance, KeyChecks, Signer, declared_key, described};
 use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
@@ -70,18 +70,21 @@ impl TrustPolicy {
         if declaration.keys.len() > MOST_KEYS_TRUSTED {
             return Err(UntrustworthyDeclaration::TooManyKeys);
         }
-        if let Some(unusable) = declaration
+        let keys = declaration
             .keys
             .iter()
-            .position(|key| described(key).is_none())
-        {
-            return Err(UntrustworthyDeclaration::UnusableKey(unusable));
-        }
+            .enumerate()
+            .map(|(position, key)| {
+                declared_key(key)
+                    .map(|declared| declared.key)
+                    .ok_or(UntrustworthyDeclaration::UnusableKey(position))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             repository: self.repository,
             version: self.version + 1,
             signers: declaration.signers,
-            keys: declaration.keys,
+            keys,
         })
     }
 
@@ -437,6 +440,25 @@ mod tests {
         let policy = declared(&[], &[KEY]).expect("a usable key");
 
         assert_eq!((policy.version, policy.keys), (1, vec![KEY.to_owned()]));
+    }
+
+    #[test]
+    fn keeps_the_public_key_alone_of_a_key_declared_with_text_around_it() {
+        let named = format!("the release key\n{KEY}");
+
+        let policy = declared(&[], &[&named]).expect("a usable key");
+
+        assert_eq!(policy.keys, vec![KEY.to_owned()]);
+    }
+
+    #[test]
+    fn refuses_a_key_declared_beside_another_block_by_its_position() {
+        let two = format!("{KEY}{KEY}");
+
+        assert_eq!(
+            declared(&[], &[KEY, &two]),
+            Err(UntrustworthyDeclaration::UnusableKey(1))
+        );
     }
 
     #[test]

@@ -10,7 +10,7 @@ mod trust_policy;
 pub use attestation::{
     Attestation, AttestationVerdict, InTotoStatement, LONGEST_SUBJECT_NAMED, MOST_SUBJECTS_NAMED,
 };
-pub use declared_key::{KeyDescription, described, is_signed_with};
+pub use declared_key::{KeyDescription, declared_key, described, is_signed_with};
 pub use fields_named_once::{names_each_field_once, names_each_field_once_in_either_spelling};
 pub use levels_claim::LevelsClaim;
 pub use provenance_claim::ProvenanceClaim;
