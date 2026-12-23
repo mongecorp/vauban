@@ -399,7 +399,7 @@ async fn says_a_target_is_declared_immutable_where_the_caller_may_promote_only_i
             StatusCode::OK,
             json!({
                 "targets": [],
-                "explanation": "Only a repository declared immutable can be promoted into, and none you may promote into is.",
+                "explanation": "Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable.",
             })
         )
     );

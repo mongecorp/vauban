@@ -986,7 +986,7 @@ describe('Artefact', () => {
 
   it('says what a repository needs to be promoted into, as the server explains it', async () => {
     const explanation =
-      'Only a repository declared immutable can be promoted into, and none you may promote into is.';
+      'Only a repository declared immutable can be promoted into. None of the repositories you have the right to promote into is declared immutable.';
 
     const fixture = await opened(
       artefact({ placements: [placement('team/app')] }),
