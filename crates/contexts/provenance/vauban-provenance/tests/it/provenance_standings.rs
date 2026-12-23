@@ -26,11 +26,11 @@ use vauban_storage::contract::Digest;
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const IMAGE_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
-const BUILDER: &str = "https://ci.specs.example/builder";
-const SOURCE: &str = "git+https://git.specs.example/app@refs/heads/main";
-const WHILE_CERTIFIED: i64 = CERTIFIED_FROM + 3600;
+pub(crate) const BUILDER: &str = "https://ci.specs.example/builder";
+pub(crate) const SOURCE: &str = "git+https://git.specs.example/app@refs/heads/main";
+pub(crate) const WHILE_CERTIFIED: i64 = CERTIFIED_FROM + 3600;
 
-async fn pool() -> PgPool {
+pub(crate) async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
     PgPool::connect(&url)
         .await
@@ -59,8 +59,8 @@ fn manifest(
 }
 
 /// An image of this spec's own, and a store holding it.
-fn an_image() -> (MemoryStore, Digest) {
-    let store = MemoryStore::default();
+pub(crate) fn an_image() -> (Arc<MemoryStore>, Digest) {
+    let store = Arc::new(MemoryStore::default());
     let layer = store.hold(format!("a layer {}", Uuid::now_v7()).into_bytes());
     let image = store.hold(manifest(
         None,
@@ -71,13 +71,18 @@ fn an_image() -> (MemoryStore, Digest) {
 }
 
 /// `bundle` attached to `image` as cosign attaches an attestation; the attestation's digest.
-fn attached(store: &MemoryStore, image: &Digest, bundle: Vec<u8>) -> Digest {
+pub(crate) fn attached(store: &MemoryStore, image: &Digest, bundle: Vec<u8>) -> Digest {
     let bundle = store.hold(bundle);
     store.hold(manifest(Some(BUNDLE), (BUNDLE, &bundle), Some(image)))
 }
 
 /// Records the attestation as `work` does on its push, checked against `sigstore`'s root.
-async fn pushed(pool: &PgPool, store: MemoryStore, attestation: &Digest, sigstore: &OwnSigstore) {
+pub(crate) async fn pushed(
+    pool: &PgPool,
+    store: &Arc<MemoryStore>,
+    attestation: &Digest,
+    sigstore: &OwnSigstore,
+) {
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/app".to_owned(),
         digest: attestation.to_string(),
@@ -87,7 +92,7 @@ async fn pushed(pool: &PgPool, store: MemoryStore, attestation: &Digest, sigstor
     })
     .expect("a serialisable event");
     ArtefactIngestedHandler::new(
-        StoredAttestations::new(Arc::new(store), Untagged),
+        StoredAttestations::new(store.clone(), Untagged),
         PostgresProvenance::new(pool.clone()),
         SigstoreSignatures::new(
             TrustRoot::from_json(&sigstore.trusted_root()).expect("the root parses"),
@@ -100,7 +105,7 @@ async fn pushed(pool: &PgPool, store: MemoryStore, attestation: &Digest, sigstor
 }
 
 /// A repository trusting `signers`.
-async fn trusting(pool: &PgPool, signers: Vec<Signer>) -> Uuid {
+pub(crate) async fn trusting(pool: &PgPool, signers: Vec<Signer>) -> Uuid {
     let repository = Uuid::now_v7();
     let policies = PostgresTrustPolicies::new(pool.clone());
     let current = policies
@@ -120,7 +125,12 @@ async fn trusting(pool: &PgPool, signers: Vec<Signer>) -> Uuid {
     repository
 }
 
-async fn read(pool: &PgPool, image: &Digest, repository: Uuid, held: Held) -> ProvenanceRead {
+pub(crate) async fn read(
+    pool: &PgPool,
+    image: &Digest,
+    repository: Uuid,
+    held: Held,
+) -> ProvenanceRead {
     ProvenancesUnderTrust {
         kept: PostgresProvenance::new(pool.clone()),
         held,
@@ -133,7 +143,7 @@ async fn read(pool: &PgPool, image: &Digest, repository: Uuid, held: Held) -> Pr
     .expect("the provenances are readable")
 }
 
-fn provenance(attestation: &Digest, standing: AttestationStanding) -> ProvenanceRead {
+pub(crate) fn provenance(attestation: &Digest, standing: AttestationStanding) -> ProvenanceRead {
     ProvenanceRead::Attached(vec![AttachedProvenance {
         attestation_digest: attestation.to_string(),
         builder: BUILDER.to_owned(),
@@ -142,7 +152,7 @@ fn provenance(attestation: &Digest, standing: AttestationStanding) -> Provenance
     }])
 }
 
-fn signed_by_the_specs() -> (String, String) {
+pub(crate) fn signed_by_the_specs() -> (String, String) {
     let signer = OwnSigstore::signer();
     (signer.identity, signer.issuer)
 }
@@ -153,7 +163,7 @@ async fn a_provenance_signed_by_a_signer_the_repository_trusts_stands_trusted() 
     let (store, image) = an_image();
     let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
     let attestation = attached(&store, &image, bundle);
-    pushed(&pool, store, &attestation, &sigstore).await;
+    pushed(&pool, &store, &attestation, &sigstore).await;
     let repository = trusting(&pool, vec![OwnSigstore::signer()]).await;
 
     let read = read(&pool, &image, repository, Held::Somewhere).await;
@@ -174,7 +184,7 @@ async fn a_provenance_signed_by_a_signer_the_repository_does_not_trust_names_its
     let (store, image) = an_image();
     let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
     let attestation = attached(&store, &image, bundle);
-    pushed(&pool, store, &attestation, &sigstore).await;
+    pushed(&pool, &store, &attestation, &sigstore).await;
     let repository = trusting(&pool, Vec::new()).await;
 
     let read = read(&pool, &image, repository, Held::Somewhere).await;
@@ -195,7 +205,7 @@ async fn a_provenance_whose_signature_does_not_hold_stands_unverified_saying_why
     let (store, image) = an_image();
     let bundle = theirs.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
     let attestation = attached(&store, &image, bundle);
-    pushed(&pool, store, &attestation, &ours).await;
+    pushed(&pool, &store, &attestation, &ours).await;
     let repository = trusting(&pool, vec![OwnSigstore::signer()]).await;
 
     let read = read(&pool, &image, repository, Held::Somewhere).await;
@@ -228,7 +238,7 @@ async fn a_provenance_kept_before_its_signature_was_checked_is_verified_when_rea
     .execute(&pool)
     .await
     .expect("a claim is kept as it was before its signature was checked");
-    pushed(&pool, store, &attestation, &sigstore).await;
+    pushed(&pool, &store, &attestation, &sigstore).await;
     let repository = trusting(&pool, vec![OwnSigstore::signer()]).await;
 
     let read = read(&pool, &image, repository, Held::Somewhere).await;
@@ -269,7 +279,7 @@ async fn what_a_kept_provenance_claims_cannot_be_rewritten_by_the_application() 
     let (store, image) = an_image();
     let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
     let attestation = attached(&store, &image, bundle);
-    pushed(&pool, store, &attestation, &sigstore).await;
+    pushed(&pool, &store, &attestation, &sigstore).await;
 
     let rewritten = sqlx::query(
         "UPDATE provenance_claim SET builder = 'https://elsewhere.example/builder'

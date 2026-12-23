@@ -8,8 +8,8 @@ use vauban_storage::contract::Digest;
 use super::PostgresTrustPolicies;
 use crate::application::port::{
     AttachedReading, AttachedReadings, KeptProvenanceStandings, KeptSignatureStandings, Pass,
-    ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck,
-    SignatureRecords, TrustPolicies,
+    ProvenanceRecords, RecordsError, RefusedProvenance, RefusedProvenances, RefusedSignature,
+    RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
     AttachedProvenance, AttestationStanding, ClaimedLevels, ClaimedProvenance, HeldUnder,
@@ -41,6 +41,7 @@ impl ProvenanceRecords for PostgresProvenance {
         &self,
         subject: &Digest,
         attestation: &Digest,
+        bundle: &Digest,
         claim: &ProvenanceClaim,
         check: &SignatureCheck,
     ) -> Result<(), RecordsError> {
@@ -50,11 +51,12 @@ impl ProvenanceRecords for PostgresProvenance {
         let subject = subject.to_string();
         let kept = sqlx::query!(
             "INSERT INTO provenance_claim
-                    (artefact_digest, attestation_digest, builder, source, trusted_root, identity,
-                     issuer, refusal, detail)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    (artefact_digest, attestation_digest, builder, source, bundle_digest,
+                     trusted_root, identity, issuer, refusal, detail)
+             VALUES ($1, $2, $3, $4, $10, $5, $6, $7, $8, $9)
              ON CONFLICT (artefact_digest, attestation_digest) DO UPDATE
-                SET trusted_root = excluded.trusted_root, identity = excluded.identity,
+                SET bundle_digest = excluded.bundle_digest,
+                    trusted_root = excluded.trusted_root, identity = excluded.identity,
                     issuer = excluded.issuer, refusal = excluded.refusal, detail = excluded.detail
               WHERE provenance_claim.trusted_root IS NULL",
             subject,
@@ -66,6 +68,7 @@ impl ProvenanceRecords for PostgresProvenance {
             verified.map(|verified| verified.signer.issuer.as_str()),
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
+            bundle.to_string(),
         )
         .execute(&mut *transaction)
         .await
@@ -251,6 +254,78 @@ impl RefusedSignatures for PostgresProvenance {
             verified.map(|verified| verified.signer.issuer.as_str()),
             verified.map(|verified| verified.log_id.as_str()),
             verified.map(|verified| verified.integrated_time),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .unwrap_or(false);
+        if is_changed {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_changed)
+    }
+}
+
+impl RefusedProvenances for PostgresProvenance {
+    async fn refused_provenances(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedProvenance>,
+        limit: usize,
+    ) -> Result<Vec<RefusedProvenance>, RecordsError> {
+        let rows = sqlx::query!(
+            r#"SELECT artefact_digest, attestation_digest, bundle_digest AS "bundle_digest!"
+                 FROM provenance_claim
+                WHERE refusal IN ('unknown-log', 'unknown-authority') AND trusted_root <> $1
+                  AND bundle_digest IS NOT NULL
+                  AND ($2::text IS NULL OR (artefact_digest, attestation_digest) > ($2, $3))
+                ORDER BY artefact_digest, attestation_digest
+                LIMIT $4"#,
+            trusted_root,
+            after.map(|after| after.subject.to_string()),
+            after.map(|after| after.attestation.to_string()),
+            i64::try_from(limit).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(RefusedProvenance {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    attestation: row.attestation_digest.parse().map_err(unavailable)?,
+                    bundle: row.bundle_digest.parse().map_err(unavailable)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn judge_provenance_again(
+        &self,
+        refused: &RefusedProvenance,
+        check: &SignatureCheck,
+    ) -> Result<bool, RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = refused.subject.to_string();
+        let is_changed = sqlx::query_scalar!(
+            r#"UPDATE provenance_claim
+                  SET trusted_root = $3, identity = $4, issuer = $5, refusal = $6, detail = $7
+                 FROM (SELECT refusal FROM provenance_claim
+                        WHERE artefact_digest = $1 AND attestation_digest = $2
+                          AND refusal IN ('unknown-log', 'unknown-authority')
+                          FOR UPDATE) AS before
+                WHERE artefact_digest = $1 AND attestation_digest = $2
+            RETURNING before.refusal IS DISTINCT FROM provenance_claim.refusal AS "is_changed!""#,
+            subject,
+            refused.attestation.to_string(),
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
         )

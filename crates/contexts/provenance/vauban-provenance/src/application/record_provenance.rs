@@ -91,7 +91,7 @@ where
                 .checked_attestation(&bundle.content, &bundle.subject)
                 .await;
             self.records
-                .keep(&bundle.subject, attestation, &claim, &check)
+                .keep(&bundle.subject, attestation, &bundle.digest, &claim, &check)
                 .await?;
         } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
             self.records

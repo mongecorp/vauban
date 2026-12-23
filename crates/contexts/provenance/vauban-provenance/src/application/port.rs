@@ -133,6 +133,7 @@ pub trait ProvenanceRecords: Send + Sync {
         &self,
         subject: &Digest,
         attestation: &Digest,
+        bundle: &Digest,
         claim: &ProvenanceClaim,
         check: &SignatureCheck,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
@@ -184,6 +185,35 @@ pub trait RefusedSignatures: Send + Sync {
     fn judge_again(
         &self,
         refused: &RefusedSignature,
+        check: &SignatureCheck,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
+}
+
+/// A SLSA provenance an earlier trusted root refused because it did not know its log or its
+/// authority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedProvenance {
+    pub subject: Digest,
+    pub attestation: Digest,
+    pub bundle: Digest,
+}
+
+/// Where the provenances an earlier trusted root refused are read, and judged again.
+pub trait RefusedProvenances: Send + Sync {
+    /// Up to `limit` provenances, those after `after`, that a root other than `trusted_root`
+    /// refused because it did not know their log or their authority.
+    fn refused_provenances(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedProvenance>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<RefusedProvenance>, RecordsError>> + Send;
+
+    /// Replaces what `refused` came to, moving the artefact's revision when that is not the same
+    /// refusal; whether it moved. One no longer refused as unknown is left alone.
+    fn judge_provenance_again(
+        &self,
+        refused: &RefusedProvenance,
         check: &SignatureCheck,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 }

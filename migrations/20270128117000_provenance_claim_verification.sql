@@ -1,7 +1,8 @@
--- Whether the bundle a provenance claim was read from verifies as an attestation against the
+-- The bundle a provenance claim was read from, and whether it verifies as an attestation against the
 -- trusted root: who signed it, or why its signature does not hold. A claim kept before this has
 -- neither, and counts as unverified until it is read again.
 ALTER TABLE provenance_claim
+    ADD COLUMN bundle_digest text,
     ADD COLUMN trusted_root text,
     ADD COLUMN identity     text,
     ADD COLUMN issuer       text,
@@ -9,7 +10,8 @@ ALTER TABLE provenance_claim
     ADD COLUMN detail       text;
 
 -- What a claim states is never rewritten: only what its signature came to.
-GRANT UPDATE (trusted_root, identity, issuer, refusal, detail) ON provenance_claim TO vauban_app;
+GRANT UPDATE (bundle_digest, trusted_root, identity, issuer, refusal, detail)
+    ON provenance_claim TO vauban_app;
 
 -- `maintain` reads again what is attached to images, so the claims kept before are verified.
 DO $$

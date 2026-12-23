@@ -123,13 +123,13 @@ use vauban_policy_contract::{
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
-use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
 use vauban_provenance::application::{
     ProvenanceRecording, ProvenancesUnderTrust, StandingsUnderTrust, read_attached_before,
 };
+use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -2693,10 +2693,11 @@ async fn publish_what_versions_are_held_as_once(
     Ok(())
 }
 
-/// How many refused signatures are read at a time to be checked again.
+/// How many refused signatures, or provenances, are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
 
-/// Checks again the signatures refused by a trusted root that did not know their log or authority.
+/// Checks again the signatures and provenances refused by a trusted root that did not know their
+/// log or authority.
 async fn check_unknown_signatures_again(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
@@ -2708,6 +2709,9 @@ async fn check_unknown_signatures_again(
     let changed =
         check_signatures_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
     println!("vauban maintain: judged {changed} signatures anew under this trusted root");
+    let changed =
+        check_provenances_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
+    println!("vauban maintain: judged {changed} provenances anew under this trusted root");
     Ok(())
 }
 

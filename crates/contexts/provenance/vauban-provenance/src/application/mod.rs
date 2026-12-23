@@ -1,3 +1,4 @@
+mod check_provenances_again;
 mod check_signatures_again;
 pub mod port;
 mod provenances_under_trust;
@@ -6,6 +7,7 @@ mod record_provenance;
 mod repository_trust;
 mod standings_under_trust;
 
+pub use check_provenances_again::check_provenances_again;
 pub use check_signatures_again::check_signatures_again;
 pub use provenances_under_trust::ProvenancesUnderTrust;
 pub use read_attached_before::{AttachedReadingError, SECOND_PASS_AFTER, read_attached_before};

@@ -868,7 +868,7 @@ async fn provenance_kept_of(pool: &PgPool, digest: &str) -> i64 {
         outcome: Err(SignatureRefusal::NotAnAttestation),
     };
     provenance
-        .keep(&digest, &digest, &claim, &unchecked)
+        .keep(&digest, &digest, &digest, &claim, &unchecked)
         .await
         .expect("the provenance is kept");
     provenance
