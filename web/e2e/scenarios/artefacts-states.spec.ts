@@ -38,7 +38,7 @@ function row(page: Page, tag: string) {
   return page.getByRole('row').filter({ hasText: tag });
 }
 
-test('an address asking for a filter the list does not have says so, and clears it alone', async ({
+test('an address asking for a filter the list does not have says so, and clears it alone, focus on what is shown', async ({
   page,
 }) => {
   await signedIn(page);
@@ -49,9 +49,12 @@ test('an address asking for a filter the list does not have says so, and clears 
   ).toBeVisible();
   await expect(page.getByText(/^Showing/)).toBeHidden();
   await expectAccessible(page, 'Artefacts, a filter the list does not have');
-  await page.getByRole('button', { name: 'Clear verdict' }).click();
+  await page.getByRole('button', { name: 'Clear verdict' }).focus();
+  await page.keyboard.press('Enter');
 
-  await expect(page.getByText('Showing artefacts from npm, newest push first.')).toBeVisible();
+  const shown = page.getByText('Showing artefacts from npm, newest push first.');
+  await expect(shown).toBeVisible();
+  await expect(shown).toBeFocused();
   await expect(page).not.toHaveURL(/verdict=/);
 });
 

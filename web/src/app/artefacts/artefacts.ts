@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
 import { keepInAddress } from '@shared/filters-in-address';
-import { FiltersNotKnown } from '@shared/filters-not-known';
+import { ListStatement } from '@shared/list-statement';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
@@ -16,7 +16,7 @@ import { ArtefactRows } from './components/artefact-rows';
   imports: [
     ArtefactFilters,
     ArtefactRows,
-    FiltersNotKnown,
+    ListStatement,
     HlmButtonImports,
     HlmSkeletonImports,
     NoMatch,
@@ -34,11 +34,11 @@ import { ArtefactRows } from './components/artefact-rows';
       @if (available.isServed()) {
         <vb-artefact-filters />
         <div class="flex flex-col gap-2">
-          <p class="text-sm" aria-live="polite">
-            @if (available.notKnown().length === 0) {
-              {{ available.statement() }}
-            }
-          </p>
+          <vb-list-statement
+            [statement]="available.statement()"
+            [refused]="available.notKnown()"
+            (clear)="available.clear($event)"
+          />
           <div class="flex flex-wrap items-center gap-3">
             <p role="status" aria-label="Artefacts left out" i18n-aria-label class="text-sm">
               @if (available.pendingLeftOut() > 0) {
@@ -70,13 +70,10 @@ import { ArtefactRows } from './components/artefact-rows';
             }
           </div>
         </div>
-        @if (available.notKnown().length > 0) {
-          <vb-filters-not-known
-            [refused]="available.notKnown()"
-            (clear)="available.clear($event)"
-          />
-        } @else if (available.refusal(); as refusal) {
-          <vb-refusal [problem]="refusal" />
+        @if (available.refusal(); as refusal) {
+          @if (available.notKnown().length === 0) {
+            <vb-refusal [problem]="refusal" />
+          }
         } @else if (available.artefacts(); as artefacts) {
           @if (artefacts.length > 0) {
             <vb-artefact-rows [artefacts]="artefacts" />

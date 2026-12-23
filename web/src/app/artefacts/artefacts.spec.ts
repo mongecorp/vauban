@@ -304,6 +304,51 @@ describe('Artefacts', () => {
     );
   });
 
+  function said() {
+    return document.querySelector('[aria-live="polite"]')?.textContent?.replace(/\s+/g, ' ').trim();
+  }
+
+  it('says the filters the list does not have where a screen reader is already listening', async () => {
+    const fixture = await openedAt({ verdict: 'foo', signed: 'yes' }, ['verdict', 'signed']);
+    expect(said()).toBe(
+      'This address asks for filters the list doesn’t have: verdict “foo”, signature “yes”.',
+    );
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: ['signed'] }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+
+    expect(said()).toBe('This address asks for a filter the list doesn’t have: signature “yes”.');
+  });
+
+  it('moves focus to the next filter to clear while one is still refused', async () => {
+    const fixture = await openedAt({ verdict: 'foo', signed: 'yes' }, ['verdict', 'signed']);
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: ['signed'] }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+
+    expect(document.activeElement).toBe(control('Clear signature'));
+  });
+
+  it('moves focus to what the list shows once the last refused filter is cleared', async () => {
+    const fixture = await openedAt({ verdict: 'foo' }, ['verdict']);
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await settled(fixture);
+
+    expect(document.activeElement).toBe(document.querySelector('[aria-live="polite"]'));
+    expect(said()).toBe('Showing every artefact you may read, newest push first.');
+  });
+
   it('shortens a long value the address asks for', async () => {
     const fixture = await openedAt({ verdict: 'x'.repeat(60) }, ['verdict']);
 

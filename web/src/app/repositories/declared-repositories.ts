@@ -5,7 +5,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { RepositoriesService, RepositoryFilter } from './repositories.service';
 import { ecosystemSaid } from '@shared/ecosystem';
-import { filtersNotKnown } from '@shared/filters-not-known';
+import { filtersNotKnown } from '@shared/list-statement';
 import { kindSaid } from './words';
 
 type Problem = components['schemas']['Problem'];

@@ -3,7 +3,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { ecosystemSaid } from '@shared/ecosystem';
-import { filtersNotKnown } from '@shared/filters-not-known';
+import { filtersNotKnown } from '@shared/list-statement';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
