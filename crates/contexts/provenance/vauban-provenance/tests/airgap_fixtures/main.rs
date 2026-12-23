@@ -1,8 +1,9 @@
 //! What the air-gap suite signs with, made offline: a trusted root of the suite's own, a keyless
 //! signature over one manifest by a signer that root knows, and one over another manifest by a
-//! signer it does not. Run bare, as `cargo test` runs it, it writes nothing.
+//! signer it does not; given a builder and a source, also a SLSA provenance of the first manifest,
+//! attested by the known signer. Run bare, as `cargo test` runs it, it writes nothing.
 //!
-//! `cargo test -p vauban-provenance --test airgap-fixtures -- <into> <signed> <signed-by-a-stranger>`
+//! `cargo test -p vauban-provenance --test airgap-fixtures -- <into> <signed> <signed-by-a-stranger> [<builder> <source>]`
 
 #[allow(dead_code)]
 #[path = "../it/own_sigstore.rs"]
@@ -10,14 +11,14 @@ mod own_sigstore;
 
 use std::path::Path;
 
-use own_sigstore::{CERTIFIED_FROM, OwnSigstore};
+use own_sigstore::{CERTIFIED_FROM, OwnSigstore, digest_of, slsa_provenance};
 
 /// When the signatures are logged: an hour into the certificates' validity.
 const LOGGED_AT: i64 = CERTIFIED_FROM + 3600;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [into, signed, signed_by_a_stranger] = arguments.as_slice() else {
+    let [into, signed, signed_by_a_stranger, built @ ..] = arguments.as_slice() else {
         return;
     };
     let (suite, stranger) = (OwnSigstore::new(), OwnSigstore::new());
@@ -31,6 +32,13 @@ fn main() {
         &into.join("signed-by-a-stranger.bundle.json"),
         &stranger.signed(&read(signed_by_a_stranger), LOGGED_AT),
     );
+    if let [builder, source] = built {
+        let statement = slsa_provenance(&digest_of(&read(signed)), builder, source);
+        write(
+            &into.join("provenance.bundle.json"),
+            &suite.attested(&statement, LOGGED_AT),
+        );
+    }
     let signer = OwnSigstore::signer();
     println!("{} {}", signer.identity, signer.issuer);
 }

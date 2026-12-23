@@ -163,7 +163,7 @@ serve_traced() {
   shift 2
   env "$@" VAUBAN_OCI_ENABLED=true VAUBAN_BOOTSTRAP_PRINCIPAL="$PRINCIPAL" VAUBAN_BOOTSTRAP_PASSWORD="$PASSWORD" \
     VAUBAN_TOKEN_SIGNING_KEYS="airgap=$(openssl rand -base64 32 | tr -d '\n')" \
-    VAUBAN_REPOSITORIES="airgap/local;read=${PRINCIPAL};write=${PRINCIPAL};set-policy=${PRINCIPAL}" \
+    VAUBAN_REPOSITORIES="airgap/local;read=${PRINCIPAL};write=${PRINCIPAL};promote=${PRINCIPAL};set-policy=${PRINCIPAL},airgap/released;read=${PRINCIPAL};promote=${PRINCIPAL};set-policy=${PRINCIPAL};enforce" \
     strace -f -qq -yy -e trace=connect -o "$traces/$name" \
     ./target/debug/vauban serve --listen "127.0.0.1:${port}" >"$traces/$name.log" 2>&1 &
   serving=$!
@@ -227,7 +227,8 @@ pulled_image=$(curl -sf -D - -o /dev/null -H "authorization: Bearer $bearer" \
 [[ $pulled_image == "$image" ]] || { echo "FAIL: the image came back as '$pulled_image', not $image" >&2; exit 1; }
 
 # The same image signed by a signer the trusted root knows, and by one it does not: each told apart
-# by an annotation, its signature pushed beside it as cosign attaches a Sigstore bundle.
+# by an annotation, its signature pushed beside it as cosign attaches a Sigstore bundle. The first
+# also carries a SLSA provenance its signer attests, attached the same way.
 push_manifest() {
   local file=$1 reference=$2
   curl -sf -o /dev/null -X PUT -H "authorization: Bearer $bearer" \
@@ -236,33 +237,40 @@ push_manifest() {
 }
 annotated() {
   jq -c --arg signed "$1" '. + {annotations: {"org.vauban.airgap.signed": $signed}}' "$traces/manifest" >"$traces/$1.manifest"
-  push_manifest "$traces/$1.manifest" "$1"
+  push_manifest "$traces/$1.manifest" "$1" || return 1
   echo "sha256:$(sha256sum "$traces/$1.manifest" | cut -d' ' -f1)"
 }
 signed_image=$(annotated by-the-suite)
 stranger_image=$(annotated by-a-stranger)
 fixtures="$traces/fixtures"
 mkdir -p "$fixtures"
+BUILDER=https://ci.airgap.example/builder
+SOURCE=git+https://git.airgap.example/app@refs/heads/main
+ELSEWHERE=https://ci.elsewhere.example/builder
 signer=$(cargo test --quiet -p vauban-provenance --test airgap-fixtures -- \
-  "$fixtures" "$traces/by-the-suite.manifest" "$traces/by-a-stranger.manifest")
+  "$fixtures" "$traces/by-the-suite.manifest" "$traces/by-a-stranger.manifest" "$BUILDER" "$SOURCE")
 export VAUBAN_TRUSTED_ROOT="$fixtures/trusted_root.json"
 printf '{}' >"$traces/empty"
 empty_digest=$(push_blob "$traces/empty")
-attach_signature() {
-  local subject=$1 bundle=$2 bundle_digest
+# Attaches the Sigstore `bundle` to the image `subject`, pushed from `$traces/<name>.manifest`.
+attach_bundle() {
+  local subject=$1 bundle=$2 name=$3 bundle_digest referrer
   bundle_digest=$(push_blob "$bundle")
+  referrer="$traces/$(basename "$bundle").referrer"
   jq -cn --arg empty "$empty_digest" --arg bundle "$bundle_digest" --argjson size "$(stat -c %s "$bundle")" \
-    --arg subject "$subject" --argjson subject_size "$(stat -c %s "$traces/$3.manifest")" '{
+    --arg subject "$subject" --argjson subject_size "$(stat -c %s "$traces/$name.manifest")" '{
       schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
       artifactType: "application/vnd.dev.sigstore.bundle.v0.3+json",
       config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $empty, size: 2},
       layers: [{mediaType: "application/vnd.dev.sigstore.bundle.v0.3+json", digest: $bundle, size: $size}],
       subject: {mediaType: "application/vnd.oci.image.manifest.v1+json", digest: $subject, size: $subject_size}
-    }' >"$traces/$3.signature"
-  push_manifest "$traces/$3.signature" "sha256:$(sha256sum "$traces/$3.signature" | cut -d' ' -f1)"
+    }' >"$referrer"
+  push_manifest "$referrer" "sha256:$(sha256sum "$referrer" | cut -d' ' -f1)"
 }
-attach_signature "$signed_image" "$fixtures/signed.bundle.json" by-the-suite
-attach_signature "$stranger_image" "$fixtures/signed-by-a-stranger.bundle.json" by-a-stranger
+attach_bundle "$signed_image" "$fixtures/signed.bundle.json" by-the-suite
+attach_bundle "$signed_image" "$fixtures/provenance.bundle.json" by-the-suite
+provenance_attestation="sha256:$(sha256sum "$traces/provenance.bundle.json.referrer" | cut -d' ' -f1)"
+attach_bundle "$stranger_image" "$fixtures/signed-by-a-stranger.bundle.json" by-a-stranger
 stop_serving
 check serve
 
@@ -270,13 +278,15 @@ check serve
 matchings_owed() { psql "$DATABASE_URL" -Atc "SELECT count(*) FROM outbox WHERE topic = 'components.extracted' AND payload->>'digest' = '$1'"; }
 composition_of() { psql "$DATABASE_URL" -Atc "SELECT quality FROM artefact_composition WHERE artefact_digest = '$1'"; }
 signature_of() { psql "$DATABASE_URL" -Atc "SELECT coalesce(identity, refusal) FROM signature_fact WHERE artefact_digest = '$1'"; }
+provenance_of() { psql "$DATABASE_URL" -Atc "SELECT coalesce(identity, refusal) FROM provenance_claim WHERE artefact_digest = '$1'"; }
 strace -f -qq -yy -e trace=connect -o "$traces/work" \
   ./target/debug/vauban work --listen "127.0.0.1:${WORK_PORT}" >/dev/null &
 working=$!
 started=$SECONDS
 is_reached() { [[ -n $(composition_of "$1") && $(matchings_owed "$1") == 0 ]]; }
 until { is_reached "$image" && is_reached "$signed_image" && is_reached "$stranger_image" &&
-  [[ -n $(signature_of "$signed_image") && -n $(signature_of "$stranger_image") ]]; } ||
+  [[ -n $(signature_of "$signed_image") && -n $(signature_of "$stranger_image") &&
+    -n $(provenance_of "$signed_image") ]]; } ||
   ((SECONDS - started > 300)); do sleep 1; done
 echo "  work reached the image after $((SECONDS - started)) s"
 pkill -TERM -P "$working" 2>/dev/null || true
@@ -293,6 +303,13 @@ if [[ $kept_signature == "${signer% *}" ]]; then
   echo "  work verified the signed image's signature offline, signed by $kept_signature"
 else
   echo "FAIL: the signed image's signature was kept as '$kept_signature', not verified as signed by ${signer% *}" >&2
+  failures=$((failures + 1))
+fi
+kept_provenance=$(provenance_of "$signed_image")
+if [[ $kept_provenance == "${signer% *}" ]]; then
+  echo "  work verified the signed image's provenance offline, attested by $kept_provenance"
+else
+  echo "FAIL: the signed image's provenance was kept as '$kept_provenance', not verified as attested by ${signer% *}" >&2
   failures=$((failures + 1))
 fi
 kept_stranger=$(signature_of "$stranger_image")
@@ -322,8 +339,9 @@ read_as_signed_in() { curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$imag
 found=$(read_as_signed_in findings | jq -r '[.findings[].advisory] | join(" ")')
 verdict=$(read_as_signed_in verdicts | jq -r '.verdicts[] | select(.repository == "airgap/local") | .verdict')
 
-# Under a policy requiring a signature, from a repository trusting the suite's signer: the policy
-# in force before is put back once the verdicts are read.
+# Under a policy requiring a signature and a provenance from the suite's builder and source, from
+# repositories trusting the suite's signer: the policy in force before is put back once the verdicts
+# are read and the promotions asked.
 signed_in=(-H "cookie: ${cookie}" -H "sec-fetch-site: same-origin")
 version_of() { curl -sf -o /dev/null -D - "${signed_in[@]}" "$base/$1" | sed -n 's/^etag: \(.*\)\r$/\1/Ip'; }
 put_policy() {
@@ -331,18 +349,35 @@ put_policy() {
     --data-binary "$1" "$base/api/policy"
 }
 policy_before=$(curl -sf "${signed_in[@]}" "$base/api/policy" | jq -r .text)
-curl -sf -o /dev/null -X PUT "${signed_in[@]}" -H "content-type: application/json" \
-  -H "if-match: $(version_of api/repository-trust/airgap/local)" \
-  -d "$(jq -cn --arg identity "${signer% *}" --arg issuer "${signer#* }" '{signers: [{identity: $identity, issuer: $issuer}]}')" \
-  "$base/api/repository-trust/airgap/local"
-put_policy '[[rules]]
+trusting_the_suite() {
+  curl -sf -o /dev/null -X PUT "${signed_in[@]}" -H "content-type: application/json" \
+    -H "if-match: $(version_of "api/repository-trust/$1")" \
+    -d "$(jq -cn --arg identity "${signer% *}" --arg issuer "${signer#* }" '{signers: [{identity: $identity, issuer: $issuer}]}')" \
+    "$base/api/repository-trust/$1"
+}
+trusting_the_suite airgap/local
+trusting_the_suite airgap/released
+requiring_provenance_from() {
+  put_policy '[[rules]]
 id = "airgap-signed"
 author = "airgap"
 modified_at = "2026-12-23T00:00:00Z"
 
 [rules.rule]
 kind = "signature_required"
+
+[[rules]]
+id = "airgap-built"
+author = "airgap"
+modified_at = "2026-12-23T00:00:00Z"
+
+[rules.rule]
+kind = "provenance_required"
+builder = "'"$1"'"
+source = "'"$SOURCE"'"
 '
+}
+requiring_provenance_from "$BUILDER"
 judged() {
   curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$1/verdicts" |
     jq -r '.verdicts[] | select(.repository == "airgap/local") | "\(.verdict) \(.signature.standing // "none") \(.refusal.rule // "-")"'
@@ -350,6 +385,27 @@ judged() {
 judged_signed=$(judged "$signed_image" || true)
 judged_stranger=$(judged "$stranger_image" || true)
 judged_unsigned=$(judged "$image" || true)
+# How an image's provenance reads: whether it is read, and who signed each attestation that verifies.
+provenance_read() {
+  curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$1/provenance" |
+    jq -r '"\(.reading) \([.attestations[] | select(.verifies) | .signedBy.identity] | join(",") | if . == "" then "none" else . end)"'
+}
+provenance_signed=$(provenance_read "$signed_image" || true)
+provenance_unsigned=$(provenance_read "$image" || true)
+promoted() {
+  curl -s -o "$traces/promotion-$2" -w '%{http_code}' "${signed_in[@]}" -H "content-type: application/json" \
+    -d "$(jq -cn --arg digest "$1" --arg tag "$2" '{source: "airgap/local", target: "airgap/released", digest: $digest, tag: $tag}')" \
+    "$base/api/promotions" || true
+}
+refused_by() { jq -r '.rule // "-"' "$traces/promotion-$1" 2>/dev/null || echo -; }
+promotion_signed=$(promoted "$signed_image" signed)
+promotion_unsigned="$(promoted "$image" unsigned) $(refused_by unsigned)"
+# The same policy requiring another builder: the signed image's provenance no longer counts.
+requiring_provenance_from "$ELSEWHERE"
+judged_elsewhere=$(judged "$signed_image" || true)
+promotion_elsewhere="$(promoted "$signed_image" built-elsewhere) $(refused_by built-elsewhere)"
+denial_elsewhere=$(curl -sf -H "cookie: ${cookie}" "$base/api/denials/$(jq -r .reference "$traces/promotion-built-elsewhere")" |
+  jq -r '"\(.kind) \(.provenance.shortfall) \(.provenance.attestation // "none")"' || true)
 put_policy "$policy_before"
 stop_serving
 check serve-reading-a-verdict
@@ -377,6 +433,49 @@ for judged_refused in "stranger:$judged_stranger" "unsigned:$judged_unsigned"; d
     failures=$((failures + 1))
   fi
 done
+
+if [[ $provenance_signed == "read ${signer% *}" ]]; then
+  echo "  the signed image's provenance is read and verifies, attested by ${signer% *}"
+else
+  echo "FAIL: the signed image's provenance reads '$provenance_signed', not verified as attested by ${signer% *}" >&2
+  failures=$((failures + 1))
+fi
+if [[ $provenance_unsigned == "read none" ]]; then
+  echo "  the unsigned image's provenance is read and none is attached"
+else
+  echo "FAIL: the unsigned image's provenance reads '$provenance_unsigned', not read with none attached" >&2
+  failures=$((failures + 1))
+fi
+if [[ $promotion_signed == 201 ]]; then
+  echo "  the signed image with its provenance is promoted into airgap/released"
+else
+  echo "FAIL: promoting the signed image answered $promotion_signed: $(cat "$traces/promotion-signed" 2>/dev/null)" >&2
+  failures=$((failures + 1))
+fi
+if [[ $promotion_unsigned == "403 airgap-signed" ]]; then
+  echo "  the unsigned image is refused promotion by the signature rule"
+else
+  echo "FAIL: promoting the unsigned image answered '$promotion_unsigned', not refused by the signature rule" >&2
+  failures=$((failures + 1))
+fi
+if [[ $judged_elsewhere == "non-compliant trusted airgap-built" ]]; then
+  echo "  the signed image is refused by the provenance rule once it requires another builder"
+else
+  echo "FAIL: requiring another builder, the signed image was judged '$judged_elsewhere', not refused by the provenance rule" >&2
+  failures=$((failures + 1))
+fi
+if [[ $promotion_elsewhere == "403 airgap-built" ]]; then
+  echo "  its promotion is then refused by the provenance rule"
+else
+  echo "FAIL: requiring another builder, promoting the signed image answered '$promotion_elsewhere'" >&2
+  failures=$((failures + 1))
+fi
+if [[ $denial_elsewhere == "provenance built-elsewhere $provenance_attestation" ]]; then
+  echo "  the denial says the provenance names another builder, and names the attestation"
+else
+  echo "FAIL: the denial reads '$denial_elsewhere', not built elsewhere by the attestation $provenance_attestation" >&2
+  failures=$((failures + 1))
+fi
 
 # The check itself: an issuer nobody configured, on a port nothing listens on, is caught.
 serve_traced serve-with-an-unconfigured-issuer "$ISSUER_TEST_PORT" VAUBAN_OIDC_ISSUER=http://127.0.0.1:1 \
