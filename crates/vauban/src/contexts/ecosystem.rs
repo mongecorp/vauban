@@ -56,6 +56,7 @@ pub fn npm_protocol(
             store: shared.cache.clone(),
             enforcement: shared.enforcement.clone(),
             pull_through: upstream.pull_through(pool)?,
+            trail: shared.trail(),
         },
         tagging: PackageTagging {
             repositories: PostgresRepositories::new(pool.clone()),

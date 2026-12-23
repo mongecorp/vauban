@@ -2174,6 +2174,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement: crate::npm_remote::Unenforced,
             pull_through: self.pull_through(),
+            trail: self.trail.clone(),
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
@@ -2202,6 +2203,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement,
             pull_through: self.pull_through(),
+            trail: self.trail.clone(),
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
@@ -2226,6 +2228,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement,
             pull_through: self.pull_through(),
+            trail: self.trail.clone(),
         }
         .head(&caller, &self.repository(), package, version)
         .await
