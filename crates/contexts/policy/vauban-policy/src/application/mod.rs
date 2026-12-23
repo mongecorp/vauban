@@ -22,6 +22,7 @@ mod preview_pages;
 mod pull_enforcement;
 mod rebuilt_released_judging;
 mod released_reevaluation;
+mod superseded_verdicts;
 mod unevaluated_pulls;
 mod verdict_by_reference;
 mod verdict_keys;
@@ -64,6 +65,7 @@ pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};
 pub use pull_enforcement::{PULLS_WAITING_AT_ONCE, PullEnforcement, PullLimits};
 pub use rebuilt_released_judging::RebuiltReleasedJudging;
 pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
+pub use superseded_verdicts::remove_superseded_verdicts;
 pub use unevaluated_pulls::{
     UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
 };
