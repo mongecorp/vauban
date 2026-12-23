@@ -19,6 +19,7 @@ mod home;
 mod malformed;
 mod overview;
 mod protocols;
+mod stopped;
 mod unreadable;
 
 pub use answers::{Answers, counting_answers};
@@ -33,6 +34,7 @@ pub use overview::{
     PlatformChanges, PlatformHealth, overview_router,
 };
 pub use protocols::{ProtocolRoutes, SharedPrefix, protocols};
+pub use stopped::saying_what_was_stopped;
 
 pub use administration::{
     AdministrationUndecidable, AuthorisedAdministration, InstallAdministration,

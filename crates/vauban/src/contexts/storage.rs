@@ -21,6 +21,7 @@ use vauban_storage::infrastructure::{
 
 use crate::contexts::Screens;
 use crate::contexts::registry::required;
+use crate::long_reads::stopping_long_reads;
 use crate::{database_pool, outbound};
 
 /// Where custody lives: the database that counts references, and the S3 durable store.
@@ -65,6 +66,13 @@ impl DurableSettings {
         Ok(database_pool::database_pool()
             .connect(&database_url)
             .await?)
+    }
+
+    /// The pool the screens read through.
+    pub async fn screens_pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
+        let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
+        let options = stopping_long_reads(database_pool::database_pool());
+        Ok(options.connect(&database_url).await?)
     }
 
     pub fn store(self) -> Result<S3BlobStore, String> {

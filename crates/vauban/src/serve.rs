@@ -25,6 +25,7 @@ use crate::contexts::identity::{IdentitySettings, bearers};
 use crate::contexts::registry::protocols::{CountedPulls, ObservedCache, protocols};
 use crate::contexts::registry::{RegistrySettings, required};
 use crate::contexts::{composition, identity, intel, policy, provenance, registry, storage};
+use crate::long_reads::{SCREEN_READ_LIMIT, stopping_long_reads};
 use crate::openapi::contexts_openapi;
 use crate::stalled_connections::{DEFAULT_STALL_LIMIT, serve_until};
 use crate::termination::termination;
@@ -77,11 +78,14 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
         let public_url = identity.public_url.clone();
-        let pool = registry.durable.pool().await?;
+        let pool = registry.durable.screens_pool().await?;
         let lifetime = identity.lifetime.lifetime();
-        app = app.merge(composition::lineage(&pool, lifetime));
+        let lineage = composition::lineage(&pool, lifetime);
         let (routes, offered) = screens(&pool, &registry, identity).await?;
-        app = app.merge(routes);
+        app = app.merge(vauban_api::saying_what_was_stopped(
+            lineage.merge(routes),
+            SCREEN_READ_LIMIT,
+        ));
         home = offered;
         if registry.oci_enabled {
             let (protocols, observed) = protocols(
@@ -199,7 +203,9 @@ async fn screens(
             vauban_api::home_router(ApiHome::default()),
         ));
     };
-    let audit_pool = PgPoolOptions::new().connect(audit_url).await?;
+    let audit_pool = stopping_long_reads(PgPoolOptions::new())
+        .connect(audit_url)
+        .await?;
     let screens = Screens {
         pool: pool.clone(),
         manifests: registry.durable.manifests(),
