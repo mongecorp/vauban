@@ -226,6 +226,9 @@ pub trait FindingsRebuilds: Send + Sync {
     /// The latest rebuild requested and not yet answered.
     fn requested(&self) -> impl Future<Output = Result<Option<i64>, MatchingError>> + Send;
 
+    /// Leaves no projection but the one in use, whatever an unfinished rebuild wrote.
+    fn abandon(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
+
     /// Starts an empty projection beside the one in use.
     fn begin(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
 

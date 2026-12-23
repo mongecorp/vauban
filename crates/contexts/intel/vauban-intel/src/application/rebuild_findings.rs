@@ -23,7 +23,8 @@ pub struct Phase {
 }
 
 /// When a rebuild was requested, matches every advisory kept against the whole corpus, writes
-/// the findings beside those in use and swaps them in.
+/// the findings beside those in use and swaps them in. One that fails leaves nothing beside them,
+/// nor does one that was killed, once the next run takes its request up.
 pub async fn rebuild_findings(
     rebuilds: &impl FindingsRebuilds,
     ranges: &impl RangesInOrder,
@@ -34,6 +35,22 @@ pub async fn rebuild_findings(
         return Ok(None);
     };
     let _turn = turns.exclusive().await?;
+    rebuilds.abandon().await?;
+    let rebuilt = rebuilt(rebuilds, ranges, components, request).await;
+    if rebuilt.is_err()
+        && let Err(error) = rebuilds.abandon().await
+    {
+        tracing::warn!(%error, "what a failed rebuild of the findings wrote is left until the next run");
+    }
+    rebuilt.map(Some)
+}
+
+async fn rebuilt(
+    rebuilds: &impl FindingsRebuilds,
+    ranges: &impl RangesInOrder,
+    components: &impl ComponentsNamed,
+    request: i64,
+) -> Result<Rebuilt, MatchingError> {
     rebuilds.begin().await?;
     let (mut matching, mut writing) = (Duration::ZERO, Duration::ZERO);
     let mut findings = 0;
@@ -70,5 +87,5 @@ pub async fn rebuild_findings(
             took: started.elapsed(),
         },
     ];
-    Ok(Some(Rebuilt { findings, phases }))
+    Ok(Rebuilt { findings, phases })
 }
