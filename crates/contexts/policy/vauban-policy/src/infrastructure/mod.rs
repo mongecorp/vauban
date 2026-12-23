@@ -15,7 +15,7 @@ pub mod postgres;
 mod provenance_changed;
 mod released_judging;
 mod repository_trust_changed;
-mod standing_signatures;
+mod standing_evidence;
 mod verdict_inputs_changed;
 mod waiver_expiry_reached;
 
@@ -34,6 +34,6 @@ pub use policy_preview_page::PolicyPreviewPageHandler;
 pub use provenance_changed::ProvenanceChangedHandler;
 pub use released_judging::ReleasedJudgingHandler;
 pub use repository_trust_changed::RepositoryTrustChangedHandler;
-pub use standing_signatures::StandingSignatures;
+pub use standing_evidence::StandingEvidence;
 pub use verdict_inputs_changed::VerdictInputsChangedHandler;
 pub use waiver_expiry_reached::WaiverExpiryReachedHandler;
