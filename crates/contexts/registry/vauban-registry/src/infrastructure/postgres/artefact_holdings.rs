@@ -29,7 +29,7 @@ impl ArtefactHoldings for PostgresArtefactHoldings {
         let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository,
-                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable, m.pushed_at AS "pushed_at!"
+                    coalesce(r.declared_by, r.id) AS "authority!", r.is_immutable, m.aged_from AS "pushed_at!"
                FROM artefact a
                JOIN holding m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
@@ -58,7 +58,7 @@ impl RepositoryHoldings for PostgresArtefactHoldings {
     async fn held_under(&self, authority: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at AS "pushed_at!"
+                    m.aged_from AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN holding m ON m.repository_id = r.id
@@ -109,7 +109,7 @@ impl HoldingsByRepository for PostgresArtefactHoldings {
     ) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"WITH page AS (
-                   SELECT m.repository_id, m.artefact_id, m.pushed_at
+                   SELECT m.repository_id, m.artefact_id, m.aged_from
                      FROM holding m
                     WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)
                       AND ($2::text IS NULL
@@ -117,7 +117,7 @@ impl HoldingsByRepository for PostgresArtefactHoldings {
                     ORDER BY m.artefact_id
                     LIMIT $3)
                SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                      page.pushed_at AS "pushed_at!"
+                      page.aged_from AS "pushed_at!"
                  FROM page
                  JOIN repository r ON r.id = page.repository_id
                  JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
@@ -153,14 +153,14 @@ impl PostgresArtefactHoldings {
     ) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"WITH page AS (
-                   SELECT m.repository_id, m.artefact_id, m.pushed_at
+                   SELECT m.repository_id, m.artefact_id, m.aged_from
                      FROM holding m
                     WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)
                       AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)
                     ORDER BY m.artefact_id
                     LIMIT $3)
                SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                      page.pushed_at AS "pushed_at!"
+                      page.aged_from AS "pushed_at!"
                  FROM page
                  JOIN repository r ON r.id = page.repository_id
                  JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
@@ -196,7 +196,7 @@ impl PostgresArtefactHoldings {
     ) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at AS "pushed_at!"
+                    m.aged_from AS "pushed_at!"
                FROM repository r
                JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)
                JOIN holding m ON m.repository_id = r.id
@@ -238,7 +238,7 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
         });
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at AS "pushed_at!"
+                    m.aged_from AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN holding m ON m.repository_id = r.id
@@ -281,7 +281,7 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
         });
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at AS "pushed_at!"
+                    m.aged_from AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN holding m ON m.repository_id = r.id
@@ -315,7 +315,7 @@ impl EnforcedHoldings for PostgresArtefactHoldings {
     async fn enforced_holding(&self, digest: &str) -> Result<Vec<Holding>, HoldingsError> {
         let rows = sqlx::query!(
             r#"SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,
-                    m.pushed_at AS "pushed_at!"
+                    m.aged_from AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN holding m ON m.repository_id = r.id
@@ -355,7 +355,7 @@ impl ReleasedHoldings for PostgresArtefactHoldings {
             )
         });
         let rows = sqlx::query!(
-            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, m.pushed_at AS "pushed_at!"
+            r#"SELECT a.digest, r.name AS repository, declared.id AS authority, m.aged_from AS "pushed_at!"
                FROM repository declared
                JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id
                JOIN holding m ON m.repository_id = r.id

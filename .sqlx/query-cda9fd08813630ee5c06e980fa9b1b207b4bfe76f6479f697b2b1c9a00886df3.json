@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, m.pushed_at AS \"pushed_at!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.declared_by IS NULL AND r.is_immutable\n                AND ($1::text IS NULL OR (r.name, a.digest) > ($1, $2))\n              ORDER BY r.name, a.digest\n              LIMIT $3",
+  "query": "SELECT a.digest, r.name AS repository,\n                    coalesce(r.declared_by, r.id) AS \"authority!\", r.is_immutable, m.aged_from AS \"pushed_at!\"\n               FROM artefact a\n               JOIN holding m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = ANY($1)\n              ORDER BY a.digest, r.name",
   "describe": {
     "columns": [
       {
@@ -27,40 +27,45 @@
       },
       {
         "ordinal": 2,
-        "name": "authority",
+        "name": "authority!",
         "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_immutable",
+        "type_info": "Bool",
         "origin": {
           "Table": {
             "table": "repository",
-            "name": "id"
+            "name": "is_immutable"
           }
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "pushed_at!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "holding",
-            "name": "pushed_at"
+            "name": "aged_from"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Int8"
+        "TextArray"
       ]
     },
     "nullable": [
       false,
       false,
+      null,
       false,
       true
     ]
   },
-  "hash": "81fe6a92a8df6a1b5441c26899519ee1be3ebc2c8598bd0105e6130c7271b82a"
+  "hash": "cda9fd08813630ee5c06e980fa9b1b207b4bfe76f6479f697b2b1c9a00886df3"
 }

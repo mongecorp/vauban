@@ -571,6 +571,18 @@ is judged again. An artefact refused for its age stays refused, unless it is del
 its age then starts anew. One refused for old advisory data is judged again by the first pull five
 minutes later, so pulls resume at most five minutes after the feeds do.
 
+An artefact's age is counted from:
+
+| | In a local repository | In a remote one |
+| --- | --- | --- |
+| An image | its push | the first time that repository fetched it, since its upstream gives no date |
+| An npm version | its publication | its publication upstream |
+| A Maven release | its deployment | the time that repository fetched it |
+
+A remote repository that fetches again an image removed from it still counts from the first fetch, unless
+the image was removed more than a year before. A promotion is judged by the age in the repository promoted
+from. A refusal for age says the date it counts from.
+
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
 for a pull, once `work` is through with those of the run before; until then the artefact shows none. Refusals for old advisory data are left alone while the
 data is still too old, then judged again by the first run after the feeds are back.

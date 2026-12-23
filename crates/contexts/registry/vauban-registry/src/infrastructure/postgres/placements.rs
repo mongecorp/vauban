@@ -164,6 +164,7 @@ impl Placements for PostgresPlacements {
             r#"SELECT r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
                     m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                     m.pushed_at AS "pushed_at!",
+                    coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
                     array(SELECT t.name FROM tag t
                            WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                            ORDER BY t.name) AS "tags!",
@@ -174,6 +175,7 @@ impl Placements for PostgresPlacements {
               WHERE a.digest = $1
              UNION ALL
              SELECT r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
+                    v.published_at,
                     array(SELECT t.tag FROM package_tag t
                            WHERE t.repository_id = v.repository_id AND t.package = v.package
                              AND t.version = v.version
@@ -199,6 +201,7 @@ impl Placements for PostgresPlacements {
                 tags: row.tags,
                 is_released: row.is_immutable,
                 pushed_at: row.pushed_at,
+                aged_from: row.aged_from,
                 package: held_package(row.package, row.version),
             })
             .collect())
@@ -242,6 +245,7 @@ impl Placements for PostgresPlacements {
                      coalesce(r.declared_by, r.id) AS "authority!", r.ecosystem AS "ecosystem!",
                      m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                      m.pushed_at AS "pushed_at!",
+                     coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
                      array(SELECT t.name FROM tag t
                             WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                             ORDER BY t.name) AS "tags!",
@@ -266,7 +270,7 @@ impl Placements for PostgresPlacements {
                LIMIT $8)
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $9,
-                     r.is_immutable, v.published_at,
+                     r.is_immutable, v.published_at, v.published_at,
                      array(SELECT t.tag FROM package_tag t
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
@@ -323,6 +327,7 @@ impl Placements for PostgresPlacements {
                         tags: row.tags,
                         is_released: row.is_immutable,
                         pushed_at: row.pushed_at,
+                        aged_from: row.aged_from,
                         package: held_package(row.package, row.version),
                     },
                 })

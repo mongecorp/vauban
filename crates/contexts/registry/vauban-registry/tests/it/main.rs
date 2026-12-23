@@ -5,6 +5,7 @@ mod attach_referrer;
 mod declaration_turns;
 mod declare_repositories;
 mod enforcement_api;
+mod fetched_again;
 mod held_artefacts;
 mod holdings_changes;
 mod idle_uploads;

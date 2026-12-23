@@ -1,4 +1,4 @@
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use vauban_provenance::contract::SignatureShortfall;
@@ -46,6 +46,8 @@ pub struct Denial {
     pub signature: Option<SignatureShortfall>,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// When the artefact's age is counted from, for a refusal for its age.
+    pub age_counted_from: Option<OffsetDateTime>,
 }
 
 /// What a refusal was judged on: an artefact, for a repository, against one advisory set.
@@ -72,6 +74,7 @@ impl Denial {
             fixed_version: None,
             signature: None,
             trusted_by: None,
+            age_counted_from: None,
         }
     }
 
@@ -81,14 +84,23 @@ impl Denial {
         self.advisory.is_some() && self.component.is_some()
     }
 
-    /// What a client is told of a refusal for its signature, and what clears it, naming the
-    /// repository that refused; none for another refusal.
+    /// What a client is told of a refusal for its signature or its age, and what clears it, naming
+    /// the repository that refused; none for another refusal.
     pub fn explanation(&self) -> Option<String> {
-        let trusting = self
+        let refusing = self
             .judged
             .as_ref()
             .map_or("the repository", |judged| judged.repository.as_str());
         let not_a_vulnerability = "That is not a known vulnerability.";
+        if let Some(counted_from) = self.age_counted_from {
+            let date = counted_from.to_offset(UtcOffset::UTC).date();
+            return Some(format!(
+                "It is older than {refusing} allows: its age is counted from {date}. \
+                 {not_a_vulnerability} Moving to a newer build clears it, as does {refusing}'s \
+                 policy allowing an older one."
+            ));
+        }
+        let trusting = refusing;
         Some(match self.signature.as_ref()? {
             SignatureShortfall::Unsigned => format!(
                 "It is unsigned. {trusting} serves only what a signer it trusts has signed. \
@@ -306,7 +318,25 @@ mod tests {
     }
 
     #[test]
-    fn explains_no_refusal_but_one_for_a_signature() {
+    fn tells_a_refusal_for_age_the_date_it_is_counted_from() {
+        let denial = Denial {
+            signature: None,
+            age_counted_from: Some(datetime!(2026-11-01 23:30 -02:00)),
+            ..refused_for(SignatureShortfall::Unsigned)
+        };
+
+        assert_eq!(
+            denial.explanation().as_deref(),
+            Some(
+                "It is older than acme/releases-mirror allows: its age is counted from 2026-11-02. \
+                 That is not a known vulnerability. Moving to a newer build clears it, as does \
+                 acme/releases-mirror's policy allowing an older one."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_no_refusal_but_one_for_a_signature_or_an_age() {
         let denial = Denial::mint(
             "no-critical".to_owned(),
             "alice".to_owned(),

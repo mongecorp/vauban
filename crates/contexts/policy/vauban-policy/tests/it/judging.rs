@@ -346,6 +346,22 @@ fn refuses_an_artefact_older_than_the_staleness_limit() {
 }
 
 #[test]
+fn a_refusal_for_age_names_when_the_age_is_counted_from() {
+    let facts = ArtefactFacts {
+        pushed_at: NOW - Duration::days(31),
+        ..clean_facts()
+    };
+    let verdict = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    })
+    .judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("not refused: {verdict:?}");
+    };
+    assert_eq!(denial.age_counted_from, Some(facts.pushed_at));
+}
+
+#[test]
 fn accepts_an_artefact_exactly_at_the_staleness_limit() {
     let facts = ArtefactFacts {
         pushed_at: NOW - Duration::days(30),

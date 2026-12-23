@@ -144,7 +144,7 @@ use vauban_provenance::infrastructure::{
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::ingest_uncomposed_images;
 use vauban_registry::application::port::{
-    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, Repositories,
+    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, RemovedFetches, Repositories,
     RepositoriesError,
 };
 use vauban_registry::application::{
@@ -909,6 +909,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
             forget_maven_artifacts_upstreams_lack(&durable).await?;
+            forget_old_removed_fetches(&durable).await?;
             remove_verdicts_superseded(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
@@ -2819,6 +2820,19 @@ async fn forget_old_read_cache_signals(
 ) -> Result<(), Box<dyn std::error::Error>> {
     PostgresCacheSignals::new(durable.pool().await?)
         .forget_before(OffsetDateTime::now_utc() - READ_CACHE_SIGNALS_KEPT)
+        .await?;
+    Ok(())
+}
+
+/// How long when a remote repository first fetched an image is kept once the image is removed.
+const REMOVED_FETCHES_KEPT: time::Duration = time::Duration::days(365);
+
+/// Forgets when images removed more than [`REMOVED_FETCHES_KEPT`] ago were first fetched.
+async fn forget_old_removed_fetches(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresManifests::new(durable.pool().await?)
+        .forget_removed_before(OffsetDateTime::now_utc() - REMOVED_FETCHES_KEPT)
         .await?;
     Ok(())
 }

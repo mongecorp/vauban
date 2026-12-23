@@ -265,6 +265,30 @@ describe('Denial', () => {
     expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
   });
 
+  it('explains a refusal for age by the date the age is counted from, not as a composition', async () => {
+    const fixture = await opened(
+      denial({
+        rule: 'recent',
+        advisory: null,
+        severity: null,
+        component: null,
+        path: null,
+        fixedVersion: null,
+        ageCountedFrom: '2026-11-01T09:30:00Z',
+        waivable: false,
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'It is older than team-a/api allows: its age is counted from 2026-11-01.',
+    );
+    expect(remedy).toContain(
+      'Moving to a newer build clears it, as does team-a/api’s policy allowing an older one.',
+    );
+    expect(remedy).not.toContain('composition');
+  });
+
   it('says the refusal still stands', async () => {
     const fixture = await opened();
 

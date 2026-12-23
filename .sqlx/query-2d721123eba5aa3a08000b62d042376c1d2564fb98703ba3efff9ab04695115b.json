@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT manifest.repository_id, manifest.artefact_id, manifest.media_type, manifest.pushed_at\n             FROM manifest\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             JOIN repository ON repository.id = manifest.repository_id\n             WHERE repository.name = $1 AND artefact.digest = $2",
+  "query": "SELECT manifest.repository_id, manifest.artefact_id, manifest.media_type,\n                    coalesce(manifest.first_fetched_at, manifest.pushed_at) AS \"aged_from!\"\n             FROM manifest\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             JOIN repository ON repository.id = manifest.repository_id\n             WHERE repository.name = $1 AND artefact.digest = $2",
   "describe": {
     "columns": [
       {
@@ -38,14 +38,9 @@
       },
       {
         "ordinal": 3,
-        "name": "pushed_at",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "manifest",
-            "name": "pushed_at"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -58,8 +53,8 @@
       false,
       false,
       false,
-      false
+      null
     ]
   },
-  "hash": "8cc58a51391812de949776eac576de0e86b25d98b7d0d6391d1ac67292bfc182"
+  "hash": "2d721123eba5aa3a08000b62d042376c1d2564fb98703ba3efff9ab04695115b"
 }
