@@ -16,9 +16,9 @@ import { authorSaid } from '@shared/author-said';
 import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
-import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { DenialPage } from './denial-page';
+import { findingSeveritySaid } from './finding-severity';
 import { shortfallSaid } from './provenance-shortfall';
 
 type DenialView = components['schemas']['DenialView'];
@@ -359,8 +359,8 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.advisory) {
               <dt class="text-muted-foreground" i18n>Finding</dt>
               <dd>
-                {{ denial.advisory
-                }}{{ denial.severity ? ' (' + severitySaid(denial.severity) + ')' : '' }}
+                @let severity = findingSeveritySaid(denial);
+                {{ denial.advisory }}{{ severity ? ' (' + severity + ')' : '' }}
               </dd>
             }
             @if (denial.component) {
@@ -472,7 +472,7 @@ export class Denial {
   private readonly waiverRouteSummary = viewChild<ElementRef<HTMLElement>>('waiverRouteSummary');
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
-  protected readonly severitySaid = severitySaid;
+  protected readonly findingSeveritySaid = findingSeveritySaid;
   protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
