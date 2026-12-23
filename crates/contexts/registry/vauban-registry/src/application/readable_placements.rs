@@ -47,11 +47,11 @@ pub struct ListFacts<V, C, G> {
     pub signatures: G,
 }
 
-/// A placement, and where its verdict stands.
+/// A placement, and where its verdict stands; none where there is nothing to judge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JudgedPlacement {
     pub listed: ListedPlacement,
-    pub verdict: VerdictState,
+    pub verdict: Option<VerdictState>,
 }
 
 /// A page of the artefacts list, and where the next one starts.
@@ -102,8 +102,22 @@ async fn signed_of(
     signatures.signed_among(read).await
 }
 
-fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
+/// Where the verdict of each placement read stands; none, and not asked, where there is nothing to
+/// judge.
+async fn verdicts_of(
+    read: &[ListedPlacement],
+    verdicts: &impl VerdictStates,
+) -> Result<Vec<Option<VerdictState>>, VerdictStatesUnavailable> {
+    let mut states = verdicts.of(&judged(read)).await?.into_iter();
+    Ok(read
+        .iter()
+        .map(|listed| (!listed.placement.is_pom()).then(|| states.next())?)
+        .collect())
+}
+
+fn judged(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
     read.iter()
+        .filter(|listed| !listed.placement.is_pom())
         .map(|listed| HeldArtefact {
             repository: listed.placement.repository.clone(),
             authority: listed.placement.authority,
@@ -137,11 +151,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactPlacements
         digest: &Digest,
     ) -> Result<Vec<Placement>, PlacementsError> {
         let placements = self.placements.of(digest).await?;
-        let readable = self.readable_authorities(caller).await?;
-        Ok(placements
-            .into_iter()
-            .filter(|placement| readable.contains(&placement.authority))
-            .collect())
+        self.under_readable(caller, placements).await
     }
 }
 
@@ -175,6 +185,30 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> PulledPlacements
 }
 
 impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P, R, A> {
+    /// Where `digest` is held in repositories the caller may read, a Maven release that holds only
+    /// its pom included, which no other context has anything to say of.
+    pub async fn shown(
+        &self,
+        caller: &Caller,
+        digest: &Digest,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        let mut placements = self.placements.of(digest).await?;
+        placements.extend(self.placements.placed_by_pom(digest).await?);
+        self.under_readable(caller, placements).await
+    }
+
+    async fn under_readable(
+        &self,
+        caller: &Caller,
+        placements: Vec<Placement>,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        let readable = self.readable_authorities(caller).await?;
+        Ok(placements
+            .into_iter()
+            .filter(|placement| readable.contains(&placement.authority))
+            .collect())
+    }
+
     /// A page of what the repositories the caller may read hold, newest push first, each with
     /// its verdict state; narrowed by `wanted`, only those it names, read across at most
     /// [`VERDICT_SCAN_PAGES`] pages, so a page may hold fewer rows and still name a next.
@@ -200,14 +234,14 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         let mut after = after.cloned();
         for _ in 0..pages {
             let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
-            let states = facts.verdicts.of(&held(&read)).await?;
+            let states = verdicts_of(&read, &facts.verdicts).await?;
             let undetermined = undetermined_of(&read, wanted, &facts.compositions).await?;
             let signed = signed_of(&read, wanted, &facts.signatures).await?;
             let last = read.last().map(ListCursor::after);
             for (((listed, verdict), is_undetermined), is_signed) in
                 read.into_iter().zip(states).zip(undetermined).zip(signed)
             {
-                if wanted.verdict.is_some_and(|wanted| wanted != verdict)
+                if (wanted.verdict.is_some() && wanted.verdict != verdict)
                     || (wanted.is_composition_undetermined && !is_undetermined)
                     || (wanted.is_signed && !is_signed)
                 {

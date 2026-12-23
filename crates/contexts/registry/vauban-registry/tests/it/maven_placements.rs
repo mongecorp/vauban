@@ -5,8 +5,8 @@ use crate::oci::Registry;
 use sha2::{Digest as _, Sha256};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_registry::application::port::{ArtefactQuery, ListCursor, ListedPlacement, Placements};
-use vauban_registry::contract::{HeldPackage, MAVEN_JAR};
-use vauban_registry::domain::MavenCoordinates;
+use vauban_registry::contract::{HeldPackage, MAVEN_JAR, MAVEN_POM};
+use vauban_registry::domain::{MavenChecksum, MavenCoordinates};
 use vauban_storage::contract::Digest;
 
 async fn maven_registry() -> Registry {
@@ -136,6 +136,99 @@ async fn lists_a_release_once_by_its_main_jar() {
             .map(|listed| (listed.digest, listed.ecosystem, listed.placement.package))
             .collect::<Vec<_>>(),
         [(jar, Ecosystem::Maven, billing_core_at("2.4.0"))]
+    );
+}
+
+#[tokio::test]
+async fn lists_a_release_that_holds_only_a_pom_by_its_pom() {
+    let registry = maven_registry().await;
+    let pom = deployed(&registry, file("3", None, "pom")).await;
+
+    let page = listed(&registry, &ArtefactQuery::default(), None, 50).await;
+
+    assert_eq!(
+        page.into_iter()
+            .map(|listed| (
+                listed.digest,
+                listed.placement.media_type,
+                listed.placement.package
+            ))
+            .collect::<Vec<_>>(),
+        [(pom, MAVEN_POM.to_owned(), billing_core_at("3"))]
+    );
+}
+
+#[tokio::test]
+async fn lists_a_release_of_a_signed_pom_and_its_module_metadata_once_by_its_pom() {
+    let registry = maven_registry().await;
+    let pom = deployed(&registry, file("3", None, "pom")).await;
+    deployed(&registry, file("3", None, "pom.asc")).await;
+    deployed(&registry, file("3", None, "module")).await;
+
+    let page = listed(&registry, &ArtefactQuery::default(), None, 50).await;
+
+    assert_eq!(digests(page), [pom]);
+}
+
+#[tokio::test]
+async fn lists_a_release_by_its_jar_alone_once_one_joins_its_pom() {
+    let registry = maven_registry().await;
+    deployed(&registry, file("2.4.0", None, "pom")).await;
+    let jar = deployed(&registry, file("2.4.0", None, "jar")).await;
+
+    let page = listed(&registry, &ArtefactQuery::default(), None, 50).await;
+
+    assert_eq!(digests(page), [jar]);
+}
+
+#[tokio::test]
+async fn lists_no_release_of_a_pom_and_a_classified_jar_which_holds_code_yet_no_main_archive() {
+    let registry = maven_registry().await;
+    deployed(&registry, file("2.4.0", None, "pom")).await;
+    deployed(&registry, file("2.4.0", Some("linux"), "jar")).await;
+
+    let page = listed(&registry, &ArtefactQuery::default(), None, 50).await;
+
+    assert_eq!(digests(page), []);
+}
+
+#[tokio::test]
+async fn lists_a_release_by_its_pom_again_once_its_jar_is_withdrawn() {
+    let registry = maven_registry().await;
+    let pom = deployed(&registry, file("2.4.0", None, "pom")).await;
+    let jar = file("2.4.0", None, "jar");
+    deployed(&registry, jar.clone()).await;
+    let wrong = "0".repeat(40);
+    registry
+        .verified(None, &jar, MavenChecksum::Sha1, Some(&wrong))
+        .await
+        .expect_err("a wrong checksum withdraws the jar");
+
+    let page = listed(&registry, &ArtefactQuery::default(), None, 50).await;
+
+    assert_eq!(digests(page), [pom]);
+}
+
+#[tokio::test]
+async fn places_a_release_that_holds_only_a_pom_by_its_pom_and_no_other() {
+    let registry = maven_registry().await;
+    let alone = deployed(&registry, file("3", None, "pom")).await;
+    let beside_a_jar = deployed(&registry, file("2.4.0", None, "pom")).await;
+    deployed(&registry, file("2.4.0", None, "jar")).await;
+    let placements = registry.placements();
+
+    let placed = placements.placed_by_pom(&alone).await.expect("readable");
+    let beside = placements
+        .placed_by_pom(&beside_a_jar)
+        .await
+        .expect("readable");
+
+    assert_eq!(
+        (
+            placed.into_iter().map(|held| held.package).collect(),
+            beside.len()
+        ),
+        (vec![billing_core_at("3")], 0)
     );
 }
 

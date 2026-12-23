@@ -1630,7 +1630,10 @@ export interface components {
         ArtefactFindingsView: {
             findings: components["schemas"]["FindingView"][];
         };
-        /** @description What may be read about the artefact; each other link is offered by the context that answers it. */
+        /**
+         * @description What may be read about the artefact; each other link is offered by the context that answers it,
+         *     and none of them for a Maven release that holds only its pom.
+         */
         ArtefactLinks: {
             composition?: components["schemas"]["Affordance"] | null;
             findings?: components["schemas"]["Affordance"] | null;
@@ -2413,8 +2416,9 @@ export interface components {
             tags: string[];
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
-             *     are now, or `attached`: signatures or attestations served beside their image, not judged.
-             *     Neither of the last two is compliant.
+             *     are now, `attached`: signatures or attestations served beside their image, not judged, or
+             *     `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is
+             *     compliant.
              * @example pending
              */
             verdict: string;
