@@ -2024,11 +2024,18 @@ export interface components {
             /**
              * @description Why no signature was trusted, for a rule requiring one: `unsigned`,
              *     `upstream-not-asked` when the registry it comes from could not be asked for one,
-             *     `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
-             *     `keys-not-verified` as an earlier version kept it.
+             *     `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key
+             *     is being checked, `algorithm-not-accepted` or `log-algorithm-not-accepted` with that
+             *     algorithm, `algorithm-not-known` until it is read, or `keys-not-verified` as an earlier version
+             *     kept it.
              * @example signed-by-untrusted
              */
             signature?: string | null;
+            /**
+             * @description The algorithm the repository does not accept, of the signature's key or of its log.
+             * @example ecdsa-p256
+             */
+            signatureAlgorithm?: string | null;
             /** @description The identity of the untrusted signer, for a refusal `signed-by-untrusted`. */
             signedBy?: string | null;
             /** @description The issuer that vouched for that identity: with it, the signer not trusted. */
@@ -3618,7 +3625,8 @@ export interface components {
          * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
          *     promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
          *     `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
-         *     `check-under-way`, or `keys-not-verified` as an earlier version kept it.
+         *     `check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or
+         *     `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
             identity?: string | null;

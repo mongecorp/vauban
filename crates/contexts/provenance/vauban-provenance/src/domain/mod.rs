@@ -21,8 +21,8 @@ pub use fields_named_once::{names_each_field_once, names_each_field_once_in_eith
 pub use levels_claim::LevelsClaim;
 pub use provenance_claim::ProvenanceClaim;
 pub use signature::{
-    Assurance, KeyChecks, SignatureRefusal, SignatureVerdict, Signer, VerifiedSignature,
-    is_cosign_signature,
+    Assurance, KeptSigner, KeyChecks, SignatureAlgorithms, SignatureRefusal, SignatureVerdict,
+    Signer, VerifiedSignature, is_cosign_signature,
 };
 pub use statement::UnreadableProvenance;
 pub use trust_policy::{TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};

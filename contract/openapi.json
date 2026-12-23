@@ -9442,8 +9442,16 @@
               "string",
               "null"
             ],
-            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`,\n`upstream-not-asked` when the registry it comes from could not be asked for one,\n`signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`,\n`upstream-not-asked` when the registry it comes from could not be asked for one,\n`signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key\nis being checked, `algorithm-not-accepted` or `log-algorithm-not-accepted` with that\nalgorithm, `algorithm-not-known` until it is read, or `keys-not-verified` as an earlier version\nkept it.",
             "example": "signed-by-untrusted"
+          },
+          "signatureAlgorithm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The algorithm the repository does not accept, of the signature's key or of its log.",
+            "example": "ecdsa-p256"
           },
           "signedBy": {
             "type": [
@@ -14033,7 +14041,7 @@
       },
       "VerdictSignatureView": {
         "type": "object",
-        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,\n`check-under-way`, or `keys-not-verified` as an earlier version kept it.",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,\n`check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or\n`keys-not-verified` as an earlier version kept it.",
         "required": [
           "standing"
         ],

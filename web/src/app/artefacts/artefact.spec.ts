@@ -531,6 +531,16 @@ describe('Artefact', () => {
     );
   });
 
+  it.each([
+    ['algorithm-not-accepted', 'team/app does not accept the algorithm it is signed with.'],
+    ['log-algorithm-not-accepted', 'team/app does not accept the algorithm it is signed with.'],
+    ['algorithm-not-known', 'Which algorithm it is signed with is not read yet.'],
+  ])('says what stands against its signature’s algorithm: %s', async (standing, said) => {
+    const fixture = await signedIn('team/app', { standing });
+
+    expect(heldIn(fixture, 'team/app')).toContain(said);
+  });
+
   it('says of a verdict kept before keys were checked that its signatures were not checked against them', async () => {
     const fixture = await signedIn('team/app', { standing: 'keys-not-verified' });
 

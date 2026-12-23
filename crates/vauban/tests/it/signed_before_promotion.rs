@@ -1,5 +1,6 @@
 //! An image is signed where no signature is required, then promoted to a repository that requires
-//! one: it is pulled there, and its signature is found there under its tag, as cosign looks for it.
+//! one: it is pulled there, and its signature is found there under its tag, as cosign looks for it;
+//! and is refused there once the algorithm it was signed with is no longer accepted.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -11,7 +12,7 @@ use vauban_policy::application::port::Policies;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 use vauban_provenance::application::port::TrustPolicies;
-use vauban_provenance::domain::TrustPolicy;
+use vauban_provenance::domain::{TrustDeclaration, TrustPolicy};
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 
 use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore};
@@ -183,6 +184,75 @@ async fn an_image_signed_where_no_signature_is_required_is_pulled_where_it_is_pr
         .registry
         .asks("GET", &format!("/v2/{RELEASED}/manifests/1.0"), IMAGE, b"");
     assert_eq!(pulled.status, 200, "{}", pulled.body);
+}
+
+/// [`RELEASED`] trusts whom it did, and accepts no signature resting on ECDSA P-256 any more.
+async fn withdrawing_p256(signing: &RequiringASignature) {
+    let pool = signing.registry.database.pool().await;
+    let released = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
+        .bind(RELEASED)
+        .fetch_one(&pool)
+        .await
+        .expect("the repository is declared");
+    let policies = PostgresTrustPolicies::new(pool);
+    let trusting = policies.current(released).await.expect("trust is readable");
+    let declaration = TrustDeclaration {
+        signers: trusting.signers.clone(),
+        workflows: Vec::new(),
+        keys: Vec::new(),
+        algorithms: Some(vec!["ecdsa-p384".to_owned(), "ed25519".to_owned()]),
+    };
+    let withdrawn = trusting
+        .declared(declaration)
+        .expect("a trustworthy declaration");
+    policies
+        .keep(&withdrawn, RELEASED)
+        .await
+        .expect("the trust policy is kept");
+}
+
+const NAMING_P256: &str = "It is signed with ECDSA P-256, which team/released does not accept.";
+
+#[tokio::test]
+async fn an_image_pulled_is_refused_naming_its_algorithm_once_that_is_withdrawn() {
+    let signing = requiring_a_signature_in_released().await;
+    let image = built_image(&signing.registry);
+    signed_in_built(&signing, &image).await;
+    let answer = promoted(&signing.registry, &image);
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let pull = || {
+        let path = format!("/v2/{RELEASED}/manifests/1.0");
+        signing.registry.asks("GET", &path, IMAGE, b"")
+    };
+    assert_eq!(pull().status, 200);
+
+    withdrawing_p256(&signing).await;
+
+    let refused = pull();
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert!(refused.body.contains(NAMING_P256), "{}", refused.body);
+}
+
+#[tokio::test]
+async fn an_image_is_not_promoted_where_the_algorithm_it_is_signed_with_is_withdrawn() {
+    let signing = requiring_a_signature_in_released().await;
+    let image = built_image(&signing.registry);
+    signed_in_built(&signing, &image).await;
+    withdrawing_p256(&signing).await;
+
+    let answer = promoted(&signing.registry, &image);
+
+    assert_eq!(answer.status, 403, "{}", answer.body);
+    let denial: serde_json::Value = serde_json::from_str(&answer.body).expect("a problem");
+    let href = denial["links"]["denial"]["href"]
+        .as_str()
+        .expect("its denial is linked");
+    let denial = signing.registry.reads_signed_in(href);
+    assert!(
+        denial.body.contains(r#""signatureAlgorithm":"ecdsa-p256""#),
+        "{}",
+        denial.body
+    );
 }
 
 #[tokio::test]

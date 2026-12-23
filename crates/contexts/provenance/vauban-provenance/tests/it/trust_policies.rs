@@ -9,7 +9,7 @@ use vauban_provenance::application::port::{
 use vauban_provenance::contract::{
     HeldUnder, ProvenanceRevisions, REPOSITORY_TRUST_CHANGED, SignatureShortfall, SignatureStanding,
 };
-use vauban_provenance::domain::{Assurance, Signer, TrustPolicy, TrustedWorkflow};
+use vauban_provenance::domain::{Assurance, KeptSigner, Signer, TrustPolicy, TrustedWorkflow};
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -140,7 +140,14 @@ async fn what_a_trusted_workflow_signed_stands_signed_by_untrusted_in_the_releas
     let read_before = as_the_release_before_reads_it(repository).await;
 
     assert_eq!(
-        read_before.standing(&[(run.clone(), Assurance::InclusionProof)], &[]),
+        read_before.standing(
+            &[KeptSigner {
+                signer: run.clone(),
+                assurance: Assurance::InclusionProof,
+                algorithms: None,
+            }],
+            &[]
+        ),
         SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
             identity: run.identity,
             issuer: Some(run.issuer),

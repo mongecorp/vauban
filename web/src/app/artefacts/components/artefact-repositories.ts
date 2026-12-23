@@ -174,6 +174,11 @@ export class ArtefactRepositories {
         return $localize`${repository}:repository: trusts none of the keys that signed it.`;
       case 'check-under-way':
         return $localize`${repository}:repository: is still checking its signatures against a key it has just declared.`;
+      case 'algorithm-not-accepted':
+      case 'log-algorithm-not-accepted':
+        return $localize`${repository}:repository: does not accept the algorithm it is signed with.`;
+      case 'algorithm-not-known':
+        return $localize`Which algorithm it is signed with is not read yet.`;
       case 'keys-not-verified':
         return $localize`${repository}:repository: trusted public keys alone, which Vauban did not yet check signatures against.`;
       case 'upstream-not-asked':

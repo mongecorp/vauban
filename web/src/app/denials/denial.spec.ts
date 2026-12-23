@@ -377,6 +377,37 @@ describe('Denial', () => {
     expect(remedy).not.toContain('unsigned');
   });
 
+  it.each([
+    [
+      'algorithm-not-accepted',
+      'It is signed with ECDSA P-256, which released/api does not accept.',
+    ],
+    [
+      'log-algorithm-not-accepted',
+      'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
+    ],
+  ])('names the algorithm not accepted, and how signing again clears it: %s', async (why, said) => {
+    const fixture = await opened(
+      signatureDenial({ signature: why, signatureAlgorithm: 'ecdsa-p256' }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(said);
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest again with an algorithm released/api accepts clears it, as does released/api’s trust policy accepting this one.',
+    );
+  });
+
+  it('says an algorithm not read yet is read again, without naming one', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'algorithm-not-known' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Which algorithm its signature was made with is not read yet.');
+    expect(remedy).toContain(
+      'Vauban reads it again within a day of an upgrade; signing this digest again clears it at once.',
+    );
+  });
+
   it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 
