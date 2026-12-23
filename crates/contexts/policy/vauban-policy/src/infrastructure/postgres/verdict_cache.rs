@@ -12,8 +12,8 @@ use vauban_provenance::contract::SignatureShortfall;
 
 use crate::application::port::{CachedVerdictStates, KeptVerdict, VerdictCache, VerdictCacheError};
 use crate::domain::{
-    Denial, DenialRef, Judged, ProvenanceShortfall, RefusalKind, Severity, UnevaluableReason,
-    Verdict, VerdictKey,
+    Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
+    UnevaluableReason, Verdict, VerdictKey,
 };
 
 pub struct PostgresVerdictCache {
@@ -56,6 +56,7 @@ struct DenialRow {
     age_counted_from: Option<OffsetDateTime>,
     provenance: Option<Json<ProvenanceShortfall>>,
     rule_kind: Option<String>,
+    licence: Option<Json<LicenceShortfall>>,
 }
 
 impl CachedVerdictStates for PostgresVerdictCache {
@@ -337,11 +338,11 @@ async fn keep_denials(
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
             repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
             signature_signer, signature_signer_issuer, signature_trusted_by, provenance,
-            age_counted_from, rule_kind)
+            age_counted_from, rule_kind, licence)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
                 signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                provenance, age_counted_from, rule_kind
+                provenance, age_counted_from, rule_kind, licence
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -470,6 +471,7 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         age_counted_from: denial.age_counted_from,
         provenance: denial.provenance.clone().map(Json),
         rule_kind: denial.kind.map(|kind| kind.as_str().to_owned()),
+        licence: denial.licence.clone().map(Json),
     })?;
     row["ref"] = Value::from(denial.reference.as_str());
     Ok(row)
@@ -560,7 +562,7 @@ pub(super) async fn denial_under(
                   repository, artefact_digest, advisory_set_version, severity, fixed_version,
                   signature, signature_signer, signature_signer_issuer, signature_trusted_by,
                   provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
-                  rule_kind
+                  rule_kind, licence AS "licence: Json<LicenceShortfall>"
            FROM denial WHERE ref = $1"#,
         reference,
     )
@@ -601,6 +603,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
         age_counted_from: row.age_counted_from,
         provenance: row.provenance.map(|Json(shortfall)| shortfall),
         kind: row.rule_kind.as_deref().and_then(RefusalKind::from_kept),
+        licence: row.licence.map(|Json(shortfall)| shortfall),
     }
 }
 

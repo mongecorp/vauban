@@ -4,8 +4,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict, VerdictCache};
 use vauban_policy::domain::{
-    Denial, Judged, ProvenanceShortfall, RefusalKind, Severity, UnevaluableReason, Verdict,
-    VerdictKey,
+    Denial, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
+    UnevaluableReason, Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
@@ -1017,6 +1017,28 @@ async fn a_denial_keeps_the_kind_of_rule_that_refused() {
         key: key.clone(),
         denial: Box::new(Denial {
             kind: Some(RefusalKind::AdvisoryData),
+            ..denial()
+        }),
+    };
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_why_a_licence_refused_it_and_the_licence_as_read() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            advisory: None,
+            kind: Some(RefusalKind::Licence),
+            licence: Some(LicenceShortfall::NotAllowed {
+                expression: "GPL-3.0-only".to_owned(),
+            }),
             ..denial()
         }),
     };

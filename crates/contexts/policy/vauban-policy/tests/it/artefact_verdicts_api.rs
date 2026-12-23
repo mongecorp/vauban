@@ -18,7 +18,8 @@ use vauban_policy::application::port::{
     WaiverAccessError,
 };
 use vauban_policy::domain::{
-    Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
+    Denial, Finding, JudgedFinding, LicenceShortfall, RefusalKind, Severity, UnevaluableReason,
+    Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
@@ -451,6 +452,41 @@ async fn names_the_rule_and_finding_a_refusal_would_give() {
         })
     );
     assert_eq!(verdicts["verdicts"][0]["verdict"], "non-compliant");
+}
+
+#[tokio::test]
+async fn names_the_licence_a_licence_refusal_would_give() {
+    let mut denial = Denial::mint(
+        "no-gpl".to_owned(),
+        "bob".to_owned(),
+        datetime!(2026-12-01 09:00 UTC),
+    );
+    denial.component = Some("pkg:npm/left-pad@1.3.0".to_owned());
+    denial.kind = Some(RefusalKind::Licence);
+    denial.licence = Some(LicenceShortfall::NotAllowed {
+        expression: "GPL-3.0-only".to_owned(),
+    });
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::NonCompliant {
+                key: key("released/app"),
+                denial: Box::new(denial),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        verdicts["verdicts"][0]["refusal"],
+        json!({
+            "rule": "no-gpl",
+            "component": "pkg:npm/left-pad@1.3.0",
+            "licence": { "shortfall": "not-allowed", "expression": "GPL-3.0-only" },
+        })
+    );
 }
 
 /// The refusal of a non-compliant verdict, kept or not as `is_kept` says, and its denial.

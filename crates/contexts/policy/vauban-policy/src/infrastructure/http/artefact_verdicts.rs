@@ -17,7 +17,7 @@ use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
 use vauban_storage::contract::Digest;
 
-use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
+use super::denials::{Affordance, LicenceShortfallView, Problem, WaiveAffordance, caller, problem};
 use super::waivers::CONSEQUENCES;
 use crate::application::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
@@ -108,6 +108,9 @@ pub struct VerdictRefusalView {
     advisory: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     component: Option<String>,
+    /// Why the component's licence refused it, for a licence rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    licence: Option<LicenceShortfallView>,
 }
 
 /// The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
@@ -259,6 +262,10 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                     rule: refusal.rule,
                     advisory: refusal.advisory,
                     component: refusal.component,
+                    licence: match &judged.verdict {
+                        Verdict::NonCompliant { denial, .. } => LicenceShortfallView::of(denial),
+                        _ => None,
+                    },
                 }),
                 None,
             ),

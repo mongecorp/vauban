@@ -6,8 +6,8 @@ use vauban_provenance::contract::{
 };
 
 use super::{
-    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, ProvenanceShortfall,
-    RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
+    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, LicenceShortfall, Policy,
+    ProvenanceShortfall, RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
 };
 
 impl Policy {
@@ -45,7 +45,7 @@ impl Policy {
 /// age and when it is counted from, or the artefact as a whole.
 enum Cause<'a> {
     Finding(&'a Finding),
-    Occurrence(&'a Occurrence),
+    Licence(&'a Occurrence, LicenceShortfall),
     Signature(SignatureShortfall, Option<String>),
     Age(OffsetDateTime),
     Provenance(ProvenanceShortfall, Option<String>),
@@ -66,9 +66,10 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             fixed_version: finding.fixed_version.clone(),
             ..denial
         },
-        Cause::Occurrence(occurrence) => Denial {
+        Cause::Licence(occurrence, shortfall) => Denial {
             component: Some(occurrence.component.purl.clone()),
             path: Some(occurrence.path.clone()),
+            licence: Some(shortfall),
             ..denial
         },
         Cause::Signature(shortfall, trusted_by) => Denial {
@@ -110,7 +111,7 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .occurrences
             .iter()
             .find(|occurrence| readable(&occurrence.component.licence).is_none())
-            .map(Cause::Occurrence),
+            .map(|occurrence| Cause::Licence(occurrence, LicenceShortfall::Undetermined)),
         Rule::SignatureRequired => match &facts.signature {
             SignatureStanding::Trusted { .. } | SignatureStanding::TrustedKey { .. } => None,
             SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(
@@ -227,11 +228,16 @@ fn licensed_against<'a>(
     facts: &'a ArtefactFacts,
     refuses: impl Fn(&Expression) -> bool,
 ) -> Option<Cause<'a>> {
-    facts
-        .occurrences
-        .iter()
-        .find(|occurrence| readable(&occurrence.component.licence).is_some_and(|e| refuses(&e)))
-        .map(Cause::Occurrence)
+    facts.occurrences.iter().find_map(|occurrence| {
+        let Licence::Expression(text) = &occurrence.component.licence else {
+            return None;
+        };
+        let expression = Expression::parse(text).ok()?;
+        refuses(&expression).then(|| {
+            let expression = text.clone();
+            Cause::Licence(occurrence, LicenceShortfall::NotAllowed { expression })
+        })
+    })
 }
 
 fn readable(licence: &Licence) -> Option<Expression> {

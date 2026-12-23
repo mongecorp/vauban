@@ -1992,6 +1992,7 @@ export interface components {
              * @example provenance
              */
             kind: string;
+            licence?: components["schemas"]["LicenceShortfallView"] | null;
             links: components["schemas"]["DenialLinks"];
             path?: string | null;
             provenance?: components["schemas"]["ProvenanceShortfallView"] | null;
@@ -2401,6 +2402,16 @@ export interface components {
             isDownloadedWhenPulled: boolean;
             /** @example dockerhub/library/nginx */
             repository: string;
+        };
+        /**
+         * @description Why a licence rule refused the component: `not-allowed`, with the licence as read, or
+         *     `undetermined`. A refusal kept before this was recorded reads `not-allowed`, without it.
+         */
+        LicenceShortfallView: {
+            /** @example GPL-3.0-only */
+            expression?: string | null;
+            /** @example not-allowed */
+            shortfall: string;
         };
         /** @description A page of the artefacts that contain a component, and how to read the next. */
         LineageView: {
@@ -3594,6 +3605,7 @@ export interface components {
         VerdictRefusalView: {
             advisory?: string | null;
             component?: string | null;
+            licence?: components["schemas"]["LicenceShortfallView"] | null;
             /**
              * @description The denial's permanent address, `dn_…`, resolved through the home's `denial` template;
              *     absent for a refusal foreseen but not yet met.
