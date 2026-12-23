@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT array(SELECT k.key_fingerprint FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest\n                             ORDER BY 1) AS \"fingerprints!\",\n                      array(SELECT k.is_verified FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest\n                             ORDER BY k.key_fingerprint) AS \"verified!\"\n                 FROM signature_fact s\n                WHERE s.artefact_digest = $1 AND s.refusal = 'signed-with-a-key'\n                ORDER BY s.signature_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fingerprints!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "verified!",
+        "type_info": "BoolArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "79da5fa3a5a8f4bc5ba29fa2ccedad9e02134147e7bf43ad33e4a9974e6c633c"
+}

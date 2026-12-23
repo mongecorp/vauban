@@ -152,7 +152,8 @@ pub struct DenialView {
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_version: Option<String>,
     /// Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-    /// or `keys-not-verified` where the repository trusts keys alone.
+    /// `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+    /// `keys-not-verified` as an earlier version kept it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "signed-by-untrusted")]
     signature: Option<&'static str>,
