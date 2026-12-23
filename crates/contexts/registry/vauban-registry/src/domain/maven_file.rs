@@ -1,7 +1,7 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
-use super::RepositoryName;
+use super::{RepositoryName, base_version_of};
 
 /// A file of a Maven release, by the coordinates its path spells.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +63,20 @@ pub struct ArtifactVersions {
     pub last_updated: time::OffsetDateTime,
 }
 
+impl ArtifactVersions {
+    /// The versions as the artifact's metadata lists them: each snapshot's builds once, under its
+    /// base version, where its first build was deployed.
+    pub fn listed(self) -> Self {
+        let mut versions: Vec<String> = Vec::new();
+        for version in self.versions.iter().map(|version| base_version_of(version)) {
+            if !versions.contains(&version) {
+                versions.push(version);
+            }
+        }
+        Self { versions, ..self }
+    }
+}
+
 /// A deployed file to hold: its bytes stored as the blob `digest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldMavenFile {
@@ -92,9 +106,20 @@ impl MavenCoordinates {
         self.classifier.is_none() && MAIN_ARCHIVES.contains(&self.extension.as_str())
     }
 
+    /// Whether the file is the CycloneDX SBOM a release's deployer supplies beside its archives.
+    pub fn is_supplied_sbom(&self) -> bool {
+        self.classifier.as_deref() == Some("cyclonedx") && self.extension == "json"
+    }
+
     /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
     pub fn is_pom_or_its_signature(&self) -> bool {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
+    }
+
+    /// Whether the file is named for a snapshot's base version, `1.0-SNAPSHOT`, rather than for one
+    /// of its builds or a release.
+    pub fn names_a_snapshot(&self) -> bool {
+        self.version.ends_with("-SNAPSHOT")
     }
 
     /// The pom of the release this file belongs to.

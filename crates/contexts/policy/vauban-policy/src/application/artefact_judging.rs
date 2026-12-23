@@ -210,6 +210,7 @@ where
                 .collect(),
             occurrences,
             signature: evidence.signature,
+            trusted_by: evidence.trusted_by,
             provenance: evidence.provenance,
             pushed_at,
             advisories_refreshed_at: self

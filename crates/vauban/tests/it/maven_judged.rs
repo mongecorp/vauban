@@ -10,7 +10,7 @@ use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_composition::contract::ArtefactCompositions;
+use vauban_composition::contract::{ArtefactCompositions, SuppliedSbom, SuppliedSboms};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::{Holder, declare_repository_grants};
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
@@ -282,6 +282,46 @@ async fn a_deployed_jar_not_composed_yet_is_answered_unavailable_with_a_retry() 
     );
 }
 
+#[tokio::test]
+async fn a_snapshot_deployed_twice_is_listed_once_and_mapped_to_its_newest_build() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (deployer, bearer) = token_holder(&pool).await;
+    let repository = enforcing_repository(&pool, &deployer).await;
+    let (_serve, address) = serving(&database);
+    let snapshot = format!("/maven/{repository}/com/acme/app/1.0-SNAPSHOT");
+    for build in ["1.0-20261223.021500-1", "1.0-20261224.000000-2"] {
+        let jar = format!("{snapshot}/app-{build}.jar");
+        let deploy = exchange(&address, "PUT", &jar, &bearer, build.as_bytes());
+        assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
+    }
+
+    let artifact = exchange(
+        &address,
+        "GET",
+        &format!("/maven/{repository}/com/acme/app/maven-metadata.xml"),
+        &bearer,
+        b"",
+    );
+    let version = exchange(
+        &address,
+        "GET",
+        &format!("{snapshot}/maven-metadata.xml"),
+        &bearer,
+        b"",
+    );
+
+    assert!(
+        artifact.contains("<versions>\n      <version>1.0-SNAPSHOT</version>\n    </versions>"),
+        "{artifact}"
+    );
+    assert!(
+        version.contains("<buildNumber>2</buildNumber>")
+            && version.contains("<value>1.0-20261224.000000-2</value>"),
+        "{version}"
+    );
+}
+
 /// Imports a Maven feed holding one advisory: every `com.acme:app` below 2.0 is affected.
 fn advised_against_acme_app(database: &OwnDatabase) {
     let mirror = tempfile::tempdir().expect("a temporary directory");
@@ -428,4 +468,66 @@ async fn a_war_deployed_at_clean_coordinates_naming_them_too_is_served() {
     let download = deployed_as_its("clean", "war", jar_naming("clean")).await;
 
     assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
+/// What is recorded as supplied for `digest` once something is, before `RECORDED_WITHIN`.
+async fn supplied_for(pool: &PgPool, digest: &str) -> Vec<SuppliedSbom> {
+    let compositions = PostgresCompositionRecords::new(pool.clone());
+    let started = Instant::now();
+    loop {
+        let supplied = compositions
+            .supplied(digest)
+            .await
+            .expect("the read model is readable");
+        if !supplied.is_empty() {
+            return supplied;
+        }
+        assert!(
+            started.elapsed() < RECORDED_WITHIN,
+            "no supplied SBOM recorded for {digest}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+async fn principal_named(pool: &PgPool, name: &str) -> String {
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM principal WHERE name = $1")
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .expect("the principal exists");
+    id.to_string()
+}
+
+#[tokio::test]
+async fn a_cyclonedx_sbom_deployed_beside_a_jar_is_recorded_as_supplied_by_its_deployer() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (deployer, bearer) = token_holder(&pool).await;
+    let repository = enforcing_repository(&pool, &deployer).await;
+    let (_serve, address) = serving(&database);
+    let release = format!("/maven/{repository}/com/acme/app/1.0");
+    let bytes = identified_jar();
+    let sbom = br#"{"bomFormat":"CycloneDX","specVersion":"1.6","components":[]}"#;
+    for (file, content) in [
+        ("app-1.0.jar", &bytes[..]),
+        ("app-1.0-cyclonedx.json", sbom),
+    ] {
+        let deploy = exchange(
+            &address,
+            "PUT",
+            &format!("{release}/{file}"),
+            &bearer,
+            content,
+        );
+        assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
+    }
+    let _work = working(&database);
+
+    let supplied = supplied_for(&pool, &digest_of(&bytes)).await;
+
+    assert_eq!(
+        (supplied.len(), supplied[0].supplier.clone()),
+        (1, principal_named(&pool, &deployer).await)
+    );
 }
