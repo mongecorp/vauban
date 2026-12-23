@@ -40,6 +40,7 @@ mod oci_quota;
 mod oci_realm;
 mod oci_referrers;
 mod oci_remote;
+mod oci_remote_attachments;
 mod oci_remote_indexes;
 mod oci_remote_layers;
 mod oci_retirement;
