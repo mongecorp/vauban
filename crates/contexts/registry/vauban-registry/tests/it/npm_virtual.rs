@@ -292,6 +292,25 @@ async fn a_remote_member_serves_no_tarball_of_a_package_any_local_member_holds()
 }
 
 #[tokio::test]
+async fn a_refusal_naming_a_member_the_caller_may_not_read_never_reaches_them() {
+    let upstream = an_upstream().await;
+    let registry = held_by_a_local_member_only_others_may_read(&upstream).await;
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+
+    let downloaded = registry
+        .downloaded(None, "left-pad", "2.0.0", RefusingEvery(asked.clone()))
+        .await;
+
+    assert_eq!(
+        (
+            matches!(downloaded, Downloaded::NotKept),
+            asked.lock().expect("the record is not poisoned").clone()
+        ),
+        (true, Vec::<String>::new())
+    );
+}
+
+#[tokio::test]
 async fn answers_unavailable_when_whether_the_caller_may_read_a_member_cannot_be_told() {
     let upstream = an_upstream().await;
     let (declared, [group, local, _, _]) = declarations(&upstream);

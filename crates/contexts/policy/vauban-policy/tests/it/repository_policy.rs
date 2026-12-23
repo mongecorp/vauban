@@ -29,6 +29,7 @@ fn unsigned_facts() -> ArtefactFacts {
         findings: vec![],
         occurrences: vec![],
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        trusted_by: None,
         provenance: None,
         pushed_at: NOW,
         advisories_refreshed_at: NOW,

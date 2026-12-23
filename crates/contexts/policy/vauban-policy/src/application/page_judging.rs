@@ -44,6 +44,7 @@ impl PageFacts {
             findings: findings.cloned().map(judged_finding).collect(),
             occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
             signature: evidence.signature,
+            trusted_by: evidence.trusted_by,
             provenance: evidence.provenance,
             pushed_at: holding.pushed_at,
             advisories_refreshed_at: self.advisories_refreshed_at,

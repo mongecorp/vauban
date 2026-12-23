@@ -261,6 +261,8 @@ pub enum WaiversError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
     pub signature: SignatureStanding,
+    /// The declared repository whose trust judged the signatures, by name, where it is known.
+    pub trusted_by: Option<String>,
     pub provenance: Option<Provenance>,
 }
 

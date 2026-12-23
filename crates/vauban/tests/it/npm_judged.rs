@@ -735,7 +735,8 @@ async fn a_version_signed_by_whom_its_repository_trusts_is_served_until_that_tru
     );
     assert!(
         after.contains(&format!(
-            "It is signed only by {RELEASE}, a signer {repository} does not trust."
+            "It is signed only by {RELEASE}, identity issued by {GITHUB}, a signer {repository} does \
+             not trust."
         )),
         "{after}"
     );

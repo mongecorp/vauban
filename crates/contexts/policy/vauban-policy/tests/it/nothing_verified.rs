@@ -15,6 +15,7 @@ async fn nothing_is_verified_about_an_artefact_before_provenance_is_built() {
             .unwrap(),
         Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            trusted_by: None,
             provenance: None,
         }
     );

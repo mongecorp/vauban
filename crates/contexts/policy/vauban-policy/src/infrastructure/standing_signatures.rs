@@ -18,13 +18,14 @@ impl<S: SignatureStandings> ProvenanceEvidence for StandingSignatures<S> {
             artefact: digest.to_string(),
             authority,
         };
-        let signature = self
+        let under_trust = self
             .0
             .standing(&held)
             .await
             .map_err(|error| ProvenanceEvidenceError::Unavailable(Box::new(error)))?;
         Ok(Evidence {
-            signature,
+            signature: under_trust.standing,
+            trusted_by: under_trust.trusted_by,
             provenance: None,
         })
     }

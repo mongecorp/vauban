@@ -284,6 +284,7 @@ impl ProvenanceEvidence for Unsigned {
     async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            trusted_by: None,
             provenance: None,
         })
     }
