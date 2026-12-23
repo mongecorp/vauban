@@ -191,10 +191,10 @@ where
             .zip(ever_judged)
             .filter(|(_, ever_judged)| !ever_judged)
         {
-            let (_, _, digest) = artefacts[position];
+            let (_, key, digest) = artefacts[position];
             waiting[position] = self
                 .provenance
-                .has_unread_attachments(digest)
+                .has_unread_attachments(digest, &key.repository)
                 .await
                 .map_err(failed)?;
         }

@@ -99,35 +99,58 @@ impl ListingIndexes for Listing {
     }
 }
 
-struct NothingAttached;
+fn index_signature() -> Digest {
+    digest("dd")
+}
 
-impl ArtefactAttachments for NothingAttached {
-    async fn attached_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
-        Ok(Vec::new())
+/// What is attached to the untrusted index: its signature, unread or read, and whether its
+/// upstream is still to be asked; nothing is attached to anything else.
+struct AttachedToTheUntrustedIndex {
+    is_to_ask: bool,
+}
+
+impl ArtefactAttachments for AttachedToTheUntrustedIndex {
+    async fn attached_to(&self, asked: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(if *asked == untrusted_index() {
+            vec![index_signature()]
+        } else {
+            Vec::new()
+        })
     }
 
-    async fn are_to_ask(&self, _: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
-        Ok(false)
+    async fn are_to_ask(&self, asked: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
+        Ok(self.is_to_ask && *asked == untrusted_index())
     }
 }
 
-struct AllRead;
+/// Whether the index's signature is read yet.
+struct Reading {
+    is_unread: bool,
+}
 
-impl AttachmentsReading for AllRead {
-    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, ReadModelError> {
-        Ok(false)
+impl AttachmentsReading for Reading {
+    async fn is_any_unread(&self, manifests: &[Digest]) -> Result<bool, ReadModelError> {
+        Ok(self.is_unread && manifests.contains(&index_signature()))
     }
 }
 
 fn evidence(
     indexes: Vec<Digest>,
-) -> StandingEvidence<Signatures, NoProvenance, Listing, NothingAttached, AllRead> {
+) -> StandingEvidence<Signatures, NoProvenance, Listing, AttachedToTheUntrustedIndex, Reading> {
+    attached(indexes, false, false)
+}
+
+fn attached(
+    indexes: Vec<Digest>,
+    is_to_ask: bool,
+    is_unread: bool,
+) -> StandingEvidence<Signatures, NoProvenance, Listing, AttachedToTheUntrustedIndex, Reading> {
     StandingEvidence {
         signatures: Signatures,
         provenances: NoProvenance,
         indexes: Listing(indexes),
-        attachments: NothingAttached,
-        reading: AllRead,
+        attachments: AttachedToTheUntrustedIndex { is_to_ask },
+        reading: Reading { is_unread },
     }
 }
 
@@ -168,4 +191,37 @@ async fn an_index_another_repository_holds_counts_for_nothing() {
         .expect("the signatures are readable");
 
     assert_eq!(evidence.signed_index, None);
+}
+
+#[tokio::test]
+async fn an_image_waits_while_what_is_attached_to_an_index_listing_it_is_unread() {
+    let is_waiting = attached(vec![untrusted_index()], false, true)
+        .has_unread_attachments(&image(), APP)
+        .await
+        .expect("the attachments are readable");
+
+    assert!(is_waiting);
+}
+
+#[tokio::test]
+async fn an_index_another_repository_holds_is_not_waited_for() {
+    let is_waiting = attached(vec![untrusted_index()], false, true)
+        .has_unread_attachments(&image(), "team/other")
+        .await
+        .expect("the attachments are readable");
+
+    assert!(!is_waiting);
+}
+
+#[tokio::test]
+async fn an_image_no_index_counts_for_stands_as_not_asked_while_a_listing_index_was_not_asked() {
+    let evidence = attached(vec![untrusted_index()], true, false)
+        .of(&image(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(
+        evidence.signature,
+        SignatureStanding::Untrusted(SignatureShortfall::UpstreamNotAsked)
+    );
 }

@@ -60,10 +60,8 @@ where
         };
         let are_to_ask = (is_unsigned(&evidence) || has_no_provenance(&evidence))
             && self
-                .attachments
-                .are_to_ask(digest, authority)
-                .await
-                .map_err(|error| ProvenanceEvidenceError::Unavailable(Box::new(error)))?;
+                .is_any_to_ask(&evidence, digest, repository, authority)
+                .await?;
         Ok(if are_to_ask {
             still_to_ask(evidence)
         } else {
@@ -74,16 +72,55 @@ where
     async fn has_unread_attachments(
         &self,
         digest: &Digest,
+        repository: &str,
     ) -> Result<bool, ProvenanceEvidenceError> {
-        let attached = self
-            .attachments
-            .attached_to(digest)
-            .await
-            .map_err(unavailable)?;
+        let mut attached = Vec::new();
+        for manifest in self.with_listing_indexes(digest, repository).await? {
+            let attached_to = self.attachments.attached_to(&manifest).await;
+            attached.extend(attached_to.map_err(unavailable)?);
+        }
         self.reading
             .is_any_unread(&attached)
             .await
             .map_err(unavailable)
+    }
+}
+
+impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, L, A, R> {
+    /// `digest`, then each index `repository` holds listing it.
+    async fn with_listing_indexes(
+        &self,
+        digest: &Digest,
+        repository: &str,
+    ) -> Result<Vec<Digest>, ProvenanceEvidenceError> {
+        let asked = [(repository.to_owned(), digest.to_string())];
+        let listing = self.indexes.listing(&asked).await.map_err(unavailable)?;
+        Ok(std::iter::once(digest.clone())
+            .chain(listing.into_iter().flatten())
+            .collect())
+    }
+
+    /// Whether an upstream could not be asked what is attached to the artefact, or, for its
+    /// signatures, to an index `repository` holds listing it.
+    async fn is_any_to_ask(
+        &self,
+        evidence: &Evidence,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        let asked = if is_unsigned(evidence) {
+            self.with_listing_indexes(digest, repository).await?
+        } else {
+            vec![digest.clone()]
+        };
+        for manifest in asked {
+            let is_to_ask = self.attachments.are_to_ask(&manifest, authority).await;
+            if is_to_ask.map_err(unavailable)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

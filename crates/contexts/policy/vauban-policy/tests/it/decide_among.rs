@@ -287,7 +287,11 @@ impl Waivers for InForce<'_> {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
-    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
         Ok(false)
     }
 

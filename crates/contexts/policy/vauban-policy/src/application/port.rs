@@ -305,10 +305,12 @@ pub trait ProvenanceEvidence: Send + Sync {
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 
-    /// Whether something attached to the artefact is held, and is yet to be read.
+    /// Whether something attached to the artefact, or to an index `repository` holds listing it, is
+    /// held and yet to be read.
     fn has_unread_attachments(
         &self,
         digest: &Digest,
+        repository: &str,
     ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
 }
 

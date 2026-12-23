@@ -291,7 +291,11 @@ struct Unsigned {
 const ALL_READ: Unsigned = Unsigned { has_unread: false };
 
 impl ProvenanceEvidence for Unsigned {
-    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
         Ok(self.has_unread)
     }
 

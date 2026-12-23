@@ -197,7 +197,7 @@ async fn an_artefact_s_provenance_is_judged_as_it_stands_under_the_authority_hol
 #[tokio::test]
 async fn an_artefact_has_unread_attachments_while_one_held_beside_it_is_still_to_be_read() {
     let has_unread = evidence()
-        .has_unread_attachments(&digest())
+        .has_unread_attachments(&digest(), "team/app")
         .await
         .expect("the attachments are readable");
 

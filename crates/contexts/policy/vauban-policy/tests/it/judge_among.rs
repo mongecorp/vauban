@@ -393,6 +393,7 @@ impl ProvenanceEvidence for &Install {
     async fn has_unread_attachments(
         &self,
         asked: &Digest,
+        _: &str,
     ) -> Result<bool, ProvenanceEvidenceError> {
         Ok(self.unread.is_some_and(|unread| digest(unread) == *asked))
     }
