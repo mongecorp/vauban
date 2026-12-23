@@ -109,9 +109,10 @@
     - code: "registry=http://localhost:<n>/npm/journeys/npm/ //localhost:<n>/npm/journeys/npm/:_authToken=${VAUBAN_TOKEN}"
     - button "Copy the .npmrc lines"
     - status
-    - paragraph:
-      - text: "Yarn <n> needs one more:"
-      - code: always-auth=true
+    - paragraph: "Yarn <n> also needs this line:"
+    - code: always-auth=true
+    - button "Copy the Yarn <n> line"
+    - status
     - 'heading "Yarn <n> and later: .yarnrc.yml" [level=3]'
     - code: "npmRegistryServer: \"http://localhost:<n>/npm/journeys/npm/\" npmAlwaysAuth: true npmAuthToken: \"${VAUBAN_TOKEN}\""
     - button "Copy the .yarnrc.yml lines"
