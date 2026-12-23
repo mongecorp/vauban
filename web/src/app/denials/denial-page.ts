@@ -80,20 +80,28 @@ export class DenialPage {
 
   /** Asks what the waiver the denial offers would suppress, before it is granted. */
   async consider(waiver: ConsiderWaiver): Promise<void> {
-    const offered = this.denial()?.links.consequence;
+    const considered = this.denial();
+    const offered = considered?.links.consequence;
     if (!offered) {
       return;
     }
+    const isStillOpen = () => this.denial() === considered;
     this.waiverRefusal.set(undefined);
     this.isReviewing.set(true);
     try {
       const counted = await firstValueFrom(this.server.consider(offered, waiver));
+      if (!isStillOpen()) {
+        return;
+      }
       this.consequence.set({
         waiver,
         covers: counted.covers,
         suppressedFindings: counted.suppressedFindings,
       });
     } catch (refusal) {
+      if (!isStillOpen()) {
+        return;
+      }
       this.waiverRefusal.set(problemOf(refusal));
     }
     this.isReviewing.set(false);

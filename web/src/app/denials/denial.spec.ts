@@ -986,7 +986,7 @@ describe('Denial', () => {
     );
 
     expect(page(fixture)).not.toContain('Waiver granted.');
-    expect(button(fixture, 'Grant waiver')).not.toBeNull();
+    expect(button(fixture, 'Review')).toBeDefined();
   });
 
   it('keeps a waiver answered late off the denial opened since', async () => {
@@ -1030,6 +1030,55 @@ describe('Denial', () => {
     await settled(fixture);
 
     expect(page(fixture)).not.toContain('It outlasts the longest waiver.');
+  });
+
+  it('keeps a review answered late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const counting = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    counting.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
+    await settled(fixture);
+
+    expect(button(fixture, 'Grant waiver')).toBeUndefined();
+  });
+
+  it('keeps a review refused late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const counting = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    counting.flush(
+      { type: 'about:blank', detail: 'The waiver cannot be counted.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('The waiver cannot be counted.');
   });
 
   it('shows the server refusing to resolve the reference, in place', async () => {
