@@ -617,6 +617,8 @@ pub struct Answer {
     pub headers: axum::http::HeaderMap,
     pub authenticate: Option<String>,
     pub body: Value,
+    /// The body as text, for an answer in plain words.
+    pub text: String,
 }
 
 /// The protocol over `repositories` and `packages`, answering `request`.
@@ -659,5 +661,6 @@ pub async fn answered(router: axum::Router, request: Request<Body>) -> Answer {
         headers,
         authenticate,
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        text: String::from_utf8_lossy(&body).into_owned(),
     }
 }
