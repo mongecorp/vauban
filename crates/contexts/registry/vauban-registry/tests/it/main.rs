@@ -68,4 +68,5 @@ mod uncomposed_package_versions;
 mod upstream_logs;
 mod upstream_packument_events;
 mod upstream_packuments;
+mod upstream_rate_limits;
 mod upstream_reachability;

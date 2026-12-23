@@ -39,6 +39,7 @@ impl ExpiredVerdicts for PostgresExpiredVerdicts {
     }
 
     /// Under the policy and the waivers in force alone: a change to either judges again by itself.
+    /// One that still holds hides an ended one only where it was kept since.
     async fn expired(&self, left_alone: &[String]) -> Result<Vec<String>, RejudgingError> {
         sqlx::query_scalar!(
             "SELECT DISTINCT v.artefact_digest
@@ -53,6 +54,7 @@ impl ExpiredVerdicts for PostgresExpiredVerdicts {
                                    AND holding.artefact_digest = v.artefact_digest
                                    AND holding.policy_version = v.policy_version
                                    AND holding.waiver_set_version = v.waiver_set_version
+                                   AND holding.kept_at >= v.kept_at
                                    AND (holding.valid_until IS NULL
                                         OR holding.valid_until > now()))
               ORDER BY v.artefact_digest",

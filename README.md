@@ -33,6 +33,13 @@ cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
 `sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
 
+A signature made with a key is verified against the public keys a repository's trust declares, at
+most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
+0.15 verifies. No log entry is read for it, and a key does not expire: removing it from the trust
+is what ends it. A key added to a trust has what is held checked against it, a hundred signatures
+at a time; until a signature is, its image is refused as a check under way, and judged again once
+it is.
+
 > **Status — before the first release candidate.** Vauban installs from its published Helm chart
 > and works as a registry today. [Installing](#installing) walks through a first install;
 > [Try it on your machine](#try-it-on-your-machine) runs it from this repository.

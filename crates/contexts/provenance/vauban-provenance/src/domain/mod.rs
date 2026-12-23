@@ -12,12 +12,13 @@ pub use attached_content::{AttachedContent, MOST_ATTACHED_LAYERS};
 pub use attestation::{
     Attestation, AttestationVerdict, InTotoStatement, LONGEST_SUBJECT_NAMED, MOST_SUBJECTS_NAMED,
 };
-pub use declared_key::{KeyDescription, declared_key, described};
+pub use declared_key::{KeyDescription, declared_key, described, is_signed_with};
 pub use fields_named_once::{names_each_field_once, names_each_field_once_in_either_spelling};
 pub use levels_claim::LevelsClaim;
 pub use provenance_claim::ProvenanceClaim;
 pub use signature::{
-    Assurance, SignatureRefusal, SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature,
+    Assurance, KeyChecks, SignatureRefusal, SignatureVerdict, Signer, VerifiedSignature,
+    is_cosign_signature,
 };
 pub use statement::UnreadableProvenance;
 pub use trust_policy::{TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};
