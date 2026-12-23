@@ -33,3 +33,12 @@ pub trait ArtefactAttachments: Send + Sync {
         authority: Uuid,
     ) -> impl Future<Output = Result<bool, PlacementsError>> + Send;
 }
+
+/// Which of many held manifests refer to another, and so are listed nowhere on their own.
+pub trait HeldReferrers: Send + Sync {
+    /// Whether each of `held`, a repository's name and a digest, is one there, in the order asked.
+    fn are_referrers(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> impl Future<Output = Result<Vec<bool>, PlacementsError>> + Send;
+}

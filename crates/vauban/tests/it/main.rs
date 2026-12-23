@@ -7,6 +7,7 @@ mod attachments_awaited;
 mod attachments_beside_their_image;
 mod audited_registry;
 mod composition;
+mod counted_as_listed;
 mod counted_where_received;
 mod decided_once_matched;
 mod declaration;
