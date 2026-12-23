@@ -57,6 +57,7 @@ mod verdicts_after_a_sync;
 mod verdicts_by_provenance;
 mod verdicts_judged_again;
 mod verdicts_judged_again_by_this_release;
+mod verdicts_superseded;
 mod verdicts_while_a_set_is_matched;
 mod versions_awaiting_held_as;
 mod waiver_authority;

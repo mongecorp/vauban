@@ -97,7 +97,7 @@ use vauban_policy::application::{
     LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
     PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
     UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers, judge_expired_again,
-    keep_flushing_unevaluated_pulls, lapse_waivers,
+    keep_flushing_unevaluated_pulls, lapse_waivers, remove_superseded_verdicts,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -107,8 +107,8 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
     PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresReleasedJudgingPages, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
-    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresReleasedJudgingPages, PostgresSupersededVerdicts, PostgresUnevaluatedPulls,
+    PostgresUnjudgedArtefacts, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
@@ -896,6 +896,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_unevaluated_pulls(&durable).await?;
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
+            remove_verdicts_superseded(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
@@ -2764,6 +2765,16 @@ async fn lapse_expired_waivers(
             waiver.id, waiver.advisory, waiver.expires_at
         );
     }
+    Ok(())
+}
+
+/// Removes the verdicts that can no longer be current.
+async fn remove_verdicts_superseded(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let verdicts = PostgresSupersededVerdicts::new(durable.pool().await?);
+    let removed = remove_superseded_verdicts(&verdicts, OffsetDateTime::now_utc()).await?;
+    println!("vauban maintain: removed {removed} superseded verdicts");
     Ok(())
 }
 
