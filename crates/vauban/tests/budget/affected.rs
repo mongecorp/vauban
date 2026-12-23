@@ -13,6 +13,7 @@ use vauban_intel::domain::Advisory;
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
 };
+use vauban_registry::contract::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
 use crate::percentile::p95;
@@ -26,6 +27,8 @@ const HELD: i64 = 100_000;
 const WIDELY_AFFECTED: i64 = 20_000;
 const RELEASED_ONE_IN: i64 = 10;
 const INCOMPLETE_ONE_IN: i64 = 10;
+/// The repository holding every one of the [`HELD`] artefacts.
+const TEAM: Uuid = Uuid::from_u128(0x0190_e000_0000_7000_8000_0000_000a_f095);
 
 async fn connected(setting: &str, default: &str) -> PgPool {
     let url = std::env::var(setting).unwrap_or_else(|_| default.to_owned());
@@ -138,20 +141,31 @@ async fn a_widely_found_advisory() {
         .expect("the planner learns the new rows");
 }
 
-struct Administering;
+/// Who asks: an administrator, or a reader of the team's repository alone.
+struct Asking {
+    is_administrator: bool,
+}
 
-impl AffectedAccess for Administering {
+impl AffectedAccess for Asking {
     async fn may_ask(&self, _: &Caller) -> Result<bool, FeedsAccessError> {
-        Ok(true)
+        Ok(self.is_administrator)
     }
 }
 
-#[tokio::test]
-async fn what_a_widely_found_advisory_affects_is_answered_within_the_budget() {
+impl ReadableAuthorities for Asking {
+    async fn readable(&self, _: &Caller) -> Result<Vec<Uuid>, ReadableAuthoritiesUnavailable> {
+        Ok(vec![TEAM])
+    }
+}
+
+/// The p95 of 20 answers of what the widely found advisory affects, and whether the first
+/// affected artefact listed is released.
+async fn p95_of_answers_to(is_administrator: bool) -> (Duration, bool) {
     a_widely_found_advisory().await;
     let app = connected("DATABASE_URL", APP).await;
     let question = AffectedBy::new(
-        Administering,
+        Asking { is_administrator },
+        Asking { is_administrator },
         PostgresAdvisoryResolution::new(app.clone()),
         PostgresFindings::new(app.clone()),
         PostgresCompositionRecords::new(app.clone()),
@@ -159,6 +173,7 @@ async fn what_a_widely_found_advisory_affects_is_answered_within_the_budget() {
     );
     let caller = Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)));
     let mut took = Vec::new();
+    let mut is_first_released = false;
     for _ in 0..20 {
         let started = Instant::now();
         let answer = question
@@ -169,8 +184,23 @@ async fn what_a_widely_found_advisory_affects_is_answered_within_the_budget() {
         took.push(started.elapsed());
         assert_eq!(answer.affected.count, WIDELY_AFFECTED as u64);
         assert!(!answer.undetermined.artefacts.is_empty());
-        assert!(answer.affected.artefacts[0].is_released);
+        is_first_released = answer.affected.artefacts[0].is_released;
     }
-    let p95 = p95(took);
+    (p95(took), is_first_released)
+}
+
+#[tokio::test]
+async fn what_a_widely_found_advisory_affects_is_answered_within_the_budget() {
+    let (p95, is_first_released) = p95_of_answers_to(true).await;
+
+    assert!(is_first_released);
+    assert!(p95 < ANSWER_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn what_a_widely_found_advisory_affects_is_answered_to_a_reader_of_every_artefact_within_the_budget()
+ {
+    let (p95, _) = p95_of_answers_to(false).await;
+
     assert!(p95 < ANSWER_BUDGET, "p95 {p95:?}");
 }

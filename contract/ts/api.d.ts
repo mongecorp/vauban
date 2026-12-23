@@ -3002,7 +3002,8 @@ export interface components {
             withheldMembers?: number | null;
         };
         RegisteredAdvisoryLinks: {
-            affected?: components["schemas"]["Affordance"] | null;
+            /** @description What the advisory affects, artefact by artefact, among what the caller may read. */
+            affected: components["schemas"]["Affordance"];
         };
         /** @description An advisory found in at least one artefact. */
         RegisteredAdvisoryView: {
@@ -3824,15 +3825,6 @@ export interface operations {
             };
             /** @description No session */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The caller does not administer the install */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };

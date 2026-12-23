@@ -1,8 +1,12 @@
 import { Browser, Page } from '@playwright/test';
+import { pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { expect, expectAccessible, test } from './scenario';
+import { applyDeclaration, expect, expectAccessible, syncAdvisory, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+/** A repository the person is given to read, and one they are not. */
+const READ = 'scenarios/affected-read';
+const UNREAD = 'scenarios/affected-unread';
 
 /** A person the operator invited, who joined by the link and is signed in on `page`. */
 async function joined(browser: Browser, page: Page): Promise<string> {
@@ -95,15 +99,34 @@ test('a person who administers nothing is told there is no audit record to read'
   await expectAccessible(page, 'Audit, not offered');
 });
 
-test('a person who administers nothing is told Find affected is not offered to them', async ({
+test('a person who administers nothing finds what an advisory affects in the repositories they read', async ({
   page,
   browser,
 }) => {
-  await joined(browser, page);
-  await page.goto('/supply/affected/CVE-2099-20001');
+  test.setTimeout(180_000);
+  const reader = await joined(browser, page);
+  const administrator = await signedInElsewhere(browser);
+  applyDeclaration(
+    `${READ};read=${OPERATOR}+${reader};write=${OPERATOR},${UNREAD};read=${OPERATOR};write=${OPERATOR}`,
+  );
+  const { advisory, read, unread } = await affectedInEach(administrator);
+  await untilAffected(administrator, advisory, [read, unread]);
+  await administrator.context().close();
 
-  await expect(page.getByText('Find affected is not offered to you.')).toBeVisible();
-  await expectAccessible(page, 'Find affected, not offered');
+  await page.goto('/supply');
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: 'Find affected' })
+    .click();
+  await page.getByRole('textbox').first().fill(advisory);
+  await page.getByRole('textbox').first().press('Enter');
+
+  await expect(page.locator(`a[href="/supply/artefacts/${read}"]`)).toBeVisible();
+  await expect(page.locator(`a[href="/supply/artefacts/${unread}"]`)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'What it affects' })).toContainText(
+    /Affected\s*1\b/,
+  );
+  await expectAccessible(page, 'Find affected, for a reader of one repository');
 });
 
 test('a person who administers nothing is told there are no service accounts to administer', async ({
@@ -118,3 +141,51 @@ test('a person who administers nothing is told there are no service accounts to 
   ).toBeVisible();
   await expectAccessible(page, 'Service accounts, not offered');
 });
+
+/** The operator, signed in in a browser context of their own. */
+async function signedInElsewhere(browser: Browser): Promise<Page> {
+  const administrator = await (await browser.newContext()).newPage();
+  await administrator.goto('/login');
+  await signInAsOperator(administrator);
+  await expect(
+    administrator.getByRole('button', { name: `Signed in as ${OPERATOR}` }),
+  ).toBeVisible();
+  return administrator;
+}
+
+/** Pushes to each repository an image holding a package only the advisory returned affects. */
+async function affectedInEach(
+  administrator: Page,
+): Promise<{ advisory: string; read: string; unread: string }> {
+  const at = Date.now();
+  const advisory = `SCENARIOS-AFFECTED-${at}`;
+  const affected = { name: `scenarios-affected-${at}`, version: '1.0' };
+  syncAdvisory({
+    id: advisory,
+    modified: new Date().toISOString(),
+    summary: `A flaw in ${affected.name}.`,
+    affected: [
+      {
+        package: { ecosystem: 'Debian:12', name: affected.name },
+        ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }],
+      },
+    ],
+  });
+  const read = await pushedImage(administrator.request, OPERATOR, READ, `read-${at}`, [affected]);
+  const unread = await pushedImage(administrator.request, OPERATOR, UNREAD, `unread-${at}`, [
+    affected,
+  ]);
+  return { advisory, read, unread };
+}
+
+/** Reads what `advisory` affects again until every one of `digests` is listed. */
+async function untilAffected(page: Page, advisory: string, digests: string[]): Promise<void> {
+  await expect(async () => {
+    await page.goto(`/supply/affected/${advisory}`);
+    for (const digest of digests) {
+      await expect(page.locator(`a[href="/supply/artefacts/${digest}"]`)).toBeVisible({
+        timeout: 2_000,
+      });
+    }
+  }).toPass({ timeout: 120_000 });
+}

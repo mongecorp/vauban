@@ -7,7 +7,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AffectedAnswer, causeSaid } from './affected-answer';
 import { AdvisoryQuestion } from './components/advisory-question';
 
-/** Find affected: what an advisory affects across every held artefact. */
+/** Find affected: what an advisory affects across every held artefact the person reads. */
 @Component({
   selector: 'vb-affected',
   imports: [
@@ -26,8 +26,8 @@ import { AdvisoryQuestion } from './components/advisory-question';
       <header class="flex flex-col gap-1">
         <h1 class="text-2xl font-semibold" i18n>What {{ id() }} affects</h1>
         <p class="text-muted-foreground" i18n>
-          Every held artefact, released first. An artefact whose composition is not known complete
-          is undetermined, never unaffected.
+          Every held artefact you read, released first. An artefact whose composition is not known
+          complete is undetermined, never unaffected.
         </p>
       </header>
       <vb-advisory-question [asked]="id()" />

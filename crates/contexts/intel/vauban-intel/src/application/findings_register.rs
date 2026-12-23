@@ -50,8 +50,6 @@ pub struct RegisterPage {
     pub advisories: Vec<RegisteredAdvisory>,
     /// Each severity a feed states of an advisory the caller may read of, whatever the filter.
     pub severities: Vec<String>,
-    /// Read across the install, the caller administering it.
-    pub is_install_wide: bool,
     /// Where the next page starts; none after the last.
     pub next: Option<RegisterCursor>,
 }
@@ -93,7 +91,6 @@ pub async fn findings_register(
         refreshed_at,
         advisories,
         severities,
-        is_install_wide: matches!(scope, RegisterScope::Install),
         next,
     })
 }
