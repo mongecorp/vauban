@@ -667,8 +667,10 @@ signed before it gets there, by a signer the repository's trust policy names, or
   cannot be waived: a waiver names a finding, and this refusal has none.
 - **A multi-platform image:** sign its index, as `cosign sign` does by default. In a repository
   holding the index, a signature on it by a signer the repository trusts counts for each image the
-  index lists, and the verdict names the index. An image held without that index counts only its
-  own signatures: `cosign sign --recursive` signs each image as well.
+  index lists, and the verdict names the index. Promoting the index counts its signature the same
+  way for the images it brings, before any of them is served there. An image held or promoted
+  without that index counts only its own signatures: `cosign sign --recursive` signs each image as
+  well.
 
 ### S3 compatibility
 

@@ -330,6 +330,19 @@ pub trait ProvenanceEvidence: Send + Sync {
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 
+    /// `of`, with `arriving_with` counted among the indexes `repository` holds listing `digest`.
+    /// An adapter that reads those indexes overrides it.
+    fn of_arriving(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        arriving_with: &Digest,
+    ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send {
+        let _ = arriving_with;
+        self.of(digest, repository, authority)
+    }
+
     /// Whether something attached to the artefact, or to an index `repository` holds listing it, is
     /// held and yet to be read.
     fn has_unread_attachments(

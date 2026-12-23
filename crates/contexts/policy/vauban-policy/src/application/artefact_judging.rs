@@ -85,7 +85,7 @@ where
             signed_index,
             ..
         } = self
-            .judged(key, repository, authority, digest, pushed_at, now)
+            .judged(key, repository, authority, digest, pushed_at, now, None)
             .await?;
         if verdict.is_provisional() {
             return Ok(verdict);
@@ -113,6 +113,38 @@ where
         Ok(now.await.map_err(failed)? != listed)
     }
 
+    /// The verdict `digest` reaches once `index`, arriving with it, is held in `repository`:
+    /// judged now and kept nowhere, since no key reads that index yet.
+    async fn judged_arriving(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        index: &Digest,
+    ) -> Result<Verdict, JudgingError> {
+        let now = OffsetDateTime::now_utc();
+        let key = self
+            .keys
+            .current(repository, authority, digest)
+            .await
+            .map_err(failed)?;
+        let judged = self.judged(
+            key,
+            repository,
+            authority,
+            digest,
+            pushed_at,
+            now,
+            Some(index),
+        );
+        Ok(judged.await?.verdict)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one input of the judgement"
+    )]
     async fn judged(
         &self,
         key: VerdictKey,
@@ -121,6 +153,7 @@ where
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> Result<Reached, JudgingError> {
         let composition = match self.evaluated(digest).await? {
             Ok(composition) => composition,
@@ -166,6 +199,7 @@ where
                 authority,
                 digest,
                 pushed_at,
+                arriving_with,
             )
             .await?;
         let verdict = inherited.judge(key, &facts, now);
@@ -249,6 +283,7 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> Result<ArtefactFacts, JudgingError> {
         let artefact = digest.to_string();
         let occurrences = if inherited.judges_licences() {
@@ -259,11 +294,16 @@ where
         } else {
             Vec::new()
         };
-        let evidence = self
-            .provenance
-            .of(digest, repository, authority)
-            .await
-            .map_err(failed)?;
+        let evidence = match arriving_with {
+            Some(index) => {
+                let evidence = self
+                    .provenance
+                    .of_arriving(digest, repository, authority, index);
+                evidence.await
+            }
+            None => self.provenance.of(digest, repository, authority).await,
+        };
+        let evidence = evidence.map_err(failed)?;
         Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
@@ -382,7 +422,7 @@ where
             return Ok(cached);
         }
         Ok(self
-            .judged(key, repository, authority, digest, pushed_at, now)
+            .judged(key, repository, authority, digest, pushed_at, now, None)
             .await?
             .verdict)
     }
@@ -421,7 +461,7 @@ where
             signed_index,
             ..
         } = self
-            .judged(key, repository, authority, digest, pushed_at, now)
+            .judged(key, repository, authority, digest, pushed_at, now, None)
             .await?;
         Ok(match kept {
             Some(kept) => Judgement {
@@ -541,12 +581,19 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(
-            self.judge(repository, authority, digest, pushed_at, now)
-                .await,
-        )
+        promotion_decision(match arriving_with {
+            Some(index) => {
+                self.judged_arriving(repository, authority, digest, pushed_at, index)
+                    .await
+            }
+            None => {
+                self.judge(repository, authority, digest, pushed_at, now)
+                    .await
+            }
+        })
     }
 }
 
@@ -568,12 +615,19 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(
-            self.foresee(repository, authority, digest, pushed_at, now)
-                .await,
-        )
+        promotion_decision(match arriving_with {
+            Some(index) => {
+                self.judged_arriving(repository, authority, digest, pushed_at, index)
+                    .await
+            }
+            None => {
+                self.foresee(repository, authority, digest, pushed_at, now)
+                    .await
+            }
+        })
     }
 }
 

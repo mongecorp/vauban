@@ -33,6 +33,53 @@ where
         repository: &str,
         authority: Uuid,
     ) -> Result<Evidence, ProvenanceEvidenceError> {
+        self.evidence(digest, repository, authority, None).await
+    }
+
+    async fn of_arriving(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        arriving_with: &Digest,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        let evidence = self.evidence(digest, repository, authority, Some(arriving_with));
+        evidence.await
+    }
+
+    async fn has_unread_attachments(
+        &self,
+        digest: &Digest,
+        repository: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        let mut attached = Vec::new();
+        for manifest in self.with_listing_indexes(digest, repository, None).await? {
+            let attached_to = self.attachments.attached_to(&manifest).await;
+            attached.extend(attached_to.map_err(unavailable)?);
+        }
+        self.reading
+            .is_any_unread(&attached)
+            .await
+            .map_err(unavailable)
+    }
+}
+
+impl<S, P, L, A, R> StandingEvidence<S, P, L, A, R>
+where
+    S: SignatureStandings,
+    P: ProvenanceStandings,
+    L: ListingIndexes,
+    A: ArtefactAttachments,
+    R: AttachmentsReading,
+{
+    /// The evidence of `digest`, with `arriving_with` counted among the indexes listing it.
+    async fn evidence(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        arriving_with: Option<&Digest>,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
         let held = HeldUnder {
             artefact: digest.to_string(),
             authority,
@@ -46,7 +93,8 @@ where
         let signed_index = if is_trusted(&under_trust.standing) {
             None
         } else {
-            self.trusted_index(digest, repository, authority).await?
+            let index = self.trusted_index(digest, repository, authority, arriving_with);
+            index.await?
         };
         let (signature, signed_index) = match signed_index {
             Some((index, standing)) => (standing, Some(index.to_string())),
@@ -60,29 +108,13 @@ where
         };
         let are_to_ask = (is_unsigned(&evidence) || has_no_provenance(&evidence))
             && self
-                .is_any_to_ask(&evidence, digest, repository, authority)
+                .is_any_to_ask(&evidence, digest, repository, authority, arriving_with)
                 .await?;
         Ok(if are_to_ask {
             still_to_ask(evidence)
         } else {
             evidence
         })
-    }
-
-    async fn has_unread_attachments(
-        &self,
-        digest: &Digest,
-        repository: &str,
-    ) -> Result<bool, ProvenanceEvidenceError> {
-        let mut attached = Vec::new();
-        for manifest in self.with_listing_indexes(digest, repository).await? {
-            let attached_to = self.attachments.attached_to(&manifest).await;
-            attached.extend(attached_to.map_err(unavailable)?);
-        }
-        self.reading
-            .is_any_unread(&attached)
-            .await
-            .map_err(unavailable)
     }
 }
 
@@ -92,12 +124,10 @@ impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, 
         &self,
         digest: &Digest,
         repository: &str,
+        arriving_with: Option<&Digest>,
     ) -> Result<Vec<Digest>, ProvenanceEvidenceError> {
-        let asked = [(repository.to_owned(), digest.to_string())];
-        let listing = self.indexes.listing(&asked).await.map_err(unavailable)?;
-        Ok(std::iter::once(digest.clone())
-            .chain(listing.into_iter().flatten())
-            .collect())
+        let listing = listing(&self.indexes, digest, repository, arriving_with).await?;
+        Ok(std::iter::once(digest.clone()).chain(listing).collect())
     }
 
     /// Whether an upstream could not be asked what is attached to the artefact, or, for its
@@ -108,9 +138,11 @@ impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, 
         digest: &Digest,
         repository: &str,
         authority: Uuid,
+        arriving_with: Option<&Digest>,
     ) -> Result<bool, ProvenanceEvidenceError> {
         let asked = if is_unsigned(evidence) {
-            self.with_listing_indexes(digest, repository).await?
+            self.with_listing_indexes(digest, repository, arriving_with)
+                .await?
         } else {
             vec![digest.clone()]
         };
@@ -132,10 +164,9 @@ impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L
         digest: &Digest,
         repository: &str,
         authority: Uuid,
+        arriving_with: Option<&Digest>,
     ) -> Result<Option<(Digest, SignatureStanding)>, ProvenanceEvidenceError> {
-        let asked = [(repository.to_owned(), digest.to_string())];
-        let listing = self.indexes.listing(&asked).await.map_err(unavailable)?;
-        for index in listing.into_iter().flatten() {
+        for index in listing(&self.indexes, digest, repository, arriving_with).await? {
             let held = HeldUnder {
                 artefact: index.to_string(),
                 authority,
@@ -147,6 +178,22 @@ impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L
         }
         Ok(None)
     }
+}
+
+/// The indexes `repository` holds listing `digest`, then `arriving_with` if it is not one of them.
+async fn listing(
+    indexes: &impl ListingIndexes,
+    digest: &Digest,
+    repository: &str,
+    arriving_with: Option<&Digest>,
+) -> Result<Vec<Digest>, ProvenanceEvidenceError> {
+    let asked = [(repository.to_owned(), digest.to_string())];
+    let held = indexes.listing(&asked).await.map_err(unavailable)?;
+    let mut listing: Vec<Digest> = held.into_iter().flatten().collect();
+    if let Some(arriving) = arriving_with.filter(|arriving| !listing.contains(arriving)) {
+        listing.push(arriving.clone());
+    }
+    Ok(listing)
 }
 
 fn is_trusted(standing: &SignatureStanding) -> bool {

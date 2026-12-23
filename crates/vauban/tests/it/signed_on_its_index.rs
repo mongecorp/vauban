@@ -83,13 +83,31 @@ fn stranger() -> Signer {
     }
 }
 
-/// Pushes an image into `repository`, and answers its digest.
+/// One Debian package, installed: a composition Vauban reads whole.
+const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
+const DEBIAN: &str = "ID=debian\nVERSION_ID=\"12\"\n";
+
+fn debian_layer() -> Vec<u8> {
+    let mut archive = tar::Builder::new(Vec::new());
+    for (path, content) in [
+        ("var/lib/dpkg/status", INSTALLED),
+        ("etc/os-release", DEBIAN),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o644);
+        archive
+            .append_data(&mut header, path, content.as_bytes())
+            .expect("a file is archived");
+    }
+    archive.into_inner().expect("a layer")
+}
+
+/// Pushes an image of one Debian package into `repository`, and answers its digest.
 fn image(registry: &ServedRegistry, repository: &str) -> String {
     let config =
         br#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#;
-    let layer = tar::Builder::new(Vec::new())
-        .into_inner()
-        .expect("an empty layer");
+    let layer = debian_layer();
     let manifest = json!({
         "schemaVersion": 2, "mediaType": IMAGE,
         "config": {
@@ -270,4 +288,89 @@ async fn an_image_two_signed_indexes_list_is_still_pulled_once_one_of_them_is_de
 fn image_held_in(registry: &ServedRegistry, repository: &str, image: &str) {
     let pushed = self::image(registry, repository);
     assert_eq!(pushed, image, "the same image is pushed alike");
+}
+
+/// What promoting `digest` from [`OTHER`] into [`APP`] is answered once what it lists is judged.
+fn promoted(registry: &ServedRegistry, digest: &str) -> Answer {
+    let promotion = json!({ "source": OTHER, "target": APP, "digest": digest, "tag": "1.0" });
+    let asked = Instant::now();
+    loop {
+        let answer = registry.asks(
+            "POST",
+            "/api/promotions",
+            "application/json",
+            promotion.to_string().as_bytes(),
+        );
+        let is_judged = !answer.body.contains("promotion-unevaluable");
+        if is_judged || asked.elapsed() > Duration::from_secs(20) {
+            return answer;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// The rule a refused promotion names, with its status.
+fn refused_by(answer: &Answer) -> (u16, Option<String>) {
+    let body: serde_json::Value = serde_json::from_str(&answer.body).unwrap_or_default();
+    (answer.status, body["rule"].as_str().map(str::to_owned))
+}
+
+#[tokio::test]
+async fn a_signed_index_is_promoted_into_a_repository_requiring_a_signature() {
+    let signing = app_trusting(OwnSigstore::signer()).await;
+    let image = image(&signing.registry, OTHER);
+    let index = index_listing(&signing.registry, OTHER, &image);
+    signed(&signing, OTHER, &index).await;
+
+    let answer = promoted(&signing.registry, &index);
+
+    assert_eq!(answer.status, 201, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn an_image_promoted_with_its_signed_index_is_pulled() {
+    let signing = app_trusting(OwnSigstore::signer()).await;
+    let image = image(&signing.registry, OTHER);
+    let index = index_listing(&signing.registry, OTHER, &image);
+    signed(&signing, OTHER, &index).await;
+    let promotion = promoted(&signing.registry, &index);
+    assert_eq!(promotion.status, 201, "{}", promotion.body);
+
+    let answer = pulled(&signing.registry, &image);
+
+    assert_eq!(answer.status, 200, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn an_index_signed_by_a_signer_the_target_does_not_trust_is_not_promoted() {
+    let signing = app_trusting(stranger()).await;
+    let image = image(&signing.registry, OTHER);
+    let index = index_listing(&signing.registry, OTHER, &image);
+    signed(&signing, OTHER, &index).await;
+
+    let answer = promoted(&signing.registry, &index);
+
+    assert_eq!(
+        refused_by(&answer),
+        (403, Some("signed".to_owned())),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn an_image_promoted_without_its_signed_index_is_not_promoted() {
+    let signing = app_trusting(OwnSigstore::signer()).await;
+    let image = image(&signing.registry, OTHER);
+    let index = index_listing(&signing.registry, OTHER, &image);
+    signed(&signing, OTHER, &index).await;
+
+    let answer = promoted(&signing.registry, &image);
+
+    assert_eq!(
+        refused_by(&answer),
+        (403, Some("signed".to_owned())),
+        "{}",
+        answer.body
+    );
 }

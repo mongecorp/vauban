@@ -791,7 +791,7 @@ async fn a_refusal_is_made_under_the_authority_of_the_repository_judged() {
 
 async fn promotion(judging: &Judging<'_>) -> PromotionDecision {
     judging
-        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await
 }
 
@@ -1146,7 +1146,7 @@ async fn foreseeing_a_promotion_refuses_a_non_compliant_artefact_as_promoting_wo
     let judging = judging(&cache, above_high(), vec![critical_finding()]);
 
     let PromotionDecision::Refuse(refusal) = judging
-        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await
     else {
         panic!("a critical finding is above high");
@@ -1163,7 +1163,7 @@ async fn foreseeing_a_promotion_keeps_no_verdict() {
     let cache = Cache::default();
 
     judging(&cache, above_high(), vec![critical_finding()])
-        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await;
 
     assert!(
@@ -1399,4 +1399,104 @@ async fn a_verdict_judged_in_a_page_on_an_index_that_landed_after_its_key_was_re
         *cache.kept.lock().expect("the cache is not poisoned"),
         vec![]
     );
+}
+
+/// Unsigned, but signed by whom the repository trusts once the index arriving with it counts.
+struct SignedOnTheIndexArriving;
+
+impl ProvenanceEvidence for SignedOnTheIndexArriving {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
+    async fn of(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        ALL_READ.of(digest, repository, authority).await
+    }
+
+    async fn of_arriving(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        _: &Digest,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        SignedOnItsIndex.of(digest, repository, authority).await
+    }
+}
+
+fn promoting_with_its_index(
+    cache: &Cache,
+) -> ArtefactJudging<
+    Keys,
+    &Cache,
+    Compositions,
+    Awaited,
+    Findings,
+    AdvisorySet,
+    Install,
+    Register,
+    SignedOnTheIndexArriving,
+> {
+    ArtefactJudging {
+        keys: Keys,
+        cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(only(Rule::SignatureRequired)),
+        waivers: Register(vec![]),
+        provenance: SignedOnTheIndexArriving,
+    }
+}
+
+fn index() -> Digest {
+    format!("sha256:{}", "cd".repeat(32))
+        .parse()
+        .expect("a well-formed digest")
+}
+
+#[tokio::test]
+async fn an_image_arriving_with_an_index_signed_by_whom_the_target_trusts_is_promoted() {
+    let cache = Cache::default();
+
+    let decision = promoting_with_its_index(&cache)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, Some(&index()))
+        .await;
+
+    assert_eq!(decision, PromotionDecision::Promote);
+}
+
+#[tokio::test]
+async fn judging_an_image_arriving_with_its_index_keeps_no_verdict() {
+    let cache = Cache::default();
+
+    promoting_with_its_index(&cache)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, Some(&index()))
+        .await;
+
+    assert_eq!(
+        *cache.kept.lock().expect("the cache is not poisoned"),
+        vec![]
+    );
+}
+
+#[tokio::test]
+async fn an_image_promoted_alone_counts_no_index_arriving() {
+    let cache = Cache::default();
+
+    let decision = promoting_with_its_index(&cache)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
+        .await;
+
+    assert!(matches!(decision, PromotionDecision::Refuse(_)));
 }

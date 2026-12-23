@@ -112,11 +112,12 @@ where
             &self.images,
             source.name(),
             &request.digest,
-            |image, pushed_at| {
+            |image, pushed_at, arriving_with| {
                 let repository = &repository;
                 async move {
+                    let arriving_with = arriving_with.as_ref();
                     self.gate
-                        .on_promotion(repository, authority, &image, pushed_at)
+                        .on_promotion(repository, authority, &image, pushed_at, arriving_with)
                         .await
                 }
             },
