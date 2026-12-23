@@ -106,7 +106,7 @@ impl SignatureRefusal {
                 "It does not verify."
             }
             SignatureRefusal::SignedWithAKey => {
-                "It is signed with a key no repository you can read trusts."
+                "It is signed with a key, which the trusted root cannot vouch for."
             }
         }
     }
