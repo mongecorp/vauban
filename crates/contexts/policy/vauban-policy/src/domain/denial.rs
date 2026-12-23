@@ -261,8 +261,8 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
     match shortfall {
         SignatureShortfall::Unsigned => format!(
             "It is unsigned. {trusting} serves only what a signer it trusts has signed. \
-             {not_a_vulnerability} Signing this digest with an identity {trusting} trusts, \
-             and pushing the signature, clears it."
+             {not_a_vulnerability} Signing this digest with an identity or a key {trusting} \
+             trusts, and pushing the signature, clears it."
         ),
         SignatureShortfall::UpstreamNotAsked => format!(
             "The registry it comes from could not be asked for its signatures. {trusting} serves \
@@ -276,13 +276,14 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
             };
             format!(
                 "It is signed only by {signer}, a signer {trusting} does not trust. \
-                 {not_a_vulnerability} Signing this digest with an identity {trusting} \
-                 trusts clears it, as does {trusting}'s trust policy naming this signer."
+                 {not_a_vulnerability} Signing this digest with an identity or a key \
+                 {trusting} trusts clears it, as does {trusting}'s trust policy naming this \
+                 signer."
             )
         }
         SignatureShortfall::SignedWithUntrustedKey => format!(
             "It is signed only with a key {trusting} does not trust. {not_a_vulnerability} \
-             Signing this digest with a key or identity {trusting} trusts clears it, as does \
+             Signing this digest with an identity or a key {trusting} trusts clears it, as does \
              {trusting}'s trust policy naming this key."
         ),
         SignatureShortfall::CheckUnderWay => format!(
@@ -290,9 +291,8 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
              against it is still under way. {not_a_vulnerability} Retry shortly."
         ),
         SignatureShortfall::KeysNotVerified => format!(
-            "{trusting} trusts public keys alone, and Vauban does not verify a signature \
-             made with a key yet. {not_a_vulnerability} Only {trusting}'s trust policy naming \
-             a signer clears it."
+            "It was refused when Vauban did not verify signatures made with a key. \
+             {not_a_vulnerability} Vauban does now: pull it again."
         ),
     }
 }
@@ -348,20 +348,30 @@ fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> St
             required_source,
             ..
         } => {
-            let required: Vec<String> = [required_builder, required_source]
-                .into_iter()
-                .flatten()
-                .map(|required| printable(required))
-                .collect();
+            let required = requirement(required_builder.as_deref(), required_source.as_deref());
             format!(
                 "Its provenance names the builder {} and the source {}, where {refusing} requires \
                  {}. {not_a_vulnerability} Building it where {refusing} requires, and attaching \
                  that provenance, clears it.",
                 printable(builder),
                 printable(source),
-                required.join(" and ")
+                required
             )
         }
+    }
+}
+
+/// The builder and the source a rule requires, whichever it names.
+fn requirement(builder: Option<&str>, source: Option<&str>) -> String {
+    match (builder, source) {
+        (Some(builder), Some(source)) => format!(
+            "the builder {} and the source {}",
+            printable(builder),
+            printable(source)
+        ),
+        (Some(builder), None) => format!("the builder {}", printable(builder)),
+        (None, Some(source)) => format!("the source {}", printable(source)),
+        (None, None) => String::new(),
     }
 }
 
@@ -651,11 +661,32 @@ mod tests {
             refused_for_provenance(shortfall).explanation().as_deref(),
             Some(
                 "Its provenance names the builder https://ci.example/runner and the source \
-                 git+https://git.example/fork@refs/heads/main, where acme/releases requires \
-                 https://ci.example/runner and git+https://git.example/app@refs/heads/main. That \
-                 is not a known vulnerability. Building it where acme/releases requires, and \
+                 git+https://git.example/fork@refs/heads/main, where acme/releases requires the \
+                 builder https://ci.example/runner and the source \
+                 git+https://git.example/app@refs/heads/main. That is not a known vulnerability. Building it where acme/releases requires, and \
                  attaching that provenance, clears it."
             )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_requiring_a_source_alone_by_that_source() {
+        let shortfall = ProvenanceShortfall::BuiltElsewhere {
+            attestation: ATTESTATION.to_owned(),
+            builder: "https://ci.example/runner".to_owned(),
+            source: "git+https://git.example/fork".to_owned(),
+            required_builder: None,
+            required_source: Some("git+https://git.example/app".to_owned()),
+        };
+
+        let explanation = refused_for_provenance(shortfall)
+            .explanation()
+            .unwrap_or_default();
+
+        assert!(
+            explanation
+                .contains("where acme/releases requires the source git+https://git.example/app."),
+            "{explanation}"
         );
     }
 
@@ -687,7 +718,7 @@ mod tests {
                 .as_deref(),
             Some(
                 "It is unsigned. acme/releases-mirror serves only what a signer it trusts has signed. \
-                 That is not a known vulnerability. Signing this digest with an identity \
+                 That is not a known vulnerability. Signing this digest with an identity or a key \
                  acme/releases-mirror trusts, and pushing the signature, clears it."
             )
         );
@@ -702,8 +733,9 @@ mod tests {
             Some(
                 "It is signed only by ci@example.com, identity issued by \
                  https://accounts.google.com, a signer acme/releases-mirror does not trust. That is not \
-                 a known vulnerability. Signing this digest with an identity acme/releases-mirror \
-                 trusts clears it, as does acme/releases-mirror's trust policy naming this signer."
+                 a known vulnerability. Signing this digest with an identity or a key \
+                 acme/releases-mirror trusts clears it, as does acme/releases-mirror's trust policy \
+                 naming this signer."
             )
         );
     }
@@ -719,23 +751,22 @@ mod tests {
             refused_for(shortfall).explanation().as_deref(),
             Some(
                 "It is signed only by ci@example.com, a signer acme/releases-mirror does not \
-                 trust. That is not a known vulnerability. Signing this digest with an identity \
-                 acme/releases-mirror trusts clears it, as does acme/releases-mirror's trust \
+                 trust. That is not a known vulnerability. Signing this digest with an identity or a \
+                 key acme/releases-mirror trusts clears it, as does acme/releases-mirror's trust \
                  policy naming this signer."
             )
         );
     }
 
     #[test]
-    fn explains_a_refusal_where_public_keys_alone_are_trusted_as_a_wait_on_vauban() {
+    fn explains_a_refusal_an_earlier_version_made_for_want_of_key_verification_as_a_pull_again() {
         assert_eq!(
             refused_for(SignatureShortfall::KeysNotVerified)
                 .explanation()
                 .as_deref(),
             Some(
-                "acme/releases-mirror trusts public keys alone, and Vauban does not verify a signature \
-                 made with a key yet. That is not a known vulnerability. Only acme/releases-mirror's \
-                 trust policy naming a signer clears it."
+                "It was refused when Vauban did not verify signatures made with a key. That is \
+                 not a known vulnerability. Vauban does now: pull it again."
             )
         );
     }
@@ -748,7 +779,7 @@ mod tests {
                 .as_deref(),
             Some(
                 "It is signed only with a key acme/releases-mirror does not trust. That is not a \
-                 known vulnerability. Signing this digest with a key or identity \
+                 known vulnerability. Signing this digest with an identity or a key \
                  acme/releases-mirror trusts clears it, as does acme/releases-mirror's trust \
                  policy naming this key."
             )

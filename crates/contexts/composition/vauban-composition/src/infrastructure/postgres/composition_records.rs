@@ -14,9 +14,10 @@ use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
     ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
-    CompositionRecorded, CompositionSource, CompositionUndetermined, FactsVersions,
-    IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName, PackageOccurrences,
-    ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
+    CompositionRecorded, CompositionSource, CompositionUndetermined, CompositionsEnded,
+    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName,
+    PackageOccurrences, ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms,
+    UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 use crate::infrastructure::artefact_ingested::COMPOSITION;
@@ -622,6 +623,20 @@ impl ArtefactCompositions for PostgresCompositionRecords {
                 });
         }
         Ok(occurrences)
+    }
+}
+
+impl CompositionsEnded for PostgresCompositionRecords {
+    /// Ended once composing it is no longer owed, as `is_given_up` reads it.
+    async fn have_ended(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        let unsettled =
+            vauban_outbox::unsettled_among(&self.pool, ARTEFACT_INGESTED, COMPOSITION, digests)
+                .await
+                .map_err(unreadable)?;
+        Ok(digests
+            .iter()
+            .map(|digest| unsettled.get(digest) != Some(&Settlement::Awaited))
+            .collect())
     }
 }
 

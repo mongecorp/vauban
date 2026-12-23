@@ -62,12 +62,13 @@ impl ProvenanceRecords for PostgresProvenance {
         let kept = sqlx::query!(
             "INSERT INTO provenance_claim
                     (artefact_digest, attestation_digest, builder, source, bundle_digest,
-                     trusted_root, identity, issuer, refusal, detail)
-             VALUES ($1, $2, $3, $4, $10, $5, $6, $7, $8, $9)
+                     trusted_root, identity, issuer, refusal, detail, key_algorithm, log_algorithm)
+             VALUES ($1, $2, $3, $4, $10, $5, $6, $7, $8, $9, $11, $12)
              ON CONFLICT (artefact_digest, attestation_digest) DO UPDATE
                 SET bundle_digest = excluded.bundle_digest,
                     trusted_root = excluded.trusted_root, identity = excluded.identity,
-                    issuer = excluded.issuer, refusal = excluded.refusal, detail = excluded.detail
+                    issuer = excluded.issuer, refusal = excluded.refusal, detail = excluded.detail,
+                    key_algorithm = excluded.key_algorithm, log_algorithm = excluded.log_algorithm
               WHERE provenance_claim.trusted_root IS NULL",
             subject,
             attestation.to_string(),
@@ -79,12 +80,27 @@ impl ProvenanceRecords for PostgresProvenance {
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
             bundle.to_string(),
+            verified.map(|verified| verified.key_algorithm),
+            verified.map(|verified| verified.log_algorithm),
         )
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
         if kept.rows_affected() == 1 {
             revise(&mut transaction, &subject).await?;
+        } else if let Some(verified) = verified {
+            sqlx::query!(
+                "UPDATE provenance_claim SET key_algorithm = $3, log_algorithm = $4
+                  WHERE artefact_digest = $1 AND attestation_digest = $2
+                    AND refusal IS NULL AND key_algorithm IS NULL",
+                subject,
+                attestation.to_string(),
+                verified.key_algorithm,
+                verified.log_algorithm,
+            )
+            .execute(&mut *transaction)
+            .await
+            .map_err(unavailable)?;
         }
         transaction.commit().await.map_err(unavailable)
     }
@@ -217,8 +233,9 @@ impl SignatureRecords for PostgresProvenance {
         let kept = sqlx::query!(
             "INSERT INTO signature_fact
                     (artefact_digest, signature_digest, bundle_digest, trusted_root, identity,
-                     issuer, log_id, integrated_at, refusal, detail, assurance)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10, $11)
+                     issuer, log_id, integrated_at, refusal, detail, assurance, key_algorithm,
+                     log_algorithm)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10, $11, $12, $13)
              ON CONFLICT (artefact_digest, signature_digest) DO NOTHING",
             subject,
             signature.to_string(),
@@ -231,12 +248,28 @@ impl SignatureRecords for PostgresProvenance {
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
             assurance_text(check.assurance),
+            verified.map(|verified| verified.key_algorithm),
+            verified.map(|verified| verified.log_algorithm),
         )
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
         if kept.rows_affected() == 1 {
             revise(&mut transaction, &subject).await?;
+        } else if let Some(verified) = verified {
+            sqlx::query!(
+                "UPDATE signature_fact SET key_algorithm = $4, log_algorithm = $5
+                  WHERE artefact_digest = $1 AND signature_digest = $2 AND log_id = $3
+                    AND key_algorithm IS NULL",
+                subject,
+                signature.to_string(),
+                verified.log_id,
+                verified.key_algorithm,
+                verified.log_algorithm,
+            )
+            .execute(&mut *transaction)
+            .await
+            .map_err(unavailable)?;
         }
         transaction.commit().await.map_err(unavailable)
     }
@@ -336,7 +369,8 @@ impl RefusedSignatures for PostgresProvenance {
         let is_changed = sqlx::query_scalar!(
             r#"UPDATE signature_fact
                   SET trusted_root = $3, identity = $4, issuer = $5, log_id = $6,
-                      integrated_at = to_timestamp($7::bigint), refusal = $8, detail = $9
+                      integrated_at = to_timestamp($7::bigint), refusal = $8, detail = $9,
+                      key_algorithm = $10, log_algorithm = $11
                  FROM (SELECT refusal FROM signature_fact
                         WHERE artefact_digest = $1 AND signature_digest = $2
                           AND refusal IN ('unknown-log', 'unknown-authority')
@@ -352,6 +386,8 @@ impl RefusedSignatures for PostgresProvenance {
             verified.map(|verified| verified.integrated_time),
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
+            verified.map(|verified| verified.key_algorithm),
+            verified.map(|verified| verified.log_algorithm),
         )
         .fetch_optional(&mut *transaction)
         .await
@@ -440,14 +476,16 @@ impl KeySignatures for PostgresProvenance {
             .iter()
             .map(|check| check.key_fingerprint.as_str())
             .collect();
+        let algorithms: Vec<&str> = checks.iter().map(|check| check.key_algorithm).collect();
         let verified: Vec<bool> = checks.iter().map(|check| check.is_verified).collect();
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let subject = subject.to_string();
         let kept = sqlx::query!(
             "INSERT INTO key_signature_fact
-                    (artefact_digest, signature_digest, key_fingerprint, is_verified)
-             SELECT $1, $2, checked.fingerprint, checked.is_verified
-               FROM unnest($3::text[], $4::bool[]) AS checked(fingerprint, is_verified)
+                    (artefact_digest, signature_digest, key_fingerprint, is_verified, key_algorithm)
+             SELECT $1, $2, checked.fingerprint, checked.is_verified, checked.algorithm
+               FROM unnest($3::text[], $4::bool[], $5::text[])
+                    AS checked(fingerprint, is_verified, algorithm)
              ON CONFLICT (artefact_digest, signature_digest, key_fingerprint)
              DO UPDATE SET is_verified = true
               WHERE NOT key_signature_fact.is_verified AND EXCLUDED.is_verified",
@@ -455,6 +493,7 @@ impl KeySignatures for PostgresProvenance {
             signature.to_string(),
             &fingerprints as &[&str],
             &verified,
+            &algorithms as &[&str],
         )
         .execute(&mut *transaction)
         .await
@@ -462,6 +501,19 @@ impl KeySignatures for PostgresProvenance {
         if kept.rows_affected() > 0 {
             revise(&mut transaction, &subject).await?;
         }
+        sqlx::query!(
+            "UPDATE key_signature_fact k SET key_algorithm = checked.algorithm
+               FROM unnest($3::text[], $4::text[]) AS checked(fingerprint, algorithm)
+              WHERE k.artefact_digest = $1 AND k.signature_digest = $2
+                AND k.key_fingerprint = checked.fingerprint AND k.key_algorithm IS NULL",
+            subject,
+            signature.to_string(),
+            &fingerprints as &[&str],
+            &algorithms as &[&str],
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
         transaction.commit().await.map_err(unavailable)
     }
 }
@@ -641,7 +693,8 @@ impl RefusedProvenances for PostgresProvenance {
         let subject = refused.subject.to_string();
         let is_changed = sqlx::query_scalar!(
             r#"UPDATE provenance_claim
-                  SET trusted_root = $3, identity = $4, issuer = $5, refusal = $6, detail = $7
+                  SET trusted_root = $3, identity = $4, issuer = $5, refusal = $6, detail = $7,
+                      key_algorithm = $8, log_algorithm = $9
                  FROM (SELECT refusal FROM provenance_claim
                         WHERE artefact_digest = $1 AND attestation_digest = $2
                           AND refusal IN ('unknown-log', 'unknown-authority')
@@ -655,6 +708,8 @@ impl RefusedProvenances for PostgresProvenance {
             verified.map(|verified| verified.signer.issuer.as_str()),
             refusal.map(refusal_text),
             refusal.and_then(refusal_detail),
+            verified.map(|verified| verified.key_algorithm),
+            verified.map(|verified| verified.log_algorithm),
         )
         .fetch_optional(&mut *transaction)
         .await

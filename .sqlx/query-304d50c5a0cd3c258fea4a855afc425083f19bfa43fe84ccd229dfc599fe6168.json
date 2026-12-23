@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM verdict_wanted\n              WHERE (repository, artefact_digest) IN (\n                SELECT repository, artefact_digest FROM verdict_wanted\n                 WHERE (repository, artefact_digest) IN (SELECT * FROM unnest($1::text[], $2::text[]))\n                 ORDER BY repository, artefact_digest\n                   FOR UPDATE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "304d50c5a0cd3c258fea4a855afc425083f19bfa43fe84ccd229dfc599fe6168"
+}
