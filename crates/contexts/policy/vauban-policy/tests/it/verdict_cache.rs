@@ -159,6 +159,10 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
         severity: Some(Severity::Critical),
         fixed_version: Some("3.0.2".to_owned()),
         trusted_by: Some("acme/releases".to_owned()),
+        age_counted_from: Some(
+            OffsetDateTime::from_unix_timestamp_nanos(1_793_800_000_123_456_000)
+                .expect("a valid instant"),
+        ),
         signature: Some(SignatureShortfall::SignedByUntrusted {
             identity: "a stranger".to_owned(),
             issuer: Some("https://accounts.google.com".to_owned()),
