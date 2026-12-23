@@ -1,9 +1,8 @@
 //! Whom a repository trusts to sign what it holds: signers named by identity and issuer, and keys.
 
-use sigstore::crypto::CosignVerificationKey;
 use uuid::Uuid;
 
-use super::{Assurance, Signer};
+use super::{Assurance, Signer, described};
 use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
@@ -62,9 +61,11 @@ impl TrustPolicy {
         {
             return Err(UntrustworthyDeclaration::NullInSigner);
         }
-        if let Some(unusable) = declaration.keys.iter().position(|key| {
-            key.contains('\0') || CosignVerificationKey::try_from_pem(key.as_bytes()).is_err()
-        }) {
+        if let Some(unusable) = declaration
+            .keys
+            .iter()
+            .position(|key| described(key).is_none())
+        {
             return Err(UntrustworthyDeclaration::UnusableKey(unusable));
         }
         Ok(Self {
@@ -325,6 +326,16 @@ mod tests {
         assert_eq!(
             declared(&[], &[&key]),
             Err(UntrustworthyDeclaration::UnusableKey(0))
+        );
+    }
+
+    #[test]
+    fn refuses_a_key_of_a_kind_no_signature_is_verified_with() {
+        let secp256k1 = "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEim6U1V0Q5tj9bpWOVYtqxJcxDzb0XaYR\nme2eCaiWFhRqN/F9fXC2Bq2Y5KhF+KlbZYIqxcpERrUg6BNkhHrj7Q==\n-----END PUBLIC KEY-----\n";
+
+        assert_eq!(
+            declared(&[], &[KEY, secp256k1]),
+            Err(UntrustworthyDeclaration::UnusableKey(1))
         );
     }
 
