@@ -41,41 +41,43 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
         </p>
       }
       @if (page.denial(); as denial) {
-        @switch (denial.standing?.state) {
-          @case ('superseded') {
-            @if (denial.standing?.state === 'superseded' && denial.standing.current; as current) {
-              <p class="font-medium" i18n>
-                Superseded: against
-                <a class="underline" [routerLink]="['/supply/advisories', current.advisorySet]"
-                  >advisory set {{ current.advisorySet }}</a
-                >
-                the artefact is now
-                {{ current.verdict }}.
+        <div role="status" aria-label="Whether this refusal stands" i18n-aria-label>
+          @switch (denial.standing?.state) {
+            @case ('superseded') {
+              @if (denial.standing?.state === 'superseded' && denial.standing.current; as current) {
+                <p class="font-medium" i18n>
+                  Superseded: against
+                  <a class="underline" [routerLink]="['/supply/advisories', current.advisorySet]"
+                    >advisory set {{ current.advisorySet }}</a
+                  >
+                  the artefact is now
+                  {{ current.verdict }}.
+                </p>
+              }
+            }
+            @case ('unknown') {
+              <p class="font-medium" i18n>No verdict is held for this artefact now.</p>
+            }
+            @case ('stands') {
+              <p class="font-medium">
+                <span i18n>This refusal still stands.</span>
+                @if (
+                  denial.standing?.state === 'stands' &&
+                  denial.standing.current.advisorySet !== denial.advisorySet
+                ) {
+                  <span i18n>
+                    It now stands against
+                    <a
+                      class="underline"
+                      [routerLink]="['/supply/advisories', denial.standing.current.advisorySet]"
+                      >advisory set {{ denial.standing.current.advisorySet }}</a
+                    >.
+                  </span>
+                }
               </p>
             }
           }
-          @case ('unknown') {
-            <p class="font-medium" i18n>No verdict is held for this artefact now.</p>
-          }
-          @case ('stands') {
-            <p class="font-medium">
-              <span i18n>This refusal still stands.</span>
-              @if (
-                denial.standing?.state === 'stands' &&
-                denial.standing.current.advisorySet !== denial.advisorySet
-              ) {
-                <span i18n>
-                  It now stands against
-                  <a
-                    class="underline"
-                    [routerLink]="['/supply/advisories', denial.standing.current.advisorySet]"
-                    >advisory set {{ denial.standing.current.advisorySet }}</a
-                  >.
-                </span>
-              }
-            </p>
-          }
-        }
+        </div>
         @let isSuperseded = denial.standing?.state === 'superseded';
         @let hasRemedy = !denial.advisory || !!denial.fixedVersion;
         <section aria-labelledby="can-do" class="flex flex-col gap-2">
@@ -227,7 +229,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             }
           </div>
         </section>
-        @if (denial.waivable && !hasRemedy && !isSuperseded) {
+        @if (denial.waivable && !hasRemedy && (!isSuperseded || page.isWaived())) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <section aria-labelledby="why" class="flex flex-col gap-2">
@@ -286,7 +288,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
         </section>
-        @if (denial.waivable && hasRemedy && !isSuperseded) {
+        @if (denial.waivable && hasRemedy && (!isSuperseded || page.isWaived())) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <ng-template #waiverRoute>

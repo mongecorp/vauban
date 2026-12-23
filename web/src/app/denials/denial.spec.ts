@@ -624,6 +624,8 @@ describe('Denial', () => {
     const granted = server.expectOne({ method: 'POST', url: '/api/waivers' });
     granted.flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(waivable(), OK);
+    await settled(fixture);
 
     expect(granted.request.body).toEqual({
       ...WAIVE.prefill,
@@ -633,15 +635,60 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('Waiver granted.');
   });
 
-  /** Grants the waiver reviewed, the server answering as it creates it. */
-  async function granted(fixture: ComponentFixture<Denial>) {
+  const WAIVED = {
+    ...waivable(),
+    standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 42 } },
+  };
+
+  /** Grants the waiver reviewed, the server answering as it creates it, then reading it again. */
+  async function granted(fixture: ComponentFixture<Denial>, again: object = WAIVED) {
     button(fixture, 'Grant waiver')!.click();
     await settled(fixture);
     server
       .expectOne({ method: 'POST', url: '/api/waivers' })
       .flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(again, OK);
+    await settled(fixture);
   }
+
+  it('reads the refusal again once its waiver is granted, and says it no longer stands', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(page(fixture)).toContain(
+      'Superseded: against advisory set 42 the artefact is now compliant.',
+    );
+    expect(page(fixture)).not.toContain('This refusal still stands.');
+  });
+
+  it('says the refusal’s new standing where a screen reader was already listening', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    const listening = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-label="Whether this refusal stands"]',
+    );
+    expect(listening?.getAttribute('role')).toBe('status');
+
+    await granted(fixture);
+
+    expect(listening?.isConnected).toBe(true);
+    expect(listening?.textContent).toContain('Superseded');
+  });
+
+  it('keeps the waiver granted in view once the refusal it cleared is superseded', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(waiverRoute(fixture)?.textContent).toContain('Waiver granted.');
+  });
 
   it('says a waiver is granted where a screen reader was already listening', async () => {
     const fixture = await opened(waivable());

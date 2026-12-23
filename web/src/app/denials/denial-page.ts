@@ -108,10 +108,19 @@ export class DenialPage {
       await firstValueFrom(this.server.waive(offered, waiver));
       this.waiverRefusal.set(undefined);
       this.isWaived.set(true);
+      await this.readAgain();
     } catch (refusal) {
       this.waiverRefusal.set(problemOf(refusal));
     }
     this.isGranting.set(false);
+  }
+
+  /** Reads the denial again where it was read, for its standing after a change. */
+  private async readAgain(): Promise<void> {
+    const self = this.denial()?.links.self;
+    if (self) {
+      this.denial.set(await firstValueFrom(this.server.read(self.method, self.href)));
+    }
   }
 }
 
