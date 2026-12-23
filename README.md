@@ -483,6 +483,123 @@ unknown, and the images whose signatures it accepts are judged again. Every othe
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
 renew it, or stop naming it, when a release brings a newer one.
 
+### Writing a policy
+
+The policy is one TOML text, under **Policy as text** on the Policies screen, or through
+`/api/policy`. Each rule is a `[[rules]]` table: an `id` of your choosing, the `rule` itself, and
+`disabled_for`, the repositories that do not inherit it, if any. `author` and `modified_at` must be
+there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
+Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
+before it is in force.
+
+A finding of severity `high` or above refuses the artefact. The severities are `low`, `medium`,
+`high` and `critical`, and an advisory that states none counts as `critical`:
+
+```toml
+[[rules]]
+id = "no-high-advisories"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "severity_threshold", minimum = "high" }
+```
+
+Every other kind of rule, each saying in its comment what it refuses:
+
+```toml
+# A finding scored 9 or above. Vauban reads no score from advisories yet: it refuses nothing.
+[[rules]]
+id = "no-high-scores"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "score_threshold", minimum = 9.0 }
+
+# A finding of severity medium or above whose advisory names a version that fixes it.
+[[rules]]
+id = "fixed-upstream"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "fix_available", minimum = "medium" }
+
+# A component whose licence cannot be met by the SPDX licences listed alone.
+[[rules]]
+id = "permissive-only"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "licence_allow", licences = ["MIT", "Apache-2.0", "BSD-3-Clause"] }
+
+# A component whose licence cannot be met without one of the SPDX licences listed.
+[[rules]]
+id = "no-agpl"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"] }
+
+# A component whose licence cannot be read.
+[[rules]]
+id = "known-licences"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "undetermined_licence" }
+
+# An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
+[[rules]]
+id = "complete-composition"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "composition_quality", refuses_partial = true }
+
+# An artefact no signer or key its repository trusts has signed.
+[[rules]]
+id = "signed"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+disabled_for = ["sandbox"]
+rule = { kind = "signature_required" }
+
+# An image with no trusted SLSA provenance naming this builder and this source; either may go.
+[[rules]]
+id = "built-by-ci"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+[rules.rule]
+kind = "provenance_required"
+builder = "https://github.com/actions/runner/github-hosted"
+source = "git+https://github.com/acme/app@refs/heads/main"
+
+# An artefact older than 365 days.
+[[rules]]
+id = "fresh-artefacts"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "artefact_staleness", maximum_age_days = 365 }
+
+# Every artefact, while the advisories were last refreshed more than 48 hours ago.
+[[rules]]
+id = "fresh-advisories"
+author = "operator"
+modified_at = "2026-12-01T00:00:00Z"
+rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
+```
+
+Through the API, a session is signed in at `/api/session`, with its second factor at
+`/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's
+address as its `Origin`, and a save names the version it was read at by its `ETag`:
+
+```sh
+VAUBAN=https://vauban.example.com
+curl -sc session -H "Origin: $VAUBAN" -H 'Content-Type: application/json' \
+  -d '{"name":"operator","password":"…"}' "$VAUBAN/api/session"
+curl -sb session -c session -H "Origin: $VAUBAN" -H 'Content-Type: application/json' \
+  -d '{"code":"123456"}' "$VAUBAN/api/session/totp"
+curl -sb session -D headers "$VAUBAN/api/policy" | jq -r .text > policy.toml
+# Edit policy.toml, then:
+curl -sb session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
+  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  --data-binary @policy.toml "$VAUBAN/api/policy"
+```
+
+A 204 puts it in force; a 422 says on which line the text cannot be read.
+
 ### Signing for a repository that requires signatures
 
 `cosign sign` reads the image's manifest before it pushes a signature, and a repository whose policy
