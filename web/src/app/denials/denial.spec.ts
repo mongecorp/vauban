@@ -291,7 +291,7 @@ describe('Denial', () => {
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is unsigned.');
     expect(remedy).toContain(
-      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity released/api trusts, and pushing the signature, clears it.',
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts, and pushing the signature, clears it.',
     );
     expect(remedy).not.toContain('composition');
   });
@@ -310,7 +310,7 @@ describe('Denial', () => {
       'It is signed only by https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main, identity issued by https://token.actions.githubusercontent.com, a signer released/api does not trust.',
     );
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this signer.',
     );
   });
 
@@ -372,17 +372,42 @@ describe('Denial', () => {
     expect(remedy).not.toContain('unsigned');
   });
 
-  it('offers the pusher no remedy when the repository trusts keys alone', async () => {
+  it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain(
-      'released/api trusts public keys alone, and Vauban does not verify a signature made with a key yet.',
+      'It was refused when Vauban did not verify signatures made with a key.',
     );
+    expect(remedy).toContain('That is not a known vulnerability. It does now: pull it again.');
+  });
+
+  it('says a refused signature made with a key the repository does not trust, and what clears it', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'signed-with-untrusted-key' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is signed only with a key released/api does not trust.');
     expect(remedy).toContain(
-      'That is not a known vulnerability. Only released/api’s trust policy naming a signer clears it.',
+      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this key.',
     );
-    expect(remedy).not.toContain('Signing this digest');
+  });
+
+  it('says to retry shortly while a newly declared key is still being checked', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'check-under-way' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'released/api has just declared a key, and checking this digest’s signatures against it is still under way.',
+    );
+    expect(remedy).toContain('That is not a known vulnerability. Retry shortly.');
+  });
+
+  it('says no trusted signature was found for a reason it does not know yet, never nothing', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'a-reason-not-known-yet' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Vauban found no signature released/api trusts.');
+    expect(remedy).toContain('That is not a known vulnerability.');
   });
 
   it('leads from a signature refusal to what the repository that declared it trusts', async () => {

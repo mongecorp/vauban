@@ -99,20 +99,33 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     </p>
                   }
                   <p i18n>
-                    That is not a known vulnerability. Signing this digest with an identity
+                    That is not a known vulnerability. Signing this digest with an identity or a key
                     {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
                     this signer.
                   </p>
                 }
                 @case ('keys-not-verified') {
                   <p class="font-semibold" i18n>
-                    {{ trusting }} trusts public keys alone, and Vauban does not verify a signature
-                    made with a key yet.
+                    It was refused when Vauban did not verify signatures made with a key.
+                  </p>
+                  <p i18n>That is not a known vulnerability. It does now: pull it again.</p>
+                }
+                @case ('signed-with-untrusted-key') {
+                  <p class="font-semibold" i18n>
+                    It is signed only with a key {{ trusting }} does not trust.
                   </p>
                   <p i18n>
-                    That is not a known vulnerability. Only {{ trusting }}’s trust policy naming a
-                    signer clears it.
+                    That is not a known vulnerability. Signing this digest with an identity or a key
+                    {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
+                    this key.
                   </p>
+                }
+                @case ('check-under-way') {
+                  <p class="font-semibold" i18n>
+                    {{ trusting }} has just declared a key, and checking this digest’s signatures
+                    against it is still under way.
+                  </p>
+                  <p i18n>That is not a known vulnerability. Retry shortly.</p>
                 }
                 @case ('upstream-not-asked') {
                   <p class="font-semibold" i18n>
@@ -128,9 +141,13 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                   <p class="font-semibold" i18n>It is unsigned.</p>
                   <p i18n>
                     {{ trusting }} serves only what a signer it trusts has signed. That is not a
-                    known vulnerability. Signing this digest with an identity {{ trusting }} trusts,
-                    and pushing the signature, clears it.
+                    known vulnerability. Signing this digest with an identity or a key
+                    {{ trusting }} trusts, and pushing the signature, clears it.
                   </p>
+                }
+                @default {
+                  <p class="font-semibold" i18n>Vauban found no signature {{ trusting }} trusts.</p>
+                  <p i18n>That is not a known vulnerability.</p>
                 }
               }
               @if (denial.links.trust && trusting) {
