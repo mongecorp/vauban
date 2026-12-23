@@ -182,3 +182,68 @@ async fn an_artefact_its_trusted_signer_signed_on_the_log_s_promise_alone_stands
         }
     );
 }
+
+/// A trust kept with keys no signature can be verified with, as the rewrite leaves it: each key's
+/// place, with nothing of its text.
+async fn trusting_only_unreadable_keys(pool: &PgPool, repository: Uuid) {
+    sqlx::query(
+        "INSERT INTO trust_policy (repository, version, signers, keys)
+         VALUES ($1, 1, '[]', ARRAY['', ''])",
+    )
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("a trust is kept");
+}
+
+async fn signed_with_a_key(pool: &PgPool, artefact: &str) {
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, refusal)
+         VALUES ($1, $2, $2, 'sha256:root', 'signed-with-a-key')",
+    )
+    .bind(artefact)
+    .bind(an_artefact())
+    .execute(pool)
+    .await
+    .expect("a signature made with a key is kept");
+}
+
+#[tokio::test]
+async fn a_trust_whose_every_key_is_unreadable_trusts_no_signature_made_with_a_key() {
+    let pool = pool().await;
+    let (artefact, repository) = (an_artefact(), Uuid::now_v7());
+    signed_with_a_key(&pool, &artefact).await;
+    trusting_only_unreadable_keys(&pool, repository).await;
+
+    assert_eq!(
+        standing(&pool, &artefact, repository).await,
+        SignatureStanding::Untrusted(SignatureShortfall::SignedWithUntrustedKey)
+    );
+}
+
+#[tokio::test]
+async fn under_a_trust_whose_every_key_is_unreadable_an_unsigned_artefact_stands_unsigned() {
+    let pool = pool().await;
+    let (artefact, repository) = (an_artefact(), Uuid::now_v7());
+    trusting_only_unreadable_keys(&pool, repository).await;
+
+    assert_eq!(
+        standing(&pool, &artefact, repository).await,
+        SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
+    );
+}
+
+#[tokio::test]
+async fn a_trust_whose_every_key_is_unreadable_keeps_its_version() {
+    let pool = pool().await;
+    let repository = Uuid::now_v7();
+    trusting_only_unreadable_keys(&pool, repository).await;
+
+    let current = PostgresTrustPolicies::new(pool.clone())
+        .current(repository)
+        .await
+        .expect("a readable policy");
+
+    assert_eq!(current.version, 1);
+}

@@ -59,6 +59,7 @@ mod signed_before_promotion;
 mod stalled_connections;
 mod telemetry;
 mod termination;
+mod trusted_keys_rewritten;
 mod unaccounted;
 mod unavailable_pulls;
 mod unevaluated_pulls;

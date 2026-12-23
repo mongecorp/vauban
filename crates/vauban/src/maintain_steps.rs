@@ -71,6 +71,8 @@ impl Upkeep {
         steps.run("what npm versions are held as", step).await;
         let step = crate::check_unknown_signatures_again(&durable, &signatures);
         steps.run("the check of unknown signatures", step).await;
+        let step = crate::rewrite_trusted_keys_kept_before(&durable);
+        steps.run("the rewrite of trusted keys", step).await;
         let step = crate::tell_apart_key_bundles_kept_before(&durable, &signatures);
         steps.run("the bundles made with a key", step).await;
         let step = crate::check_key_signatures_left(&durable, &signatures);

@@ -130,7 +130,7 @@ use vauban_provenance::application::port::{
 };
 use vauban_provenance::application::{
     ProvenanceRecording, ProvenancesUnderTrust, StandingsUnderTrust, check_unchecked_with_keys,
-    read_attached_before, tell_apart_key_bundles,
+    read_attached_before, rewrite_kept_keys, tell_apart_key_bundles,
 };
 use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
@@ -2813,6 +2813,19 @@ async fn publish_what_versions_are_held_as_once(
 
 /// How many refused signatures, or provenances, are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
+
+/// How many versions of the trusts kept are rewritten at a time.
+const TRUSTS_PER_BATCH: usize = 500;
+
+/// Rewrites the keys each trust kept before a declaration kept the public key alone.
+async fn rewrite_trusted_keys_kept_before(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let kept = PostgresTrustPolicies::new(durable.pool().await?);
+    let rewritten = rewrite_kept_keys(&kept, TRUSTS_PER_BATCH).await?;
+    println!("vauban maintain: rewrote the keys of {rewritten} versions of a trust kept before");
+    Ok(())
+}
 
 /// How many signatures made with a key are looked at a time.
 const KEY_SIGNATURES_PER_BATCH: usize = 500;

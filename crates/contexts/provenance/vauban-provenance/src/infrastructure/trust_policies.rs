@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use sqlx::types::Json;
 use uuid::Uuid;
 
-use crate::application::port::{TrustPolicies, TrustPoliciesError};
+use crate::application::port::{KeptKeys, KeptTrustKeys, TrustPolicies, TrustPoliciesError};
 use crate::contract::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
 use crate::domain::{Signer, TrustPolicy};
 
@@ -77,5 +77,41 @@ impl TrustPolicies for PostgresTrustPolicies {
             .await
             .map_err(|error| TrustPoliciesError::Unavailable(Box::new(error)))?;
         transaction.commit().await.map_err(unavailable)
+    }
+}
+
+impl KeptTrustKeys for PostgresTrustPolicies {
+    async fn kept_keys(
+        &self,
+        after: Option<&KeptKeys>,
+        limit: usize,
+    ) -> Result<Vec<KeptKeys>, TrustPoliciesError> {
+        sqlx::query_as!(
+            KeptKeys,
+            "SELECT repository, version, keys FROM trust_policy
+              WHERE $1::uuid IS NULL OR (repository, version) > ($1, $2)
+              ORDER BY repository, version
+              LIMIT $3",
+            after.map(|after| after.repository),
+            after.map(|after| after.version),
+            i64::try_from(limit)
+                .map_err(|error| TrustPoliciesError::Unavailable(Box::new(error)))?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn rewrite_keys(&self, rewritten: &KeptKeys) -> Result<(), TrustPoliciesError> {
+        sqlx::query!(
+            "UPDATE trust_policy SET keys = $3 WHERE repository = $1 AND version = $2",
+            rewritten.repository,
+            rewritten.version,
+            &rewritten.keys,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 }

@@ -2,7 +2,9 @@
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_provenance::application::port::{TrustPolicies, TrustPoliciesError};
+use vauban_provenance::application::port::{
+    KeptKeys, KeptTrustKeys, TrustPolicies, TrustPoliciesError,
+};
 use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::domain::{Signer, TrustPolicy};
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
@@ -196,4 +198,58 @@ async fn no_trust_declared_is_ever_deleted_so_its_version_never_comes_back() {
 async fn nothing_kept_of_an_artefact_s_provenance_is_ever_deleted_so_its_revision_never_comes_back()
 {
     assert!(!may_delete_from("provenance_recorded").await);
+}
+
+const KEY: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ0zV17pJY5lcrJjyWiPoGSBezCXX\n9NKV7UKHQjmSIIZk5UiVQtfrNu7xwUzjchFJsdPIttTevj4Rl8mmtquRLg==\n-----END PUBLIC KEY-----\n";
+
+#[tokio::test]
+async fn rewriting_a_version_s_keys_changes_nothing_else_of_it() {
+    let (policies, repository) = (trust_policies().await, Uuid::now_v7());
+    policies
+        .keep(&declared(repository, 1, "first"), NAME)
+        .await
+        .expect("kept");
+
+    policies
+        .rewrite_keys(&KeptKeys {
+            repository,
+            version: 1,
+            keys: vec![KEY.to_owned()],
+        })
+        .await
+        .expect("rewritten");
+
+    assert_eq!(
+        policies.current(repository).await.expect("readable"),
+        TrustPolicy {
+            keys: vec![KEY.to_owned()],
+            ..declared(repository, 1, "first")
+        }
+    );
+}
+
+#[tokio::test]
+async fn reads_the_keys_kept_by_the_version_after_the_one_named() {
+    let (policies, repository) = (trust_policies().await, Uuid::now_v7());
+    for (version, identity) in [(1, "first"), (2, "second")] {
+        policies
+            .keep(&declared(repository, version, identity), NAME)
+            .await
+            .expect("kept");
+    }
+    let first = KeptKeys {
+        repository,
+        version: 1,
+        keys: vec!["a key as declared".to_owned()],
+    };
+
+    let next = policies.kept_keys(Some(&first), 1).await.expect("readable");
+
+    assert_eq!(
+        next,
+        vec![KeptKeys {
+            version: 2,
+            ..first
+        }]
+    );
 }
