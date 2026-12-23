@@ -58,7 +58,7 @@ restore() {
   policy_restored
   kill "${WORK_PID:-}" 2>/dev/null || true
   docker image rm -f "${RELEASED_IMAGE:-none}" "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null 2>&1 || true
-  docker image rm -f "127.0.0.1:${PORT}/${GUARDED}:refused" "127.0.0.1:${PORT}/${GUARDED}:waiting" >/dev/null 2>&1 || true
+  docker image rm -f "127.0.0.1:${PORT}/${GUARDED}:"{refused,waiting,multi} >/dev/null 2>&1 || true
   stop_vauban
   rm -rf "${WORK}"
 }
@@ -312,5 +312,21 @@ for tag in refused waiting; do
   done
   [[ "${served}" == yes ]] || { cat "${WORK}/docker.out" >&2; fail "the waived image ${tag} was not served"; }
 done
+
+# How many pulls serve says it served without a verdict.
+served_without_a_verdict() {
+  curl -sf "${BASE}/metrics" | sed -n 's/^vauban_pulls_unevaluated_total //p'
+}
+
+echo "→ an index of both, pulled for its platform by docker and whole by crane, counts as no pull without a verdict"
+index="127.0.0.1:${PORT}/${GUARDED}:multi"
+before="$(served_without_a_verdict)"
+crane index append -m "127.0.0.1:${PORT}/${GUARDED}:refused" -m "127.0.0.1:${PORT}/${GUARDED}:waiting" \
+  -t "${index}" >/dev/null
+pulled_guarded multi || { cat "${WORK}/docker.out" >&2; fail "docker did not pull the index's image"; }
+crane copy "${index}" "127.0.0.1:${PORT}/${BENCH}:multi" >/dev/null || fail "crane did not pull the index whole"
+after="$(served_without_a_verdict)"
+[[ -n "${after}" && "${after}" == "${before}" ]] \
+  || fail "pulling an index counted as served without a verdict: ${before:-none}, then ${after:-none}"
 
 echo "acceptance: pass in $(( $(date +%s) - started )) s"

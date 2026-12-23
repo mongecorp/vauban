@@ -15,7 +15,7 @@ use sha2::{Digest as _, Sha512};
 use time::macros::datetime;
 
 use crate::oci::Registry;
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
+use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 use vauban_registry::application::{
     DeprecationRefused, Downloaded, PublishRefused, TaggingRefused,
 };
@@ -30,7 +30,13 @@ const CONTRADICTED: &[u8] = b"left-pad 1.1.0";
 pub(crate) struct Unenforced;
 
 impl Enforcement for Unenforced {
-    async fn on_pull(&self, _: &str, _: uuid::Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+        _: &impl PulledArtefact,
+    ) -> PullDecision {
         unreachable!("a repository that does not enforce policy never asks it")
     }
 }
