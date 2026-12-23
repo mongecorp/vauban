@@ -47,13 +47,14 @@ impl ArtefactHoldings for Held {
     }
 }
 
-/// Judges each holding it is asked to, but the one it cannot read; the one given up on stays
-/// unevaluable for want of its composition.
+/// Judges each holding it is asked to, but the one it cannot read; the one given up on, and the
+/// one being composed, stay unevaluable for want of their composition.
 #[derive(Default)]
 struct Judge {
     judged: Mutex<Vec<(String, Uuid, Digest)>>,
     unreadable: Option<Digest>,
     given_up: Option<Digest>,
+    being_composed: Option<Digest>,
 }
 
 impl JudgeArtefact for &Judge {
@@ -74,6 +75,8 @@ impl JudgeArtefact for &Judge {
             .push((repository.to_owned(), authority, digest.clone()));
         let reason = if self.given_up.as_ref() == Some(digest) {
             UnevaluableReason::CompositionGivenUp
+        } else if self.being_composed.as_ref() == Some(digest) {
+            UnevaluableReason::CompositionNotRecorded
         } else {
             UnevaluableReason::CompositionUnknown
         };
@@ -98,7 +101,7 @@ impl JudgeArtefact for &Judge {
 struct Requests(Mutex<Vec<WantedVerdict>>);
 
 impl VerdictRequests for &Requests {
-    async fn want(&self, _: &[HeldArtefact]) -> Result<(), VerdictsUnasked> {
+    async fn want(&self, _: &[HeldArtefact], _: usize) -> Result<(), VerdictsUnasked> {
         Ok(())
     }
 
@@ -243,5 +246,27 @@ async fn keeps_the_request_for_an_artefact_whose_evaluation_was_given_up_on() {
                 .clone()
         ),
         (true, vec![wanted('a', "team/app")])
+    );
+}
+
+#[tokio::test]
+async fn forgets_the_request_for_an_artefact_still_being_evaluated() {
+    let judge = Judge {
+        being_composed: Some(digest('a')),
+        ..Judge::default()
+    };
+    let requests = Requests::default();
+
+    delivered(
+        Held(vec![holding('a', "team/app")]),
+        &judge,
+        &requests,
+        &[wanted('a', "team/app")],
+    )
+    .await;
+
+    assert_eq!(
+        *requests.0.lock().expect("the record is not poisoned"),
+        [wanted('a', "team/app")]
     );
 }
