@@ -1,3 +1,4 @@
+mod attachment;
 mod kept_manifest;
 mod maven_file;
 mod maven_packaging;
@@ -21,6 +22,7 @@ mod upstream_maven_versions;
 mod upstream_outcome;
 mod upstream_packument;
 
+pub use attachment::Attachment;
 pub use kept_manifest::KeptManifest;
 pub use maven_file::{
     ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,

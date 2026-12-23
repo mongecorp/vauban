@@ -1225,6 +1225,7 @@ impl Registry {
             Promotions {
                 repositories: PostgresRepositories::new(self.pool.clone()),
                 manifests: PostgresManifests::new(self.pool.clone()),
+                documents: StoredJsonDocuments(self.store.clone()),
                 images: FetchedImages {
                     listed: ListedImages {
                         manifests: PostgresManifests::new(self.pool.clone()),
@@ -1752,6 +1753,24 @@ impl Registry {
             panic!("the bearer names a holder");
         };
         caller
+    }
+
+    /// Deploys `bytes` under `coordinates` into `repository`.
+    pub async fn deployed_into(
+        &self,
+        repository: &str,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+    ) -> Result<Deployed, DeployRefused> {
+        let caller = self.deployer(None).await;
+        self.maven(u64::MAX, WITHDRAWAL_WINDOW)
+            .deploy(
+                &caller,
+                &repository.parse().expect("a repository name"),
+                coordinates,
+                bytes,
+            )
+            .await
     }
 
     /// Deploys `bytes` under `coordinates`, taking files up to `largest` bytes.
@@ -2432,6 +2451,24 @@ impl Registry {
             },
         );
         serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves a registry that answers every request with `status`, and `retry_after` if any.
+    pub async fn serve_answering(&self, status: StatusCode, retry_after: Option<&str>) -> Served {
+        let retry_after = retry_after.map(str::to_owned);
+        let answering = Router::new().fallback(move || {
+            let retry_after = retry_after.clone();
+            async move {
+                let mut response = status.into_response();
+                if let Some(retry_after) = retry_after {
+                    response
+                        .headers_mut()
+                        .insert("retry-after", retry_after.parse().expect("a header value"));
+                }
+                response
+            }
+        });
+        serve(answering).await
     }
 
     /// Serves a registry that answers every request with 429 and `retry_after`.

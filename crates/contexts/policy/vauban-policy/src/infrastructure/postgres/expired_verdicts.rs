@@ -1,19 +1,30 @@
 use sqlx::PgPool;
+use vauban_policy_contract::ARTEFACTS_UNJUDGED;
 
 use crate::application::RejudgingError;
 use crate::application::port::ExpiredVerdicts;
 
 pub struct PostgresExpiredVerdicts {
     pool: PgPool,
+    judged_by: &'static str,
 }
 
 impl PostgresExpiredVerdicts {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    /// The verdicts that the outbox's subscriber `judged_by` judges again once ended.
+    pub fn new(pool: PgPool, judged_by: &'static str) -> Self {
+        Self { pool, judged_by }
     }
 }
 
 impl ExpiredVerdicts for PostgresExpiredVerdicts {
+    async fn are_awaited(&self) -> Result<bool, RejudgingError> {
+        let topics = [ARTEFACTS_UNJUDGED.to_owned()];
+        let backlog = vauban_outbox::backlog(&self.pool, self.judged_by, &topics)
+            .await
+            .map_err(|error| RejudgingError(Box::new(error)))?;
+        Ok(backlog.depth > 0)
+    }
+
     async fn end_those_of_unknown_end(&self) -> Result<u64, RejudgingError> {
         let ended = sqlx::query!(
             "UPDATE verdict SET valid_until = now()

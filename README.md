@@ -2,8 +2,8 @@
 
 An artefact registry that knows what is inside every artefact, where it came from, and whether it
 may pass — and **refuses when it may not**. Container images, npm and Maven; local repositories
-for all three, remote ones for all three, virtual ones for images and npm; policy enforced at
-promotion and on the pull path.
+for all three, remote and virtual ones for all three; policy enforced at promotion and on the pull
+path.
 
 It is EUPL-1.2, free permanently.
 
@@ -16,7 +16,8 @@ thousand artefacts this morning, with no blob re-read and no rescan queue.
 Two properties follow, and each is enforced rather than intended:
 
 - **Verified offline.** Signature and provenance verification completes against Sigstore's trusted
-  root, pinned in the release, with no call out; feeds are a mirror the operator hosts.
+  root, the one pinned in the release or one the operator gives, with no call out; feeds are a
+  mirror the operator hosts.
   `just airgap-test` fails if `serve`, `work` or `maintain` reaches anything but the database and
   the store.
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
@@ -66,7 +67,6 @@ And across them:
 What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
-- Maven proxy and virtual repositories.
 - Promotion of npm packages and Maven artefacts.
 - Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
   provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
@@ -451,6 +451,9 @@ helm upgrade … --set registry.trustedRootConfigMap.name=vauban-trusted-root
 kubectl -n vauban rollout restart deployment/vauban-work   # after each later change of the file
 ```
 
+This ConfigMap is what every signature is checked against: whoever may write it can sign as anyone. It
+holds no secret, but give write access to it as sparingly as to a Secret.
+
 The next `maintain` run checks again the signatures refused only because their log or authority was
 unknown, and the images whose signatures it accepts are judged again. Every other signature stays as
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
@@ -530,6 +533,15 @@ declare one only then. A repository is declared as its name, then what it is, th
 A virtual npm repository answers for a package from its local members alone once any of them
 holds it, whoever asks: a caller who may read none of the members holding it finds no such package.
 
+A virtual Maven repository answers for an artifact the same way, from its local members alone once
+any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
+file comes from the first member that holds it or pulls it through, and when a remote member's
+upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
+member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+pulled through a virtual repository is held in the remote member it came through, so that member's
+own trust, policy and retention apply to it there.
+
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
 (whether pulls are refused by policy, applied with the list and audited; declared, the screen
@@ -542,19 +554,27 @@ Where a repository enforces policy, it is enforced on an image's manifest, howev
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
 
+A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
+can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
+refusal.
+
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
-is judged again. An artefact refused for its age stays refused. One refused for old advisory data is
-judged again by the first pull five minutes later, so pulls resume at most five minutes after the
-feeds do.
+is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
+its age then starts anew. One refused for old advisory data is judged again by the first pull five
+minutes later, so pulls resume at most five minutes after the feeds do.
 
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
-for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+for a pull, once `work` is through with those of the run before; until then the artefact shows none. Refusals for old advisory data are left alone while the
 data is still too old, then judged again by the first run after the feeds are back.
 
 Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
 an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
 `vauban maintain` once after the upgrade.
+
+Until `work` is through with them, a pull of an artefact not judged again yet judges it there and then,
+in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
+One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
 
 Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
