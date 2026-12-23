@@ -2423,6 +2423,7 @@ async fn web_session(
             PostgresCompositionRecords::new(pool.clone()),
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
+            vauban_provenance::contract::provenance_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
@@ -2456,6 +2457,17 @@ async fn web_session(
             audit.clone(),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(provenance_http::artefact_provenance_router(
+            provenance_http::ArtefactProvenanceApi::new(
+                ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                PostgresProvenance::new(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(repository_trust_router(RepositoryTrustApi::new(
             PostgresTrustPolicies::new(pool.clone()),
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),
