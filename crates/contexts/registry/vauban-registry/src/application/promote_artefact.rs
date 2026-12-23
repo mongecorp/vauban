@@ -7,6 +7,7 @@ use super::port::{
     PromotedImagesError, Repositories, RepositoriesError, RepositoryAccess,
 };
 use super::promoted_images::{Decided, decided};
+use super::want_attachments::want_attachments;
 use crate::domain::{
     Attachment, KeptManifest, LARGEST_MANIFEST, ListedManifest, PushedManifest, Referrer,
     Repository, RepositoryName, TagName, Unjudgeable,
@@ -123,7 +124,13 @@ where
         .await?;
         let refused = match decided {
             Decided::Promotable => None,
-            Decided::Refused(refusal, listed) => Some(Promotion::Refused(refusal, listed)),
+            Decided::Refused(refusal, listed) => {
+                let image = listed
+                    .as_ref()
+                    .map_or(&request.digest, |listed| &listed.digest);
+                want_attachments(&self.manifests, source.name(), image, &refusal).await;
+                Some(Promotion::Refused(refusal, listed))
+            }
             Decided::Unjudgeable(why) => Some(Promotion::Unjudgeable(why)),
             Decided::Unavailable => return Err(PromotionError::PolicyUnavailable),
         };

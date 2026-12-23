@@ -367,8 +367,13 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
 
 pub(super) fn refusal(denial: Denial) -> Refusal {
     let explanation = denial.explanation().map(String::into_boxed_str);
+    let kind = if denial.is_cleared_by_an_attachment() {
+        RefusalKind::Unattested
+    } else {
+        RefusalKind::NonCompliant
+    };
     Refusal {
-        kind: RefusalKind::NonCompliant,
+        kind,
         reference: DenialReference::new(denial.reference.as_str().to_owned()),
         rule: denial.rule,
         rule_author: denial.rule_author,

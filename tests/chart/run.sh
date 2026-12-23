@@ -358,6 +358,14 @@ expect "serve mounts it read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
 expect "serve signs in to no upstream unless a Secret is named" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "work signs in to upstreams with the same config.json" \
+  "$(env "$work" VAUBAN_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/upstream/config.json
+expect "work mounts that Secret" \
+  "$work | .volumes[] | select(.name == \"upstream-credentials\") | .secret.secretName" vauban-upstream
+expect "work mounts it read-only" \
+  "$work | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
+expect "work signs in to no upstream unless a Secret is named" \
+  "$(env "$work" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
 expect "serve downloads as many layers at once as the operator sets" \
   "$(env "$serve" VAUBAN_UPSTREAM_DOWNLOADS) | .value" 3 --set registry.upstreamDownloads=3
 expect "serve sends npm upstreams the tokens of the .npmrc from a Secret" \
@@ -388,6 +396,7 @@ for checking in work maintain; do
     "$(env "${!checking}" VAUBAN_TRUSTED_ROOT) | .name" "" --set registry.trustedRootConfigMap.name=
   expect "$checking mounts nothing when it needs nothing" "${!checking} | .volumes" null \
     --set registry.trustedRootConfigMap.name= --set registry.npmUpstreamCredentialsSecret.name= \
+    --set registry.upstreamCredentialsSecret.name= \
     --set-json 'maintain.advisories.feeds=[]'
 done
 expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \

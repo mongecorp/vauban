@@ -27,6 +27,7 @@ mod read_repositories;
 mod readable_placements;
 mod retire_undeclared_repositories;
 mod tag_package_versions;
+mod want_attachments;
 
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
@@ -71,3 +72,4 @@ pub use readable_placements::{
 };
 pub use retire_undeclared_repositories::retire_undeclared_repositories;
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
+pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};

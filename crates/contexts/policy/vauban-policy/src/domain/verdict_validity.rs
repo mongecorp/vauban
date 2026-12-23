@@ -7,6 +7,10 @@ use super::{ArtefactFacts, Policy, Rule, Verdict};
 /// How long a refusal for stale advisory data is kept: a refresh may end it at any moment.
 const STALE_ADVISORY_DATA_KEPT_FOR: Duration = Duration::minutes(5);
 
+/// How long a refusal for what an upstream could not be asked for is kept: asked again, it may have
+/// answered.
+const UNASKED_UPSTREAM_KEPT_FOR: Duration = Duration::minutes(5);
+
 impl Policy {
     /// When a waiver or a time rule could next change `verdict`, judged on `facts` at `now`; none
     /// when only its inputs can. A rule after the one that refuses changes nothing.
@@ -30,7 +34,17 @@ impl Policy {
             .iter()
             .find(|rule| Some(rule.id.as_str()) == refusing)
             .and_then(|rule| may_relent_at(&rule.rule, now));
-        passed.chain(refused).chain(facts.waived_until(now)).min()
+        let asked_again = match verdict {
+            Verdict::NonCompliant { denial, .. } => denial
+                .is_awaiting_its_upstream()
+                .then(|| now + UNASKED_UPSTREAM_KEPT_FOR),
+            Verdict::Compliant { .. } | Verdict::Unevaluable { .. } => None,
+        };
+        passed
+            .chain(refused)
+            .chain(asked_again)
+            .chain(facts.waived_until(now))
+            .min()
     }
 
     /// Whether time alone can change a verdict under these rules.

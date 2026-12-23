@@ -2278,6 +2278,13 @@ impl Registry {
 
     /// The fetches a promotion out of this registry's repository asks for.
     pub fn fetches(&self) -> impl MissingManifests + use<> {
+        self.remote_fetches()
+    }
+
+    /// The same, as `work` asks an upstream again with them.
+    pub fn remote_fetches(
+        &self,
+    ) -> RemoteFetches<PostgresRepositories, PostgresManifests, MemoryStore> {
         RemoteFetches::new(
             PostgresRepositories::new(self.pool.clone()),
             PostgresManifests::new(self.pool.clone()),
@@ -2637,6 +2644,19 @@ impl Registry {
             .cancel(upload_at(location))
             .await
             .expect("the store holds the upload");
+    }
+
+    /// Makes the last ask of an upstream about `digest` that many `minutes` older.
+    pub async fn asked_earlier(&self, digest: &str, minutes: i32) {
+        sqlx::query(
+            "UPDATE attachments_asked_again SET asked_at = asked_at - make_interval(mins => $2)
+              WHERE artefact_id = (SELECT id FROM artefact WHERE digest = $1)",
+        )
+        .bind(digest)
+        .bind(minutes)
+        .execute(&self.pool)
+        .await
+        .expect("the ask is dated earlier");
     }
 
     /// Makes a manifest of this registry's repository look pushed `days` ago.

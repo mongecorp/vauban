@@ -111,7 +111,7 @@ registry:
       secretAccessKeyKey: secret-access-key
   # The Docker config.json remote repositories sign in to their upstreams with, from an existing
   # Secret; a kubernetes.io/dockerconfigjson pull Secret works with key `.dockerconfigjson`.
-  # Mounted read-only into serve. Empty, every upstream is pulled from anonymously.
+  # Mounted read-only into serve and work. Empty, every upstream is pulled from anonymously.
   upstreamCredentialsSecret:
     name: ""
     key: config.json

@@ -139,6 +139,17 @@ impl HeldAs {
     }
 }
 
+/// The outbox topic of [`AttachmentsWanted`].
+pub const ATTACHMENTS_WANTED: &str = "registry.attachments_wanted";
+
+/// An image a remote repository holds was refused for want of a signature or a provenance: a worker
+/// asks its upstream again what is attached to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentsWanted {
+    pub repository: String,
+    pub digest: String,
+}
+
 /// The outbox topic of [`UpstreamPackumentStale`].
 pub const UPSTREAM_PACKUMENT_STALE: &str = "registry.upstream_packument_stale";
 
