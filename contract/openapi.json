@@ -10881,6 +10881,16 @@
               "type": "string"
             }
           },
+          "uncompared": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many of its components were not compared with any advisory. Absent when none.",
+            "example": 3,
+            "minimum": 0
+          },
           "verdict": {
             "type": "string",
             "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last three is\ncompliant.",
