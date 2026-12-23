@@ -13,6 +13,7 @@ mod layer_traversal;
 mod licences;
 mod lineage;
 mod lineage_api;
+mod logged;
 mod package_occurrences;
 mod purl;
 mod reconciliation;
