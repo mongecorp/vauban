@@ -194,9 +194,10 @@ async fn an_ended_verdict_another_took_the_place_of_is_left_alone() {
     sqlx::query(
         "INSERT INTO verdict (repository, artefact_digest, artefact_facts_version,
                               matched_facts_version, provenance_revision, policy_version,
-                              waiver_set_version, advisory_set_version, state, valid_until)
-         VALUES ('team/app', $1, 1, 1, 0, 1, 0, 0, 'compliant', now() - interval '1 day'),
-                ('team/app', $1, 1, 2, 0, 1, 0, 0, 'compliant', now() + interval '1 day')",
+                              waiver_set_version, advisory_set_version, state, valid_until,
+                              is_end_known)
+         VALUES ('team/app', $1, 1, 1, 0, 1, 0, 0, 'compliant', now() - interval '1 day', true),
+                ('team/app', $1, 1, 2, 0, 1, 0, 0, 'compliant', now() + interval '1 day', true)",
     )
     .bind(&digest)
     .execute(&pool)
@@ -206,4 +207,42 @@ async fn an_ended_verdict_another_took_the_place_of_is_left_alone() {
     maintained(&database);
 
     assert_eq!(left_to_judge(&pool).await, 0);
+}
+
+/// Makes the verdict kept one that an earlier release kept: with no end, and nothing saying so.
+async fn kept_by_an_earlier_release(database: &OwnDatabase) {
+    let statement = "UPDATE vauban.verdict SET valid_until = NULL, is_end_known = false";
+    database.as_superuser(statement).await;
+}
+
+#[tokio::test]
+async fn an_artefact_past_its_age_is_judged_again_though_an_earlier_release_gave_its_verdict_no_end()
+ {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    held_under(&pool, WITHIN_30_DAYS).await;
+    let _work = start_work(&database);
+    assert!(is_judged(&pool, "compliant").await);
+    days_pass(&database, 31).await;
+    kept_by_an_earlier_release(&database).await;
+
+    maintained(&database);
+
+    assert!(is_judged(&pool, "non_compliant").await);
+}
+
+#[tokio::test]
+async fn what_an_earlier_release_judged_is_left_alone_where_time_changes_nothing() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    held_under(&pool, Rule::SignatureRequired).await;
+    let work = start_work(&database);
+    assert!(is_judged(&pool, "non_compliant").await);
+    drop(work);
+    kept_by_an_earlier_release(&database).await;
+
+    maintained(&database);
+
+    let still_holds = state_that_holds(&pool).await.is_some();
+    assert_eq!((left_to_judge(&pool).await, still_holds), (0, true));
 }

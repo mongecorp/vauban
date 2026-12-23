@@ -532,6 +532,10 @@ Each run of `vauban maintain`, hourly by default, has verdicts that ended judged
 for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
 data is still too old, then judged again by the first run after the feeds are back.
 
+Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
+an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
+`vauban maintain` once after the upgrade.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.

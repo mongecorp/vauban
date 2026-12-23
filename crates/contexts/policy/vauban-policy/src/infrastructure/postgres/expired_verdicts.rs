@@ -14,6 +14,19 @@ impl PostgresExpiredVerdicts {
 }
 
 impl ExpiredVerdicts for PostgresExpiredVerdicts {
+    async fn end_those_of_unknown_end(&self) -> Result<u64, RejudgingError> {
+        let ended = sqlx::query!(
+            "UPDATE verdict SET valid_until = now()
+              WHERE NOT is_end_known AND (valid_until IS NULL OR valid_until > now())
+                AND policy_version = (SELECT coalesce(max(version), 0) FROM policy)
+                AND waiver_set_version = (SELECT coalesce(max(version), 0) FROM waiver_set)",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|error| RejudgingError(Box::new(error)))?;
+        Ok(ended.rows_affected())
+    }
+
     /// Under the policy and the waivers in force alone: a change to either judges again by itself.
     async fn expired(&self, left_alone: &[String]) -> Result<Vec<String>, RejudgingError> {
         sqlx::query_scalar!(

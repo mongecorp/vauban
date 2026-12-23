@@ -346,8 +346,8 @@ async fn keep_verdicts(
         "INSERT INTO verdict
            (repository, artefact_digest, artefact_facts_version, matched_facts_version,
             provenance_revision, policy_version, waiver_set_version, advisory_set_version,
-            state, denial_ref, reason, valid_until)
-         SELECT * FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
+            state, denial_ref, reason, valid_until, is_end_known)
+         SELECT *, true FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                        $6::bigint[], $7::bigint[], $8::bigint[], $9::text[], $10::text[],
                        $11::text[], $12::timestamptz[])
           ORDER BY 1, 2, 3, 4, 5, 6, 7
@@ -355,7 +355,8 @@ async fn keep_verdicts(
                       provenance_revision, policy_version, waiver_set_version)
          DO UPDATE SET advisory_set_version = excluded.advisory_set_version,
                        state = excluded.state, denial_ref = excluded.denial_ref,
-                       reason = excluded.reason, valid_until = excluded.valid_until
+                       reason = excluded.reason, valid_until = excluded.valid_until,
+                       is_end_known = excluded.is_end_known
           WHERE verdict.valid_until <= now()",
         &columns.repositories,
         &columns.digests,

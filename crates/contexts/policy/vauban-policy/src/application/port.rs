@@ -355,6 +355,10 @@ pub trait LapseWaivers: Send + Sync {
 
 /// The verdicts past their end that no other has replaced.
 pub trait ExpiredVerdicts: Send + Sync {
+    /// Ends now the verdicts an earlier release kept without knowing when time could change them,
+    /// and answers how many.
+    fn end_those_of_unknown_end(&self) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
+
     /// The artefacts they were judged of, each once; but for those refused by a rule of
     /// `left_alone`.
     fn expired(

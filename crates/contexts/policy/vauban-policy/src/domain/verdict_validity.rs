@@ -33,6 +33,16 @@ impl Policy {
         passed.chain(refused).chain(facts.waived_until(now)).min()
     }
 
+    /// Whether time alone can change a verdict under these rules.
+    pub fn changes_with_time(&self) -> bool {
+        self.rules().iter().any(|authored| {
+            matches!(
+                authored.rule,
+                Rule::ArtefactStaleness { .. } | Rule::AdvisoryDataStaleness { .. }
+            )
+        })
+    }
+
     /// The rules that refuse whatever they judge while the advisory data dates from
     /// `refreshed_at`.
     pub fn refusing_for_old_advisory_data(
