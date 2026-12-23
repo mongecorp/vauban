@@ -162,7 +162,7 @@ pub async fn protocols(
         enforcement,
         upstream,
     };
-    let maven = ecosystem::maven_protocol(&shared, proxies);
+    let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
     let promotions = promotions(&shared, manifests, downloads.clone(), lifetime);
     let oci = Oci::new(

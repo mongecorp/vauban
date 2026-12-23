@@ -5,6 +5,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use tower::ServiceExt;
 use vauban_ecosystem::domain::{ChecksumAlgorithm, artifact_metadata, version_metadata};
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
+use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
 use crate::maven::Declared;
 use crate::support::{
@@ -37,6 +38,15 @@ async fn send(holding: Holding, method: Method, file: &str) -> Download {
 }
 
 async fn send_to(holding: Holding, method: Method, uri: &str) -> Download {
+    send_through(PublicOrigin::default(), holding, method, uri).await
+}
+
+async fn send_through(
+    origin: PublicOrigin,
+    holding: Holding,
+    method: Method,
+    uri: &str,
+) -> Download {
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -49,7 +59,8 @@ async fn send_to(holding: Holding, method: Method, uri: &str) -> Download {
         Declared,
         Deployments::default(),
         Downloads::holding(holding),
-    );
+    )
+    .reached_through(origin);
     let response = router(maven)
         .oneshot(request)
         .await
@@ -140,6 +151,29 @@ async fn refuses_a_file_policy_refuses_naming_the_rule_and_the_denial() {
             StatusCode::FORBIDDEN,
             "The download is refused by policy: rule `no-critical`, denial dn_0000\n".to_owned()
         )
+    );
+}
+
+#[tokio::test]
+async fn addresses_the_denial_under_the_install_s_public_address() {
+    let origin = PublicOrigin::new(
+        Some("https://vauban.example.org"),
+        TrustedProxies::default(),
+    );
+
+    let download = send_through(
+        origin,
+        Holding::Refused,
+        Method::GET,
+        &format!("{ARTIFACT}/1.0/app-1.0.jar"),
+    )
+    .await;
+
+    assert_eq!(
+        download.text(),
+        "The download is refused by policy: rule `no-critical`, denial \
+         https://vauban.example.org/supply/denials/dn_0000\n"
+            .to_owned()
     );
 }
 
