@@ -537,10 +537,12 @@ manifest and layers of a platform are downloaded when that platform is asked for
 before, when the upstream cannot be reached, answers 502 and says it is not held yet: to have every
 platform at hand, pull each once.
 
-In a Maven repository, `enforce` judges every file of a release by the release's main jar. A
-release with no main jar that holds anything besides its pom and the pom's signature (a war, an
-aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
-those files; a release of a pom alone holds nothing to judge and is served.
+In a Maven repository, `enforce` judges every file of a release by the release's main archive: its
+jar, war, ear or aar without a classifier, read with the jars it holds. A release that holds more
+than one is judged by the one its pom's packaging names, and refused when its pom names none of
+them. A release with no main archive that holds anything besides its pom and the pom's signature
+(a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
+nothing to judge and is served.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

@@ -10,6 +10,7 @@ mod expire_idle_uploads;
 mod fetched_images;
 mod indexed_images;
 mod ingest_uncomposed_images;
+mod ingest_uncomposed_maven_files;
 mod ingest_uncomposed_package_versions;
 pub mod port;
 mod preview_promotion;
@@ -44,6 +45,7 @@ pub use expire_idle_uploads::{
 pub use fetched_images::FetchedImages;
 pub use indexed_images::{IndexedImage, IndexedImages, Lacking, Listing};
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
+pub use ingest_uncomposed_maven_files::{MavenBackfillError, ingest_uncomposed_maven_files};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
 pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};

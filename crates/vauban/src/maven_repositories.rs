@@ -18,7 +18,7 @@ use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
     PackageReadingUnavailable,
 };
-use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName};
+use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName, UnjudgedRelease};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 use vauban_storage::contract::{BlobStore, BlobUploads};
@@ -165,7 +165,12 @@ where
                 denial: refusal.reference.as_str().to_owned(),
                 explanation: refusal.explanation.map(String::from),
             },
-            MavenDownloaded::Unjudgeable => MavenFileDownload::Unjudgeable,
+            MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive) => {
+                MavenFileDownload::WithoutMainArchive
+            }
+            MavenDownloaded::Unjudgeable(UnjudgedRelease::SeveralMainArchives) => {
+                MavenFileDownload::WithSeveralMainArchives
+            }
             MavenDownloaded::NotKept => MavenFileDownload::NotKept,
             MavenDownloaded::Undecided(undecided) => undecided_file(undecided),
         })

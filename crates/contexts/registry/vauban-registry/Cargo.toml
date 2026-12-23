@@ -35,6 +35,7 @@ vauban-telemetry.workspace = true
 vauban-tls.workspace = true
 time = { version = "0.3", features = ["formatting"] }
 vauban-public-origin.workspace = true
+xmlparser = "0.13"
 
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }

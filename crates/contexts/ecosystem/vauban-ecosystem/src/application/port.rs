@@ -162,8 +162,12 @@ pub enum MavenFileDownload {
         denial: String,
         explanation: Option<String>,
     },
-    /// Refused where the repository enforces policy, as its release holds no main jar to judge.
-    Unjudgeable,
+    /// Refused where the repository enforces policy, as its release holds files besides its pom
+    /// yet no main archive to judge.
+    WithoutMainArchive,
+    /// Refused where the repository enforces policy, as its release holds more than one main
+    /// archive and its pom packages none of them.
+    WithSeveralMainArchives,
     /// Not decided by policy yet, as it is still evaluating the release; asked again after
     /// `retry_after`.
     BeingEvaluated { retry_after: Option<Duration> },
