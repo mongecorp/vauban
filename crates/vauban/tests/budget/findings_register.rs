@@ -106,10 +106,6 @@ async fn a_large_register() {
     .execute(&migration)
     .await
     .expect("the large register is analysed");
-    sqlx::query("CHECKPOINT")
-        .execute(&migration)
-        .await
-        .expect("what was loaded is written out before anything is measured");
 }
 
 /// The ten authorities a reader may read.
