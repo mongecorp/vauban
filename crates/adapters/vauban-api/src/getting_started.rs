@@ -192,6 +192,8 @@ mod tests {
                 parked_deliveries: 0,
                 unevaluated_pulls: 0,
                 first_unevaluated_pull_age: None,
+                unavailable_pulls: 0,
+                first_unavailable_pull_age: None,
             })
         }
 

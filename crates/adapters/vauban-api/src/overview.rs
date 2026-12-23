@@ -34,6 +34,10 @@ const PARKED_DELIVERIES_THRESHOLD: u64 = 0;
 /// The pulls served without a verdict since yesterday tolerated before the signal breaches.
 const UNEVALUATED_PULLS_THRESHOLD: u64 = 0;
 
+/// The pulls refused since yesterday because policy could not be asked tolerated before the signal
+/// breaches.
+const UNAVAILABLE_PULLS_THRESHOLD: u64 = 0;
+
 /// The correctness signals as the contexts read them.
 #[derive(Debug, Clone, Copy)]
 pub struct PlatformHealth {
@@ -47,6 +51,10 @@ pub struct PlatformHealth {
     pub unevaluated_pulls: u64,
     /// How long ago the first of them was served; none without one.
     pub first_unevaluated_pull_age: Option<Duration>,
+    /// The pulls every replica refused since yesterday because policy could not be asked.
+    pub unavailable_pulls: u64,
+    /// How long ago the first of them was refused; none without one.
+    pub first_unavailable_pull_age: Option<Duration>,
 }
 
 /// What changed within the window, and what needs attention soon.
@@ -137,6 +145,9 @@ pub struct OverviewHealth {
     pub parked_deliveries: OverviewCount,
     /// Pulls served without a verdict since yesterday, which bypassed enforcement.
     pub unevaluated_pulls: OverviewCount,
+    /// Pulls refused since yesterday because policy could not be asked, each time a client asked. A
+    /// replica that dies loses those of its last minute, or since the database went away.
+    pub unavailable_pulls: OverviewCount,
     /// Each layer whose signal breaches, in the strip's order.
     pub degraded: Vec<OverviewDegradation>,
 }
@@ -241,6 +252,8 @@ impl From<PlatformHealth> for OverviewHealth {
             OverviewCount::against(health.parked_deliveries, PARKED_DELIVERIES_THRESHOLD);
         let unevaluated_pulls =
             OverviewCount::against(health.unevaluated_pulls, UNEVALUATED_PULLS_THRESHOLD);
+        let unavailable_pulls =
+            OverviewCount::against(health.unavailable_pulls, UNAVAILABLE_PULLS_THRESHOLD);
         let degraded = [
             feed.is_breaching.then(|| OverviewDegradation {
                 layer: DegradedLayer::AdvisoryFeeds,
@@ -253,9 +266,14 @@ impl From<PlatformHealth> for OverviewHealth {
                     OUTBOX_AGE_THRESHOLD,
                 ),
             }),
-            unevaluated_pulls.is_breaching.then(|| OverviewDegradation {
-                layer: DegradedLayer::PullEnforcement,
-                for_seconds: health.first_unevaluated_pull_age.map(|age| age.as_secs()),
+            (unevaluated_pulls.is_breaching || unavailable_pulls.is_breaching).then(|| {
+                OverviewDegradation {
+                    layer: DegradedLayer::PullEnforcement,
+                    for_seconds: health
+                        .first_unevaluated_pull_age
+                        .max(health.first_unavailable_pull_age)
+                        .map(|age| age.as_secs()),
+                }
             }),
         ]
         .into_iter()
@@ -266,6 +284,7 @@ impl From<PlatformHealth> for OverviewHealth {
             outbox,
             parked_deliveries,
             unevaluated_pulls,
+            unavailable_pulls,
             degraded,
         }
     }
@@ -408,6 +427,8 @@ mod tests {
         parked_deliveries: 0,
         unevaluated_pulls: 0,
         first_unevaluated_pull_age: None,
+        unavailable_pulls: 0,
+        first_unavailable_pull_age: None,
     };
 
     async fn get(
@@ -445,6 +466,7 @@ mod tests {
                     "outbox": { "ageSeconds": 3, "thresholdSeconds": 900, "isBreaching": false },
                     "parkedDeliveries": { "count": 0, "threshold": 0, "isBreaching": false },
                     "unevaluatedPulls": { "count": 0, "threshold": 0, "isBreaching": false },
+                    "unavailablePulls": { "count": 0, "threshold": 0, "isBreaching": false },
                     "degraded": [],
                 },
                 "sinceYesterday": {
@@ -566,6 +588,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn degrades_pull_enforcement_from_the_first_pull_refused_because_policy_was_not_asked() {
+        let unavailable = PlatformHealth {
+            unevaluated_pulls: 1,
+            first_unevaluated_pull_age: Some(Duration::from_secs(60)),
+            unavailable_pulls: 1,
+            first_unavailable_pull_age: Some(Duration::from_secs(7200)),
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(unavailable), HOUR), false, Some(SESSION)).await;
+
+        assert_eq!(
+            (
+                &body["health"]["unavailablePulls"],
+                &body["health"]["degraded"]
+            ),
+            (
+                &json!({ "count": 1, "threshold": 0, "isBreaching": true }),
+                &json!([{ "layer": "pullEnforcement", "forSeconds": 7200 }])
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn refuses_a_request_without_a_session() {
         let (status, body) = get(Install(Some(HEALTHY), HOUR), true, None).await;
 
@@ -589,6 +635,7 @@ mod tests {
             parked_deliveries: 0,
             unevaluated_pulls: 2,
             first_unevaluated_pull_age: Some(Duration::from_secs(3600)),
+            ..HEALTHY
         };
 
         let (_, body) = get(Install(Some(breaching), HOUR), false, Some(SESSION)).await;

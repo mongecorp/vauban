@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::application::port::{UnevaluatedPullLog, UnevaluatedPullLogError};
+use crate::application::port::{HourlyPullLog, HourlyPullLogError};
 use crate::contract::{PolicyStateUnavailable, UnevaluatedPullActivity};
 
 #[derive(Clone)]
@@ -18,12 +18,12 @@ impl PostgresUnevaluatedPulls {
     }
 }
 
-impl UnevaluatedPullLog for PostgresUnevaluatedPulls {
+impl HourlyPullLog for PostgresUnevaluatedPulls {
     async fn keep(
         &self,
         replica: Uuid,
         hours: &[(OffsetDateTime, u64)],
-    ) -> Result<(), UnevaluatedPullLogError> {
+    ) -> Result<(), HourlyPullLogError> {
         let (at, pulls): (Vec<OffsetDateTime>, Vec<i64>) = hours
             .iter()
             .map(|(hour, pulls)| (*hour, i64::try_from(*pulls).unwrap_or(i64::MAX)))
@@ -39,15 +39,15 @@ impl UnevaluatedPullLog for PostgresUnevaluatedPulls {
         )
         .execute(&self.pool)
         .await
-        .map_err(|error| UnevaluatedPullLogError(Box::new(error)))?;
+        .map_err(|error| HourlyPullLogError(Box::new(error)))?;
         Ok(())
     }
 
-    async fn forget_before(&self, moment: OffsetDateTime) -> Result<(), UnevaluatedPullLogError> {
+    async fn forget_before(&self, moment: OffsetDateTime) -> Result<(), HourlyPullLogError> {
         sqlx::query!("DELETE FROM unevaluated_pull WHERE hour < $1", moment)
             .execute(&self.pool)
             .await
-            .map_err(|error| UnevaluatedPullLogError(Box::new(error)))?;
+            .map_err(|error| HourlyPullLogError(Box::new(error)))?;
         Ok(())
     }
 }

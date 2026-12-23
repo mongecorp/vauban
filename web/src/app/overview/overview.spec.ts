@@ -17,6 +17,7 @@ const HEALTHY = {
   outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
   parkedDeliveries: { count: 0, threshold: 0, isBreaching: false },
   unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
+  unavailablePulls: { count: 0, threshold: 0, isBreaching: false },
   degraded: [],
 };
 
@@ -143,6 +144,7 @@ describe('Overview', () => {
       '✓ Feed 14 min old',
       '✓ Outbox 3 s behind',
       '✓ No pull served without a verdict since yesterday',
+      '✓ No pull refused since yesterday because policy could not be asked',
     ]);
   });
 
@@ -160,6 +162,7 @@ describe('Overview', () => {
       '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
       '✓ Feed 14 min old',
       '✓ No pull served without a verdict since yesterday',
+      '✓ No pull refused since yesterday because policy could not be asked',
     ]);
   });
 
@@ -204,6 +207,34 @@ describe('Overview', () => {
     expect(signals(fixture)[0]).toBe(
       '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See pending',
     );
+  });
+
+  it('names the pulls refused because policy could not be asked, from the first, with what to check', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unavailablePulls: { count: 1, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toBe(
+      '⚠ 1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database',
+    );
+  });
+
+  it('counts the pulls refused because policy could not be asked', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unavailablePulls: { count: 4, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toContain('⚠ 4 pulls refused since yesterday');
   });
 
   it('says when no feed has synced yet', async () => {

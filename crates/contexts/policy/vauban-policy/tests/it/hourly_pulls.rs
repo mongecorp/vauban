@@ -1,4 +1,4 @@
-//! The pulls this process served without a verdict, counted by the hour and written down so the
+//! The pulls this process answered in one same way, counted by the hour and written down so the
 //! overview can read a day of them across every replica.
 
 use std::sync::Mutex;
@@ -6,8 +6,8 @@ use std::sync::Mutex;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_policy::application::port::{UnevaluatedPullLog, UnevaluatedPullLogError};
-use vauban_policy::application::{UnevaluatedPulls, flush_unevaluated_pulls};
+use vauban_policy::application::port::{HourlyPullLog, HourlyPullLogError};
+use vauban_policy::application::{HourlyPulls, flush_hourly_pulls};
 
 const REPLICA: Uuid = Uuid::from_u128(7);
 
@@ -31,14 +31,14 @@ impl Kept {
     }
 }
 
-impl UnevaluatedPullLog for Kept {
+impl HourlyPullLog for Kept {
     async fn keep(
         &self,
         replica: Uuid,
         hours: &[(OffsetDateTime, u64)],
-    ) -> Result<(), UnevaluatedPullLogError> {
+    ) -> Result<(), HourlyPullLogError> {
         if self.is_failing {
-            return Err(UnevaluatedPullLogError("the database is away".into()));
+            return Err(HourlyPullLogError("the database is away".into()));
         }
         let mut rows = self.rows.lock().unwrap();
         for (hour, pulls) in hours {
@@ -49,14 +49,14 @@ impl UnevaluatedPullLog for Kept {
         Ok(())
     }
 
-    async fn forget_before(&self, _: OffsetDateTime) -> Result<(), UnevaluatedPullLogError> {
+    async fn forget_before(&self, _: OffsetDateTime) -> Result<(), HourlyPullLogError> {
         Ok(())
     }
 }
 
 #[test]
-fn counts_each_unevaluated_pull_in_the_hour_it_was_served() {
-    let pulls = UnevaluatedPulls::default();
+fn counts_each_pull_in_the_hour_it_was_answered() {
+    let pulls = HourlyPulls::default();
 
     pulls.record_at(datetime!(2026-12-10 09:05 UTC));
     pulls.record_at(datetime!(2026-12-10 09:59 UTC));
@@ -73,11 +73,11 @@ fn counts_each_unevaluated_pull_in_the_hour_it_was_served() {
 
 #[tokio::test]
 async fn writes_each_hour_s_count_and_forgets_the_hours_already_over() {
-    let (pulls, kept) = (UnevaluatedPulls::default(), Kept::default());
+    let (pulls, kept) = (HourlyPulls::default(), Kept::default());
     pulls.record_at(datetime!(2026-12-10 09:05 UTC));
     pulls.record_at(datetime!(2026-12-10 10:01 UTC));
 
-    flush_unevaluated_pulls(&pulls, &kept, REPLICA, datetime!(2026-12-10 10:02 UTC))
+    flush_hourly_pulls(&pulls, &kept, REPLICA, datetime!(2026-12-10 10:02 UTC))
         .await
         .expect("the counts are written");
 
@@ -95,18 +95,18 @@ async fn writes_each_hour_s_count_and_forgets_the_hours_already_over() {
 
 #[tokio::test]
 async fn writing_the_same_hour_again_counts_its_pulls_once() {
-    let (pulls, kept) = (UnevaluatedPulls::default(), Kept::default());
+    let (pulls, kept) = (HourlyPulls::default(), Kept::default());
     pulls.record_at(datetime!(2026-12-10 10:01 UTC));
     let now = datetime!(2026-12-10 10:02 UTC);
-    flush_unevaluated_pulls(&pulls, &kept, REPLICA, now)
+    flush_hourly_pulls(&pulls, &kept, REPLICA, now)
         .await
         .expect("the counts are written");
 
     pulls.record_at(datetime!(2026-12-10 10:03 UTC));
-    flush_unevaluated_pulls(&pulls, &kept, REPLICA, now)
+    flush_hourly_pulls(&pulls, &kept, REPLICA, now)
         .await
         .expect("the counts are written");
-    flush_unevaluated_pulls(&pulls, &kept, REPLICA, now)
+    flush_hourly_pulls(&pulls, &kept, REPLICA, now)
         .await
         .expect("the counts are written");
 
@@ -118,10 +118,10 @@ async fn writing_the_same_hour_again_counts_its_pulls_once() {
 
 #[tokio::test]
 async fn holds_every_count_it_could_not_write_for_the_next_flush() {
-    let pulls = UnevaluatedPulls::default();
+    let pulls = HourlyPulls::default();
     pulls.record_at(datetime!(2026-12-10 09:05 UTC));
 
-    let flushed = flush_unevaluated_pulls(
+    let flushed = flush_hourly_pulls(
         &pulls,
         &Kept::failing(),
         REPLICA,

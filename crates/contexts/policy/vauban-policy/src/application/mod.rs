@@ -9,6 +9,7 @@ mod draft_preview;
 mod enforcement_preview;
 mod expired_judging;
 mod held_rejudging;
+mod hourly_pulls;
 mod impact_tally;
 mod live_waivers;
 mod named_refusals;
@@ -24,7 +25,6 @@ mod pushed_again;
 mod rebuilt_released_judging;
 mod released_reevaluation;
 mod superseded_verdicts;
-mod unevaluated_pulls;
 mod verdict_by_reference;
 mod verdict_keys;
 mod waiver_register;
@@ -53,6 +53,7 @@ pub use draft_preview::{
 pub use enforcement_preview::EnforcementPreview;
 pub use expired_judging::judge_expired_again;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
+pub use hourly_pulls::{HourlyPulls, flush_hourly_pulls, keep_flushing_hourly_pulls};
 pub use live_waivers::LiveWaivers;
 pub use named_refusals::NamedRefusals;
 pub use newly_enforced_judging::NewlyEnforcedJudging;
@@ -68,9 +69,6 @@ pub use pushed_again::judge_afresh_what_was_pushed_again;
 pub use rebuilt_released_judging::RebuiltReleasedJudging;
 pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
 pub use superseded_verdicts::remove_superseded_verdicts;
-pub use unevaluated_pulls::{
-    UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
-};
 pub use verdict_by_reference::verdict_by_reference;
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{

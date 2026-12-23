@@ -85,6 +85,16 @@ function unevaluated(pulls: OverviewCount): string {
     : $localize`${count}:count: pulls served without a verdict since yesterday`;
 }
 
+function unavailable(pulls: OverviewCount): string {
+  const count = pulls.count;
+  if (count === 0) {
+    return $localize`No pull refused since yesterday because policy could not be asked`;
+  }
+  return count === 1
+    ? $localize`1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database`
+    : $localize`${count}:count: pulls refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database`;
+}
+
 /** A change since yesterday: how many, its sign, the sentence, and where it is resolved. */
 export interface Change {
   readonly count: number;
@@ -219,6 +229,10 @@ export class PlatformToday {
                 label: $localize`See pending`,
               }
             : undefined,
+      },
+      {
+        sentence: unavailable(health.unavailablePulls),
+        isBreaching: health.unavailablePulls.isBreaching,
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
