@@ -1,5 +1,7 @@
 import { APIRequestContext, expect, request as requests } from '@playwright/test';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
 const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
@@ -243,4 +245,93 @@ export async function pulledManifest(
     return { status: 403, refusal: (await pulled.json()) as Pulled['refusal'] };
   }
   return { status: pulled.status() };
+}
+
+/** The signed images tests/scenarios/signatures/make.sh writes, which the scenarios' serve trusts. */
+const SIGNED = join(__dirname, '../../../tests/scenarios/signatures');
+const SIGSTORE_BUNDLE = 'application/vnd.dev.sigstore.bundle.v0.3+json';
+
+/** A signed image the scenarios push: one that verifies, one by a signer nobody trusts, and an
+ * index signed on itself alone, as `cosign sign` signs a multi-platform image. */
+export type SignedImage = 'signed' | 'signed-by-a-stranger' | 'index';
+
+/** Who signed the images that verify, as their certificate names them. */
+export const SCENARIO_SIGNER = {
+  identity: 'signer@specs.example',
+  issuer: 'https://issuer.specs.example',
+};
+
+function signedFile(name: string): Buffer {
+  return readFileSync(join(SIGNED, name));
+}
+
+/**
+ * Pushes `image` to `repository` under `tag`, as the principal `app` is signed in as, with its
+ * signature attached as cosign attaches a Sigstore bundle; answers its digest.
+ */
+export async function pushedSigned(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+  image: SignedImage,
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const put = async (reference: string, mediaType: string, content: Buffer) => {
+    const answer = await request.put(`/v2/${repository}/manifests/${reference}`, {
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': mediaType },
+      data: content,
+    });
+    expect(answer.status(), await answer.text()).toBe(201);
+  };
+  const pushedImageManifest = async (name: string, reference?: string) => {
+    const manifest = signedFile(`${name}.manifest.json`);
+    const { config, layers } = JSON.parse(manifest.toString()) as {
+      config: { digest: string };
+      layers: { digest: string }[];
+    };
+    for (const { digest } of [config, ...layers]) {
+      await pushedBlob(request, bearer, repository, signedFile(`blobs/${digest.slice(7)}`));
+    }
+    await put(reference ?? digestOf(manifest), OCI_MANIFEST, manifest);
+    return manifest;
+  };
+  let subject: { content: Buffer; mediaType: string };
+  if (image === 'index') {
+    await pushedImageManifest('index-amd64');
+    await pushedImageManifest('index-arm64');
+    const index = signedFile('index.manifest.json');
+    await put(tag, OCI_INDEX, index);
+    subject = { content: index, mediaType: OCI_INDEX };
+  } else {
+    subject = { content: await pushedImageManifest(image, tag), mediaType: OCI_MANIFEST };
+  }
+  const bundle = signedFile(`${image}.bundle.json`);
+  const empty = Buffer.from('{}');
+  const [bundleDigest, emptyDigest] = [
+    await pushedBlob(request, bearer, repository, bundle),
+    await pushedBlob(request, bearer, repository, empty),
+  ];
+  const signature = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_MANIFEST,
+      artifactType: SIGSTORE_BUNDLE,
+      config: {
+        mediaType: 'application/vnd.oci.empty.v1+json',
+        digest: emptyDigest,
+        size: empty.length,
+      },
+      layers: [{ mediaType: SIGSTORE_BUNDLE, digest: bundleDigest, size: bundle.length }],
+      subject: {
+        mediaType: subject.mediaType,
+        digest: digestOf(subject.content),
+        size: subject.content.length,
+      },
+    }),
+  );
+  await put(digestOf(signature), OCI_MANIFEST, signature);
+  await request.dispose();
+  return digestOf(subject.content);
 }

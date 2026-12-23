@@ -1,8 +1,9 @@
 //! What the air-gap suite signs with, made offline: a trusted root of the suite's own, a keyless
 //! signature over one manifest by a signer that root knows, and one over another manifest by a
-//! signer it does not. Run bare, as `cargo test` runs it, it writes nothing.
+//! signer it does not; and, by the known signer, one over each further manifest, named after it.
+//! Run bare, as `cargo test` runs it, it writes nothing.
 //!
-//! `cargo test -p vauban-provenance --test airgap-fixtures -- <into> <signed> <signed-by-a-stranger>`
+//! `cargo test -p vauban-provenance --test airgap-fixtures -- <into> <signed> <signed-by-a-stranger> [<x.manifest.json>…]`
 
 #[allow(dead_code)]
 #[path = "../it/own_sigstore.rs"]
@@ -17,7 +18,7 @@ const LOGGED_AT: i64 = CERTIFIED_FROM + 3600;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [into, signed, signed_by_a_stranger] = arguments.as_slice() else {
+    let [into, signed, signed_by_a_stranger, more @ ..] = arguments.as_slice() else {
         return;
     };
     let (suite, stranger) = (OwnSigstore::new(), OwnSigstore::new());
@@ -31,6 +32,17 @@ fn main() {
         &into.join("signed-by-a-stranger.bundle.json"),
         &stranger.signed(&read(signed_by_a_stranger), LOGGED_AT),
     );
+    for manifest in more {
+        let name = Path::new(manifest)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .and_then(|name| name.strip_suffix(".manifest.json"))
+            .expect("a further manifest is named <name>.manifest.json");
+        write(
+            &into.join(format!("{name}.bundle.json")),
+            &suite.signed(&read(manifest), LOGGED_AT),
+        );
+    }
     let signer = OwnSigstore::signer();
     println!("{} {}", signer.identity, signer.issuer);
 }

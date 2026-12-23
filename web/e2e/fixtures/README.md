@@ -23,3 +23,18 @@ It declares `journeys/jordan` enforcing policy and `journeys/alex` leaving enfor
 screen, and sets `tests/e2e/policy.toml` as the policy
 in force, through the API, signed in as the bootstrap principal.
 Each journey spec takes its state from here.
+
+`pushedSigned()` pushes a signed image the way cosign leaves one, with its Sigstore bundle attached
+as a referrer. It is one of the images in `tests/scenarios/signatures`:
+
+| Image                  | Its signature                                                      |
+| ---------------------- | ------------------------------------------------------------------ |
+| `signed`               | by `SCENARIO_SIGNER`, who is trusted once a repository declares so |
+| `signed-by-a-stranger` | by a signer the scenarios' trusted root does not know              |
+| `index`                | over a two-platform index alone, as `cosign sign` signs one        |
+
+The scenarios' `serve`, `work` and `maintain` check signatures against
+`tests/scenarios/signatures/trusted_root.json` alone, which `tests/scenarios/run.sh` gives them as
+`VAUBAN_TRUSTED_ROOT`; a repository trusts the signer once `/api/repository-trust` declares
+`SCENARIO_SIGNER`. `make.sh` there writes it all again offline, with an authority made for that run
+and forgotten after it, so no private key is kept.
