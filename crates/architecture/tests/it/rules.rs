@@ -904,26 +904,53 @@ struct TestInclusions {
     lines: Vec<usize>,
 }
 
-fn names_a_test_file(tokens: impl ToTokens) -> bool {
-    tokens.to_token_stream().to_string().contains("tests/")
+/// Whether a string literal among `tokens` names a path with a `tests` directory in it.
+fn names_a_test_file(tokens: proc_macro2::TokenStream) -> bool {
+    tokens.into_iter().any(|tree| match tree {
+        proc_macro2::TokenTree::Literal(literal) => literal
+            .to_string()
+            .trim_matches('"')
+            .split(['/', '\\'])
+            .any(|directory| directory == "tests"),
+        proc_macro2::TokenTree::Group(group) => names_a_test_file(group.stream()),
+        _ => false,
+    })
+}
+
+/// Whether `tokens`, at any depth, hold `<name> <punct>` followed by something naming a test file:
+/// `include_bytes!(…)` or `path = "…"`.
+fn holds_a_test_file_after(tokens: proc_macro2::TokenStream, names: &[&str], punct: char) -> bool {
+    let trees: Vec<_> = tokens.into_iter().collect();
+    trees.iter().enumerate().any(|(at, tree)| match tree {
+        proc_macro2::TokenTree::Ident(ident) => {
+            names.contains(&ident.to_string().as_str())
+                && trees.get(at + 1).is_some_and(|next| is_punct(next, punct))
+                && trees
+                    .get(at + 2)
+                    .is_some_and(|next| names_a_test_file(next.to_token_stream()))
+        }
+        proc_macro2::TokenTree::Group(group) => {
+            holds_a_test_file_after(group.stream(), names, punct)
+        }
+        _ => false,
+    })
+}
+
+fn is_punct(tree: &proc_macro2::TokenTree, punct: char) -> bool {
+    matches!(tree, proc_macro2::TokenTree::Punct(found) if found.as_char() == punct)
 }
 
 impl<'ast> Visit<'ast> for TestInclusions {
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
-        if let syn::Meta::NameValue(pair) = &attribute.meta
-            && pair.path.is_ident("path")
-            && names_a_test_file(&pair.value)
-        {
+        if holds_a_test_file_after(attribute.meta.to_token_stream(), &["path"], '=') {
             self.lines.push(attribute.span().start().line);
         }
         visit::visit_attribute(self, attribute);
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        let is_an_inclusion = mac.path.segments.last().is_some_and(|last| {
-            ["include", "include_bytes", "include_str"].contains(&last.ident.to_string().as_str())
-        });
-        if is_an_inclusion && names_a_test_file(&mac.tokens) {
+        let inclusions = ["include", "include_bytes", "include_str"];
+        if holds_a_test_file_after(mac.to_token_stream(), &inclusions, '!') {
             self.lines.push(mac.path.span().start().line);
         }
         visit::visit_macro(self, mac);
@@ -963,6 +990,44 @@ fn a_module_at_a_path_under_tests_compiles_in_what_the_tests_hold() {
     assert_eq!(
         included_from_tests(r#"#[path = "../tests/it/own_sigstore.rs"] mod own_sigstore;"#),
         vec![1]
+    );
+}
+
+#[test]
+fn including_from_under_tests_inside_another_macro_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(
+            r#"const ROOTS: Vec<&[u8]> = vec![include_bytes!("../tests/it/root.json")];"#
+        ),
+        vec![1]
+    );
+}
+
+#[test]
+fn including_from_under_tests_in_a_macro_definition_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(
+            r#"macro_rules! root { () => { include_str!("../tests/it/root.json") } }"#
+        ),
+        vec![1]
+    );
+}
+
+#[test]
+fn a_module_at_a_conditional_path_under_tests_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(
+            r#"#[cfg_attr(test, path = "../tests/it/own_sigstore.rs")] mod own_sigstore;"#
+        ),
+        vec![1]
+    );
+}
+
+#[test]
+fn including_from_a_directory_merely_ending_in_tests_compiles_in_nothing_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(r#"const RULES: &str = include_str!("contests/rules.md");"#),
+        Vec::<usize>::new()
     );
 }
 
