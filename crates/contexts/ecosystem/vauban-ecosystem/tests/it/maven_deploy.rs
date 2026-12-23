@@ -115,7 +115,45 @@ async fn accepts_the_artifact_s_metadata_and_deploys_nothing_of_it() {
 }
 
 #[tokio::test]
-async fn refuses_a_snapshot_until_snapshots_are_taken() {
+async fn deploys_a_snapshot_build_s_file_under_the_build_s_version() {
+    let deployments = Deployments::default();
+
+    let answer = put(
+        deployments.clone(),
+        "/maven/team/java/com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar",
+        Some(TOKEN),
+        "a build's bytes",
+    )
+    .await;
+
+    let build: MavenPath = "com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar"
+        .parse()
+        .expect("a Maven path");
+    assert_eq!(answer.status, StatusCode::CREATED);
+    assert_eq!(
+        deployments.deployed.lock().unwrap().clone(),
+        vec![(build, b"a build's bytes".to_vec())]
+    );
+}
+
+#[tokio::test]
+async fn accepts_a_snapshot_s_metadata_and_deploys_nothing_of_it() {
+    let deployments = Deployments::default();
+
+    let answer = put(
+        deployments.clone(),
+        "/maven/team/java/com/acme/app/1.0-SNAPSHOT/maven-metadata.xml",
+        Some(TOKEN),
+        "<metadata/>",
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::CREATED);
+    assert!(deployments.deployed.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn refuses_a_snapshot_file_named_for_no_build() {
     let deployments = Deployments::default();
 
     let answer = put(
@@ -126,7 +164,13 @@ async fn refuses_a_snapshot_until_snapshots_are_taken() {
     )
     .await;
 
-    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        (answer.status, answer.text.as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            "A snapshot is deployed under its build's timestamp and number; this file names none\n"
+        )
+    );
     assert!(deployments.deployed.lock().unwrap().is_empty());
 }
 

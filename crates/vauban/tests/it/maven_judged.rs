@@ -282,6 +282,46 @@ async fn a_deployed_jar_not_composed_yet_is_answered_unavailable_with_a_retry() 
     );
 }
 
+#[tokio::test]
+async fn a_snapshot_deployed_twice_is_listed_once_and_mapped_to_its_newest_build() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (deployer, bearer) = token_holder(&pool).await;
+    let repository = enforcing_repository(&pool, &deployer).await;
+    let (_serve, address) = serving(&database);
+    let snapshot = format!("/maven/{repository}/com/acme/app/1.0-SNAPSHOT");
+    for build in ["1.0-20261223.021500-1", "1.0-20261224.000000-2"] {
+        let jar = format!("{snapshot}/app-{build}.jar");
+        let deploy = exchange(&address, "PUT", &jar, &bearer, build.as_bytes());
+        assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
+    }
+
+    let artifact = exchange(
+        &address,
+        "GET",
+        &format!("/maven/{repository}/com/acme/app/maven-metadata.xml"),
+        &bearer,
+        b"",
+    );
+    let version = exchange(
+        &address,
+        "GET",
+        &format!("{snapshot}/maven-metadata.xml"),
+        &bearer,
+        b"",
+    );
+
+    assert!(
+        artifact.contains("<versions>\n      <version>1.0-SNAPSHOT</version>\n    </versions>"),
+        "{artifact}"
+    );
+    assert!(
+        version.contains("<buildNumber>2</buildNumber>")
+            && version.contains("<value>1.0-20261224.000000-2</value>"),
+        "{version}"
+    );
+}
+
 /// Imports a Maven feed holding one advisory: every `com.acme:app` below 2.0 is affected.
 fn advised_against_acme_app(database: &OwnDatabase) {
     let mirror = tempfile::tempdir().expect("a temporary directory");

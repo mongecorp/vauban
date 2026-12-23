@@ -146,6 +146,13 @@ fn names_a_maven_artefact_by_group_and_artifact() {
 }
 
 #[test]
+fn affects_a_snapshot_of_the_release_whose_fix_it_comes_before() {
+    let range = range("Maven", "com.acme:app", "0", fixed("1.0"));
+    let snapshot = candidate("maven", Some("com.acme"), "app", "1.0-SNAPSHOT", None);
+    assert!(range.affects(&snapshot));
+}
+
+#[test]
 fn spares_a_package_of_another_ecosystem_with_the_same_name() {
     let range = range("npm", "openssl", "0", UpperBound::Open);
     assert!(!range.affects(&openssl("3.0.9-1", "debian-12")));

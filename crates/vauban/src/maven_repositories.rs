@@ -8,7 +8,7 @@ use vauban_ecosystem::application::port::{
     MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
+use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath, SnapshotFile, SnapshotVersions};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
@@ -223,6 +223,42 @@ where
         Ok(held.map(|held| ArtifactVersions {
             versions: held.versions,
             last_updated: held.last_updated,
+        }))
+    }
+
+    async fn snapshot_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> Result<Option<SnapshotVersions>, MavenDownloadsUnavailable> {
+        let stated = self
+            .0
+            .snapshot_versions(
+                caller,
+                &readable_name(repository)?,
+                group,
+                artifact,
+                version,
+            )
+            .await
+            .map_err(download_unavailable)?;
+        Ok(stated.map(|stated| SnapshotVersions {
+            timestamp: stated.newest.timestamp,
+            build_number: stated.newest.build_number,
+            files: stated
+                .files
+                .into_iter()
+                .map(|file| SnapshotFile {
+                    classifier: file.coordinates.classifier,
+                    extension: file.coordinates.extension,
+                    version: file.coordinates.version,
+                    updated: file.deployed_at,
+                })
+                .collect(),
+            last_updated: stated.last_updated,
         }))
     }
 }

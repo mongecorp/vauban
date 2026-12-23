@@ -13,7 +13,8 @@ use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
+    ArtifactVersions, FileChecksums, HeldMavenFile, HeldSnapshotFile, KeptMavenFile,
+    MavenCoordinates, RepositoryName, base_version_of,
 };
 
 pub struct PostgresMavenFiles {
@@ -146,6 +147,45 @@ impl MavenFiles for PostgresMavenFiles {
         }))
     }
 
+    async fn snapshot_files(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> Result<Vec<HeldSnapshotFile>, MavenFilesError> {
+        let Some(stem) = version.strip_suffix("SNAPSHOT") else {
+            return Ok(Vec::new());
+        };
+        let rows = sqlx::query!(
+            "SELECT f.version, f.classifier, f.extension, f.deployed_at FROM maven_file f
+             JOIN repository r ON r.id = f.repository_id
+             WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3
+               AND left(f.version, length($4)) = $4",
+            repository.to_string(),
+            group,
+            artifact,
+            stem,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .filter(|row| base_version_of(&row.version) == version)
+            .map(|row| HeldSnapshotFile {
+                coordinates: MavenCoordinates {
+                    group: group.to_owned(),
+                    artifact: artifact.to_owned(),
+                    version: row.version,
+                    classifier: Some(row.classifier).filter(|classifier| !classifier.is_empty()),
+                    extension: row.extension,
+                },
+                deployed_at: row.deployed_at,
+            })
+            .collect())
+    }
+
     async fn release_files(
         &self,
         repository: &RepositoryName,
@@ -209,7 +249,11 @@ impl MavenFiles for PostgresMavenFiles {
                 digest: row.digest,
                 media_type: MAVEN_JAR.to_owned(),
                 pushed_by: Some(row.deployed_by.to_string()),
-                held_as: Some(HeldAs::maven(&row.group_id, &row.artifact_id, &row.version)),
+                held_as: Some(HeldAs::maven(
+                    &row.group_id,
+                    &row.artifact_id,
+                    &base_version_of(&row.version),
+                )),
             })
             .collect())
     }
@@ -314,7 +358,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             held_as: Some(HeldAs::maven(
                 &file.coordinates.group,
                 &file.coordinates.artifact,
-                &file.coordinates.version,
+                &base_version_of(&file.coordinates.version),
             )),
         };
         vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
