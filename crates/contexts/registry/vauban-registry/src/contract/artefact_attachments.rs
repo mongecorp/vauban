@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use uuid::Uuid;
 use vauban_storage::contract::Digest;
 
 use super::PlacementsError;
@@ -23,4 +24,12 @@ pub trait ArtefactAttachments: Send + Sync {
         &self,
         digest: &Digest,
     ) -> impl Future<Output = Result<Vec<Digest>, PlacementsError>> + Send;
+
+    /// Whether an upstream could not be asked what is attached to `digest`, where it is held under
+    /// `authority`.
+    fn are_to_ask(
+        &self,
+        digest: &Digest,
+        authority: Uuid,
+    ) -> impl Future<Output = Result<bool, PlacementsError>> + Send;
 }
