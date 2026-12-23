@@ -457,8 +457,36 @@ fn refuses_provenance_whose_signature_does_not_hold_naming_the_attestation_and_w
     assert_eq!(
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
+            required_builder: None,
+            required_source: None,
+        })
+    );
+}
+
+#[test]
+fn names_the_provenance_a_trusted_signer_made_with_an_algorithm_not_accepted_before_a_stranger_s() {
+    let why = "it is signed with ECDSA P-256, which the repository does not accept";
+    let unaccepted = AttestationStanding::Unaccepted {
+        why: why.to_owned(),
+        is_yet_to_read: false,
+    };
+    let stranger = format!("sha256:{}", "77".repeat(32));
+    let facts = provenanced(vec![
+        attached(&stranger, signed_by_untrusted()),
+        attached(ATTESTATION, unaccepted),
+    ]);
+
+    let verdict = required(None, None).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
+            attestation: ATTESTATION.to_owned(),
+            why: why.to_owned(),
             required_builder: None,
             required_source: None,
         })
@@ -1087,6 +1115,25 @@ fn a_refusal_for_what_an_upstream_could_not_be_asked_for_holds_five_minutes() {
 }
 
 #[test]
+fn a_refusal_for_an_algorithm_not_read_yet_holds_five_minutes() {
+    let without_signature = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown),
+        ..clean_facts()
+    };
+    let yet_to_read = AttestationStanding::Unaccepted {
+        why: "which algorithm its signature was made with is not read yet".to_owned(),
+        is_yet_to_read: true,
+    };
+    let without_provenance = provenanced(vec![attached(ATTESTATION, yet_to_read)]);
+
+    let until = Some(NOW + Duration::minutes(5));
+    let signed = only(Rule::SignatureRequired);
+    assert_eq!(held_until(&signed, &without_signature), until);
+    let vouched_for = required(None, None);
+    assert_eq!(held_until(&vouched_for, &without_provenance), until);
+}
+
+#[test]
 fn a_refusal_of_an_unsigned_artefact_holds_until_its_inputs_change() {
     let unsigned = ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
@@ -1254,6 +1301,7 @@ fn a_refusal_for_unverified_provenance_names_the_builder_and_source_required() {
     assert_eq!(
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
             required_builder: None,

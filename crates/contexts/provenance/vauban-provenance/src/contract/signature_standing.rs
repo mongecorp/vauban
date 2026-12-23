@@ -36,6 +36,13 @@ pub enum SignatureShortfall {
     SignedWithUntrustedKey,
     /// Signed with a key, and not yet checked against a key that repository's trust declares.
     CheckUnderWay,
+    /// Signed by a trusted signer or key, with an algorithm that repository does not accept.
+    AlgorithmNotAccepted { algorithm: String },
+    /// Signed by a trusted signer, and vouched for only by a log that signs with an algorithm that
+    /// repository does not accept.
+    LogAlgorithmNotAccepted { algorithm: String },
+    /// Signed by a trusted signer, with an algorithm not read yet where only some are accepted.
+    AlgorithmNotKnown,
     /// Kept by an earlier version, from before a signature made with a key was verified.
     KeysNotVerified,
 }
@@ -48,6 +55,9 @@ impl SignatureShortfall {
             Self::SignedByUntrusted { .. } => "signed-by-untrusted",
             Self::SignedWithUntrustedKey => "signed-with-untrusted-key",
             Self::CheckUnderWay => "check-under-way",
+            Self::AlgorithmNotAccepted { .. } => "algorithm-not-accepted",
+            Self::LogAlgorithmNotAccepted { .. } => "log-algorithm-not-accepted",
+            Self::AlgorithmNotKnown => "algorithm-not-known",
             Self::KeysNotVerified => "keys-not-verified",
         }
     }
@@ -60,16 +70,29 @@ impl SignatureShortfall {
             | Self::UpstreamNotAsked
             | Self::SignedWithUntrustedKey
             | Self::CheckUnderWay
+            | Self::AlgorithmNotAccepted { .. }
+            | Self::LogAlgorithmNotAccepted { .. }
+            | Self::AlgorithmNotKnown
             | Self::KeysNotVerified => None,
         }
     }
 
-    /// The shortfall `stated`, with the signer's identity and issuer kept beside it; none for a
-    /// shortfall only a newer version knows, or one whose signer is missing.
+    /// The algorithm it names as not accepted, if any.
+    pub fn algorithm(&self) -> Option<&str> {
+        match self {
+            Self::AlgorithmNotAccepted { algorithm }
+            | Self::LogAlgorithmNotAccepted { algorithm } => Some(algorithm),
+            _ => None,
+        }
+    }
+
+    /// The shortfall `stated`, with the signer's identity and issuer and the algorithm kept beside
+    /// it; none for a shortfall only a newer version knows, or one missing what it names.
     pub fn from_stated(
         stated: &str,
         identity: Option<String>,
         issuer: Option<String>,
+        algorithm: Option<String>,
     ) -> Option<Self> {
         match stated {
             "unsigned" => Some(Self::Unsigned),
@@ -79,9 +102,28 @@ impl SignatureShortfall {
             }
             "signed-with-untrusted-key" => Some(Self::SignedWithUntrustedKey),
             "check-under-way" => Some(Self::CheckUnderWay),
+            "algorithm-not-accepted" => {
+                algorithm.map(|algorithm| Self::AlgorithmNotAccepted { algorithm })
+            }
+            "log-algorithm-not-accepted" => {
+                algorithm.map(|algorithm| Self::LogAlgorithmNotAccepted { algorithm })
+            }
+            "algorithm-not-known" => Some(Self::AlgorithmNotKnown),
             "keys-not-verified" => Some(Self::KeysNotVerified),
             _ => None,
         }
+    }
+}
+
+/// An algorithm, by the name facts keep it under, as its standard names it.
+pub fn algorithm_said(algorithm: &str) -> &str {
+    match algorithm {
+        "ecdsa-p256" => "ECDSA P-256",
+        "ecdsa-p384" => "ECDSA P-384",
+        "ecdsa-p521" => "ECDSA P-521",
+        "ed25519" => "Ed25519",
+        "rsa" => "RSA",
+        other => other,
     }
 }
 

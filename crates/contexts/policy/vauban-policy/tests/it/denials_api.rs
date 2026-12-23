@@ -901,6 +901,7 @@ async fn a_refusal_for_provenance_built_elsewhere_names_what_it_claims_and_what_
 async fn a_refusal_for_provenance_that_does_not_verify_says_why_in_a_sentence() {
     let denial = Denial {
         provenance: Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
             required_builder: Some("https://ci.example/runner".to_owned()),

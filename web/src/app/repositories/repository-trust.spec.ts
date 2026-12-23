@@ -155,6 +155,22 @@ describe('Repository, whom it trusts to sign', () => {
     expect(section(fixture)).toContain('1 public key trusted.');
   });
 
+  it('names the only algorithms it accepts, where it narrowed them', async () => {
+    const fixture = await opened((request) =>
+      request.flush(trust({ algorithms: ['ecdsa-p384', 'ed25519'] }), OK),
+    );
+
+    expect(section(fixture)).toContain(
+      'It accepts only signatures made with ECDSA P-384 and Ed25519.',
+    );
+  });
+
+  it('says nothing of algorithms where it accepts every one Vauban verifies', async () => {
+    const fixture = await opened((request) => request.flush(trust(), OK));
+
+    expect(section(fixture)).not.toContain('It accepts only');
+  });
+
   it('counts the public keys it trusts', async () => {
     const fixture = await opened((request) =>
       request.flush(trust({ keys: [READABLE, UNREADABLE] }), OK),

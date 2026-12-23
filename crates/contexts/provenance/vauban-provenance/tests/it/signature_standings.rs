@@ -86,6 +86,7 @@ async fn trusting(pool: &PgPool, repository: Uuid, signers: Vec<Signer>) {
             signers,
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         })
         .expect("a trustworthy declaration");
     policies
@@ -138,6 +139,7 @@ async fn an_artefact_a_trusted_workflow_signed_for_a_version_stands_trusted_by_t
             issuer: GITHUB.to_owned(),
         }],
         keys: Vec::new(),
+        algorithms: None,
     });
     PostgresTrustPolicies::new(pool.clone())
         .keep(&declared.expect("a trustworthy declaration"), "team/app")

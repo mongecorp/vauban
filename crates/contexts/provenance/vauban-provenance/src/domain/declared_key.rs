@@ -8,6 +8,10 @@ use sigstore::crypto::{CosignVerificationKey, Signature};
 /// The label of the one block a declared key is.
 const PUBLIC_KEY: &str = "PUBLIC KEY";
 
+/// The algorithms Vauban verifies signatures of, by the names declarations, facts and refusals use.
+pub const VERIFIED_ALGORITHMS: [&str; 5] =
+    ["ecdsa-p256", "ecdsa-p384", "ecdsa-p521", "ed25519", "rsa"];
+
 /// What a declared key is, as the repository's page shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyDescription {

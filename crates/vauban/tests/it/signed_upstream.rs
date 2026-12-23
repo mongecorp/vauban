@@ -200,6 +200,7 @@ impl Mirroring {
             signers: vec![OwnSigstore::signer()],
             workflows: Vec::new(),
             keys: vec![],
+            algorithms: None,
         };
         PostgresTrustPolicies::new(pool)
             .keep(&trust, MIRROR)

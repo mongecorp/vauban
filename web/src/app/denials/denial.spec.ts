@@ -377,6 +377,46 @@ describe('Denial', () => {
     expect(remedy).not.toContain('unsigned');
   });
 
+  it('names the algorithm not accepted, and that signing again with an accepted one clears it', async () => {
+    const fixture = await opened(
+      signatureDenial({ signature: 'algorithm-not-accepted', signatureAlgorithm: 'ecdsa-p256' }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is signed with ECDSA P-256, which released/api does not accept.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest again with an algorithm released/api accepts clears it. So does released/api’s trust policy accepting ECDSA P-256.',
+    );
+  });
+
+  it('names the log’s algorithm not accepted, without offering to sign again', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'log-algorithm-not-accepted',
+        signatureAlgorithm: 'ecdsa-p256',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. released/api’s trust policy accepting ECDSA P-256 clears it.',
+    );
+    expect(remedy).not.toContain('Signing this digest again');
+  });
+
+  it('says when an algorithm not read yet is read', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'algorithm-not-known' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Which algorithm its signature was made with is not read yet.');
+    expect(remedy).toContain(
+      'Vauban reads it within a day of its upgrade; pull it again then. Signing this digest again with an algorithm released/api accepts clears it at once.',
+    );
+  });
+
   it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 

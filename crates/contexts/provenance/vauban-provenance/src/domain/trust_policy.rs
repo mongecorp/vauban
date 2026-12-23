@@ -1,9 +1,12 @@
 //! Whom a repository trusts to sign what it holds: signers named by identity and issuer, workflows
-//! on any version tag, and keys.
+//! on any version tag, and keys; and the signature algorithms it accepts.
 
 use uuid::Uuid;
 
-use super::{Assurance, KeyChecks, Signer, TrustedWorkflow, declared_key, described};
+use super::{
+    Assurance, KeptSigner, KeyChecks, KeyDescription, SignatureAlgorithms, Signer, TrustedWorkflow,
+    VERIFIED_ALGORITHMS, declared_key, described,
+};
 use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
@@ -14,6 +17,8 @@ pub struct TrustPolicy {
     pub signers: Vec<Signer>,
     pub workflows: Vec<TrustedWorkflow>,
     pub keys: Vec<String>,
+    /// The only algorithms accepted; every one Vauban verifies where none is declared.
+    pub algorithms: Option<Vec<String>>,
 }
 
 /// The most keys one trust declares: each signature made with a key is checked against every key
@@ -26,6 +31,7 @@ pub struct TrustDeclaration {
     pub signers: Vec<Signer>,
     pub workflows: Vec<TrustedWorkflow>,
     pub keys: Vec<String>,
+    pub algorithms: Option<Vec<String>>,
 }
 
 impl TrustDeclaration {
@@ -58,6 +64,13 @@ pub enum UntrustworthyDeclaration {
     UnusableKey(usize),
     #[error("a trust declares at most {MOST_KEYS_TRUSTED} keys")]
     TooManyKeys,
+    #[error(
+        "`{0}` is not an algorithm Vauban verifies: it verifies {verified}",
+        verified = VERIFIED_ALGORITHMS.join(", ")
+    )]
+    UnverifiedAlgorithm(String),
+    #[error("`algorithms` names none; leave it out to accept every one Vauban verifies")]
+    NoAlgorithm,
 }
 
 impl TrustPolicy {
@@ -69,6 +82,7 @@ impl TrustPolicy {
             signers: Vec::new(),
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         }
     }
 
@@ -115,13 +129,19 @@ impl TrustPolicy {
             signers: declaration.signers,
             workflows: declaration.workflows,
             keys,
+            algorithms: declaration.algorithms.map(only_verified).transpose()?,
         })
     }
 
-    /// Whether this policy trusts exactly whom `other` does.
+    /// Whether this policy trusts exactly whom `other` does, by the same algorithms.
     pub fn trusts_alike(&self, other: &Self) -> bool {
-        (&self.signers, &self.workflows, &self.keys)
-            == (&other.signers, &other.workflows, &other.keys)
+        (&self.signers, &self.workflows, &self.keys, &self.algorithms)
+            == (
+                &other.signers,
+                &other.workflows,
+                &other.keys,
+                &other.algorithms,
+            )
     }
 
     /// Whether `signer` is trusted here: named by both identity and issuer, or a trusted workflow
@@ -134,54 +154,96 @@ impl TrustPolicy {
                 .any(|trusted| trusted.is_signing_as(signer))
     }
 
-    /// How an artefact stands here whose verified signatures were made by `signed_by`, each
-    /// vouched for as logged by its assurance, and whose signatures made with a key were checked
-    /// as `keyed` says. A trusted signer is preferred to a trusted key, and a proved signature to
-    /// a promised one; a key declared here that a signature was not yet checked against leaves it
-    /// under way.
-    pub fn standing(
+    /// Why a trusted signature resting on `algorithms` does not count here; none when it does.
+    pub fn unaccepted(
         &self,
-        signed_by: &[(Signer, Assurance)],
-        keyed: &[KeyChecks],
-    ) -> SignatureStanding {
-        let trusted = signed_by
+        algorithms: Option<&SignatureAlgorithms>,
+    ) -> Option<SignatureShortfall> {
+        let accepted = self.algorithms.as_ref()?;
+        let Some(SignatureAlgorithms { key, log }) = algorithms else {
+            return Some(SignatureShortfall::AlgorithmNotKnown);
+        };
+        if !accepted.contains(key) {
+            return Some(SignatureShortfall::AlgorithmNotAccepted {
+                algorithm: key.clone(),
+            });
+        }
+        (!accepted.contains(log)).then(|| SignatureShortfall::LogAlgorithmNotAccepted {
+            algorithm: log.clone(),
+        })
+    }
+
+    /// How an artefact stands here whose verified signatures were made by `signed_by`, and whose
+    /// signatures made with a key were checked as `keyed` says. A trusted signer is preferred to a
+    /// trusted key, and a proved signature to a promised one; a key declared here that a signature
+    /// was not yet checked against leaves it under way. Only a signature whose algorithms are
+    /// accepted counts; one not read yet is told before one refused, since it may still count.
+    pub fn standing(&self, signed_by: &[KeptSigner], keyed: &[KeyChecks]) -> SignatureStanding {
+        let trusted: Vec<(&KeptSigner, Option<SignatureShortfall>)> = signed_by
             .iter()
-            .filter(|(signer, _)| self.trusts(signer))
-            .min_by_key(|(_, assurance)| *assurance == Assurance::SignedPromise);
-        if let Some((signer, assurance)) = trusted {
+            .filter(|kept| self.trusts(&kept.signer))
+            .map(|kept| (kept, self.unaccepted(kept.algorithms.as_ref())))
+            .collect();
+        let accepted = trusted
+            .iter()
+            .filter(|(_, unaccepted)| unaccepted.is_none())
+            .min_by_key(|(kept, _)| kept.assurance == Assurance::SignedPromise);
+        if let Some((kept, _)) = accepted {
             return SignatureStanding::Trusted {
-                identity: signer.identity.clone(),
-                issuer: signer.issuer.clone(),
-                is_promised_only: *assurance == Assurance::SignedPromise,
+                identity: kept.signer.identity.clone(),
+                issuer: kept.signer.issuer.clone(),
+                is_promised_only: kept.assurance == Assurance::SignedPromise,
             };
         }
-        let fingerprints = self.fingerprints();
-        let trusted_key = fingerprints.iter().find(|fingerprint| {
+        let keys: Vec<KeyDescription> = self.keys.iter().filter_map(|key| described(key)).collect();
+        let (accepted_keys, unaccepted_keys): (Vec<_>, Vec<_>) =
+            keys.iter().partition(|key| self.accepts(key.algorithm));
+        let signed_with = |key: &&&KeyDescription| {
             keyed
                 .iter()
-                .any(|checks| checks.is_verified_with(fingerprint))
-        });
-        if let Some(fingerprint) = trusted_key {
+                .any(|checks| checks.is_verified_with(&key.fingerprint))
+        };
+        if let Some(key) = accepted_keys.iter().find(signed_with) {
             return SignatureStanding::TrustedKey {
-                fingerprint: fingerprint.clone(),
+                fingerprint: key.fingerprint.clone(),
             };
         }
         let is_under_way = keyed.iter().any(|checks| {
-            fingerprints
+            accepted_keys
                 .iter()
-                .any(|fingerprint| !checks.is_checked_against(fingerprint))
+                .any(|key| !checks.is_checked_against(&key.fingerprint))
         });
         if is_under_way {
             return SignatureStanding::Untrusted(SignatureShortfall::CheckUnderWay);
         }
+        let unaccepted_signer = trusted
+            .into_iter()
+            .filter_map(|(_, unaccepted)| unaccepted)
+            .min_by_key(|unaccepted| *unaccepted != SignatureShortfall::AlgorithmNotKnown);
+        let unaccepted_key = || {
+            unaccepted_keys.iter().find(signed_with).map(|key| {
+                SignatureShortfall::AlgorithmNotAccepted {
+                    algorithm: key.algorithm.to_owned(),
+                }
+            })
+        };
+        if let Some(unaccepted) = unaccepted_signer.or_else(unaccepted_key) {
+            return SignatureStanding::Untrusted(unaccepted);
+        }
         SignatureStanding::Untrusted(match (signed_by.first(), keyed.is_empty()) {
-            (Some((signer, _)), _) => SignatureShortfall::SignedByUntrusted {
-                identity: signer.identity.clone(),
-                issuer: Some(signer.issuer.clone()),
+            (Some(kept), _) => SignatureShortfall::SignedByUntrusted {
+                identity: kept.signer.identity.clone(),
+                issuer: Some(kept.signer.issuer.clone()),
             },
             (None, false) => SignatureShortfall::SignedWithUntrustedKey,
             (None, true) => SignatureShortfall::Unsigned,
         })
+    }
+
+    fn accepts(&self, algorithm: &str) -> bool {
+        self.algorithms
+            .as_ref()
+            .is_none_or(|accepted| accepted.iter().any(|name| name == algorithm))
     }
 
     /// The fingerprint of each key declared here.
@@ -191,6 +253,26 @@ impl TrustPolicy {
             .filter_map(|key| described(key).map(|description| description.fingerprint))
             .collect()
     }
+}
+
+/// `declared`, each once and in a fixed order, once every one is an algorithm Vauban verifies.
+fn only_verified(declared: Vec<String>) -> Result<Vec<String>, UntrustworthyDeclaration> {
+    if declared.is_empty() {
+        return Err(UntrustworthyDeclaration::NoAlgorithm);
+    }
+    if let Some(unknown) = declared
+        .iter()
+        .find(|name| !VERIFIED_ALGORITHMS.contains(&name.as_str()))
+    {
+        return Err(UntrustworthyDeclaration::UnverifiedAlgorithm(
+            unknown.clone(),
+        ));
+    }
+    Ok(VERIFIED_ALGORITHMS
+        .into_iter()
+        .filter(|verified| declared.iter().any(|name| name == verified))
+        .map(str::to_owned)
+        .collect())
 }
 
 #[cfg(test)]
@@ -215,12 +297,34 @@ mod tests {
         }
     }
 
-    fn proved(signer: Signer) -> (Signer, Assurance) {
-        (signer, Assurance::InclusionProof)
+    fn proved(signer: Signer) -> KeptSigner {
+        KeptSigner {
+            signer,
+            assurance: Assurance::InclusionProof,
+            algorithms: Some(resting_on("ecdsa-p256", "ecdsa-p256")),
+        }
     }
 
-    fn promised(signer: Signer) -> (Signer, Assurance) {
-        (signer, Assurance::SignedPromise)
+    fn promised(signer: Signer) -> KeptSigner {
+        KeptSigner {
+            assurance: Assurance::SignedPromise,
+            ..proved(signer)
+        }
+    }
+
+    fn resting_on(key: &str, log: &str) -> SignatureAlgorithms {
+        SignatureAlgorithms {
+            key: key.to_owned(),
+            log: log.to_owned(),
+        }
+    }
+
+    /// Signed by the release signer, resting on `algorithms`.
+    fn released_with(algorithms: Option<SignatureAlgorithms>) -> KeptSigner {
+        KeptSigner {
+            algorithms,
+            ..proved(release())
+        }
     }
 
     fn declared(
@@ -237,6 +341,7 @@ mod tests {
                 .collect(),
             workflows: Vec::new(),
             keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            algorithms: None,
         };
         TrustPolicy::none(repository()).declared(declaration)
     }
@@ -268,6 +373,7 @@ mod tests {
                 issuer: GITHUB.to_owned(),
             }],
             keys: Vec::new(),
+            algorithms: None,
         })
     }
 
@@ -342,6 +448,155 @@ mod tests {
         );
     }
 
+    fn accepting(algorithms: &[&str]) -> Result<TrustPolicy, UntrustworthyDeclaration> {
+        TrustPolicy::none(repository()).declared(TrustDeclaration {
+            signers: vec![release()],
+            workflows: Vec::new(),
+            keys: Vec::new(),
+            algorithms: Some(algorithms.iter().map(|name| (*name).to_owned()).collect()),
+        })
+    }
+
+    #[test]
+    fn accepts_only_the_algorithms_it_declares_each_once_whatever_their_order() {
+        let policy =
+            accepting(&["ed25519", "ecdsa-p384", "ed25519"]).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.algorithms,
+            Some(vec!["ecdsa-p384".to_owned(), "ed25519".to_owned()])
+        );
+    }
+
+    #[test]
+    fn withdrawing_an_algorithm_is_not_trusting_alike() {
+        let all = accepting(&VERIFIED_ALGORITHMS).expect("a trustworthy declaration");
+        let withdrawn = accepting(&VERIFIED_ALGORITHMS[1..]).expect("a trustworthy declaration");
+
+        assert!(!withdrawn.trusts_alike(&all));
+    }
+
+    #[test]
+    fn refuses_an_algorithm_vauban_does_not_verify_naming_it_and_those_it_does() {
+        let refused = accepting(&["ed25519", "ml-dsa-65"]).expect_err("an unknown algorithm");
+
+        assert_eq!(
+            refused.to_string(),
+            "`ml-dsa-65` is not an algorithm Vauban verifies: it verifies ecdsa-p256, ecdsa-p384, \
+             ecdsa-p521, ed25519, rsa"
+        );
+    }
+
+    #[test]
+    fn refuses_to_accept_no_algorithm_at_all() {
+        assert_eq!(accepting(&[]), Err(UntrustworthyDeclaration::NoAlgorithm));
+    }
+
+    fn shortfall(policy: &TrustPolicy, signed_by: &[KeptSigner]) -> Option<SignatureShortfall> {
+        match policy.standing(signed_by, &[]) {
+            SignatureStanding::Untrusted(shortfall) => Some(shortfall),
+            SignatureStanding::Trusted { .. } | SignatureStanding::TrustedKey { .. } => None,
+        }
+    }
+
+    #[test]
+    fn a_trusted_signature_whose_key_s_algorithm_is_withdrawn_does_not_count_and_is_named() {
+        let policy = accepting(&["ecdsa-p384"]).expect("a trustworthy declaration");
+        let signed = released_with(Some(resting_on("ecdsa-p256", "ecdsa-p384")));
+
+        assert_eq!(
+            shortfall(&policy, &[signed]),
+            Some(SignatureShortfall::AlgorithmNotAccepted {
+                algorithm: "ecdsa-p256".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_trusted_signature_whose_log_s_algorithm_is_withdrawn_does_not_count_and_is_named() {
+        let policy = accepting(&["ecdsa-p384"]).expect("a trustworthy declaration");
+        let signed = released_with(Some(resting_on("ecdsa-p384", "ecdsa-p256")));
+
+        assert_eq!(
+            shortfall(&policy, &[signed]),
+            Some(SignatureShortfall::LogAlgorithmNotAccepted {
+                algorithm: "ecdsa-p256".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_second_trusted_signature_with_accepted_algorithms_counts_beside_a_withdrawn_one() {
+        let policy = accepting(&["ecdsa-p384"]).expect("a trustworthy declaration");
+        let withdrawn = released_with(Some(resting_on("ecdsa-p256", "ecdsa-p256")));
+        let accepted = released_with(Some(resting_on("ecdsa-p384", "ecdsa-p384")));
+
+        assert_eq!(shortfall(&policy, &[withdrawn, accepted]), None);
+    }
+
+    #[test]
+    fn a_signature_whose_algorithms_are_not_read_yet_is_told_so_where_only_some_are_accepted() {
+        let policy = accepting(&["ecdsa-p384"]).expect("a trustworthy declaration");
+        let withdrawn = released_with(Some(resting_on("ecdsa-p256", "ecdsa-p256")));
+
+        assert_eq!(
+            shortfall(&policy, &[withdrawn, released_with(None)]),
+            Some(SignatureShortfall::AlgorithmNotKnown)
+        );
+    }
+
+    #[test]
+    fn a_signature_whose_algorithms_are_not_read_yet_counts_where_every_one_is_accepted() {
+        let policy = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
+
+        assert_eq!(shortfall(&policy, &[released_with(None)]), None);
+    }
+
+    #[test]
+    fn an_untrusted_signer_is_named_whatever_algorithms_are_accepted() {
+        let policy = accepting(&["ecdsa-p384"]).expect("a trustworthy declaration");
+        let stranger = Signer {
+            identity: WORKFLOW.to_owned(),
+            issuer: GOOGLE.to_owned(),
+        };
+
+        assert_eq!(
+            shortfall(&policy, &[proved(stranger)]),
+            Some(SignatureShortfall::SignedByUntrusted {
+                identity: WORKFLOW.to_owned(),
+                issuer: Some(GOOGLE.to_owned()),
+            })
+        );
+    }
+
+    #[test]
+    fn a_signature_made_with_a_declared_key_of_a_withdrawn_algorithm_does_not_count() {
+        let policy = TrustPolicy {
+            algorithms: Some(vec!["ed25519".to_owned()]),
+            ..declared(&[], &[KEY]).expect("a usable key")
+        };
+
+        assert_eq!(
+            policy.standing(&[], &[checked(&[(KEY, true)])]),
+            SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotAccepted {
+                algorithm: "ecdsa-p256".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_check_against_a_declared_key_of_a_withdrawn_algorithm_is_not_waited_for() {
+        let policy = TrustPolicy {
+            algorithms: Some(vec!["ed25519".to_owned()]),
+            ..declared(&[], &[KEY]).expect("a usable key")
+        };
+
+        assert_eq!(
+            policy.standing(&[], &[checked(&[])]),
+            SignatureStanding::Untrusted(SignatureShortfall::SignedWithUntrustedKey)
+        );
+    }
+
     #[test]
     fn trusts_nobody_by_a_declared_key_alone() {
         let policy = declared(&[], &[KEY]).expect("a usable key");
@@ -356,6 +611,7 @@ mod tests {
             signers: Vec::new(),
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         };
 
         let withdrawn = trusting

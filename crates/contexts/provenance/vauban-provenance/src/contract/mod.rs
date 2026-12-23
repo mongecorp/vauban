@@ -19,7 +19,7 @@ pub use provenance_standing::{
 };
 pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
 pub use signature_standing::{
-    SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
+    SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust, algorithm_said,
 };
 pub use verified_signatures::VerifiedSignatures;
 

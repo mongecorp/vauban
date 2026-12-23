@@ -1009,6 +1009,33 @@ async fn reads_a_refusal_kept_without_its_signer_s_issuer_as_signed_by_that_iden
 }
 
 #[tokio::test]
+async fn a_denial_keeps_the_algorithm_not_accepted_behind_it() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let algorithm = || "ecdsa-p256".to_owned();
+    for shortfall in [
+        SignatureShortfall::AlgorithmNotAccepted {
+            algorithm: algorithm(),
+        },
+        SignatureShortfall::LogAlgorithmNotAccepted {
+            algorithm: algorithm(),
+        },
+        SignatureShortfall::AlgorithmNotKnown,
+    ] {
+        let key = key_of_a_new_artefact(&pool).await;
+        let verdict = Verdict::NonCompliant {
+            key: key.clone(),
+            denial: Box::new(Denial {
+                signature: Some(shortfall),
+                ..denial()
+            }),
+        };
+        cache.keep(&verdict, None).await.unwrap();
+        assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+    }
+}
+
+#[tokio::test]
 async fn a_denial_keeps_the_kind_of_rule_that_refused() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;

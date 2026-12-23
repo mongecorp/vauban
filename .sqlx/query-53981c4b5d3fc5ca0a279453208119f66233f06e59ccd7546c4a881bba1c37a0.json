@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT version, signers AS \"signers: Json<Vec<Signer>>\",\n                      workflows AS \"workflows: Json<Vec<TrustedWorkflow>>\", keys\n               FROM trust_policy WHERE repository = $1\n               ORDER BY version DESC LIMIT 1",
+  "query": "SELECT version, signers AS \"signers: Json<Vec<Signer>>\",\n                      workflows AS \"workflows: Json<Vec<TrustedWorkflow>>\", keys, algorithms\n               FROM trust_policy WHERE repository = $1\n               ORDER BY version DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "keys"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "algorithms",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "trust_policy",
+            "name": "algorithms"
+          }
+        }
       }
     ],
     "parameters": {
@@ -57,8 +68,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "64d404a571a9513e3e97c4a9c9c8856944617c834c968b38f25615f045304ab4"
+  "hash": "53981c4b5d3fc5ca0a279453208119f66233f06e59ccd7546c4a881bba1c37a0"
 }

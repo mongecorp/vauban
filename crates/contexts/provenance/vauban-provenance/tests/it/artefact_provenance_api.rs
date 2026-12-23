@@ -46,6 +46,7 @@ fn signed_by_the_release_workflow() -> ProvenanceSignature {
 
 fn kept(source: &str, signature: ProvenanceSignature) -> KeptProvenance {
     KeptProvenance {
+        algorithms: None,
         attestation_digest: ATTESTATION.to_owned(),
         builder: BUILDER.to_owned(),
         source: source.to_owned(),
