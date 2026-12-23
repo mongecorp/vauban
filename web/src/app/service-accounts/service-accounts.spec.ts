@@ -1,0 +1,426 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ApiHome } from '@core/api-home/api-home';
+import { ServiceAccounts } from './service-accounts';
+
+const ACCOUNTS = { method: 'GET', href: '/offered/service-accounts' };
+const CREATE = { method: 'POST', href: '/offered/service-accounts/new' };
+const PROVE_WITH_PASSWORD = { method: 'POST', href: '/offered/session-proof' };
+
+function account(name: string) {
+  return {
+    name,
+    affordances: {
+      tokens: { method: 'GET', href: `/offered/${name}/tokens` },
+      mintToken: { method: 'POST', href: `/offered/${name}/tokens/new` },
+    },
+  };
+}
+
+const PIPELINE = {
+  id: '0190c8f0-0000-7000-8000-0000000000d1',
+  name: 'release-pipeline',
+  kind: 'service',
+  scope: [{ repository: 'released/api', action: 'read' }],
+  expiresAt: '2099-03-23T09:30:00Z',
+  revokedAt: null,
+  affordances: { revoke: { method: 'DELETE', href: '/offered/ci-releases/tokens/d1' } },
+};
+
+const NIGHTLY = {
+  ...PIPELINE,
+  id: '0190c8f0-0000-7000-8000-0000000000d2',
+  name: 'nightly',
+  scope: null,
+};
+
+const GRANTED = [
+  {
+    repository: 'released/api',
+    actions: ['read'],
+    ecosystem: 'oci',
+    kind: 'local',
+    clientUrl: null,
+  },
+];
+
+const NONE_HELD = { tokens: [], reachable: [] };
+const HELD = { tokens: [PIPELINE, NIGHTLY], reachable: GRANTED };
+
+const ISSUED = {
+  token: { ...NIGHTLY, id: '0190c8f0-0000-7000-8000-0000000000d3', name: 'deploys' },
+  secret: 'vbt_3q2l7Vx9mZJ0aQh8sYw1kR5nT6uE4oPd',
+};
+
+const OK = { status: 200, statusText: 'OK' };
+const CREATED = { status: 201, statusText: 'Created' };
+const NO_CONTENT = { status: 204, statusText: 'No Content' };
+const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
+const CONFLICT = { status: 409, statusText: 'Conflict' };
+
+describe('ServiceAccounts', () => {
+  let server: HttpTestingController;
+
+  async function home(affordances: object) {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances });
+    await loading;
+  }
+
+  afterEach(() => server.verify());
+
+  function rendered() {
+    const fixture = TestBed.createComponent(ServiceAccounts);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  async function settled(fixture: ComponentFixture<ServiceAccounts>) {
+    await new Promise((answered) => setTimeout(answered));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  /** Answers the accounts' list, then each account's tokens. */
+  async function read(
+    fixture: ComponentFixture<ServiceAccounts>,
+    held: Readonly<Record<string, object>>,
+  ) {
+    answer(ACCOUNTS, {
+      serviceAccounts: Object.keys(held).map(account),
+      affordances: { create: CREATE },
+    });
+    await settled(fixture);
+    await readTokens(fixture, held);
+  }
+
+  async function readTokens(
+    fixture: ComponentFixture<ServiceAccounts>,
+    held: Readonly<Record<string, object>>,
+  ) {
+    Object.entries(held).forEach(([name, tokens]) =>
+      answer(account(name).affordances.tokens, tokens),
+    );
+    await settled(fixture);
+  }
+
+  async function opened(held: Readonly<Record<string, object>>) {
+    await home({ serviceAccounts: ACCOUNTS });
+    const fixture = rendered();
+    await read(fixture, held);
+    return fixture;
+  }
+
+  function answer(
+    { method, href }: { method: string; href: string },
+    body: object | null,
+    status = OK,
+  ) {
+    const sent = server.expectOne({ method, url: href });
+    sent.flush(body, status);
+    return sent.request.body as unknown;
+  }
+
+  function text(fixture: ComponentFixture<ServiceAccounts>) {
+    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function control(name: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.getAttribute('aria-label') === name || button.textContent?.trim() === name,
+    );
+  }
+
+  function field(label: string) {
+    const labelled = Array.from(document.querySelectorAll('label')).find(
+      (candidate) => candidate.textContent?.trim() === label,
+    );
+    return document.getElementById(labelled!.htmlFor) as HTMLInputElement;
+  }
+
+  function type(label: string, value: string) {
+    field(label).value = value;
+    field(label).dispatchEvent(new Event('input'));
+  }
+
+  async function press(fixture: ComponentFixture<ServiceAccounts>, name: string) {
+    control(name)!.click();
+    await settled(fixture);
+  }
+
+  it('lists each account with its tokens and what each reaches', async () => {
+    const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
+
+    expect(text(fixture)).toContain('expires 2099-03-23 · read on released/api');
+    expect(text(fixture)).toContain('everything ci-releases is granted');
+    expect(text(fixture)).toContain('No token yet.');
+  });
+
+  it('says what a service account is for when there is none', async () => {
+    const fixture = await opened({});
+
+    expect(text(fixture)).toContain(
+      'No service account yet. A pipeline that pulls or pushes gets one here, with a token of its own.',
+    );
+  });
+
+  it('creates an account as offered, then lists it', async () => {
+    const fixture = await opened({});
+
+    type('Name (required)', 'scanner');
+    await press(fixture, 'Create service account');
+    const asked = answer(CREATE, null, CREATED);
+    await settled(fixture);
+    await read(fixture, { scanner: NONE_HELD });
+
+    expect(asked).toEqual({ name: 'scanner' });
+    expect(control('Issue a token to scanner')).toBeDefined();
+    expect(field('Name (required)').value).toBe('');
+  });
+
+  it('keeps a refused name as typed, with the server’s words as its description', async () => {
+    const fixture = await opened({});
+
+    type('Name (required)', 'alex');
+    await press(fixture, 'Create service account');
+    answer(
+      CREATE,
+      { type: 'urn:vauban:problem:name-taken', detail: 'That name is taken.', status: 409 },
+      CONFLICT,
+    );
+    await settled(fixture);
+
+    const name = field('Name (required)');
+    expect(name.value).toBe('alex');
+    expect(name.getAttribute('aria-describedby')).toContain('service-account-name-refusal');
+    expect(document.getElementById('service-account-name-refusal')?.textContent).toContain(
+      'That name is taken.',
+    );
+  });
+
+  it('asks for a fresh proof when the server does, then creates the account', async () => {
+    const fixture = await opened({});
+
+    type('Name (required)', 'scanner');
+    await press(fixture, 'Create service account');
+    answer(
+      CREATE,
+      {
+        type: 'urn:vauban:problem:second-factor-proof-required',
+        detail: 'Type your password to confirm this change.',
+        status: 403,
+        affordances: { proveWithPassword: PROVE_WITH_PASSWORD },
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'To create the service account scanner.',
+    );
+    type('Your password (required)', 'correct horse battery staple');
+    await press(fixture, 'Confirm');
+    answer(PROVE_WITH_PASSWORD, null, NO_CONTENT);
+    await settled(fixture);
+    answer(CREATE, null, CREATED);
+    await settled(fixture);
+    await read(fixture, { scanner: NONE_HELD });
+
+    expect(control('Issue a token to scanner')).toBeDefined();
+  });
+
+  it('issues a token narrowed to what the account is granted, and shows it once', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'deploys');
+    field('read on released/api').click();
+    await press(fixture, 'Issue token');
+    const asked = answer(account('ci-releases').affordances.mintToken, ISSUED, CREATED);
+    await settled(fixture);
+    await readTokens(fixture, { 'ci-releases': HELD });
+
+    expect(asked).toEqual({
+      name: 'deploys',
+      expiresInDays: 90,
+      scope: [{ repository: 'released/api', action: 'read' }],
+    });
+    expect(text(fixture)).toContain('ci-releases / deploys — shown once, here, now');
+    expect(text(fixture)).toContain(ISSUED.secret);
+    expect(control('Copy the token deploys')).toBeDefined();
+    expect(control('Issue token')).toBeUndefined();
+  });
+
+  it('asks before leaving while an issued token is on screen', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+    expect(fixture.componentInstance.leavingQuestion()).toBeUndefined();
+
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'deploys');
+    await press(fixture, 'Issue token');
+    answer(account('ci-releases').affordances.mintToken, ISSUED, CREATED);
+    await settled(fixture);
+    await readTokens(fixture, { 'ci-releases': HELD });
+
+    expect(fixture.componentInstance.leavingQuestion()).toBe(
+      'Leave? The token deploys of ci-releases is shown only here, and leaving loses it.',
+    );
+  });
+
+  it('says a token would reach nothing where the account is granted nothing', async () => {
+    const fixture = await opened({ scanner: NONE_HELD });
+
+    await press(fixture, 'Issue a token to scanner');
+
+    expect(text(fixture)).toContain(
+      'scanner is granted nothing yet, so a token would reach nothing.',
+    );
+    expect(text(fixture)).not.toContain('Narrow it to');
+  });
+
+  it('puts focus on the token’s name when the form opens', async () => {
+    const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
+
+    await press(fixture, 'Issue a token to scanner');
+
+    expect(document.activeElement).toBe(field('Token name (required)'));
+  });
+
+  it('puts focus back on the account’s button when the form is cancelled', async () => {
+    const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
+    await press(fixture, 'Issue a token to scanner');
+
+    await press(fixture, 'Cancel');
+
+    expect(document.activeElement).toBe(control('Issue a token to scanner'));
+  });
+
+  it('puts focus on the copy of the token once it is issued', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'deploys');
+
+    await press(fixture, 'Issue token');
+    answer(account('ci-releases').affordances.mintToken, ISSUED, CREATED);
+    await settled(fixture);
+    await readTokens(fixture, { 'ci-releases': HELD });
+
+    expect(document.activeElement).toBe(control('Copy the token deploys'));
+  });
+
+  function granted(ecosystem: string) {
+    return {
+      ...NONE_HELD,
+      reachable: [{ ...GRANTED[0], actions: ['read', 'write'], ecosystem }],
+    };
+  }
+
+  it('says a push of an image also needs read while write alone is ticked on its repository', async () => {
+    const fixture = await opened({ 'ci-releases': granted('oci') });
+    await press(fixture, 'Issue a token to ci-releases');
+    const status = document.querySelector('fieldset [role="status"]');
+    expect(status?.textContent?.trim()).toBe('');
+
+    field('write on released/api').click();
+    await settled(fixture);
+    expect(status?.textContent?.trim()).toBe('docker push also needs read on this repository.');
+
+    field('read on released/api').click();
+    await settled(fixture);
+    expect(text(fixture)).not.toContain('also needs read');
+  });
+
+  it('says nothing of docker push where write alone is ticked on another ecosystem’s repository', async () => {
+    const fixture = await opened({ 'ci-releases': granted('npm') });
+    await press(fixture, 'Issue a token to ci-releases');
+
+    field('write on released/api').click();
+    await settled(fixture);
+
+    expect(text(fixture)).not.toContain('docker push');
+  });
+
+  it('shows a refused token in its form, with the server’s words', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'nightly');
+    await press(fixture, 'Issue token');
+    answer(
+      account('ci-releases').affordances.mintToken,
+      {
+        type: 'urn:vauban:problem:token-name-taken',
+        detail: 'A token of that name is already held, or was.',
+        status: 409,
+      },
+      CONFLICT,
+    );
+    await settled(fixture);
+
+    expect(document.querySelector('form [role="alert"]')?.textContent).toContain(
+      'A token of that name is already held, or was.',
+    );
+  });
+
+  it('revokes a token as offered, and says so where a screen reader listens', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+
+    await press(fixture, 'Revoke release-pipeline');
+    answer(PIPELINE.affordances.revoke, null, NO_CONTENT);
+    await settled(fixture);
+    await readTokens(fixture, {
+      'ci-releases': {
+        ...HELD,
+        tokens: [
+          { ...PIPELINE, revokedAt: '2026-12-23T10:00:00Z', affordances: { revoke: null } },
+          NIGHTLY,
+        ],
+      },
+    });
+
+    expect(text(fixture)).toContain('revoked 2026-12-23 · kept for audit');
+    expect(
+      Array.from(document.querySelectorAll('[role="status"]'), (each) => each.textContent?.trim()),
+    ).toContain('Revoked release-pipeline.');
+  });
+
+  it('says there is nothing to administer, and asks nothing, when the home offers none', async () => {
+    await home({});
+    const fixture = rendered();
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('There are no service accounts for you to administer.');
+  });
+
+  it('shows the server’s refusal to list the accounts', async () => {
+    await home({ serviceAccounts: ACCOUNTS });
+    const fixture = rendered();
+    answer(
+      ACCOUNTS,
+      {
+        type: 'urn:vauban:problem:not-install-administrator',
+        detail: 'Only an install administrator may do this.',
+        status: 403,
+      },
+      FORBIDDEN,
+    );
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('Only an install administrator may do this.');
+  });
+
+  it('says the accounts cannot be read for now when the server gives no reason', async () => {
+    await home({ serviceAccounts: ACCOUNTS });
+    const fixture = rendered();
+    answer(ACCOUNTS, null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(text(fixture)).toContain(
+      'The service accounts cannot be read for now. Try again in a moment.',
+    );
+  });
+});

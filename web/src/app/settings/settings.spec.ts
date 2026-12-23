@@ -52,6 +52,12 @@ describe('Settings', () => {
     expect(areas(element)).toEqual([['Storage and cache', '/supply/settings/storage']]);
   });
 
+  it('leads to the service accounts when the home offers them', async () => {
+    const element = await opened({ serviceAccounts: GET('/api/service-accounts') });
+
+    expect(areas(element)).toEqual([['Service accounts', '/supply/settings/service-accounts']]);
+  });
+
   it('says so when the home offers nothing to set', async () => {
     const element = await opened({});
 

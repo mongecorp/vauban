@@ -55,6 +55,10 @@
         - /url: /supply/settings/principals
       - paragraph: Who joins the install, and how everyone signs in.
     - listitem:
+      - link "Service accounts":
+        - /url: /supply/settings/service-accounts
+      - paragraph: Principals that hold grants and tokens for automation, and never sign in.
+    - listitem:
       - link "Feeds":
         - /url: /supply/settings/feeds
       - paragraph: Where advisories come from, and every destination Vauban connects to.

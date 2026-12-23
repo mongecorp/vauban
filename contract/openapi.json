@@ -13093,10 +13093,14 @@
       "ServiceAccountAffordances": {
         "type": "object",
         "required": [
-          "mintToken"
+          "mintToken",
+          "tokens"
         ],
         "properties": {
           "mintToken": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "tokens": {
             "$ref": "#/components/schemas/Affordance"
           }
         }
@@ -13582,11 +13586,19 @@
         "type": "object",
         "required": [
           "tokens",
+          "reachable",
           "affordances"
         ],
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/TokensAffordances"
+          },
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            },
+            "description": "The declared repositories the account may read or write."
           },
           "tokens": {
             "type": "array",

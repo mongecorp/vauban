@@ -105,3 +105,16 @@ test('a person who administers nothing is told Find affected is not offered to t
   await expect(page.getByText('Find affected is not offered to you.')).toBeVisible();
   await expectAccessible(page, 'Find affected, not offered');
 });
+
+test('a person who administers nothing is told there are no service accounts to administer', async ({
+  page,
+  browser,
+}) => {
+  await joined(browser, page);
+  await page.goto('/supply/settings/service-accounts');
+
+  await expect(
+    page.getByText('There are no service accounts for you to administer.'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Service accounts, not offered');
+});
