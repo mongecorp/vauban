@@ -15,6 +15,7 @@ mod exposure_pages;
 mod feed_age;
 mod findings_published;
 mod findings_rebuild;
+mod findings_rebuild_abandoned;
 mod findings_register;
 mod findings_register_api;
 mod findings_register_store;

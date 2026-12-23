@@ -36,6 +36,10 @@ spec:
                     secretKeyRef:
                       name: {{ .Values.migrate.databaseSecret.name }}
                       key: {{ .Values.migrate.databaseSecret.key }}
+                {{- with .Values.migrate.databaseStorageBytes }}
+                - name: VAUBAN_DATABASE_STORAGE_BYTES
+                  value: {{ . | int64 | quote }}
+                {{- end }}
                 {{- include "vauban.auditDatabaseEnv" . | nindent 16 }}
                 {{- include "vauban.durableStoreEnv" . | nindent 16 }}
                 {{- include "vauban.totpKeysEnv" . | nindent 16 }}

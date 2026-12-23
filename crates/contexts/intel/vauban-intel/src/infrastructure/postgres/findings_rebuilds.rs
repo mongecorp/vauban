@@ -26,14 +26,22 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
             .map_err(unavailable)
     }
 
-    async fn begin(&self) -> Result<(), MatchingError> {
+    async fn abandon(&self) -> Result<(), MatchingError> {
         sqlx::raw_sql(
             "DROP TABLE IF EXISTS finding_next;
-             CREATE TABLE finding_next (LIKE finding INCLUDING DEFAULTS);",
+             DROP TABLE IF EXISTS advisory_summary_next;",
         )
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn begin(&self) -> Result<(), MatchingError> {
+        sqlx::raw_sql("CREATE TABLE finding_next (LIKE finding INCLUDING DEFAULTS)")
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
         Ok(())
     }
 
@@ -86,8 +94,7 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         let mut building = self.pool.acquire().await.map_err(unavailable)?;
         index_next_as(&mut building, "finding").await?;
         sqlx::raw_sql(
-            "DROP TABLE IF EXISTS advisory_summary_next;
-             CREATE TABLE advisory_summary_next
+            "CREATE TABLE advisory_summary_next
                  (LIKE advisory_summary INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
              INSERT INTO advisory_summary_next (feed, advisory_id, affected)
                  SELECT feed, advisory_id, count(DISTINCT artefact_digest)

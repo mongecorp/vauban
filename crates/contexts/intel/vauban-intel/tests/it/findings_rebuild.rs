@@ -9,7 +9,9 @@ use vauban_composition::contract::{
     ArtefactCompositions, ArtefactOccurrence, Component, ComponentsNamed, CompositionQuality,
     Licence, NamedComponent, Occurrence, PackageName, ReadModelError,
 };
-use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
+use vauban_intel::application::port::{
+    AdvisorySets, Findings, MatchArtefact, MatchingError, RoomToRebuild,
+};
 use vauban_intel::application::{ArtefactMatching, Rebuilt, rebuild_findings};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
@@ -188,6 +190,14 @@ async fn requested(migration: &PgPool) {
         .expect("a rebuild is requested");
 }
 
+struct RoomToSpare;
+
+impl RoomToRebuild for RoomToSpare {
+    async fn check(&self) -> Result<(), MatchingError> {
+        Ok(())
+    }
+}
+
 async fn none_requested(migration: &PgPool) {
     sqlx::query("UPDATE findings_rebuild SET rebuilt_at = now() WHERE rebuilt_at IS NULL")
         .execute(migration)
@@ -201,6 +211,7 @@ async fn rebuilt(app: &PgPool, migration: &PgPool) -> Option<Rebuilt> {
         &PostgresAdvisoryRanges::new(app.clone()),
         &RecordedComponents(app.clone()),
         &PostgresMatchingTurns::new(app.clone()),
+        &RoomToSpare,
     )
     .await
     .expect("every input is readable")
@@ -504,6 +515,7 @@ async fn an_artefact_matched_at_ingest_during_a_rebuild_keeps_its_finding() {
         &PostgresAdvisoryRanges::new(app.clone()),
         &corpus,
         &PostgresMatchingTurns::new(app.clone()),
+        &RoomToSpare,
     )
     .await
     .expect("every input is readable");

@@ -110,7 +110,7 @@ fn names_declared_storage_too_small_for_a_rebuild() {
     let report = String::from_utf8_lossy(&refused.stderr);
     assert!(!refused.status.success());
     assert!(
-        report.contains("room for a second finding table"),
+        report.contains("room for a rebuild of the findings"),
         "{report}"
     );
 }
