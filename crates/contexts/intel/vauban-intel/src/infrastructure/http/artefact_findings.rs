@@ -16,7 +16,9 @@ use vauban_storage::contract::Digest;
 
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::artefact_findings;
-use crate::contract::{ArtefactFindings, ComparedComponents, Comparison, PublishedFinding};
+use crate::contract::{
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, PublishedFinding,
+};
 
 pub const ARTEFACT_FINDINGS: &str = "/api/artefacts/{digest}/findings";
 
@@ -90,6 +92,10 @@ pub struct FindingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
+    /// The highest CVSS base score its advisory states, as policy judges by; absent when none is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 7.5)]
+    score: Option<f64>,
     /// The first version that fixes it; absent when none is published.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "7.8.2")]
@@ -104,6 +110,7 @@ impl From<PublishedFinding> for FindingView {
             component: finding.component,
             path: finding.path,
             severity: finding.severity,
+            score: finding.scoring.stated().map(BaseScore::value),
             fixed_version: finding.fixed_version,
         }
     }

@@ -2171,6 +2171,12 @@ export interface components {
             /** @example app/node_modules/rxjs/package.json */
             path: string;
             /**
+             * Format: double
+             * @description The highest CVSS base score its advisory states, as policy judges by; absent when none is.
+             * @example 7.5
+             */
+            score?: number | null;
+            /**
              * @description As the feed states it; absent when it states none.
              * @example HIGH
              */
@@ -3069,6 +3075,12 @@ export interface components {
              * @example 3
              */
             released: number;
+            /**
+             * Format: double
+             * @description The highest CVSS base score it states, as policy judges by; absent when it states none.
+             * @example 7.5
+             */
+            score?: number | null;
             /**
              * @description As the feed states it; absent when it states none.
              * @example HIGH

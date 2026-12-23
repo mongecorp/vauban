@@ -9,8 +9,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::contract::{
-    ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
-    Scoring,
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, FindingsUnavailable,
+    PublishedFinding, Scoring,
 };
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
@@ -187,6 +187,30 @@ async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_publishe
         ),
         (None, None)
     );
+}
+
+#[tokio::test]
+async fn gives_the_score_its_advisory_states_beside_the_severity() {
+    let scored = PublishedFinding {
+        scoring: Scoring::Stated(BaseScore::new(9.8).expect("a base score")),
+        ..finding(Some("CRITICAL"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![scored], DIGEST).await;
+
+    assert_eq!(findings["findings"][0]["score"], json!(9.8));
+}
+
+#[tokio::test]
+async fn leaves_out_a_score_the_advisory_does_not_state() {
+    let unscored = PublishedFinding {
+        scoring: Scoring::NoneStated,
+        ..finding(Some("HIGH"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![unscored], DIGEST).await;
+
+    assert_eq!(findings["findings"][0].get("score"), None);
 }
 
 #[tokio::test]

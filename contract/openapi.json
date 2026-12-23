@@ -9739,6 +9739,15 @@
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
           },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score its advisory states, as policy judges by; absent when none is.",
+            "example": 7.5
+          },
           "severity": {
             "type": [
               "string",
@@ -12314,6 +12323,15 @@
             "description": "Of those, the holdings in a repository declared immutable.",
             "example": 3,
             "minimum": 0
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score it states, as policy judges by; absent when it states none.",
+            "example": 7.5
           },
           "severity": {
             "type": [

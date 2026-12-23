@@ -13,7 +13,9 @@ use vauban_intel::application::port::{
     RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
 use vauban_intel::application::{findings_register, register_total};
-use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
+use vauban_intel::contract::{
+    AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable, Scoring,
+};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{
     ArtefactHoldings, Holding, HoldingsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
@@ -38,6 +40,7 @@ fn found(advisory: &str, released: u64) -> FoundAdvisory {
         affected: released + 1,
         released,
         first_found_in: None,
+        scoring: Scoring::NotScoredYet,
     }
 }
 

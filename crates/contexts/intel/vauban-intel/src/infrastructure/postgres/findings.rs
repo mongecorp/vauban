@@ -17,7 +17,7 @@ use crate::application::port::{
 use crate::contract::{
     AdvisoryRecords, ArtefactFindings, BaseScore, FINDINGS_CHANGED, FINDINGS_MATCHED,
     FindingsChanged, FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions,
-    Matching, NamedRecord, PublishedFinding,
+    Matching, NamedRecord, PublishedFinding, Scoring,
 };
 use crate::domain::Finding;
 use crate::infrastructure::components_extracted::INTEL;
@@ -613,11 +613,13 @@ impl FindingsRegister for PostgresFindings {
             }
         };
         let first_found = first_found_in(&mut transaction, scope, &reached).await?;
+        let scorings = scorings_of(&mut transaction, &reached).await?;
         transaction.commit().await.map_err(findings_unavailable)?;
         Ok(reached
             .into_iter()
             .zip(first_found)
-            .map(|(reached, first_found_in)| reached.first_found(first_found_in))
+            .zip(scorings)
+            .map(|((reached, first_found_in), scoring)| reached.found(first_found_in, scoring))
             .collect())
     }
 
@@ -755,7 +757,7 @@ struct Reached {
 }
 
 impl Reached {
-    fn first_found(self, first_found_in: Option<i64>) -> FoundAdvisory {
+    fn found(self, first_found_in: Option<i64>, scoring: Scoring) -> FoundAdvisory {
         FoundAdvisory {
             feed: self.feed,
             advisory: self.advisory_id,
@@ -764,6 +766,7 @@ impl Reached {
             affected: u64::try_from(self.affected).unwrap_or(0),
             released: u64::try_from(self.released).unwrap_or(0),
             first_found_in,
+            scoring,
         }
     }
 }
@@ -794,6 +797,35 @@ async fn first_found_in(
     .fetch_all(connection)
     .await
     .map_err(findings_unavailable)
+}
+
+/// The score each of `reached` states, as its findings carry it, in their order.
+async fn scorings_of(
+    connection: &mut PgConnection,
+    reached: &[Reached],
+) -> Result<Vec<Scoring>, FindingsUnavailable> {
+    let feeds: Vec<&str> = reached.iter().map(|each| each.feed.as_str()).collect();
+    let ids: Vec<&str> = reached
+        .iter()
+        .map(|each| each.advisory_id.as_str())
+        .collect();
+    let rows = sqlx::query!(
+        r#"SELECT coalesce(advisory.is_scored, false) AS "is_scored!", advisory.score
+             FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
+                  AS reached (feed, advisory_id, position)
+             LEFT JOIN advisory ON advisory.feed = reached.feed
+                               AND advisory.id = reached.advisory_id
+            ORDER BY position"#,
+        &feeds as &[&str],
+        &ids as &[&str],
+    )
+    .fetch_all(connection)
+    .await
+    .map_err(findings_unavailable)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| scoring_kept(row.is_scored, row.score))
+        .collect())
 }
 
 /// Where a page of the register starts, as its columns hold it.

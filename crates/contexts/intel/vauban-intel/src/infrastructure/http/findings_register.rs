@@ -24,7 +24,7 @@ use crate::application::port::{
     FindingsAccess, FindingsRegister, RegisterCursor, RegisterFilter, RegisterTotal,
 };
 use crate::application::{RegisterPage, findings_register, register_total};
-use crate::contract::CurrentAdvisorySet;
+use crate::contract::{BaseScore, CurrentAdvisorySet};
 
 pub const FINDINGS_REGISTER: &str = "/api/findings";
 pub const FINDINGS_TOTAL: &str = "/api/findings/total";
@@ -138,6 +138,10 @@ pub struct RegisteredAdvisoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
+    /// The highest CVSS base score it states, as policy judges by; absent when it states none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 7.5)]
+    score: Option<f64>,
     /// A version that fixes it is published for a component the caller may read of.
     is_fix_available: bool,
     /// The holdings of an artefact it is found in.
@@ -300,6 +304,7 @@ fn view_of(page: RegisterPage, filter: &RegisterFilter) -> FindingsRegisterView 
                 advisory: registered.found.advisory,
                 feed: registered.found.feed,
                 severity: registered.found.severity,
+                score: registered.found.scoring.stated().map(BaseScore::value),
                 is_fix_available: registered.found.is_fix_available,
                 affected_holdings: registered.found.affected,
                 released: registered.found.released,
