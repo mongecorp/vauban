@@ -9,10 +9,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_provenance::application::port::{
-    IngestionSettlements, KeptCheck, KeptSignature, KeptSignatures, TrustPolicies,
-    TrustPoliciesError,
+    KeptCheck, KeptSignature, KeptSignatures, TrustPolicies, TrustPoliciesError,
 };
-use vauban_provenance::contract::ReadModelError;
+use vauban_provenance::contract::{AttachmentsReading, ReadModelError};
 use vauban_provenance::domain::{Assurance, KeyChecks, SignatureRefusal, Signer, TrustPolicy};
 use vauban_provenance::infrastructure::http::{ArtefactSignaturesApi, artefact_signatures_router};
 use vauban_registry::contract::{ArtefactPlacements, NPM_TARBALL, Placement, PlacementsError};
@@ -118,9 +117,9 @@ impl KeptSignatures for Kept {
     }
 }
 
-impl IngestionSettlements for Kept {
-    async fn is_settled(&self, _: &str) -> Result<bool, ReadModelError> {
-        Ok(self.is_settled)
+impl AttachmentsReading for Kept {
+    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, ReadModelError> {
+        Ok(!self.is_settled)
     }
 }
 
