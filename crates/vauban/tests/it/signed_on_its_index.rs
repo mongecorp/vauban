@@ -106,12 +106,23 @@ fn image(registry: &ServedRegistry, repository: &str) -> String {
 
 /// Pushes into `repository` an index listing `image` and its size, and answers its digest.
 fn index_listing(registry: &ServedRegistry, repository: &str, image: &str) -> String {
+    release_listing(registry, repository, image, "1.0")
+}
+
+/// Pushes into `repository` the index of `release` listing `image`, and answers its digest.
+fn release_listing(
+    registry: &ServedRegistry,
+    repository: &str,
+    image: &str,
+    release: &str,
+) -> String {
     let index = json!({
         "schemaVersion": 2, "mediaType": INDEX,
         "manifests": [{
             "mediaType": IMAGE, "digest": image, "size": 2,
             "platform": { "architecture": "amd64", "os": "linux" },
         }],
+        "annotations": { "org.opencontainers.image.version": release },
     });
     registry.pushes(repository, INDEX, &index.to_string())
 }
@@ -236,6 +247,23 @@ async fn an_image_pulled_on_its_index_s_signature_is_refused_once_the_index_is_d
     let answer = pulled(&signing.registry, &image);
 
     assert_eq!(answer.status, 403, "{}", answer.body);
+}
+
+#[tokio::test]
+async fn an_image_two_signed_indexes_list_is_still_pulled_once_one_of_them_is_deleted() {
+    let signing = app_trusting(OwnSigstore::signer()).await;
+    let image = image(&signing.registry, APP);
+    let first = release_listing(&signing.registry, APP, &image, "1.0");
+    let second = release_listing(&signing.registry, APP, &image, "1.1");
+    signed(&signing, APP, &first).await;
+    signed(&signing, APP, &second).await;
+    let path = format!("/v2/{APP}/manifests/{first}");
+    let deleted = signing.registry.asks("DELETE", &path, INDEX, b"");
+    assert_eq!(deleted.status, 202, "{}", deleted.body);
+
+    let answer = pulled(&signing.registry, &image);
+
+    assert_eq!(answer.status, 200, "{}", answer.body);
 }
 
 /// Pushes the same image into `repository`, so an index there may list it.
