@@ -25,6 +25,8 @@ pub struct ArtefactFacts {
     /// The index whose signature counts for the artefact, where its own does not.
     pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
+    /// The provenances of each index the repository holds listing the artefact.
+    pub index_provenances: Vec<IndexProvenances>,
     pub aged_from: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
 }
@@ -72,6 +74,13 @@ impl ArtefactFacts {
             .map(|waiver| waiver.expires_at)
             .min()
     }
+}
+
+/// The provenances attached to an index, which count for the artefacts it lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexProvenances {
+    pub index: String,
+    pub provenance: ProvenanceRead,
 }
 
 /// A match between a component of the artefact and an advisory.

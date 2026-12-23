@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { RepositoriesService, RepositoryFilter } from './repositories.service';
 import { ecosystemSaid } from '@shared/ecosystem';
 import { filtersNotKnown } from '@shared/list-statement';
-import { kindSaid } from './words';
+import { ofKind } from './words';
 
 type Problem = components['schemas']['Problem'];
 type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
@@ -49,8 +49,8 @@ export class DeclaredRepositories {
     const filter = this.filter();
     const said = [
       filter.prefix && $localize`whose name starts with “${filter.prefix}:prefix:”`,
-      filter.kind && kindSaid(filter.kind),
-      filter.ecosystem && ecosystemSaid(filter.ecosystem),
+      filter.kind && ofKind(filter.kind),
+      filter.ecosystem && $localize`for ${ecosystemSaid(filter.ecosystem)}:ecosystem:`,
       filter.enforcement === 'enabled' && $localize`enforced`,
       filter.enforcement === 'disabled' && $localize`not enforced`,
     ].filter(Boolean);

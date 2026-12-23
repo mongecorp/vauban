@@ -88,11 +88,18 @@ export class ArtefactPage {
     () => this.artefact()?.placements.some((held) => !!held.links.promotionTargets) ?? false,
   );
 
+  /** The server offers no verdict, composition or findings of it. */
+  readonly isNothingToJudge = computed(() => {
+    const links = this.artefact()?.links;
+    return !!links && !links.verdicts && !links.composition && !links.findings;
+  });
+
   /** Each repository holding it, with the verdict a pull from it would meet once read. */
   readonly holdings = computed(() =>
     (this.artefact()?.placements ?? []).map((placement) => ({
       placement,
       verdict: this.verdicts()?.find((verdict) => verdict.repository === placement.repository),
+      isNothingToJudge: this.isNothingToJudge(),
     })),
   );
 

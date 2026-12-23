@@ -89,207 +89,268 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           </h2>
           <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
             @let trusting = denial.trustDeclaredBy ?? denial.repository;
-            @switch (denial.kind) {
-              @case ('signature') {
-                @switch (denial.signature) {
-                  @case ('signed-by-untrusted') {
-                    @if (denial.signedByIssuer; as issuer) {
-                      <p class="font-semibold break-all" i18n>
-                        It is signed only by <bdi>{{ denial.signedBy }}</bdi>, identity issued by
-                        <bdi>{{ issuer }}</bdi>, a signer {{ trusting }} does not trust.
-                      </p>
-                    } @else {
-                      <p class="font-semibold break-all" i18n>
-                        It is signed only by <bdi>{{ denial.signedBy }}</bdi>, a signer
-                        {{ trusting }} does not trust.
+            @if (isSuperseded) {
+              @if (page.nowInForce(); as inForce) {
+                <p i18n>
+                  This refusal no longer stands, but {{ inForce.repository }} still refuses it, now
+                  by rule {{ inForce.rule }}.
+                </p>
+                <p>
+                  <a class="underline" [routerLink]="['/supply/denials', inForce.reference]" i18n
+                    >See the refusal now in force</a
+                  >
+                </p>
+              } @else if (
+                denial.standing?.state === 'superseded' &&
+                denial.standing.current.verdict === 'compliant'
+              ) {
+                <p i18n>This refusal no longer stands: there is nothing to clear.</p>
+              } @else {
+                <p i18n>This refusal no longer stands.</p>
+              }
+            } @else {
+              @switch (denial.kind) {
+                @case ('signature') {
+                  @switch (denial.signature) {
+                    @case ('signed-by-untrusted') {
+                      @if (denial.signedByIssuer; as issuer) {
+                        <p class="font-semibold break-all" i18n>
+                          It is signed only by <bdi>{{ denial.signedBy }}</bdi>, identity issued by
+                          <bdi>{{ issuer }}</bdi>, a signer {{ trusting }} does not trust.
+                        </p>
+                      } @else {
+                        <p class="font-semibold break-all" i18n>
+                          It is signed only by <bdi>{{ denial.signedBy }}</bdi>, a signer
+                          {{ trusting }} does not trust.
+                        </p>
+                      }
+                      <p i18n>
+                        That is not a known vulnerability. Signing this digest with an identity or a
+                        key
+                        {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                        naming this signer.
                       </p>
                     }
-                    <p i18n>
-                      That is not a known vulnerability. Signing this digest with an identity or a
-                      key
-                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
-                      this signer.
-                    </p>
-                  }
-                  @case ('keys-not-verified') {
-                    <p class="font-semibold" i18n>
-                      It was refused when Vauban did not verify signatures made with a key.
-                    </p>
-                    <p i18n>That is not a known vulnerability. Vauban does now: pull it again.</p>
-                  }
-                  @case ('signed-with-untrusted-key') {
-                    <p class="font-semibold" i18n>
-                      It is signed only with a key {{ trusting }} does not trust.
-                    </p>
-                    <p i18n>
-                      That is not a known vulnerability. Signing this digest with an identity or a
-                      key
-                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
-                      this key.
-                    </p>
-                  }
-                  @case ('check-under-way') {
-                    <p class="font-semibold" i18n>
-                      {{ trusting }} has just declared a key, and checking this digest’s signatures
-                      against it is still under way.
-                    </p>
-                    <p i18n>That is not a known vulnerability. Retry shortly.</p>
-                  }
-                  @case ('algorithm-not-accepted') {
-                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
-                    <p class="font-semibold" i18n>
-                      It is signed with {{ algorithm }}, which {{ trusting }} does not accept.
-                    </p>
-                    <p i18n>
-                      That is not a known vulnerability. Signing this digest again with an algorithm
-                      {{ trusting }} accepts clears it. So does {{ trusting }}’s trust policy
-                      accepting {{ algorithm }}.
-                    </p>
-                  }
-                  @case ('log-algorithm-not-accepted') {
-                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
-                    <p class="font-semibold" i18n>
-                      The log that recorded its signature signs with {{ algorithm }}, which
-                      {{ trusting }} does not accept.
-                    </p>
-                    <p i18n>
-                      That is not a known vulnerability. Signing this digest with a key
-                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
-                      accepting {{ algorithm }}.
-                    </p>
-                  }
-                  @case ('algorithm-not-known') {
-                    <p class="font-semibold" i18n>
-                      Which algorithm its signature was made with is not read yet.
-                    </p>
-                    <p i18n>
-                      That is not a known vulnerability. Vauban reads it within a day of its
-                      upgrade; pull it again then. Signing this digest again with an algorithm
-                      {{ trusting }} accepts clears it at once.
-                    </p>
-                  }
-                  @case ('upstream-not-asked') {
-                    <p class="font-semibold" i18n>
-                      The registry it comes from could not be asked for its signatures.
-                    </p>
-                    <p i18n>
-                      {{ trusting }} serves only what a signer it trusts has signed. That is not a
-                      known vulnerability. A signature {{ trusting }} trusts, pulled through
-                      {{ trusting }}, clears it.
-                    </p>
-                  }
-                  @case ('unsigned') {
-                    <p class="font-semibold" i18n>It is unsigned.</p>
-                    <p i18n>
-                      {{ trusting }} serves only what a signer it trusts has signed. That is not a
-                      known vulnerability. Signing this digest with an identity or a key
-                      {{ trusting }} trusts, and pushing the signature, clears it.
-                    </p>
-                  }
-                  @default {
-                    <p class="font-semibold" i18n>
-                      Vauban found no signature {{ trusting }} trusts.
-                    </p>
-                    <p i18n>That is not a known vulnerability.</p>
+                    @case ('keys-not-verified') {
+                      <p class="font-semibold" i18n>
+                        It was refused when Vauban did not verify signatures made with a key.
+                      </p>
+                      <p i18n>That is not a known vulnerability. Vauban does now: pull it again.</p>
+                    }
+                    @case ('signed-with-untrusted-key') {
+                      <p class="font-semibold" i18n>
+                        It is signed only with a key {{ trusting }} does not trust.
+                      </p>
+                      <p i18n>
+                        That is not a known vulnerability. Signing this digest with an identity or a
+                        key
+                        {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                        naming this key.
+                      </p>
+                    }
+                    @case ('check-under-way') {
+                      <p class="font-semibold" i18n>
+                        {{ trusting }} has just declared a key, and checking this digest’s
+                        signatures against it is still under way.
+                      </p>
+                      <p i18n>That is not a known vulnerability. Retry shortly.</p>
+                    }
+                    @case ('algorithm-not-accepted') {
+                      @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                      <p class="font-semibold" i18n>
+                        It is signed with {{ algorithm }}, which {{ trusting }} does not accept.
+                      </p>
+                      <p i18n>
+                        That is not a known vulnerability. Signing this digest again with an
+                        algorithm
+                        {{ trusting }} accepts clears it. So does {{ trusting }}’s trust policy
+                        accepting {{ algorithm }}.
+                      </p>
+                    }
+                    @case ('log-algorithm-not-accepted') {
+                      @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                      <p class="font-semibold" i18n>
+                        The log that recorded its signature signs with {{ algorithm }}, which
+                        {{ trusting }} does not accept.
+                      </p>
+                      <p i18n>
+                        That is not a known vulnerability. Signing this digest with a key
+                        {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                        accepting {{ algorithm }}.
+                      </p>
+                    }
+                    @case ('algorithm-not-known') {
+                      <p class="font-semibold" i18n>
+                        Which algorithm its signature was made with is not read yet.
+                      </p>
+                      <p i18n>
+                        That is not a known vulnerability. Vauban reads it within a day of its
+                        upgrade; pull it again then. Signing this digest again with an algorithm
+                        {{ trusting }} accepts clears it at once.
+                      </p>
+                    }
+                    @case ('upstream-not-asked') {
+                      <p class="font-semibold" i18n>
+                        The registry it comes from could not be asked for its signatures.
+                      </p>
+                      <p i18n>
+                        {{ trusting }} serves only what a signer it trusts has signed. That is not a
+                        known vulnerability. A signature {{ trusting }} trusts, pulled through
+                        {{ trusting }}, clears it.
+                      </p>
+                    }
+                    @case ('unsigned') {
+                      <p class="font-semibold" i18n>It is unsigned.</p>
+                      <p i18n>
+                        {{ trusting }} serves only what a signer it trusts has signed. That is not a
+                        known vulnerability. Signing this digest with an identity or a key
+                        {{ trusting }} trusts, and pushing the signature, clears it.
+                      </p>
+                    }
+                    @default {
+                      <p class="font-semibold" i18n>
+                        Vauban found no signature {{ trusting }} trusts.
+                      </p>
+                      <p i18n>That is not a known vulnerability.</p>
+                    }
                   }
                 }
-              }
-              @case ('provenance') {
-                @if (provenanceSaid(denial); as said) {
-                  <p class="font-semibold break-all">{{ said.why }}</p>
-                  <p class="break-all" i18n>That is not a known vulnerability. {{ said.clears }}</p>
-                } @else {
+                @case ('provenance') {
+                  @if (provenanceSaid(denial); as said) {
+                    <p class="font-semibold break-all">{{ said.why }}</p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. {{ said.clears }}
+                    </p>
+                  } @else {
+                    <p class="font-semibold" i18n>Refused by rule {{ denial.rule }}.</p>
+                  }
+                }
+                @case ('composition') {
+                  <p class="font-semibold" i18n>Its composition could not be read in full.</p>
+                  <p i18n>
+                    This rule refuses what Vauban cannot see into. That is not a known
+                    vulnerability. Rebuilding on a base image whose package database Vauban can read
+                    clears it.
+                  </p>
+                  @if (!denial.waivable && denial.repository) {
+                    <p i18n>
+                      Or whoever may set the policy of {{ denial.repository }} can change it.
+                    </p>
+                  }
+                  @if (denial.artefact) {
+                    <p>
+                      <a
+                        class="underline"
+                        [routerLink]="['/supply/artefacts', denial.artefact]"
+                        i18n
+                        >What could not be read</a
+                      >
+                    </p>
+                  }
+                }
+                @case ('licence') {
+                  @switch (denial.licence?.shortfall) {
+                    @case ('not-allowed') {
+                      <p class="font-semibold break-all" i18n>
+                        {{ denial.component }} is licensed under {{ denial.licence?.expression }},
+                        which {{ denial.repository }}’s policy does not allow.
+                      </p>
+                      <p class="break-all" i18n>
+                        That is not a known vulnerability. Replacing {{ denial.component }} with one
+                        under a licence {{ denial.repository }} allows clears it, as does
+                        {{ denial.repository }}’s policy allowing this licence.
+                      </p>
+                    }
+                    @case ('undetermined') {
+                      <p class="font-semibold break-all" i18n>
+                        Vauban could not determine the licence of {{ denial.component }}, and
+                        {{ denial.repository }}’s policy refuses what it cannot tell.
+                      </p>
+                      <p class="break-all" i18n>
+                        That is not a known vulnerability. A version of {{ denial.component }} that
+                        declares its licence clears it, as does {{ denial.repository }}’s policy
+                        accepting an undetermined licence.
+                      </p>
+                    }
+                    @default {
+                      <p class="font-semibold break-all" i18n>
+                        {{ denial.component }} was refused by {{ denial.repository }}’s policy on
+                        licences.
+                      </p>
+                      <p class="break-all" i18n>
+                        That is not a known vulnerability. If its licence is not allowed, replacing
+                        {{ denial.component }} with one under a licence
+                        {{ denial.repository }} allows clears it, as does {{ denial.repository }}’s
+                        policy allowing that licence. If its licence could not be determined, a
+                        version that declares it clears it, as does {{ denial.repository }}’s policy
+                        accepting an undetermined licence.
+                      </p>
+                    }
+                  }
+                }
+                @case ('age') {
+                  @if (denial.ageCountedFrom; as countedFrom) {
+                    <p class="font-semibold" i18n>
+                      It is older than {{ denial.repository }} allows: its age is counted from
+                      {{ countedFrom | date: 'yyyy-MM-dd' : 'UTC' }}.
+                    </p>
+                  } @else {
+                    <p class="font-semibold" i18n>
+                      It is older than {{ denial.repository }} allows.
+                    </p>
+                  }
+                  <p i18n>
+                    That is not a known vulnerability. Moving to a newer build clears it, as does
+                    {{ denial.repository }}’s policy allowing an older one.
+                  </p>
+                }
+                @case ('advisory-data') {
+                  <p class="font-semibold" i18n>
+                    It was judged against advisory data older than {{ denial.repository }} allows:
+                    advisory set {{ denial.advisorySet }}.
+                  </p>
+                  <p i18n>
+                    That is not a known vulnerability. It clears once the advisory feeds sync and it
+                    is judged again.
+                  </p>
+                }
+                @case ('finding') {
+                  @if (denial.fixedVersion) {
+                    <p class="text-base font-semibold">
+                      <span aria-hidden="true">→</span>
+                      <ng-container i18n>
+                        Upgrade {{ denial.component }} to {{ denial.fixedVersion }}</ng-container
+                      >
+                    </p>
+                    <p i18n>
+                      That version fixes {{ denial.advisory }}, and upgrading clears this refusal.
+                    </p>
+                  } @else {
+                    <p class="font-semibold" i18n>
+                      No fixed version of {{ denial.component }} is known yet.
+                    </p>
+                    <p i18n>Upgrading cannot clear this refusal for now. A waiver can.</p>
+                  }
+                }
+                @default {
                   <p class="font-semibold" i18n>Refused by rule {{ denial.rule }}.</p>
                 }
               }
-              @case ('composition') {
-                <p class="font-semibold" i18n>Its composition could not be read in full.</p>
-                <p i18n>
-                  This rule refuses what Vauban cannot see into. That is not a known vulnerability.
-                  Rebuilding on a base image whose package database Vauban can read clears it.
-                </p>
-                @if (!denial.waivable && denial.repository) {
-                  <p i18n>
-                    Or whoever may set the policy of {{ denial.repository }} can change it.
-                  </p>
-                }
-                @if (denial.artefact) {
-                  <p>
-                    <a class="underline" [routerLink]="['/supply/artefacts', denial.artefact]" i18n
-                      >What could not be read</a
-                    >
-                  </p>
-                }
-              }
-              @case ('licence') {
-                <p class="font-semibold break-all" i18n>
-                  {{ denial.component }} carries a licence {{ denial.repository }}’s policy refuses.
-                </p>
-                <p class="break-all" i18n>
-                  That is not a known vulnerability. Replacing {{ denial.component }} clears it, as
-                  does {{ denial.repository }}’s policy accepting its licence.
+              @if (
+                (denial.kind === 'signature' || denial.kind === 'provenance') &&
+                denial.links.trust &&
+                trusting
+              ) {
+                <p>
+                  <a
+                    class="underline"
+                    [routerLink]="'/supply/repositories/' + trusting"
+                    [fragment]="'trusted-signers'"
+                    i18n
+                    >What {{ trusting }} trusts</a
+                  >
                 </p>
               }
-              @case ('age') {
-                @if (denial.ageCountedFrom; as countedFrom) {
-                  <p class="font-semibold" i18n>
-                    It is older than {{ denial.repository }} allows: its age is counted from
-                    {{ countedFrom | date: 'yyyy-MM-dd' : 'UTC' }}.
-                  </p>
-                } @else {
-                  <p class="font-semibold" i18n>It is older than {{ denial.repository }} allows.</p>
-                }
-                <p i18n>
-                  That is not a known vulnerability. Moving to a newer build clears it, as does
-                  {{ denial.repository }}’s policy allowing an older one.
-                </p>
-              }
-              @case ('advisory-data') {
-                <p class="font-semibold" i18n>
-                  It was judged against advisory data older than {{ denial.repository }} allows:
-                  advisory set {{ denial.advisorySet }}.
-                </p>
-                <p i18n>
-                  That is not a known vulnerability. It clears once the advisory feeds sync and it
-                  is judged again.
-                </p>
-              }
-              @case ('finding') {
-                @if (denial.fixedVersion) {
-                  <p class="text-base font-semibold">
-                    <span aria-hidden="true">→</span>
-                    <ng-container i18n>
-                      Upgrade {{ denial.component }} to {{ denial.fixedVersion }}</ng-container
-                    >
-                  </p>
-                  <p i18n>
-                    That version fixes {{ denial.advisory }}, and upgrading clears this refusal.
-                  </p>
-                } @else {
-                  <p class="font-semibold" i18n>
-                    No fixed version of {{ denial.component }} is known yet.
-                  </p>
-                  <p i18n>Upgrading cannot clear this refusal for now. A waiver can.</p>
-                }
-              }
-              @default {
-                <p class="font-semibold" i18n>Refused by rule {{ denial.rule }}.</p>
-              }
-            }
-            @if (
-              (denial.kind === 'signature' || denial.kind === 'provenance') &&
-              denial.links.trust &&
-              trusting
-            ) {
-              <p>
-                <a
-                  class="underline"
-                  [routerLink]="'/supply/repositories/' + trusting"
-                  [fragment]="'trusted-signers'"
-                  i18n
-                  >What {{ trusting }} trusts</a
-                >
-              </p>
             }
             @if (denial.path; as path) {
               <p class="flex flex-wrap items-center gap-2">
@@ -297,19 +358,20 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                   ><span class="text-muted-foreground">Found at</span>&ngsp;
                   <code class="font-mono text-xs break-all">{{ path }}</code></span
                 >
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  (click)="copyPath(path)"
-                  i18n
-                >
-                  Copy the path
+                <button hlmBtn variant="outline" size="sm" type="button" (click)="copyPath(path)">
+                  @if (isDigest(path)) {
+                    <ng-container i18n>Copy the digest</ng-container>
+                  } @else {
+                    <ng-container i18n>Copy the path</ng-container>
+                  }
                 </button>
                 <span role="status" class="text-muted-foreground">
                   @if (hasCopiedPath()) {
-                    <ng-container i18n>Copied the path.</ng-container>
+                    @if (isDigest(path)) {
+                      <ng-container i18n>Copied the digest.</ng-container>
+                    } @else {
+                      <ng-container i18n>Copied the path.</ng-container>
+                    }
                   }
                 </span>
               </p>
@@ -466,6 +528,11 @@ export class Denial {
     if (this.page.isWaived()) {
       this.waiverRouteSummary()?.nativeElement.focus();
     }
+  }
+
+  /** Whether where it was found is a digest, as a Maven file is found by its own. */
+  protected isDigest(path: string): boolean {
+    return /^sha256:[0-9a-f]{64}$/.test(path);
   }
 
   protected copyPath(path: string) {

@@ -13,6 +13,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
 use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
     Attachment, Attachments, AttachmentsUnavailable, ForeseeJudgement, Judgement, WaiverAccess,
@@ -107,6 +108,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: self.2,
             signature: self.3.0.clone(),
             signed_index: self.3.1.clone(),
+            provenance_index: None,
         })
     }
 }
@@ -133,6 +135,7 @@ impl ForeseeJudgement for AgesAsked {
             is_kept: false,
             signature: None,
             signed_index: None,
+            provenance_index: None,
         })
     }
 }
@@ -188,6 +191,19 @@ impl PromotionTargets for Promotable {
     ) -> Result<bool, PromotionTargetsError> {
         self.0
             .ok_or_else(|| PromotionTargetsError("the registry is down".into()))
+    }
+}
+
+/// Forty of the artefact's hundred and one components, not compared with any advisory.
+struct FortyUncompared;
+
+impl ComparedComponents for FortyUncompared {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        Ok(Some(Comparison {
+            components: 101,
+            uncompared: 40,
+            uncompared_systems: vec!["Go".to_owned()],
+        }))
     }
 }
 
@@ -303,6 +319,7 @@ async fn answered_with(
         attached,
         Waiving(may_waive),
         Promotable(may_promote),
+        FortyUncompared,
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/verdicts"))
@@ -331,6 +348,7 @@ async fn an_image_fetched_again_is_judged_by_the_age_a_pull_would_judge_it_by() 
         Attached::default(),
         Waiving(Some(false)),
         Promotable(Some(false)),
+        FortyUncompared,
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{DIGEST}/verdicts"))
@@ -369,6 +387,7 @@ async fn answers_the_verdict_in_each_repository_the_caller_may_read_with_what_it
                     "verdict": "compliant",
                     "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
                     "findings": [],
+                    "comparison": { "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] },
                     "affordances": {},
                 }]
             })
@@ -1012,5 +1031,27 @@ async fn answers_a_manifest_under_a_signature_s_tag_as_pending_until_it_is_read(
     assert_eq!(
         (&verdict["verdict"], verdict.get("refusal")),
         (&json!("pending"), None)
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_says_how_many_components_were_not_compared_and_stays_as_judged() {
+    let compliant = Verdict::Compliant {
+        key: key("released/app"),
+    };
+    let (_, verdicts) = get(
+        vec![placement("released/app")],
+        vec![("released/app", compliant)],
+        DIGEST,
+    )
+    .await;
+
+    let verdict = &verdicts["verdicts"][0];
+    assert_eq!(
+        (&verdict["verdict"], &verdict["comparison"]),
+        (
+            &json!("compliant"),
+            &json!({ "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] })
+        )
     );
 }

@@ -40,23 +40,73 @@ impl From<&Component> for Candidate {
 }
 
 impl Candidate {
-    /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
-    pub fn advisory_key(&self) -> Option<(String, String)> {
-        let (family, ordering, _) = ECOSYSTEMS
-            .into_iter()
-            .find(|(_, _, purl_type)| *purl_type == self.purl_type)?;
-        let ecosystem = match ordering {
-            PackageEcosystem::Debian => format!("{family}:{}", self.release()?),
-            PackageEcosystem::Alpine => format!("{family}:v{}", major_minor(self.release()?)),
-            _ => family.to_owned(),
-        };
-        Some((ecosystem, package_name(ordering, self)))
+    /// The candidate a component with the claimed `purl` would make; none for what names no
+    /// package and version.
+    pub fn claimed(purl: &str) -> Option<Self> {
+        let identity = purl.split(['?', '#']).next()?;
+        let (path, version) = identity.strip_prefix("pkg:")?.rsplit_once('@')?;
+        let mut segments: Vec<String> = path.split('/').map(decoded).collect();
+        let name = segments.pop().filter(|name| !name.is_empty())?;
+        let purl_type = segments.first()?.to_lowercase();
+        let namespace = (segments.len() > 1).then(|| segments[1..].join("/"));
+        let source = qualifier(purl, "upstream").map(|upstream| {
+            let upstream = decoded(&upstream);
+            upstream.split('@').next().unwrap_or_default().to_owned()
+        });
+        let version = decoded(version);
+        let epoch =
+            qualifier(purl, "epoch").filter(|_| purl_type == "deb" && !version.contains(':'));
+        let distro = qualifier(purl, "distro")
+            .map(|distro| release_as_keyed(&purl_type, namespace.as_deref(), &decoded(&distro)));
+        Some(Self {
+            version: epoch.map_or(version.clone(), |epoch| format!("{epoch}:{version}")),
+            purl_type,
+            namespace,
+            name,
+            distro,
+            source,
+        })
     }
 
-    fn release(&self) -> Option<&str> {
-        let (_, version) = self.distro.as_deref()?.split_once('-')?;
-        Some(version)
+    /// Whether it is a distribution's binary package whose purl does not say which source package
+    /// it was built from, so the advisories filed under that source may be missed.
+    pub fn is_without_its_source(&self) -> bool {
+        matches!(self.purl_type.as_str(), "deb" | "apk") && self.source.is_none()
     }
+
+    /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
+    pub fn advisory_key(&self) -> Option<(String, String)> {
+        let (_, ordering, _) = ordered(&self.purl_type)?;
+        let ecosystem = ecosystem_of(&self.purl_type, self.distro.as_deref())?;
+        Some((ecosystem, package_name(ordering, self)))
+    }
+}
+
+/// The ecosystem OSV files a package's advisories under, by its purl's type and `distro`: none
+/// where no comparator orders it, or for another distribution than the one they are filed for.
+pub fn ecosystem_of(purl_type: &str, distro: Option<&str>) -> Option<String> {
+    let (family, ordering, _) = ordered(purl_type)?;
+    Some(match ordering {
+        PackageEcosystem::Debian => format!("{family}:{}", release_of("debian", distro?)?),
+        PackageEcosystem::Alpine => {
+            format!("{family}:v{}", major_minor(release_of("alpine", distro?)?))
+        }
+        _ => family.to_owned(),
+    })
+}
+
+fn ordered(purl_type: &str) -> Option<(&'static str, PackageEcosystem, &'static str)> {
+    ECOSYSTEMS
+        .into_iter()
+        .find(|(_, _, named)| *named == purl_type)
+}
+
+/// The release `distro` names, only where it is a number and of `distribution`.
+fn release_of<'a>(distribution: &str, distro: &'a str) -> Option<&'a str> {
+    let release = distro.strip_prefix(distribution)?.strip_prefix('-')?;
+    release
+        .starts_with(|first: char| first.is_ascii_digit())
+        .then_some(release)
 }
 
 impl AdvisoryRange {
@@ -190,7 +240,7 @@ fn is_bound_orderable(ordering: PackageEcosystem, bound: &str) -> bool {
 }
 
 /// Alpine names a release `v<major>.<minor>`; its os-release says `3.19.1`.
-fn major_minor(version: &str) -> String {
+pub(super) fn major_minor(version: &str) -> String {
     version.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")
 }
 
@@ -236,4 +286,43 @@ fn qualifier(purl: &str, key: &str) -> Option<String> {
         .split('&')
         .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
         .map(str::to_owned)
+}
+
+/// A claimed `distro` as composition writes one: `<family>-<release>`, a Debian point release as its
+/// major release, an Alpine release stated alone as Alpine's.
+fn release_as_keyed(purl_type: &str, namespace: Option<&str>, distro: &str) -> String {
+    let distro = match (purl_type, namespace) {
+        ("apk", Some("alpine")) if !distro.contains('-') => format!("alpine-{distro}"),
+        _ => distro.to_owned(),
+    };
+    match distro.split_once('-') {
+        Some(("debian", release)) if purl_type == "deb" => {
+            format!("debian-{}", release.split('.').next().unwrap_or(release))
+        }
+        _ => distro,
+    }
+}
+
+/// `text` with each `%XX` it holds read as the byte it stands for.
+fn decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut read = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                read.push(byte);
+                at += 3;
+            }
+            None => {
+                read.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&read).into_owned()
 }

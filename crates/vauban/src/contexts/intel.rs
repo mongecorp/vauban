@@ -12,8 +12,9 @@ use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::application::port::Exposures;
 use vauban_intel::application::{
-    ADVISORIES_PER_PAGE, AffectedBy, ArtefactMatching, ExposurePages, ExposureRefresh,
-    rebuild_findings, rematch_advisories, score_advisories_kept_before, sync_advisories,
+    ADVISORIES_PER_PAGE, AffectedBy, ArtefactMatching, ComponentComparison, ExposurePages,
+    ExposureRefresh, rebuild_findings, rematch_advisories, score_advisories_kept_before,
+    sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, REPOSITORY_EXPOSURE_PAGE,
@@ -177,6 +178,7 @@ pub fn screens(screens: &Screens) -> Router {
     .merge(intel_http::affected_router(intel_http::AffectedApi::new(
         AffectedBy::new(
             AuthorisedFeedsAccess::new(screens.authorisation()),
+            screens.reading(),
             PostgresAdvisoryResolution::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresCompositionRecords::new(pool.clone()),
@@ -188,6 +190,7 @@ pub fn screens(screens: &Screens) -> Router {
         intel_http::ArtefactFindingsApi::new(
             screens.placements(),
             PostgresFindings::new(pool.clone()),
+            component_comparison(pool),
             screens.caller(),
         ),
     ))
@@ -205,6 +208,15 @@ pub async fn score_advisories_when_asked(
     let scored = score_advisories_kept_before(&PostgresAdvisoryScoring::new(migration)).await?;
     println!("vauban maintain: scored {scored} advisories kept before");
     Ok(())
+}
+
+pub fn component_comparison(
+    pool: &PgPool,
+) -> ComponentComparison<PostgresCompositionRecords, PostgresAdvisoryRanges> {
+    ComponentComparison {
+        kinds: PostgresCompositionRecords::new(pool.clone()),
+        ecosystems: PostgresAdvisoryRanges::new(pool.clone()),
+    }
 }
 
 /// Answers a requested rebuild of the findings, as the migration role, which alone may swap a

@@ -7,7 +7,7 @@ mod verdict;
 mod verdict_validity;
 mod waiver;
 
-pub use artefact_facts::{ArtefactFacts, Finding, JudgedFinding};
+pub use artefact_facts::{ArtefactFacts, Finding, IndexProvenances, JudgedFinding};
 pub(crate) use denial::as_a_sentence;
 pub use denial::{Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind};
 pub use judging::LONGEST_EXPRESSION_KEPT;

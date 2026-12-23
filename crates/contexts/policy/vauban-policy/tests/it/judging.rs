@@ -129,6 +129,7 @@ fn clean_facts() -> ArtefactFacts {
         aged_from: NOW - Duration::days(1),
         advisories_refreshed_at: NOW - Duration::hours(1),
         signed_index: None,
+        index_provenances: vec![],
     }
 }
 

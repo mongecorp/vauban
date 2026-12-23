@@ -414,6 +414,7 @@ impl ProvenanceEvidence for &Install {
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
             signed_index: None,
+            index_provenances: vec![],
         })
     }
 }

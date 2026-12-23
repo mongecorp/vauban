@@ -86,8 +86,10 @@ What it does not do yet:
 - Promotion of npm packages and Maven artefacts.
 - Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
   requiring one refuses every package (see [the provenance rule](#provenance-rule)).
-- Advisories for RPM-based distributions, Go modules, Rust crates and Python packages: their
-  packages are read inside images but matched against nothing.
+- Advisories for Go modules, Rust crates, RPM-based distributions, and Debian- or Alpine-like
+  distributions such as Ubuntu and Wolfi: their packages are read inside images but not compared
+  with any advisory. An artefact's findings and its verdict say how many of its components that is.
+- Python and Ruby packages inside an image: they are not read, so its composition leaves them out.
 - Federation between installs.
 
 ## Getting started
@@ -188,7 +190,17 @@ docker tag alpine:3.18.0 localhost:4200/released:3.18.0
 docker push localhost:4200/released:3.18.0
 ```
 
-Findings then lists the advisories that affect it, and which have a fix.
+Docker may note that not all multi-platform content is present: only your platform's image was
+pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
+have a fix.
+
+To stop it all, press Ctrl+C in the first terminal, which ends the web server. Then, in that same
+terminal, end `serve` and `work`, and remove the database and the store with all they hold:
+
+```bash
+kill %1 %2
+just down
+```
 
 The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
 does. These values are for your machine only; [Installing](#installing) covers an install others
@@ -910,7 +922,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
@@ -1001,8 +1013,9 @@ a range one of whose bounds cannot be ordered spares only what its other bound o
 finding names the fix the advisory names and says its version was not compared
 (`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
 per advisory: where several of its ranges hold the version, the finding is read from one that
-compares it, then from the one with the latest fix. The first `maintain` run after the upgrade rebuilds the findings, which needs the room
-[above](#how-much-disk-postgresql-needs), so that a component no comparison spared before is found.
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade
+rebuilds the findings, which needs the room [above](#how-much-disk-postgresql-needs), so that a
+component no comparison spared before is found.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
@@ -1052,6 +1065,11 @@ so that trust policy decides whose word counts. A refusal names the attestation 
 why it did not count: none attached, its signature not holding, its signer not trusted, or another
 builder or source than required. Vauban reads provenance for images only, so the rule refuses every
 npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+
+In a repository holding an index, a provenance attached to the index that names the required builder
+and source counts for every image the index lists, whoever built that image. It counts where none of
+the image's own does, and the verdict then names the index. Promoting the index counts its provenance
+the same way for the images it brings; an image held or promoted without it counts only its own.
 
 A provenance kept by a release that did not check its signature counts as unverified until it is read
 again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To

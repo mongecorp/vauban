@@ -2,6 +2,7 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
+use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
 use vauban_policy_contract::PullDecision;
 use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
@@ -24,15 +25,18 @@ pub enum ArtefactVerdictsError {
     Judging(#[from] JudgingError),
     #[error(transparent)]
     Attachments(#[from] AttachmentsUnavailable),
+    #[error(transparent)]
+    Comparison(#[from] FindingsUnavailable),
 }
 
-/// What reading a verdict asks: judging, what is an attachment, who may waive, and where the
-/// artefact may be promoted.
-pub struct VerdictReading<'a, J, B, A, T> {
+/// What reading a verdict asks: judging, what is an attachment, who may waive, where the
+/// artefact may be promoted, and how many of its components were not compared.
+pub struct VerdictReading<'a, J, B, A, T, C> {
     pub judging: &'a J,
     pub attachments: &'a B,
     pub access: &'a A,
     pub targets: &'a T,
+    pub compared: &'a C,
 }
 
 /// The verdict a pull from `repository` would meet, and what that pull would decide of it.
@@ -44,10 +48,14 @@ pub struct RepositoryVerdict {
     pub decision: PullDecision,
     /// The findings it was judged on.
     pub findings: Vec<JudgedFinding>,
+    /// How many of its components those findings answer for; none where no component is recorded.
+    pub comparison: Option<Comparison>,
     /// How its signatures stood when judged.
     pub signature: Option<SignatureStanding>,
     /// The index whose signature counted for it, where its own did not.
     pub signed_index: Option<String>,
+    /// The index whose provenance it was judged on, where that was not its own.
+    pub provenance_index: Option<String>,
     /// Kept, so a refusal's denial resolves at its reference.
     pub is_kept: bool,
     /// The refusal's finding, where the caller may waive it there.
@@ -60,9 +68,9 @@ pub struct RepositoryVerdict {
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
-pub async fn artefact_verdicts<J, B, A, T>(
+pub async fn artefact_verdicts<J, B, A, T, C>(
     placements: &impl ArtefactPlacements,
-    reading: &VerdictReading<'_, J, B, A, T>,
+    reading: &VerdictReading<'_, J, B, A, T, C>,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
@@ -72,6 +80,7 @@ where
     B: Attachments,
     A: WaiverAccess,
     T: PromotionTargets,
+    C: ComparedComponents,
 {
     let readable = placements.readable(caller, digest).await?;
     if readable.is_empty() {
@@ -85,8 +94,8 @@ where
 }
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
-pub(super) async fn verdict_in<J, B, A, T>(
-    reading: &VerdictReading<'_, J, B, A, T>,
+pub(super) async fn verdict_in<J, B, A, T, C>(
+    reading: &VerdictReading<'_, J, B, A, T, C>,
     caller: &Caller,
     placement: Placement,
     digest: &Digest,
@@ -97,6 +106,7 @@ where
     B: Attachments,
     A: WaiverAccess,
     T: PromotionTargets,
+    C: ComparedComponents,
 {
     let attachment = reading
         .attachments
@@ -108,6 +118,7 @@ where
         is_kept,
         signature,
         signed_index,
+        provenance_index,
     } = reading
         .judging
         .foresee_judgement(
@@ -124,8 +135,10 @@ where
             verdict,
             decision: PullDecision::Serve,
             findings: Vec::new(),
+            comparison: None,
             signature: None,
             signed_index: None,
+            provenance_index: None,
             is_kept: false,
             waivable: None,
             is_promotable: false,
@@ -157,8 +170,10 @@ where
         verdict,
         decision,
         findings,
+        comparison: reading.compared.comparison(&digest.to_string()).await?,
         signature,
         signed_index,
+        provenance_index,
         is_kept,
         waivable,
         is_promotable,

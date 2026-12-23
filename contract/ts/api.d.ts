@@ -1628,9 +1628,13 @@ export interface components {
             unknown?: components["schemas"]["UnknownCompositionView"] | null;
         };
         ArtefactFindingsView: {
+            comparison?: components["schemas"]["ComparisonView"] | null;
             findings: components["schemas"]["FindingView"][];
         };
-        /** @description What may be read about the artefact; each other link is offered by the context that answers it. */
+        /**
+         * @description What may be read about the artefact; each other link is offered by the context that answers it,
+         *     and none of them for a Maven release that holds only its pom.
+         */
         ArtefactLinks: {
             composition?: components["schemas"]["Affordance"] | null;
             findings?: components["schemas"]["Affordance"] | null;
@@ -1835,6 +1839,29 @@ export interface components {
         };
         /** @enum {string} */
         ClientEcosystemView: "oci" | "npm" | "maven";
+        /**
+         * @description How many components the artefact holds, each at each path, and how many of them were not compared
+         *     with any advisory: the install holds none for their ecosystem, or for their distribution's release.
+         */
+        ComparisonView: {
+            /**
+             * Format: int64
+             * @example 101
+             */
+            components: number;
+            /**
+             * Format: int64
+             * @example 101
+             */
+            uncompared: number;
+            /**
+             * @description What those come from, as people name it, where Vauban knows a name for it.
+             * @example [
+             *       "Ubuntu"
+             *     ]
+             */
+            uncomparedSystems: string[];
+        };
         /** @description A component at one path of the artefact; one per path, never merged. */
         ComponentView: {
             /** @description The layer that wrote it, by digest. */
@@ -2495,8 +2522,9 @@ export interface components {
             tags: string[];
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
-             *     are now, or `attached`: signatures or attestations served beside their image, not judged.
-             *     Neither of the last two is compliant.
+             *     are now, `attached`: signatures or attestations served beside their image, not judged, or
+             *     `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is
+             *     compliant.
              * @example pending
              */
             verdict: string;
@@ -3009,7 +3037,8 @@ export interface components {
             withheldMembers?: number | null;
         };
         RegisteredAdvisoryLinks: {
-            affected?: components["schemas"]["Affordance"] | null;
+            /** @description What the advisory affects, artefact by artefact, among what the caller may read. */
+            affected: components["schemas"]["Affordance"];
         };
         /** @description An advisory found in at least one artefact. */
         RegisteredAdvisoryView: {
@@ -3146,8 +3175,14 @@ export interface components {
              * @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
              */
             attachedTo?: string | null;
+            comparison?: components["schemas"]["ComparisonView"] | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
+            /**
+             * @description Present when the provenance judged is that of an index listing the artefact, not its own:
+             *     that index's digest.
+             */
+            provenanceIndex?: string | null;
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;
@@ -3831,15 +3866,6 @@ export interface operations {
             };
             /** @description No session */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The caller does not administer the install */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };

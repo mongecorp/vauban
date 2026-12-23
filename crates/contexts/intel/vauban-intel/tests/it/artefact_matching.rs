@@ -9,7 +9,7 @@ use vauban_intel::application::port::{
     FiledRange, Findings, MatchArtefact, MatchingError, MatchingTurns, RangesByKey,
 };
 use vauban_intel::application::{ArtefactMatching, match_artefact};
-use vauban_intel::domain::{AdvisoryRange, Finding, UpperBound};
+use vauban_intel::domain::{AdvisoryRange, Candidate, Finding, UpperBound};
 
 const DIGEST: &str = "sha256:aaaa";
 
@@ -326,6 +326,15 @@ async fn a_distribution_package_whose_purl_names_no_release_has_no_finding() {
     without_release.component.purl = "pkg:deb/debian/openssl@3.0.9-1?arch=amd64".to_owned();
     let findings = findings_of(vec![without_release], vec![filed("DSA-1", "3.0.11-1")]).await;
     assert_eq!(findings, vec![]);
+}
+
+#[test]
+fn a_package_of_another_distribution_is_keyed_under_none_of_debian_s_or_alpine_s() {
+    let mut ubuntu = openssl_at("/var/lib/dpkg/status", "3.0.9-1").component;
+    ubuntu.purl = "pkg:deb/ubuntu/openssl@3.0.9-1?distro=ubuntu-22.04".to_owned();
+    ubuntu.namespace = Some("ubuntu".to_owned());
+
+    assert_eq!(Candidate::from(&ubuntu).advisory_key(), None);
 }
 
 #[tokio::test]
