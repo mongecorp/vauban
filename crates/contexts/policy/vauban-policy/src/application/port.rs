@@ -781,6 +781,29 @@ pub trait HourlyPullLog: Send + Sync {
 #[error("the hourly counts of pulls cannot be written: {0}")]
 pub struct HourlyPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
+/// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attachment {
+    /// It holds only such documents, about an image the same repository holds.
+    BesideItsSubject,
+    /// What it holds has not been read yet.
+    NotReadYet,
+    NotBesideItsSubject,
+}
+
+/// What each pulled manifest is, as an attachment to an image.
+pub trait Attachments: Send + Sync {
+    fn standing(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the attachments cannot be read: {0}")]
+pub struct AttachmentsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The verdicts kept, of which those that can no longer be current go.
 pub trait SupersededVerdicts: Send + Sync {
     /// Among the `count` verdicts that follow `after` in the order of their keys, removes each

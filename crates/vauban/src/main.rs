@@ -93,11 +93,12 @@ use vauban_policy::application::port::{
     HourlyPullLog, PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
-    HourlyPulls, LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE,
-    PageVerdicts, PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging,
-    ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
-    judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers, remove_superseded_verdicts,
+    ArtefactJudging, AttachmentsBeside, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
+    HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals, NewlyEnforcedJudging,
+    PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement, PullLimits,
+    RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
+    expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers,
+    remove_superseded_verdicts,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -115,9 +116,9 @@ use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReleasedJudgingHandler,
-    RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
-    WaiverExpiryReachedHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReadAttachments,
+    ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingSignatures,
+    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
@@ -138,8 +139,8 @@ use vauban_provenance::infrastructure::http::{
 };
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, KeyChecks, KeyChecksPageHandler,
-    PostgresProvenance, PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
-    StoredAttestations, TrustChangedKeyChecksHandler, TrustRoot,
+    PROVENANCE, PostgresProvenance, PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT,
+    SigstoreSignatures, StoredAttestations, TrustChangedKeyChecksHandler, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::ingest_uncomposed_images;
@@ -201,7 +202,6 @@ use vauban_telemetry::Sample;
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const POLICY: &str = "policy";
-const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
@@ -1650,6 +1650,11 @@ async fn oci_registry(
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
     );
     let trail = trail();
+    let attachments = ReadAttachments::new(
+        PostgresProvenance::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
+    );
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
     let signalled = cache.clone();
@@ -1671,7 +1676,7 @@ async fn oci_registry(
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {
             prefix: oci::PREFIX,
-            router: oci::router(oci.enforcing(enforcement)),
+            router: oci::router(oci.enforcing(AttachmentsBeside::new(attachments, enforcement))),
         },
         vauban_api::ProtocolRoutes {
             prefix: npm::PREFIX,
