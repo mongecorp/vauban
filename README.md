@@ -884,6 +884,10 @@ Until `work` is through with them, a pull of an artefact not judged again yet ju
 in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
 One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
 
+Re-evaluation is measured up to 50,000 artefacts, at 300 findings each, on 4 cores with PostgreSQL 17's
+default settings. There, `maintain` takes in 200 changed advisories and judges the released artefacts
+they touch in 65 s, and rebuilds all the findings in 80 s. At 500,000 artefacts nothing is measured yet.
+
 Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
 for as long as nothing supersedes it, as does the last one from before its latest advisory set, which
