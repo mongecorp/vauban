@@ -270,14 +270,17 @@ function signedFile(name: string): Buffer {
   return readFileSync(join(SIGNED, name));
 }
 
-/** Attaches the Sigstore `bundle` to `manifest` in `repository`, as cosign attaches one: a referrer. */
+/**
+ * Attaches the Sigstore `bundle` to `manifest` in `repository`, as cosign attaches one: a referrer;
+ * answers the referrer's digest.
+ */
 async function attached(
   request: APIRequestContext,
   bearer: string,
   repository: string,
   manifest: Buffer,
   bundle: Buffer,
-): Promise<void> {
+): Promise<string> {
   const empty = Buffer.from('{}');
   const [bundleDigest, emptyDigest] = [
     await pushedBlob(request, bearer, repository, bundle),
@@ -302,6 +305,7 @@ async function attached(
     data: referrer,
   });
   expect(answer.status(), await answer.text()).toBe(201);
+  return digestOf(referrer);
 }
 
 /**
@@ -343,7 +347,7 @@ export type Provenance = 'provenance' | 'altered-provenance';
 
 /**
  * Attaches `provenance`, a statement about the `signed` image, to `image`, already pushed to
- * `repository`.
+ * `repository`; answers the digest of what holds it, the referrer.
  */
 export async function attachedProvenance(
   app: APIRequestContext,
@@ -351,10 +355,10 @@ export async function attachedProvenance(
   repository: string,
   image: SignedImage,
   provenance: Provenance,
-): Promise<void> {
+): Promise<string> {
   const request = await requests.newContext({ baseURL: REGISTRY });
   const bearer = await bearerFor(app, request, principal, repository);
-  await attached(
+  const referrer = await attached(
     request,
     bearer,
     repository,
@@ -362,4 +366,5 @@ export async function attachedProvenance(
     signedFile(`${provenance}.bundle.json`),
   );
   await request.dispose();
+  return referrer;
 }

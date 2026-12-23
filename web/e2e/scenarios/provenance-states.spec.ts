@@ -76,9 +76,14 @@ test("a provenance about another image is not counted as this one's", async ({ p
     'signed-by-a-stranger',
   );
 
-  await attachedProvenance(page.request, OPERATOR, ATTESTED, 'signed-by-a-stranger', 'provenance');
+  const referrer = await attachedProvenance(
+    page.request,
+    OPERATOR,
+    ATTESTED,
+    'signed-by-a-stranger',
+    'provenance',
+  );
+  await expect.poll(() => provenanceOf(page.request, referrer), { timeout: 60_000 }).toBeDefined();
 
-  await expect
-    .poll(() => provenanceOf(page.request, digest), { timeout: 60_000 })
-    .toEqual({ reading: 'read', attestations: [] });
+  expect(await provenanceOf(page.request, digest)).toEqual({ reading: 'read', attestations: [] });
 });
