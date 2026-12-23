@@ -21,6 +21,8 @@ use vauban_registry::infrastructure::postgres::{
 };
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, Digest, Stored};
 
+use crate::percentile::p95;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const REPOSITORY: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_e9d1);
@@ -175,11 +177,6 @@ fn pull_through(
         packuments: PostgresUpstreamPackuments::new(pool.clone()),
         refresh_after: Duration::from_secs(600),
     }
-}
-
-fn p95(mut took: Vec<Duration>) -> Duration {
-    took.sort();
-    took[took.len() * 95 / 100]
 }
 
 fn name() -> RepositoryName {

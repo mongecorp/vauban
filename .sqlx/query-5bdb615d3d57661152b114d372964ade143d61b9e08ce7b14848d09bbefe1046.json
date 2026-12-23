@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM totp_factor\n                           WHERE principal_id = $1 AND enrolled_at IS NOT NULL)\n               OR EXISTS (SELECT 1 FROM passkey WHERE principal_id = $1) AS \"holds_any!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "holds_any!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5bdb615d3d57661152b114d372964ade143d61b9e08ce7b14848d09bbefe1046"
+}

@@ -159,3 +159,82 @@ capabilities: { drop: [ALL] }
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- /* How a command goes out: through the operator's proxy, but never to the cluster, the store or
+the collector, and trusting the operator's certificate authority beside the image's own roots. */}}
+{{- define "vauban.outboundEnv" -}}
+{{- with .Values.outbound.proxy -}}
+{{- if .url }}
+- name: HTTPS_PROXY
+  value: {{ .url | quote }}
+- name: HTTP_PROXY
+  value: {{ .url | quote }}
+- name: NO_PROXY
+  value: {{ include "vauban.reachedDirectly" $ | quote }}
+{{- end }}
+{{- end }}
+{{- if .Values.outbound.certificateAuthorityConfigMap.name }}
+- name: SSL_CERT_FILE
+  value: /etc/vauban/certificate-authority/ca.crt
+- name: SSL_CERT_DIR
+  value: /etc/ssl/certs
+{{- end }}
+{{- end }}
+
+{{- define "vauban.reachedDirectly" -}}
+{{- $proxy := urlParse .Values.outbound.proxy.url }}
+{{- if not (has $proxy.scheme (list "http" "https")) }}
+{{- fail "outbound.proxy.url must start with http:// or https://" }}
+{{- end }}
+{{- if $proxy.userinfo }}
+{{- fail "outbound.proxy.url must hold no user or password" }}
+{{- end }}
+{{- $_ := include "vauban.hostOf" (list "outbound.proxy.url" .Values.outbound.proxy.url) }}
+{{- $exceptions := .Values.outbound.proxy.exceptions }}
+{{- if not (kindIs "slice" $exceptions) }}
+{{- fail "outbound.proxy.exceptions must be a list" }}
+{{- end }}
+{{- range $exceptions }}
+{{- if or (contains "://" .) (contains "*" .) (contains "[" .) (regexMatch "^[^:]*:[^:]*$" .) }}
+{{- fail "outbound.proxy.exceptions are hosts, domains or CIDR blocks, with no scheme, port, bracket or wildcard" }}
+{{- end }}
+{{- end }}
+{{- $hosts := list "localhost" "127.0.0.1" ".svc" ".cluster.local" }}
+{{- if .Values.registry.enabled }}
+{{- $hosts = append $hosts (include "vauban.hostOf" (list "registry.store.endpoint" .Values.registry.store.endpoint)) }}
+{{- end }}
+{{- with .Values.telemetry.otlp.endpoint }}
+{{- $hosts = append $hosts (include "vauban.hostOf" (list "telemetry.otlp.endpoint" .)) }}
+{{- end }}
+{{- concat $hosts $exceptions | join "," }}
+{{- end }}
+
+{{- /* The host of the URL a setting names, which must name one. */}}
+{{- define "vauban.hostOf" -}}
+{{- $host := (urlParse (index . 1)).hostname }}
+{{- if not $host }}
+{{- fail (printf "%s must be a URL naming its host, such as http://<host>:<port>" (index . 0)) }}
+{{- end }}
+{{- $host }}
+{{- end }}
+
+{{- define "vauban.certificateAuthorityMount" -}}
+{{- if .Values.outbound.certificateAuthorityConfigMap.name -}}
+- name: certificate-authority
+  mountPath: /etc/vauban/certificate-authority
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "vauban.certificateAuthorityVolume" -}}
+{{- with .Values.outbound.certificateAuthorityConfigMap -}}
+{{- if .name -}}
+- name: certificate-authority
+  configMap:
+    name: {{ .name }}
+    items:
+      - key: {{ .key }}
+        path: ca.crt
+{{- end }}
+{{- end }}
+{{- end }}

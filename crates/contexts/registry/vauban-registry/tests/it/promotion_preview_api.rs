@@ -219,6 +219,7 @@ impl PromotionPreview for Foreseen {
         authority: Uuid,
         _: &Digest,
         pushed_at: OffsetDateTime,
+        _: Option<&Digest>,
     ) -> PromotionDecision {
         self.asked
             .lock()

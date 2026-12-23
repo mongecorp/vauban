@@ -13,6 +13,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
+import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
@@ -43,41 +44,43 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
         </p>
       }
       @if (page.denial(); as denial) {
-        @switch (denial.standing?.state) {
-          @case ('superseded') {
-            @if (denial.standing?.state === 'superseded' && denial.standing.current; as current) {
-              <p class="font-medium" i18n>
-                Superseded: against
-                <a class="underline" [routerLink]="['/supply/advisories', current.advisorySet]"
-                  >advisory set {{ current.advisorySet }}</a
-                >
-                the artefact is now
-                {{ current.verdict }}.
+        <div role="status" aria-label="Whether this refusal stands" i18n-aria-label>
+          @switch (denial.standing?.state) {
+            @case ('superseded') {
+              @if (denial.standing?.state === 'superseded' && denial.standing.current; as current) {
+                <p class="font-medium" i18n>
+                  Superseded: against
+                  <a class="underline" [routerLink]="['/supply/advisories', current.advisorySet]"
+                    >advisory set {{ current.advisorySet }}</a
+                  >
+                  the artefact is now
+                  {{ current.verdict }}.
+                </p>
+              }
+            }
+            @case ('unknown') {
+              <p class="font-medium" i18n>No verdict is held for this artefact now.</p>
+            }
+            @case ('stands') {
+              <p class="font-medium">
+                <span i18n>This refusal still stands.</span>
+                @if (
+                  denial.standing?.state === 'stands' &&
+                  denial.standing.current.advisorySet !== denial.advisorySet
+                ) {
+                  <span i18n>
+                    It now stands against
+                    <a
+                      class="underline"
+                      [routerLink]="['/supply/advisories', denial.standing.current.advisorySet]"
+                      >advisory set {{ denial.standing.current.advisorySet }}</a
+                    >.
+                  </span>
+                }
               </p>
             }
           }
-          @case ('unknown') {
-            <p class="font-medium" i18n>No verdict is held for this artefact now.</p>
-          }
-          @case ('stands') {
-            <p class="font-medium">
-              <span i18n>This refusal still stands.</span>
-              @if (
-                denial.standing?.state === 'stands' &&
-                denial.standing.current.advisorySet !== denial.advisorySet
-              ) {
-                <span i18n>
-                  It now stands against
-                  <a
-                    class="underline"
-                    [routerLink]="['/supply/advisories', denial.standing.current.advisorySet]"
-                    >advisory set {{ denial.standing.current.advisorySet }}</a
-                  >.
-                </span>
-              }
-            </p>
-          }
-        }
+        </div>
         @let isSuperseded = denial.standing?.state === 'superseded';
         @let hasRemedy = !denial.advisory || !!denial.fixedVersion;
         <section aria-labelledby="can-do" class="flex flex-col gap-2">
@@ -131,6 +134,39 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                       against it is still under way.
                     </p>
                     <p i18n>That is not a known vulnerability. Retry shortly.</p>
+                  }
+                  @case ('algorithm-not-accepted') {
+                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                    <p class="font-semibold" i18n>
+                      It is signed with {{ algorithm }}, which {{ trusting }} does not accept.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Signing this digest again with an algorithm
+                      {{ trusting }} accepts clears it. So does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
+                    </p>
+                  }
+                  @case ('log-algorithm-not-accepted') {
+                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                    <p class="font-semibold" i18n>
+                      The log that recorded its signature signs with {{ algorithm }}, which
+                      {{ trusting }} does not accept.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Signing this digest with a key
+                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
+                    </p>
+                  }
+                  @case ('algorithm-not-known') {
+                    <p class="font-semibold" i18n>
+                      Which algorithm its signature was made with is not read yet.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Vauban reads it within a day of its
+                      upgrade; pull it again then. Signing this digest again with an algorithm
+                      {{ trusting }} accepts clears it at once.
+                    </p>
                   }
                   @case ('upstream-not-asked') {
                     <p class="font-semibold" i18n>
@@ -280,7 +316,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             }
           </div>
         </section>
-        @if (denial.waivable && !hasRemedy && !isSuperseded) {
+        @if (!hasRemedy && (page.isWaived() || (denial.waivable && !isSuperseded))) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <section aria-labelledby="why" class="flex flex-col gap-2">
@@ -339,7 +375,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
         </section>
-        @if (denial.waivable && hasRemedy && !isSuperseded) {
+        @if (hasRemedy && (page.isWaived() || (denial.waivable && !isSuperseded))) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <ng-template #waiverRoute>
@@ -352,8 +388,8 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               }
             </summary>
             <div class="mt-3 flex flex-col gap-2">
-              @if (denial.links.waive) {
-                @if (!page.isWaived()) {
+              @if (page.isWaived() || denial.links.waive) {
+                @if (denial.links.waive && !page.isWaived()) {
                   <vb-grant-form
                     [prefill]="denial.links.waive.prefill"
                     [consequence]="page.consequence()"
@@ -407,6 +443,7 @@ export class Denial {
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
   protected readonly severitySaid = severitySaid;
+  protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
   protected provenanceSaid(denial: DenialView) {

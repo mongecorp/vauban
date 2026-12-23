@@ -1853,6 +1853,16 @@ export interface components {
             /** @example 7.8.1 */
             version: string;
         };
+        /** @description The TOTP factor confirmed. */
+        ConfirmedTotpView: {
+            /**
+             * @description Issued with the caller's first factor, shown this once; null beside another.
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            recoveryCodes?: string[] | null;
+        };
         /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
             /** @description The records the waiver would cover, which the findings it suppresses carry. */
@@ -1903,9 +1913,15 @@ export interface components {
         };
         /**
          * @description Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,
-         *     each with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.
+         *     each with its issuer, and PEM public keys; and the algorithms it accepts signatures of. Any may be
+         *     left out, and nothing else may be named.
          */
         DeclareTrust: {
+            /**
+             * @description The only algorithms accepted, of a signature's key and of the log that vouched for it, among
+             *     `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and `rsa`. Left out, all of them are.
+             */
+            algorithms?: string[] | null;
             keys?: string[];
             signers?: components["schemas"]["DeclaredSigner"][];
         };
@@ -2018,11 +2034,18 @@ export interface components {
             /**
              * @description Why no signature was trusted, for a rule requiring one: `unsigned`,
              *     `upstream-not-asked` when the registry it comes from could not be asked for one,
-             *     `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
-             *     `keys-not-verified` as an earlier version kept it.
+             *     `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key
+             *     is being checked, `algorithm-not-accepted` or `log-algorithm-not-accepted` with that
+             *     algorithm, `algorithm-not-known` until it is read, or `keys-not-verified` as an earlier version
+             *     kept it.
              * @example signed-by-untrusted
              */
             signature?: string | null;
+            /**
+             * @description The algorithm the repository does not accept, of the signature's key or of its log.
+             * @example ecdsa-p256
+             */
+            signatureAlgorithm?: string | null;
             /** @description The identity of the untrusted signer, for a refusal `signed-by-untrusted`. */
             signedBy?: string | null;
             /** @description The issuer that vouched for that identity: with it, the signer not trusted. */
@@ -2076,6 +2099,13 @@ export interface components {
         EnrolledPasskeyView: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description Issued with the caller's first factor, shown this once; null beside another.
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            recoveryCodes?: string[] | null;
         };
         /** @description The session an enrolment completed, and the ten recovery codes issued with it, shown this once. */
         EnrolledSessionView: components["schemas"]["SessionView"] & {
@@ -2406,6 +2436,21 @@ export interface components {
         LineageView: {
             next?: components["schemas"]["Affordance"] | null;
             placements: components["schemas"]["PlacementView"][];
+        };
+        /** @description A list refused: a problem that names, when they are what it refused, the filters it does not have. */
+        ListRefusedProblem: {
+            detail: string;
+            /**
+             * @description Each query parameter refused, by its name in the address; absent when no filter was refused.
+             * @example [
+             *       "kind"
+             *     ]
+             */
+            filters?: string[] | null;
+            /** Format: int32 */
+            status: number;
+            /** @example urn:vauban:problem:repository-filter-invalid */
+            type: string;
         };
         ListedArtefactLinks: {
             self: components["schemas"]["Affordance"];
@@ -3051,6 +3096,11 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
+            /**
+             * @description The only algorithms accepted, where the repository narrowed them; absent, every one Vauban
+             *     verifies is.
+             */
+            algorithms?: string[] | null;
             /** @description Whether a signature made with a declared key is verified against it: it is. */
             areKeysVerified: boolean;
             /** @description The public keys trusted, each as declared, with its algorithm and fingerprint. */
@@ -3607,10 +3657,21 @@ export interface components {
          * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
          *     promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
          *     `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
-         *     `check-under-way`, or `keys-not-verified` as an earlier version kept it.
+         *     `check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or
+         *     `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
+            /**
+             * @description The algorithm the repository does not accept, of the signature's key or of its log.
+             * @example ecdsa-p256
+             */
+            algorithm?: string | null;
             identity?: string | null;
+            /**
+             * @description Present when the standing is that of an index listing the artefact, not its own: that
+             *     index's digest.
+             */
+            index?: string | null;
             /**
              * @description Present for a trusted signature: true when no proof of its inclusion in the log was kept,
              *     only the log's signed promise.
@@ -3918,13 +3979,13 @@ export interface operations {
                     "application/json": components["schemas"]["ArtefactsView"];
                 };
             };
-            /** @description An ecosystem or verdict not known, or a page this did not offer */
+            /** @description A filter not known, each named, or a page this did not offer */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ListRefusedProblem"];
                 };
             };
             /** @description No session */
@@ -6344,13 +6405,13 @@ export interface operations {
                     "application/json": components["schemas"]["RepositoriesView"];
                 };
             };
-            /** @description A filter names no kind, ecosystem or enforcement state */
+            /** @description A filter names no kind, ecosystem or enforcement state; each refused is named */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["ListRefusedProblem"];
                 };
             };
             /** @description No session */
@@ -7845,11 +7906,13 @@ export interface operations {
         };
         responses: {
             /** @description Enrolled */
-            204: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ConfirmedTotpView"];
+                };
             };
             /** @description The request is malformed: a parameter or the body cannot be read */
             400: {

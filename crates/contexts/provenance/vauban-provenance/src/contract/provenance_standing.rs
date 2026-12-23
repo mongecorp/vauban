@@ -24,6 +24,12 @@ pub enum AttestationStanding {
         identity: String,
         issuer: String,
     },
+    /// Signed by a signer that repository trusts, resting on an algorithm it does not accept, or on
+    /// one not read yet where it accepts only some; why.
+    Unaccepted {
+        why: String,
+        is_yet_to_read: bool,
+    },
     /// Its signature does not hold against the trusted root, or was never checked; why.
     Unverified(String),
 }

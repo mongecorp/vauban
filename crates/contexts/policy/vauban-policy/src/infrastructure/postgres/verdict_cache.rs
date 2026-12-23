@@ -52,6 +52,7 @@ struct DenialRow {
     signature_signer: Option<String>,
     signature_signer_issuer: Option<String>,
     signature_trusted_by: Option<String>,
+    signature_algorithm: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     age_counted_from: Option<OffsetDateTime>,
     provenance: Option<Json<ProvenanceShortfall>>,
@@ -67,13 +68,14 @@ impl CachedVerdictStates for PostgresVerdictCache {
         let rows = sqlx::query!(
             r#"SELECT k.n AS "n!", v.state, v.reason
                  FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
-                             $6::bigint[], $7::bigint[])
+                             $6::bigint[], $7::bigint[], $8::text[])
                       WITH ORDINALITY
-                      AS k(repository, digest, facts, matched, provenance, policy, waivers, n)
+                      AS k(repository, digest, facts, matched, provenance, policy, waivers,
+                           signing, n)
                  JOIN verdict v
                    ON v.repository = k.repository AND v.artefact_digest = k.digest
                   AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched
-                  AND v.provenance_revision = k.provenance
+                  AND v.provenance_revision = k.provenance AND v.signing_indexes = k.signing
                   AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers
                   AND (v.valid_until IS NULL OR v.valid_until > now())"#,
             &columns.repositories,
@@ -83,6 +85,7 @@ impl CachedVerdictStates for PostgresVerdictCache {
             &columns.provenance,
             &columns.policy,
             &columns.waivers,
+            &columns.signing,
         )
         .fetch_all(&self.pool)
         .await
@@ -117,7 +120,7 @@ impl VerdictCache for PostgresVerdictCache {
                  FROM verdict v
                 WHERE v.repository = $1 AND v.artefact_digest = $2
                   AND v.artefact_facts_version = $3 AND v.matched_facts_version = $4
-                  AND v.provenance_revision = $5
+                  AND v.provenance_revision = $5 AND v.signing_indexes = $8
                   AND v.policy_version = $6 AND v.waiver_set_version = $7
                   AND (v.valid_until IS NULL OR v.valid_until > now())"#,
             key.repository,
@@ -127,6 +130,7 @@ impl VerdictCache for PostgresVerdictCache {
             key.provenance_revision,
             key.policy_version,
             key.waiver_set_version,
+            key.signing_indexes,
         )
         .fetch_optional(&self.pool)
         .await
@@ -178,13 +182,14 @@ impl VerdictCache for PostgresVerdictCache {
                       (SELECT to_jsonb(d) FROM denial d WHERE d.ref = v.denial_ref)
                           AS "denial: Json<DenialRow>"
                  FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
-                             $6::bigint[], $7::bigint[])
+                             $6::bigint[], $7::bigint[], $8::text[])
                       WITH ORDINALITY
-                      AS k(repository, digest, facts, matched, provenance, policy, waivers, n)
+                      AS k(repository, digest, facts, matched, provenance, policy, waivers,
+                           signing, n)
                  JOIN verdict v
                    ON v.repository = k.repository AND v.artefact_digest = k.digest
                   AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched
-                  AND v.provenance_revision = k.provenance
+                  AND v.provenance_revision = k.provenance AND v.signing_indexes = k.signing
                   AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers
                   AND (v.valid_until IS NULL OR v.valid_until > now())"#,
             &columns.repositories,
@@ -194,6 +199,7 @@ impl VerdictCache for PostgresVerdictCache {
             &columns.provenance,
             &columns.policy,
             &columns.waivers,
+            &columns.signing,
         )
         .fetch_all(&self.pool)
         .await
@@ -287,13 +293,14 @@ async fn held_among(
     let kept = sqlx::query!(
         r#"SELECT k.n AS "n!", (v.valid_until IS NULL OR v.valid_until > now()) AS "is_held!"
              FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
-                         $6::bigint[], $7::bigint[])
+                         $6::bigint[], $7::bigint[], $8::text[])
                   WITH ORDINALITY
-                  AS k(repository, digest, facts, matched, provenance, policy, waivers, n)
+                  AS k(repository, digest, facts, matched, provenance, policy, waivers,
+                       signing, n)
              JOIN verdict v
                ON v.repository = k.repository AND v.artefact_digest = k.digest
               AND v.artefact_facts_version = k.facts AND v.matched_facts_version = k.matched
-              AND v.provenance_revision = k.provenance
+              AND v.provenance_revision = k.provenance AND v.signing_indexes = k.signing
               AND v.policy_version = k.policy AND v.waiver_set_version = k.waivers
             ORDER BY k.repository, k.digest, k.facts, k.matched, k.provenance, k.policy, k.waivers
               FOR UPDATE OF v"#,
@@ -304,6 +311,7 @@ async fn held_among(
         &columns.provenance,
         &columns.policy,
         &columns.waivers,
+        &columns.signing,
     )
     .fetch_all(transaction)
     .await
@@ -336,12 +344,12 @@ async fn keep_denials(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
             repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
-            signature_signer, signature_signer_issuer, signature_trusted_by, provenance,
-            age_counted_from, rule_kind)
+            signature_signer, signature_signer_issuer, signature_trusted_by,
+            signature_algorithm, provenance, age_counted_from, rule_kind)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
                 signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                provenance, age_counted_from, rule_kind
+                signature_algorithm, provenance, age_counted_from, rule_kind
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -382,18 +390,20 @@ async fn keep_verdicts(
         "INSERT INTO verdict
            (repository, artefact_digest, artefact_facts_version, matched_facts_version,
             provenance_revision, policy_version, waiver_set_version, advisory_set_version,
-            state, denial_ref, reason, valid_until, is_end_known)
+            state, denial_ref, reason, valid_until, signing_indexes, is_end_known)
          SELECT *, true FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                        $6::bigint[], $7::bigint[], $8::bigint[], $9::text[], $10::text[],
-                       $11::text[], $12::timestamptz[])
+                       $11::text[], $12::timestamptz[], $13::text[])
           ORDER BY 1, 2, 3, 4, 5, 6, 7
          ON CONFLICT (repository, artefact_digest, artefact_facts_version, matched_facts_version,
                       provenance_revision, policy_version, waiver_set_version)
          DO UPDATE SET advisory_set_version = excluded.advisory_set_version,
                        state = excluded.state, denial_ref = excluded.denial_ref,
                        reason = excluded.reason, valid_until = excluded.valid_until,
-                       is_end_known = excluded.is_end_known
-          WHERE verdict.valid_until <= now()",
+                       is_end_known = excluded.is_end_known,
+                       signing_indexes = excluded.signing_indexes
+          WHERE verdict.valid_until <= now()
+             OR verdict.signing_indexes <> excluded.signing_indexes",
         &columns.repositories,
         &columns.digests,
         &columns.facts,
@@ -406,6 +416,7 @@ async fn keep_verdicts(
         &denial_refs as &[Option<&str>],
         &reasons as &[Option<&str>],
         &valid_until as &[Option<OffsetDateTime>],
+        &columns.signing,
     )
     .execute(transaction)
     .await
@@ -423,6 +434,7 @@ struct KeyColumns {
     provenance: Vec<i64>,
     policy: Vec<i64>,
     waivers: Vec<i64>,
+    signing: Vec<String>,
 }
 
 impl KeyColumns {
@@ -436,6 +448,7 @@ impl KeyColumns {
             columns.provenance.push(key.provenance_revision);
             columns.policy.push(key.policy_version);
             columns.waivers.push(key.waiver_set_version);
+            columns.signing.push(key.signing_indexes.clone());
         }
         columns
     }
@@ -467,6 +480,11 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         signature_signer: signer.map(|(identity, _)| identity.to_owned()),
         signature_signer_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
         signature_trusted_by: denial.trusted_by.clone(),
+        signature_algorithm: denial
+            .signature
+            .as_ref()
+            .and_then(SignatureShortfall::algorithm)
+            .map(str::to_owned),
         age_counted_from: denial.age_counted_from,
         provenance: denial.provenance.clone().map(Json),
         rule_kind: denial.kind.map(|kind| kind.as_str().to_owned()),
@@ -559,7 +577,7 @@ pub(super) async fn denial_under(
         r#"SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
                   repository, artefact_digest, advisory_set_version, severity, fixed_version,
                   signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                  provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
+                  signature_algorithm, provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
                   rule_kind
            FROM denial WHERE ref = $1"#,
         reference,
@@ -595,6 +613,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
                 stated,
                 row.signature_signer.clone(),
                 row.signature_signer_issuer.clone(),
+                row.signature_algorithm.clone(),
             )
         }),
         trusted_by: row.signature_trusted_by,
