@@ -2853,10 +2853,7 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
-            /**
-             * @description Whether a signature made with a declared key is verified: not yet, so a repository trusting
-             *     keys alone has every artefact it holds refused where a signature is required.
-             */
+            /** @description Whether a signature made with a declared key is verified against it: it is. */
             areKeysVerified: boolean;
             /** @description The public keys trusted, each as declared, with its algorithm and fingerprint. */
             keys: components["schemas"]["TrustedKeyView"][];

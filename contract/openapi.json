@@ -11886,7 +11886,7 @@
         "properties": {
           "areKeysVerified": {
             "type": "boolean",
-            "description": "Whether a signature made with a declared key is verified: not yet, so a repository trusting\nkeys alone has every artefact it holds refused where a signature is required."
+            "description": "Whether a signature made with a declared key is verified against it: it is."
           },
           "keys": {
             "type": "array",
