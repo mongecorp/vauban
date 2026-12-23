@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
@@ -25,6 +35,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       <hlm-field>
         <label hlmFieldLabel for="service-token-name" i18n>Token name (required)</label>
         <input
+          #tokenName
           hlmInput
           type="text"
           id="service-token-name"
@@ -68,9 +79,13 @@ const EXPIRIES = [30, 90, 180, 365] as const;
                 >{{ entry.action }} on {{ entry.repository }}</label
               >
             </div>
-            @if (isPushWithoutRead(entry)) {
-              <p role="status" class="text-sm" i18n>
-                docker push also needs read on this repository.
+            @if (isImageWrite(entry)) {
+              <p role="status" class="text-sm">
+                @if (
+                  isChosen(entry) && !isChosen({ repository: entry.repository, action: 'read' })
+                ) {
+                  <ng-container i18n>docker push also needs read on this repository.</ng-container>
+                }
               </p>
             }
           }
@@ -92,7 +107,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
             <ng-container i18n>Issue token</ng-container>
           }
         </button>
-        <button hlmBtn variant="ghost" type="button" (click)="closed.emit()" i18n>Cancel</button>
+        <button hlmBtn variant="ghost" type="button" (click)="cancelled.emit()" i18n>Cancel</button>
       </div>
       @if (refusal(); as refusal) {
         <vb-refusal [problem]="refusal" />
@@ -102,12 +117,14 @@ const EXPIRIES = [30, 90, 180, 365] as const;
 })
 export class IssueForm {
   private readonly install = inject(InstallServiceAccounts);
+  private readonly tokenName = viewChild.required<ElementRef<HTMLInputElement>>('tokenName');
 
   public readonly account = input.required<ServiceAccountView>();
   /** What the account is granted, which a token may be narrowed to. */
   public readonly reachable = input.required<ReachableView[]>();
-  /** The form is done with: its token issued, or given up. */
-  public readonly closed = output();
+  /** The token is issued, and shown by whoever opened the form. */
+  public readonly issued = output();
+  public readonly cancelled = output();
 
   protected readonly expiries = EXPIRIES;
   protected readonly refusal = signal<Problem | undefined>(undefined);
@@ -130,12 +147,16 @@ export class IssueForm {
           });
           this.refusal.set('problem' in issued ? issued.problem : undefined);
           if ('answer' in issued) {
-            this.closed.emit();
+            this.issued.emit();
           }
         },
       },
     },
   );
+
+  constructor() {
+    afterNextRender(() => this.tokenName().nativeElement.focus());
+  }
 
   protected choices(): ScopeEntry[] {
     return this.reachable().flatMap(({ repository, actions }) =>
@@ -143,13 +164,10 @@ export class IssueForm {
     );
   }
 
-  /** Whether this is an image repository's write, chosen without the read `docker push` needs. */
-  protected isPushWithoutRead(entry: ScopeEntry): boolean {
-    const { repository, action } = entry;
+  /** Whether this writes to an image repository, which `docker push` also has to read. */
+  protected isImageWrite({ repository, action }: ScopeEntry): boolean {
     return (
       action === 'write' &&
-      this.isChosen(entry) &&
-      !this.isChosen({ repository, action: 'read' }) &&
       this.reachable().some(
         (reached) => reached.repository === repository && reached.ecosystem === 'oci',
       )

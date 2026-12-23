@@ -282,6 +282,36 @@ describe('ServiceAccounts', () => {
     expect(text(fixture)).not.toContain('Narrow it to');
   });
 
+  it('puts focus on the token’s name when the form opens', async () => {
+    const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
+
+    await press(fixture, 'Issue a token to scanner');
+
+    expect(document.activeElement).toBe(field('Token name (required)'));
+  });
+
+  it('puts focus back on the account’s button when the form is cancelled', async () => {
+    const fixture = await opened({ 'ci-releases': HELD, scanner: NONE_HELD });
+    await press(fixture, 'Issue a token to scanner');
+
+    await press(fixture, 'Cancel');
+
+    expect(document.activeElement).toBe(control('Issue a token to scanner'));
+  });
+
+  it('puts focus on the copy of the token once it is issued', async () => {
+    const fixture = await opened({ 'ci-releases': HELD });
+    await press(fixture, 'Issue a token to ci-releases');
+    type('Token name (required)', 'deploys');
+
+    await press(fixture, 'Issue token');
+    answer(account('ci-releases').affordances.mintToken, ISSUED, CREATED);
+    await settled(fixture);
+    await readTokens(fixture, { 'ci-releases': HELD });
+
+    expect(document.activeElement).toBe(control('Copy the token deploys'));
+  });
+
   function granted(ecosystem: string) {
     return {
       ...NONE_HELD,
@@ -292,10 +322,12 @@ describe('ServiceAccounts', () => {
   it('says a push of an image also needs read while write alone is ticked on its repository', async () => {
     const fixture = await opened({ 'ci-releases': granted('oci') });
     await press(fixture, 'Issue a token to ci-releases');
+    const status = document.querySelector('fieldset [role="status"]');
+    expect(status?.textContent?.trim()).toBe('');
 
     field('write on released/api').click();
     await settled(fixture);
-    expect(text(fixture)).toContain('docker push also needs read on this repository.');
+    expect(status?.textContent?.trim()).toBe('docker push also needs read on this repository.');
 
     field('read on released/api').click();
     await settled(fixture);

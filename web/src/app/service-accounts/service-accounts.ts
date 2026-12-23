@@ -1,10 +1,15 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   signal,
+  viewChild,
+  viewChildren,
 } from '@angular/core';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
@@ -74,6 +79,7 @@ type TokenView = components['schemas']['TokenView'];
                 <h3 class="font-medium break-all">{{ account.name }}</h3>
                 @if (issuingTo() !== account.name) {
                   <button
+                    #issueButton
                     hlmBtn
                     variant="outline"
                     size="sm"
@@ -111,7 +117,8 @@ type TokenView = components['schemas']['TokenView'];
                   <vb-issue-token
                     [account]="account"
                     [reachable]="held.reachable"
-                    (closed)="issuingTo.set(undefined)"
+                    (issued)="showIssued()"
+                    (cancelled)="cancelIssuing(account.name)"
                   />
                 }
                 <ul class="divide-y rounded-md border">
@@ -154,6 +161,10 @@ type TokenView = components['schemas']['TokenView'];
   `,
 })
 export class ServiceAccounts implements OnInit, ShowsASecret {
+  private readonly injector = inject(Injector);
+  private readonly issuedSecret = viewChild(Snippet);
+  private readonly issueButtons = viewChildren<ElementRef<HTMLButtonElement>>('issueButton');
+
   protected readonly install = inject(InstallServiceAccounts);
 
   protected readonly revoke = (token: TokenView) => this.install.revoke(token);
@@ -175,6 +186,23 @@ export class ServiceAccounts implements OnInit, ShowsASecret {
 
   ngOnInit(): Promise<void> {
     return this.install.load();
+  }
+
+  /** Closes the form on the token it issued, which is copied now or never. */
+  protected showIssued() {
+    this.issuingTo.set(undefined);
+    afterNextRender(() => this.issuedSecret()?.focusCopy(), { injector: this.injector });
+  }
+
+  protected cancelIssuing(account: string) {
+    this.issuingTo.set(undefined);
+    afterNextRender(
+      () =>
+        this.issueButtons()
+          .find(({ nativeElement }) => nativeElement.ariaLabel === issueTokenSaid(account))
+          ?.nativeElement.focus(),
+      { injector: this.injector },
+    );
   }
 
   protected day(instant: string): string {
