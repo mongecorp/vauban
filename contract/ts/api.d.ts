@@ -1689,6 +1689,12 @@ export interface components {
         ArtefactsView: {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages
+             *     asks for their verdicts, some at each read. Absent when none.
+             * @example 3
+             */
+            pendingLeftOut?: number | null;
         };
         /**
          * @description A SLSA provenance attached to the artefact: what it claims, and whether its signature
@@ -1896,19 +1902,28 @@ export interface components {
             name: string;
         };
         /**
-         * @description Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public
-         *     keys. Either may be left out, and nothing else may be named.
+         * @description Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,
+         *     each with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.
          */
         DeclareTrust: {
             keys?: string[];
             signers?: components["schemas"]["DeclaredSigner"][];
         };
-        /** @description A signer to trust: nothing but an identity and the issuer that vouches for it. */
+        /** @description A signer to trust: the issuer that vouches for it, and one of `identity` and `workflow`. */
         DeclaredSigner: {
-            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
-            identity: string;
+            /**
+             * @description The identity its keyless certificate names, matched exactly.
+             * @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main
+             */
+            identity?: string | null;
             /** @example https://token.actions.githubusercontent.com */
             issuer: string;
+            /**
+             * @description A workflow's https address without the `@` and the ref that follow it, trusted run for any
+             *     version tag, `v1.4.0` or `1.4.0`.
+             * @example https://github.com/acme/app/.github/workflows/release.yml
+             */
+            workflow?: string | null;
         };
         /**
          * @description The layer of the platform a breaching signal measures.
@@ -3269,6 +3284,7 @@ export interface components {
         };
         ServiceAccountAffordances: {
             mintToken: components["schemas"]["Affordance"];
+            tokens: components["schemas"]["Affordance"];
         };
         ServiceAccountView: {
             affordances: components["schemas"]["ServiceAccountAffordances"];
@@ -3415,6 +3431,8 @@ export interface components {
         };
         TokensView: {
             affordances: components["schemas"]["TokensAffordances"];
+            /** @description The declared repositories the account may read or write. */
+            reachable: components["schemas"]["ReachableView"][];
             tokens: components["schemas"]["TokenView"][];
         };
         TotpCode: {
@@ -3467,12 +3485,21 @@ export interface components {
              */
             key?: string | null;
         };
-        /** @description A signer trusted: the identity its keyless certificate names, and the issuer that vouched. */
+        /**
+         * @description A signer trusted: the issuer that vouches for it, and either the exact `identity` its keyless
+         *     certificate names or the `workflow` trusted on any version tag, never both.
+         */
         TrustedSignerView: {
             /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
-            identity: string;
+            identity?: string | null;
             /** @example https://token.actions.githubusercontent.com */
             issuer: string;
+            /**
+             * @description The workflow's address: it is trusted run for a tag such as `v1.4.0` or `1.4.0`, and for
+             *     no branch and no other tag.
+             * @example https://github.com/acme/app/.github/workflows/release.yml
+             */
+            workflow?: string | null;
         };
         TypedRecoveryCode: {
             /** @example abcd-efgh-ijkm-npqr */

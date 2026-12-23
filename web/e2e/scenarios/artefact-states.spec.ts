@@ -187,13 +187,12 @@ test('an artefact whose only promotion would go into a repository not declared i
   const digest = await pushedImage(page.request, OPERATOR, STAGING, `mutable-${Date.now()}`, [
     { name: 'scenarios-kept-lib', version: '1.0' },
   ]);
-  await page.goto(`/supply/artefacts/${digest}`);
 
-  await expect(
-    page.getByText(
-      'Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.',
-    ),
-  ).toBeVisible();
+  await openedWhenShown(
+    page,
+    digest,
+    'Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.',
+  );
   await expectAccessible(page, 'Artefact, no repository declared immutable to promote into');
 });
 
