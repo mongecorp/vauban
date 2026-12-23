@@ -125,7 +125,7 @@ import { FindingsRegister } from './findings-register';
                         </span>
                       } @else {
                         <span class="text-muted-foreground block text-xs" i18n>
-                          First advisory set not known
+                          First found in an advisory set not recorded
                         </span>
                       }
                     </th>
