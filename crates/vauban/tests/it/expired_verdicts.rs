@@ -165,6 +165,22 @@ async fn a_second_run_asks_for_nothing_once_what_ended_is_judged_again() {
 }
 
 #[tokio::test]
+async fn what_an_earlier_run_asked_for_is_not_asked_again_while_it_waits() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    held_under(&pool, WITHIN_30_DAYS).await;
+    let work = start_work(&database);
+    assert!(is_judged(&pool, "compliant").await);
+    drop(work);
+    days_pass(&database, 31).await;
+
+    maintained(&database);
+    maintained(&database);
+
+    assert_eq!(left_to_judge(&pool).await, 1);
+}
+
+#[tokio::test]
 async fn a_refusal_for_old_advisory_data_is_judged_again_only_once_the_data_is_refreshed() {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;

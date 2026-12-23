@@ -1225,6 +1225,7 @@ impl Registry {
             Promotions {
                 repositories: PostgresRepositories::new(self.pool.clone()),
                 manifests: PostgresManifests::new(self.pool.clone()),
+                documents: StoredJsonDocuments(self.store.clone()),
                 images: FetchedImages {
                     listed: ListedImages {
                         manifests: PostgresManifests::new(self.pool.clone()),
