@@ -60,6 +60,8 @@ pub struct ArtefactsPage {
     pub placements: Vec<JudgedPlacement>,
     /// Present while more placements may follow, even after a page short of full.
     pub next: Option<ListCursor>,
+    /// How many placements a page narrowed by verdict passed over as not judged yet.
+    pub pending_left_out: usize,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -231,6 +233,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
             1
         };
         let mut kept = Vec::new();
+        let mut pending_left_out = 0;
         let mut after = after.cloned();
         for _ in 0..pages {
             let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
@@ -241,10 +244,13 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
             for (((listed, verdict), is_undetermined), is_signed) in
                 read.into_iter().zip(states).zip(undetermined).zip(signed)
             {
-                if (wanted.verdict.is_some() && wanted.verdict != verdict)
-                    || (wanted.is_composition_undetermined && !is_undetermined)
+                if (wanted.is_composition_undetermined && !is_undetermined)
                     || (wanted.is_signed && !is_signed)
                 {
+                    continue;
+                }
+                if wanted.verdict.is_some() && wanted.verdict != verdict {
+                    pending_left_out += usize::from(verdict == Some(VerdictState::Pending));
                     continue;
                 }
                 let cursor = ListCursor::after(&listed);
@@ -254,6 +260,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                     return Ok(ArtefactsPage {
                         placements: kept,
                         next: (!is_last_of_all).then_some(cursor),
+                        pending_left_out,
                     });
                 }
             }
@@ -261,6 +268,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                 return Ok(ArtefactsPage {
                     placements: kept,
                     next: None,
+                    pending_left_out,
                 });
             }
             after = last;
@@ -268,6 +276,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok(ArtefactsPage {
             placements: kept,
             next: after,
+            pending_left_out,
         })
     }
 

@@ -11,8 +11,8 @@ use crate::application::port::{
 };
 use crate::contract::{
     ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
-    HeldPackage, MAVEN_JAR, MAVEN_POM, MOST_ATTACHMENTS, ManifestCursor, ManifestTags, NPM_TARBALL,
-    Placement, PlacementsError, SIGNED_KINDS,
+    HeldPackage, HeldReferrers, MAVEN_JAR, MAVEN_POM, MOST_ATTACHMENTS, ManifestCursor,
+    ManifestTags, NPM_TARBALL, Placement, PlacementsError, SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -133,6 +133,29 @@ impl ArtefactAttachments for PostgresPlacements {
             authority,
         )
         .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl HeldReferrers for PostgresPlacements {
+    async fn are_referrers(&self, held: &[(&str, &Digest)]) -> Result<Vec<bool>, PlacementsError> {
+        let (repositories, digests): (Vec<String>, Vec<String>) = held
+            .iter()
+            .map(|(repository, digest)| ((*repository).to_owned(), digest.to_string()))
+            .unzip();
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT FROM artefact
+                                 JOIN referrer ON referrer.artefact_id = artefact.id
+                                 JOIN repository ON repository.id = referrer.repository_id
+                                WHERE artefact.digest = held.digest
+                                  AND repository.name = held.repository) AS "is_referrer!"
+                 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS held(repository, digest, n)
+                ORDER BY held.n"#,
+            &repositories,
+            &digests,
+        )
+        .fetch_all(&self.pool)
         .await
         .map_err(unavailable)
     }

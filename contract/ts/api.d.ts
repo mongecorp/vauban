@@ -1692,6 +1692,12 @@ export interface components {
         ArtefactsView: {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages
+             *     asks for their verdicts, some at each read. Absent when none.
+             * @example 3
+             */
+            pendingLeftOut?: number | null;
         };
         /**
          * @description A SLSA provenance attached to the artefact: what it claims, and whether its signature
