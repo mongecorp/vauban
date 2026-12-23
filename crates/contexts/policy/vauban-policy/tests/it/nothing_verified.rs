@@ -19,6 +19,7 @@ async fn nothing_is_verified_about_an_artefact_before_provenance_is_built() {
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
             signed_index: None,
+            index_provenances: vec![],
         }
     );
 }

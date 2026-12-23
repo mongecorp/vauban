@@ -19,8 +19,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, JudgedFinding, Policy, RegisteredWaiver, UnevaluableReason,
-    Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, IndexProvenances, JudgedFinding, Policy, RegisteredWaiver,
+    UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -340,6 +340,8 @@ pub struct Evidence {
     /// The index whose signature the artefact stands by, where its own does not count.
     pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
+    /// The provenances of each index the repository holds listing the artefact.
+    pub index_provenances: Vec<IndexProvenances>,
 }
 
 /// Where the signature and provenance verified for an artefact are read.
@@ -650,6 +652,8 @@ pub struct Judgement {
     pub signature: Option<SignatureStanding>,
     /// The index whose signature it stood by, where its own did not count.
     pub signed_index: Option<String>,
+    /// The index whose provenance it was judged on, where that was not its own.
+    pub provenance_index: Option<String>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

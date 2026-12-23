@@ -14,6 +14,7 @@ impl ProvenanceEvidence for NothingVerified {
             trusted_by: None,
             signed_index: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            index_provenances: Vec::new(),
         })
     }
 

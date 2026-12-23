@@ -107,6 +107,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: self.2,
             signature: self.3.0.clone(),
             signed_index: self.3.1.clone(),
+            provenance_index: None,
         })
     }
 }
@@ -133,6 +134,7 @@ impl ForeseeJudgement for AgesAsked {
             is_kept: false,
             signature: None,
             signed_index: None,
+            provenance_index: None,
         })
     }
 }

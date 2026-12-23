@@ -65,9 +65,10 @@ SELECT :'repository', :'digest',
        coalesce((SELECT max(version) FROM policy), 0),
        coalesce((SELECT max(version) FROM advisory_set WHERE committed_at IS NOT NULL), 0),
        coalesce((SELECT max(version) FROM waiver_set), 0),
-       -- The indexes listing it here, each `digest@revision`, sorted, joined and hashed.
+       -- What counts of the indexes listing it here, then each `digest@revision`, sorted, joined
+       -- and hashed.
        coalesce((SELECT encode(sha256(convert_to(
-                          string_agg(listing, E'\n' ORDER BY listing COLLATE "C"), 'UTF8')), 'hex')
+                          E'signatures and provenances\n' || string_agg(listing, E'\n' ORDER BY listing COLLATE "C"), 'UTF8')), 'hex')
                    FROM (SELECT a.digest || '@' || (
                                 coalesce((SELECT p.revision FROM provenance_recorded p
                                            WHERE p.artefact_digest = a.digest), 0)

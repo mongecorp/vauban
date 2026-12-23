@@ -153,6 +153,7 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
             }),
             trusted_by: Some("released/app".to_owned()),
             signed_index: None,
+            index_provenances: vec![],
             provenance: ProvenanceRead::Attached(vec![AttachedProvenance {
                 attestation_digest: format!("sha256:{}", "55".repeat(32)),
                 builder: "https://ci.example/runner".to_owned(),
