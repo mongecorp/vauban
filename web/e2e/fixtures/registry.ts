@@ -42,13 +42,28 @@ function tarEntry(path: string, content: Buffer): Buffer {
   return Buffer.concat([header, content, padding]);
 }
 
-/** A Debian 12 layer whose dpkg database holds `packages`, marked with `tag` so each is new. */
-function debianLayer(tag: string, packages: readonly DebianPackage[]): Buffer {
+/** A distribution that keeps its packages in a dpkg database, as its os-release names it. */
+export interface DpkgDistribution {
+  readonly id: string;
+  readonly versionId: string;
+}
+
+const DEBIAN_12: DpkgDistribution = { id: 'debian', versionId: '12' };
+
+/** A layer of `distribution` whose dpkg database holds `packages`, marked with `tag` so each is new. */
+function debianLayer(
+  tag: string,
+  packages: readonly DebianPackage[],
+  distribution: DpkgDistribution = DEBIAN_12,
+): Buffer {
   const status = packages
     .map((p) => `Package: ${p.name}\nStatus: install ok installed\nVersion: ${p.version}\n`)
     .join('\n');
   return Buffer.concat([
-    tarEntry('etc/os-release', Buffer.from('ID=debian\nVERSION_ID="12"\n')),
+    tarEntry(
+      'etc/os-release',
+      Buffer.from(`ID=${distribution.id}\nVERSION_ID="${distribution.versionId}"\n`),
+    ),
     tarEntry('etc/vauban-journeys', Buffer.from(tag)),
     tarEntry('var/lib/dpkg/status', Buffer.from(status)),
     Buffer.alloc(1024),
@@ -105,8 +120,9 @@ async function pushedBlob(
 }
 
 /**
- * Pushes, as the principal `app` is signed in as, a Debian 12 image holding `packages` to
- * `repository` under `tag`, through the registry's own API; answers its manifest digest.
+ * Pushes, as the principal `app` is signed in as, a Debian 12 image (or one of `distribution`)
+ * holding `packages` to `repository` under `tag`, through the registry's own API; answers its
+ * manifest digest.
  */
 export async function pushedImage(
   app: APIRequestContext,
@@ -114,8 +130,9 @@ export async function pushedImage(
   repository: string,
   tag: string,
   packages: readonly DebianPackage[],
+  distribution?: DpkgDistribution,
 ): Promise<string> {
-  return pushedLayer(app, principal, repository, tag, debianLayer(tag, packages));
+  return pushedLayer(app, principal, repository, tag, debianLayer(tag, packages, distribution));
 }
 
 /**

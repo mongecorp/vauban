@@ -719,6 +719,18 @@ describe('Artefacts', () => {
     expect(listening?.textContent).toContain('3 artefacts not judged yet');
   });
 
+  it('says under a row’s verdict how many of its components were not compared', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, uncompared: 61 }] }));
+
+    expect(rows()[0]).toContain('Compliant61 not compared');
+  });
+
+  it('says nothing more under a row’s verdict when every component was compared', async () => {
+    await opened(page({ artefacts: [RELEASED] }));
+
+    expect(rows()[0]).not.toContain('not compared');
+  });
+
   it('offers the verdicts in the words the rows use', async () => {
     await opened();
 
