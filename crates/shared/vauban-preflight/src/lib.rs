@@ -74,28 +74,32 @@ async fn schema_gap(connection: &mut PgConnection) -> Result<Option<Gap>, sqlx::
     }))
 }
 
-/// What the database holds, and what a full rebuild of the findings writes beside it at its peak:
-/// the tables it replaces once more, the sort that counts them, and the write-ahead log, which goes
-/// somewhat past its limit; in bytes.
+/// What the database holds, and what a full rebuild of the findings writes beside it at its peak, in
+/// bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RebuildSizes {
     pub database: u64,
-    pub rebuild: u64,
+    /// The tables it replaces once more, and the sort that counts them.
+    pub tables: u64,
+    /// The write-ahead log, which goes somewhat past its limit.
+    pub log: u64,
 }
 
 pub async fn rebuild_sizes(connection: &mut PgConnection) -> Result<RebuildSizes, sqlx::Error> {
     let sizes = sqlx::query!(
         r#"SELECT pg_database_size(current_database()) AS "database!",
                   COALESCE(pg_total_relation_size(to_regclass('finding'))
-                           + pg_total_relation_size(to_regclass('advisory_summary'))
                            + pg_table_size(to_regclass('finding')), 0)
-                  + pg_size_bytes(current_setting('max_wal_size')) * 5 / 4 AS "rebuild!""#
+                  + COALESCE(pg_total_relation_size(to_regclass('advisory_summary')), 0)
+                      AS "tables!",
+                  pg_size_bytes(current_setting('max_wal_size')) * 5 / 4 AS "log!""#
     )
     .fetch_one(connection)
     .await?;
     Ok(RebuildSizes {
         database: sizes.database.unsigned_abs(),
-        rebuild: sizes.rebuild.unsigned_abs(),
+        tables: sizes.tables.unsigned_abs(),
+        log: sizes.log.unsigned_abs(),
     })
 }
 
@@ -139,16 +143,29 @@ pub fn floor_gap(server_version_num: i32) -> Option<Gap> {
 
 /// A gap when the declared storage cannot hold what a full rebuild writes beside the database.
 pub fn headroom_gap(capacity: u64, sizes: RebuildSizes) -> Option<Gap> {
-    let RebuildSizes { database, rebuild } = sizes;
-    if database.saturating_add(rebuild) <= capacity {
+    let RebuildSizes {
+        database,
+        tables,
+        log,
+    } = sizes;
+    let with_tables = database.saturating_add(tables);
+    if with_tables.saturating_add(log) <= capacity {
         return None;
     }
+    let lacking = if with_tables > capacity {
+        "the tables do not fit: grow the volume, or declare its real size".to_owned()
+    } else {
+        format!(
+            "the tables fit, the log does not: grow the volume, or, where the log has a volume of \
+             its own, declare {log} bytes more than the database's volume holds"
+        )
+    };
     Some(Gap {
-        prerequisite: "room for a second finding table".to_owned(),
+        prerequisite: "room for a rebuild of the findings".to_owned(),
         remedy: format!(
             "the database holds {database} of the {capacity} bytes declared in \
-             VAUBAN_DATABASE_STORAGE_BYTES, and a rebuild needs {rebuild} more beside it: \
-             grow the volume, or declare its real size"
+             VAUBAN_DATABASE_STORAGE_BYTES, and a rebuild writes {tables} more in tables and \
+             their sort, and up to {log} in PostgreSQL's write-ahead log; {lacking}"
         ),
     })
 }
@@ -157,8 +174,12 @@ pub fn headroom_gap(capacity: u64, sizes: RebuildSizes) -> Option<Gap> {
 mod tests {
     use super::*;
 
-    fn sizes(database: u64, rebuild: u64) -> RebuildSizes {
-        RebuildSizes { database, rebuild }
+    fn sizes(database: u64, tables: u64, log: u64) -> RebuildSizes {
+        RebuildSizes {
+            database,
+            tables,
+            log,
+        }
     }
 
     #[test]
@@ -185,22 +206,38 @@ mod tests {
     }
 
     #[test]
-    fn names_too_little_room_for_a_second_finding_table() {
-        let gap = headroom_gap(1_000, sizes(900, 200)).expect("100 bytes free cannot hold 200");
+    fn says_the_tables_of_a_rebuild_do_not_fit() {
+        let gap = headroom_gap(1_000, sizes(900, 200, 50)).expect("100 bytes free, 250 needed");
 
-        assert_eq!(gap.prerequisite, "room for a second finding table");
-        for number in ["1000", "900", "200"] {
-            assert!(gap.remedy.contains(number), "{}", gap.remedy);
-        }
+        assert_eq!(gap.prerequisite, "room for a rebuild of the findings");
+        assert_eq!(
+            gap.remedy,
+            "the database holds 900 of the 1000 bytes declared in VAUBAN_DATABASE_STORAGE_BYTES, \
+             and a rebuild writes 200 more in tables and their sort, and up to 50 in PostgreSQL's \
+             write-ahead log; the tables do not fit: grow the volume, or declare its real size"
+        );
+    }
+
+    #[test]
+    fn says_only_the_log_does_not_fit_and_what_to_declare_where_it_has_its_own_volume() {
+        let gap = headroom_gap(1_000, sizes(700, 200, 150)).expect("300 bytes free, 350 needed");
+
+        assert_eq!(
+            gap.remedy,
+            "the database holds 700 of the 1000 bytes declared in VAUBAN_DATABASE_STORAGE_BYTES, \
+             and a rebuild writes 200 more in tables and their sort, and up to 150 in PostgreSQL's \
+             write-ahead log; the tables fit, the log does not: grow the volume, or, where the log \
+             has a volume of its own, declare 150 bytes more than the database's volume holds"
+        );
     }
 
     #[test]
     fn accepts_room_for_exactly_what_a_rebuild_writes() {
-        assert_eq!(headroom_gap(1_000, sizes(800, 200)), None);
+        assert_eq!(headroom_gap(1_000, sizes(700, 200, 100)), None);
     }
 
     #[test]
     fn names_a_database_already_larger_than_its_declared_storage() {
-        assert!(headroom_gap(1_000, sizes(1_200, 0)).is_some());
+        assert!(headroom_gap(1_000, sizes(1_200, 0, 0)).is_some());
     }
 }

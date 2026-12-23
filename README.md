@@ -287,12 +287,13 @@ artefacts times findings each.
 | 50,000, measured | 6.2 GiB | 12 GiB | 18 GiB |
 | 500,000, ten times that and not measured | 62 GiB | 120 GiB | 180 GiB |
 
-Leave room beyond that for the sort that counts the new table, about 0.2 GiB per million findings, and for
-the write-ahead log, about PostgreSQL's `max_wal_size`, 1 GiB by default. Give
-`migrate.databaseStorageBytes` the size of the volume, in bytes. `migrate` then checks the room at each
-upgrade, for the findings held that day, and `maintain` before each rebuild. Without the room, `maintain`
-starts no rebuild and says how much it lacks, runs its other steps, and tries again on its next run: the
-findings in use stay, and new advisories are still matched into them.
+Leave room beyond that for the sort that counts the new table, about 0.2 GiB per million findings, and
+for the write-ahead log, about PostgreSQL's `max_wal_size`, 1 GiB by default. Give
+`migrate.databaseStorageBytes` the size of the volume, in bytes; where the log has a volume of its own,
+add 1.25 times `max_wal_size` to it, since the check counts the log with the rest. `migrate` then checks
+the room at each upgrade, for the findings held that day, and `maintain` before each rebuild. Without
+the room, `maintain` starts no rebuild and says how much it lacks, runs its other steps, and tries again
+on its next run: the findings in use stay, and new advisories are still matched into them.
 
 If a rebuild fills the disk all the same, the findings in use are kept, the unfinished table is removed,
 and the next `maintain` run starts the rebuild again. PostgreSQL itself stops if its write-ahead log is on
