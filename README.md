@@ -482,6 +482,24 @@ unknown, and the images whose signatures it accepts are judged again. Every othe
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
 renew it, or stop naming it, when a release brings a newer one.
 
+### Signing for a repository that requires signatures
+
+`cosign sign` reads the image's manifest before it pushes a signature, and a repository whose policy
+requires a signature refuses that read to an image no signer it trusts has signed. So an image is
+signed before it gets there, by a signer the repository's trust policy names, or with a key it declares:
+
+- **A new image:** push it to a repository that does not require a signature, sign it there, then
+  promote it. The promotion takes its signatures with it, and promoting again takes those added
+  since.
+- **Images already held, before the rule is turned on:** save the rule as a draft first. It shows
+  what it would refuse. Sign each of those where it is, while nothing refuses it yet, then turn the
+  rule on.
+- **Images already held, once the rule is on:** sign each in the repository it was promoted from,
+  then promote it again.
+- **An image pushed straight to the repository after the rule is on:** push it again to a repository
+  that does not require a signature, sign it there, and promote it. A refusal for a missing signature
+  cannot be waived: a waiver names a finding, and this refusal has none.
+
 ### S3 compatibility
 
 The durable store is any S3-compatible endpoint, as far as the store's suite has shown

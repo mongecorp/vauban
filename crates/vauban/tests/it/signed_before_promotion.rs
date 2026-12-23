@@ -1,0 +1,202 @@
+//! An image is signed where no signature is required, then promoted to a repository that requires
+//! one: it is pulled there, and its signature is found there under its tag, as cosign looks for it.
+
+use std::io::Write;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use tempfile::NamedTempFile;
+use time::OffsetDateTime;
+use vauban_policy::application::port::Policies;
+use vauban_policy::domain::{AuthoredRule, Policy, Rule};
+use vauban_policy::infrastructure::postgres::PostgresPolicies;
+use vauban_provenance::application::port::TrustPolicies;
+use vauban_provenance::domain::TrustPolicy;
+use vauban_provenance::infrastructure::PostgresTrustPolicies;
+
+use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore};
+use crate::served_registry::{Answer, ServedRegistry};
+
+const BUILT: &str = "team/built";
+const RELEASED: &str = "team/released";
+const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+/// One Debian package, installed: a composition Vauban reads whole.
+const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
+const DEBIAN: &str = "ID=debian\nVERSION_ID=\"12\"\n";
+
+/// The registry, where only [`RELEASED`] requires a signature by the specs' own signer, and
+/// enforces policy on what is pulled from it.
+struct RequiringASignature {
+    registry: ServedRegistry,
+    sigstore: OwnSigstore,
+    _trusted_root: NamedTempFile,
+}
+
+async fn requiring_a_signature_in_released() -> RequiringASignature {
+    let sigstore = OwnSigstore::new();
+    let mut trusted_root = NamedTempFile::new().expect("a temporary file");
+    trusted_root
+        .write_all(&sigstore.trusted_root())
+        .expect("the trusted root is written");
+    let registry = ServedRegistry::trusting(&[BUILT, RELEASED], trusted_root.path()).await;
+    let pool = registry.database.pool().await;
+    let signed = AuthoredRule {
+        id: "signed".to_owned(),
+        author: "operator".to_owned(),
+        modified_at: OffsetDateTime::now_utc(),
+        disabled_for: vec![BUILT.to_owned()],
+        rule: Rule::SignatureRequired,
+    };
+    PostgresPolicies::new(pool.clone())
+        .supersede(0, &Policy::new(vec![signed]).expect("one rule"))
+        .await
+        .expect("the policy is kept");
+    let released = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
+        .bind(RELEASED)
+        .fetch_one(&pool)
+        .await
+        .expect("the repository is declared");
+    let trust = TrustPolicy {
+        repository: released,
+        version: 1,
+        signers: vec![OwnSigstore::signer()],
+        keys: vec![],
+    };
+    PostgresTrustPolicies::new(pool.clone())
+        .keep(&trust, RELEASED)
+        .await
+        .expect("the trust policy is kept");
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(RELEASED)
+        .execute(&pool)
+        .await
+        .expect("the repository enforces policy");
+    RequiringASignature {
+        registry,
+        sigstore,
+        _trusted_root: trusted_root,
+    }
+}
+
+fn debian_layer() -> Vec<u8> {
+    let mut archive = tar::Builder::new(Vec::new());
+    for (path, content) in [
+        ("var/lib/dpkg/status", INSTALLED),
+        ("etc/os-release", DEBIAN),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(content.len() as u64);
+        header.set_mode(0o644);
+        archive
+            .append_data(&mut header, path, content.as_bytes())
+            .expect("a file is archived");
+    }
+    archive.into_inner().expect("a layer")
+}
+
+/// Pushes an image of one Debian package into [`BUILT`], and answers its digest.
+fn built_image(registry: &ServedRegistry) -> String {
+    let config = json!({ "architecture": "amd64", "os": "linux", "rootfs": { "type": "layers", "diff_ids": [] } })
+        .to_string();
+    let (config, layer) = (config.as_bytes(), debian_layer());
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE,
+        "config": {
+            "mediaType": "application/vnd.oci.image.config.v1+json",
+            "digest": registry.uploads(BUILT, config), "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": "application/vnd.oci.image.layer.v1.tar",
+            "digest": registry.uploads(BUILT, &layer), "size": layer.len(),
+        }],
+    });
+    registry.pushes(BUILT, IMAGE, &manifest.to_string())
+}
+
+fn signature_tag(image: &str) -> String {
+    format!("{}.sig", image.replace(':', "-"))
+}
+
+/// Signs `image` in [`BUILT`] as cosign 2 does, waits for `work` to have verified it, and answers
+/// the manifest its signature is stored in.
+async fn signed_in_built(signing: &RequiringASignature, image: &str) -> String {
+    let signed = signing
+        .sigstore
+        .image_signed_under_tag(image.parse().expect("a digest"), CERTIFIED_FROM + 60);
+    let registry = &signing.registry;
+    registry.uploads(BUILT, b"{}");
+    registry.uploads(BUILT, &signed.payload);
+    let path = format!("/v2/{BUILT}/manifests/{}", signature_tag(image));
+    let answer = registry.asks("PUT", &path, IMAGE, &signed.manifest);
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let pool = registry.database.pool().await;
+    let asked = Instant::now();
+    let mut is_verified = false;
+    while !is_verified && asked.elapsed() < Duration::from_secs(20) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let verified: Option<String> = sqlx::query_scalar(
+            "SELECT identity FROM signature_fact WHERE artefact_digest = $1 AND refusal IS NULL",
+        )
+        .bind(image)
+        .fetch_optional(&pool)
+        .await
+        .expect("signature facts are readable");
+        is_verified = verified.is_some();
+    }
+    assert!(is_verified, "work verified the signature within 20 s");
+    String::from_utf8(signed.manifest).expect("a JSON manifest is UTF-8")
+}
+
+/// What promoting `image` from [`BUILT`] to [`RELEASED`] is answered once `work` has evaluated it.
+fn promoted(registry: &ServedRegistry, image: &str) -> Answer {
+    let promotion = json!({ "source": BUILT, "target": RELEASED, "digest": image, "tag": "1.0" });
+    let asked = Instant::now();
+    loop {
+        let answer = registry.asks(
+            "POST",
+            "/api/promotions",
+            "application/json",
+            promotion.to_string().as_bytes(),
+        );
+        let is_awaited = ["composition-not-recorded", "findings-not-matched"]
+            .iter()
+            .any(|awaited| answer.body.contains(awaited));
+        if !is_awaited || asked.elapsed() > Duration::from_secs(20) {
+            return answer;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[tokio::test]
+async fn an_image_signed_where_no_signature_is_required_is_pulled_where_it_is_promoted() {
+    let signing = requiring_a_signature_in_released().await;
+    let image = built_image(&signing.registry);
+    signed_in_built(&signing, &image).await;
+
+    let answer = promoted(&signing.registry, &image);
+    assert_eq!(answer.status, 201, "{}", answer.body);
+
+    let pulled = signing
+        .registry
+        .asks("GET", &format!("/v2/{RELEASED}/manifests/1.0"), IMAGE, b"");
+    assert_eq!(pulled.status, 200, "{}", pulled.body);
+}
+
+#[tokio::test]
+async fn its_signature_is_found_under_its_tag_where_it_is_promoted() {
+    let signing = requiring_a_signature_in_released().await;
+    let image = built_image(&signing.registry);
+    let signature = signed_in_built(&signing, &image).await;
+
+    let answer = promoted(&signing.registry, &image);
+    assert_eq!(answer.status, 201, "{}", answer.body);
+
+    let found = signing.registry.asks(
+        "GET",
+        &format!("/v2/{RELEASED}/manifests/{}", signature_tag(&image)),
+        IMAGE,
+        b"",
+    );
+    assert_eq!((found.status, found.body), (200, signature));
+}

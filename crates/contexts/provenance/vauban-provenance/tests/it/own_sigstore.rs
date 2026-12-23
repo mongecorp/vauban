@@ -44,8 +44,8 @@ pub struct SignedArtefact {
     pub artefact: Digest,
 }
 
-/// A signature cosign 2 stores under an image's tag: the manifest of its layer, and the payload
-/// that layer signs.
+/// A signature cosign 2 stores under an image's tag: the manifest of its layer, whose config is
+/// `{}`, and the payload that layer signs.
 pub struct SignedUnderTag {
     pub manifest: Vec<u8>,
     pub payload: Vec<u8>,
@@ -145,7 +145,11 @@ impl OwnSigstore {
     /// `CERTIFIED_FROM` to `CERTIFIED_UNTIL`, its signature recorded in the log at `logged_at`,
     /// with the log's signed promise alone.
     pub fn signed_under_tag(&self, logged_at: i64) -> SignedUnderTag {
-        let image = digest_of(b"an image the specs sign");
+        self.image_signed_under_tag(digest_of(b"an image the specs sign"), logged_at)
+    }
+
+    /// `image` signed as [`Self::signed_under_tag`] signs one.
+    pub fn image_signed_under_tag(&self, image: Digest, logged_at: i64) -> SignedUnderTag {
         let payload = serde_json::to_vec(&json!({
             "critical": {
                 "identity": { "docker-reference": "registry.specs.example/app" },
@@ -170,6 +174,11 @@ impl OwnSigstore {
         let manifest = json!({
             "schemaVersion": 2,
             "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": digest_of(b"{}").to_string(),
+                "size": 2,
+            },
             "layers": [{
                 "mediaType": SIMPLE_SIGNING,
                 "digest": digest_of(&payload).to_string(),

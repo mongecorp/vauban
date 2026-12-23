@@ -48,12 +48,15 @@ futures-util = "0.3"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 rustls = "0.23"
 serde_json.workspace = true
+serde_json_canonicalizer = "0.4"
 sha2 = "0.11"
+sigstore_protobuf_specs = "0.5"
 tar = "0.4"
 tempfile = "3"
 tokio-rustls = "0.26"
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
+x509-cert = { version = "0.3", default-features = false, features = ["sct", "std"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [[test]]
