@@ -390,6 +390,26 @@ fn refuses_an_artefact_with_no_provenance_attached_saying_none_is() {
     assert_eq!(
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+            required_builder: None,
+            required_source: None,
+        })
+    );
+}
+
+#[test]
+fn refuses_an_image_whose_upstream_could_not_be_asked_for_a_provenance_saying_so() {
+    let facts = ArtefactFacts {
+        provenance: ProvenanceRead::UpstreamNotAsked,
+        ..clean_facts()
+    };
+
+    let verdict = required(None, None).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true,
             required_builder: None,
             required_source: None,
         })
@@ -1188,6 +1208,7 @@ fn a_refusal_for_no_provenance_names_the_builder_and_source_required() {
     assert_eq!(
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
             required_builder: Some(CI.to_owned()),
             required_source: Some(SOURCE.to_owned()),
         })

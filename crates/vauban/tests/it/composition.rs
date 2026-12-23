@@ -187,6 +187,7 @@ async fn pushed(pool: &PgPool, manifest: &Digest, layer: &Digest) -> RepositoryN
         tag: None,
         subject: None::<(Digest, Referrer)>,
         references: vec![layer.clone()],
+        has_attachments_to_ask: false,
         pushed_by: PrincipalId::SYSTEM,
     };
     PostgresManifests::new(pool.clone())

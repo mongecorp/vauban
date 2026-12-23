@@ -9395,7 +9395,7 @@
               "string",
               "null"
             ],
-            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\n`signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`,\n`upstream-not-asked` when the registry it comes from could not be asked for one,\n`signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
             "example": "signed-by-untrusted"
           },
           "signedBy": {
@@ -11871,7 +11871,7 @@
       },
       "ProvenanceShortfallView": {
         "type": "object",
-        "description": "Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,\n`signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.",
+        "description": "Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`,\n`upstream-not-asked` when the registry it comes from could not be asked for one, `unverified`,\n`signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.",
         "required": [
           "shortfall"
         ],
@@ -13893,7 +13893,7 @@
       },
       "VerdictSignatureView": {
         "type": "object",
-        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or\n`keys-not-verified` as an earlier version kept it.",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,\n`check-under-way`, or `keys-not-verified` as an earlier version kept it.",
         "required": [
           "standing"
         ],

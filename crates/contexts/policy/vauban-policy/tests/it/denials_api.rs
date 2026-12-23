@@ -944,6 +944,7 @@ async fn a_refusal_of_a_kind_of_artefact_whose_provenance_is_never_read_says_so(
 async fn a_refusal_for_no_provenance_names_what_is_required() {
     let denial = Denial {
         provenance: Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
             required_builder: Some("https://ci.example/runner".to_owned()),
             required_source: Some("git+https://git.example/app".to_owned()),
         }),
@@ -957,6 +958,23 @@ async fn a_refusal_for_no_provenance_names_what_is_required() {
             "requiredBuilder": "https://ci.example/runner",
             "requiredSource": "git+https://git.example/app",
         })
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_provenance_its_upstream_could_not_be_asked_for_says_so() {
+    let denial = Denial {
+        provenance: Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true,
+            required_builder: None,
+            required_source: None,
+        }),
+        ..refused_by("built-by-ci")
+    };
+
+    assert_eq!(
+        read(denial).await["provenance"],
+        serde_json::json!({ "shortfall": "upstream-not-asked" })
     );
 }
 

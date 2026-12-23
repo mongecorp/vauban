@@ -12,6 +12,7 @@ mod promotion_preview;
 mod promotions;
 mod referrers;
 mod remote;
+mod remote_attachments;
 mod remote_fetches;
 mod repositories;
 mod room;

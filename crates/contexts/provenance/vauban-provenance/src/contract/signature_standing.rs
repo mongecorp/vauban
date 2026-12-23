@@ -24,6 +24,8 @@ pub enum SignatureStanding {
 pub enum SignatureShortfall {
     /// No signature of it is verified.
     Unsigned,
+    /// None is held, and its upstream could not be asked for one.
+    UpstreamNotAsked,
     /// Signed only by signers that repository does not trust; one of them, by its identity and
     /// the issuer that vouched for it, where that issuer was kept.
     SignedByUntrusted {
@@ -42,6 +44,7 @@ impl SignatureShortfall {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Unsigned => "unsigned",
+            Self::UpstreamNotAsked => "upstream-not-asked",
             Self::SignedByUntrusted { .. } => "signed-by-untrusted",
             Self::SignedWithUntrustedKey => "signed-with-untrusted-key",
             Self::CheckUnderWay => "check-under-way",
@@ -54,6 +57,7 @@ impl SignatureShortfall {
         match self {
             Self::SignedByUntrusted { identity, issuer } => Some((identity, issuer.as_deref())),
             Self::Unsigned
+            | Self::UpstreamNotAsked
             | Self::SignedWithUntrustedKey
             | Self::CheckUnderWay
             | Self::KeysNotVerified => None,
@@ -69,6 +73,7 @@ impl SignatureShortfall {
     ) -> Option<Self> {
         match stated {
             "unsigned" => Some(Self::Unsigned),
+            "upstream-not-asked" => Some(Self::UpstreamNotAsked),
             "signed-by-untrusted" => {
                 identity.map(|identity| Self::SignedByUntrusted { identity, issuer })
             }

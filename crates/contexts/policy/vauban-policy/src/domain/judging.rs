@@ -137,8 +137,18 @@ fn unvouched(
     builder: Option<&str>,
     source: Option<&str>,
 ) -> Option<ProvenanceShortfall> {
-    let ProvenanceRead::Attached(attached) = read else {
-        return Some(ProvenanceShortfall::NotReadForPackages);
+    let required_builder = builder.map(str::to_owned);
+    let required_source = source.map(str::to_owned);
+    let attached = match read {
+        ProvenanceRead::Attached(attached) => attached,
+        ProvenanceRead::NotReadForPackages => return Some(ProvenanceShortfall::NotReadForPackages),
+        ProvenanceRead::UpstreamNotAsked => {
+            return Some(ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: true,
+                required_builder,
+                required_source,
+            });
+        }
     };
     let is_required = |provenance: &AttachedProvenance| {
         builder.is_none_or(|builder| builder == provenance.builder)
@@ -157,10 +167,9 @@ fn unvouched(
             AttestationStanding::SignedByUntrusted { .. } => 1,
             AttestationStanding::Unverified(_) => 2,
         });
-    let required_builder = builder.map(str::to_owned);
-    let required_source = source.map(str::to_owned);
     let Some(closest) = closest else {
         return Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
             required_builder,
             required_source,
         });

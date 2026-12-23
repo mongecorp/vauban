@@ -491,6 +491,25 @@ async fn record(
         .map_err(unavailable)
 }
 
+async fn keep_attachments_to_ask(
+    transaction: &mut PgConnection,
+    repository: &str,
+    digest: &str,
+) -> Result<(), ManifestsError> {
+    sqlx::query!(
+        "INSERT INTO attachments_to_ask (repository_id, artefact_id)
+         SELECT repository.id, artefact.id
+         FROM repository, artefact
+         WHERE repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 /// The manifest, its references, its tag and its place among its subject's referrers.
 async fn keep(
     transaction: &mut PgConnection,
@@ -532,6 +551,9 @@ async fn keep(
     if inserted.is_some() {
         count_references(transaction, manifest).await?;
         keep_listed(transaction, manifest).await?;
+        if manifest.has_attachments_to_ask {
+            keep_attachments_to_ask(transaction, &repository, &digest).await?;
+        }
         publish_holdings_changed(transaction, &digest)
             .await
             .map_err(unavailable)?;

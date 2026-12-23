@@ -1998,8 +1998,9 @@ export interface components {
             /** @example critical */
             severity?: string | null;
             /**
-             * @description Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-             *     `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+             * @description Why no signature was trusted, for a rule requiring one: `unsigned`,
+             *     `upstream-not-asked` when the registry it comes from could not be asked for one,
+             *     `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
              *     `keys-not-verified` as an earlier version kept it.
              * @example signed-by-untrusted
              */
@@ -2867,7 +2868,8 @@ export interface components {
          */
         ProvenanceReading: "read" | "not-read-yet" | "never-read-for-this-kind";
         /**
-         * @description Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,
+         * @description Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`,
+         *     `upstream-not-asked` when the registry it comes from could not be asked for one, `unverified`,
          *     `signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.
          */
         ProvenanceShortfallView: {
@@ -3554,8 +3556,8 @@ export interface components {
         /**
          * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
          *     promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
-         *     `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
-         *     `keys-not-verified` as an earlier version kept it.
+         *     `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
+         *     `check-under-way`, or `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
             identity?: string | null;

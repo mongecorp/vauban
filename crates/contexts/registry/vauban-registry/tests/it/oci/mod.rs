@@ -999,6 +999,14 @@ impl Registry {
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
     }
 
+    /// The same, waiting `longest` at most for what is attached to an image.
+    pub async fn mirroring_asking_within(upstream: &str, longest: std::time::Duration) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let downloads = downloads().asking_for_attachments_within(longest);
+        let declaration = format!("{name}={upstream}");
+        Self::declaring_each(name, &[declaration], downloads).await
+    }
+
     /// The same, downloading `at_once` blobs at most from its upstreams.
     pub async fn mirroring_at_most(upstream: &str, at_once: usize) -> Self {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
@@ -1601,6 +1609,14 @@ impl Registry {
     /// Pushes a fresh manifest under `tag` and returns its bytes and digest.
     pub async fn pushed_manifest(&self, tag: &str) -> (Vec<u8>, String) {
         self.pushed_manifest_into(&self.name, tag).await
+    }
+
+    /// Pushes `index` under `tag`; what it lists is held already.
+    pub async fn pushed_index(&self, tag: &str, index: &[u8]) {
+        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let headers = [("content-type", OCI_INDEX)];
+        let response = self.send(Method::PUT, &uri, &headers, index.to_vec()).await;
+        assert_eq!(response.status, StatusCode::CREATED);
     }
 
     /// The same, into another repository this registry declares.
@@ -2502,6 +2518,43 @@ impl Registry {
             }
         });
         serve(limited).await
+    }
+
+    /// Serves this registry, answering `status` to every path `is_refused` picks.
+    pub async fn serve_refusing(
+        &self,
+        status: StatusCode,
+        is_refused: impl Fn(&str) -> bool + Clone + Send + Sync + 'static,
+    ) -> Served {
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let is_refused = is_refused(request.uri().path());
+                async move {
+                    if is_refused {
+                        return status.into_response();
+                    }
+                    next.run(request).await
+                }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry, giving other bytes than its own for the manifest under `digest`.
+    pub async fn serve_other_bytes_under(&self, digest: &str) -> Served {
+        let path = format!("/manifests/{digest}");
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let is_replaced = request.uri().path().ends_with(&path);
+                async move {
+                    if is_replaced {
+                        return ([("content-type", OCI_MANIFEST)], "{}").into_response();
+                    }
+                    next.run(request).await
+                }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
     }
 
     /// A manifest by tag or digest, read through this registry's repository.

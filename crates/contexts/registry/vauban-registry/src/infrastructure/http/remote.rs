@@ -1,6 +1,7 @@
 //! Pull-through: a remote repository fetches on a miss, and keeps the manifest with every layer.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::future::try_join_all;
 use sha2::{Digest as _, Sha256};
@@ -11,18 +12,21 @@ use vauban_policy_contract::Enforcement;
 use super::Oci;
 use super::error::OciError;
 use super::manifests::{self, Arrival};
+use super::remote_attachments::{LONGEST_ASKING, is_attachment};
 use crate::application::port::{
     AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
 };
 use crate::domain::{MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome};
 use crate::infrastructure::download_places::DownloadPlaces;
 use crate::infrastructure::joined::Joined;
-use crate::infrastructure::upstream::{HttpUpstream, UpstreamError};
+use crate::infrastructure::upstream::{HttpUpstream, UpstreamError, UpstreamManifest};
 
 /// The upstreams blobs are downloaded from, a few at once however many pulls want them.
 #[derive(Clone)]
 pub struct UpstreamDownloads {
-    upstream: HttpUpstream,
+    pub(super) upstream: HttpUpstream,
+    /// How long fetching what is attached to an image may take.
+    pub(super) longest_asking: Duration,
     places: DownloadPlaces,
     running: Joined<(String, Digest), Result<(), OciError>>,
 }
@@ -31,8 +35,18 @@ impl UpstreamDownloads {
     pub fn new(upstream: HttpUpstream, at_once: usize) -> Self {
         Self {
             upstream,
+            longest_asking: LONGEST_ASKING,
             places: DownloadPlaces::new(at_once),
             running: Joined::default(),
+        }
+    }
+
+    /// Serves an image without what is attached to it once fetching that takes longer than
+    /// `longest`.
+    pub fn asking_for_attachments_within(self, longest: Duration) -> Self {
+        Self {
+            longest_asking: longest,
+            ..self
         }
     }
 
@@ -117,20 +131,50 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         let fetched = answered
             .map_err(unreachable)?
             .ok_or(OciError::ManifestUnknown)?;
-        if let Ok(named) = reference.parse::<Digest>()
-            && named.to_string() != digest_of(&fetched.bytes)
-        {
-            tracing::error!(%named, "the upstream served other bytes under a digest");
-            return Err(OciError::Unavailable);
-        }
-        let document: serde_json::Value =
-            serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
-        if listed(&document, &["manifests"], false).len() > MOST_LISTED_MANIFESTS {
-            return Err(OciError::ManifestInvalid);
-        }
+        let document = document_of(&fetched, reference)?;
         self.keep(repository).await?;
         let blobs = listed(&document, &["layers"], true);
         self.keep_blobs(repository, upstream, blobs).await?;
+        let has_attachments_to_ask = !is_attachment(reference, &document) && {
+            let digest = digest_of(&fetched.bytes);
+            let digest = digest.parse().expect("a SHA-256 is a digest");
+            !self.keep_attachments(repository, upstream, &digest).await
+        };
+        self.store(repository, reference, &fetched, has_attachments_to_ask)
+            .await
+    }
+
+    /// Fetches the attachment `reference` names, its layers first, then records it.
+    pub(super) async fn attach(
+        &self,
+        repository: &Repository,
+        upstream: &Upstream,
+        reference: &str,
+    ) -> Result<(), OciError> {
+        let path = upstream.repository_for("");
+        let fetched = self
+            .downloads
+            .upstream
+            .manifest(upstream, &path, reference)
+            .await
+            .map_err(unreachable)?
+            .ok_or(OciError::ManifestUnknown)?;
+        let document = document_of(&fetched, reference)?;
+        let blobs = listed(&document, &["layers"], true);
+        self.keep_blobs(repository, upstream, blobs).await?;
+        self.store(repository, reference, &fetched, false)
+            .await
+            .map(drop)
+    }
+
+    /// Records a manifest whose blobs are held, as a push would.
+    async fn store(
+        &self,
+        repository: &Repository,
+        reference: &str,
+        fetched: &UpstreamManifest,
+        has_attachments_to_ask: bool,
+    ) -> Result<Digest, OciError> {
         let stored = manifests::store(
             &self.manifests,
             self.store.as_ref(),
@@ -138,7 +182,9 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
             reference,
             &fetched.bytes,
             Some(&fetched.media_type),
-            Arrival::PulledThrough,
+            Arrival::PulledThrough {
+                has_attachments_to_ask,
+            },
         )
         .await?;
         Ok(stored.digest)
@@ -185,6 +231,23 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
     }
 }
 
+/// The manifest fetched as `reference`, read; refused when its bytes are not the ones a digest
+/// names, or when it lists too many.
+fn document_of(fetched: &UpstreamManifest, reference: &str) -> Result<serde_json::Value, OciError> {
+    if let Ok(named) = reference.parse::<Digest>()
+        && named.to_string() != digest_of(&fetched.bytes)
+    {
+        tracing::error!(%named, "the upstream served other bytes under a digest");
+        return Err(OciError::Unavailable);
+    }
+    let document: serde_json::Value =
+        serde_json::from_slice(&fetched.bytes).map_err(|_| OciError::ManifestInvalid)?;
+    if listed(&document, &["manifests"], false).len() > MOST_LISTED_MANIFESTS {
+        return Err(OciError::ManifestInvalid);
+    }
+    Ok(document)
+}
+
 /// The digests listed under `fields`, and the config's when `with_config`; malformed ones are skipped.
 fn listed(document: &serde_json::Value, fields: &[&str], with_config: bool) -> Vec<Digest> {
     let config = with_config
@@ -210,7 +273,7 @@ fn digest_of(bytes: &[u8]) -> String {
     format!("sha256:{hex}")
 }
 
-fn unreachable(error: UpstreamError) -> OciError {
+pub(super) fn unreachable(error: UpstreamError) -> OciError {
     tracing::warn!(%error, "the upstream could not answer");
     match error {
         UpstreamError::RateLimited { retry_after } => OciError::TooManyRequests(retry_after),

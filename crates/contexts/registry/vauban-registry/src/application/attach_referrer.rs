@@ -93,6 +93,7 @@ impl<M: Manifests, S: BlobStore> AttachReferrer for ReferrerAttachment<M, S> {
             subject: Some((document.subject.clone(), referrer)),
             references: vec![config, layer],
             lists: Vec::new(),
+            has_attachments_to_ask: false,
             pushed_by: PrincipalId::SYSTEM,
         };
         self.manifests.record(&pushed).await.map_err(refused)?;

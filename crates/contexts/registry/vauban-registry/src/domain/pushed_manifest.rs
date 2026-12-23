@@ -20,6 +20,8 @@ pub struct PushedManifest {
     pub references: Vec<Digest>,
     /// The manifests it lists as an index, held or not.
     pub lists: Vec<Digest>,
+    /// Whether its upstream could not be asked for all that is attached to it.
+    pub has_attachments_to_ask: bool,
     /// Whose push it is: the principal a request acted as, or Vauban itself pulling through.
     pub pushed_by: PrincipalId,
 }
