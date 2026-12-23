@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { components } from '@contract';
+import { algorithmSaid } from '@shared/key-algorithm';
 
 type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
 
@@ -48,17 +49,4 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
 export class TrustedSigners {
   public readonly trust = input.required<RepositoryTrustView>();
   protected readonly algorithmSaid = algorithmSaid;
-}
-
-const ALGORITHMS: Record<string, string> = {
-  'ecdsa-p256': 'ECDSA P-256',
-  'ecdsa-p384': 'ECDSA P-384',
-  'ecdsa-p521': 'ECDSA P-521',
-  ed25519: 'Ed25519',
-  rsa: 'RSA',
-};
-
-/** A key's algorithm as its standard names it. */
-function algorithmSaid(algorithm: string | null | undefined): string {
-  return algorithm ? (ALGORITHMS[algorithm] ?? algorithm) : '';
 }

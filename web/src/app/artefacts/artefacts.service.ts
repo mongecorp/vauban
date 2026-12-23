@@ -7,6 +7,7 @@ type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactFindingsView = components['schemas']['ArtefactFindingsView'];
 type ArtefactWaiversView = components['schemas']['ArtefactWaiversView'];
+type ArtefactSignaturesView = components['schemas']['ArtefactSignaturesView'];
 type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
 type PromoteAffordance = components['schemas']['PromoteAffordance'];
 type PromotedView = components['schemas']['PromotedView'];
@@ -55,6 +56,11 @@ export class ArtefactsService {
   /** The provenance attached to the artefact, and whether each verifies. */
   provenance(offered: Affordance): Observable<ArtefactProvenanceView> {
     return this.http.request<ArtefactProvenanceView>(offered.method, offered.href);
+  }
+
+  /** The signatures attached to the artefact, and whether each verifies. */
+  signatures(offered: Affordance): Observable<ArtefactSignaturesView> {
+    return this.http.request<ArtefactSignaturesView>(offered.method, offered.href);
   }
 
   /** The images a multi-arch image lists, and where each is held. */
