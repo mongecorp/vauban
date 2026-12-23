@@ -96,6 +96,10 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
         <ng-icon [name]="verdict(artefact).icon" class="mt-0.5 shrink-0" aria-hidden="true" />
         <span>{{ verdict(artefact).said }}</span>
       </div>
+      @if (artefact.uncompared; as uncompared) {
+        <!-- prettier-ignore -->
+        <p class="text-muted-foreground pl-5 text-xs" i18n="@@artefacts.notCompared">{uncompared, plural, =1 {1 not compared} other {{{ uncompared }} not compared}}</p>
+      }
     </ng-template>
   `,
 })
