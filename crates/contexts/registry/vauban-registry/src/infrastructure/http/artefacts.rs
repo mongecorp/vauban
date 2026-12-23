@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
+use vauban_intel_contract::UncomparedComponents;
 use vauban_policy_contract::{VerdictState, VerdictStates, verdicts_of, waivers_of};
 use vauban_storage::contract::Digest;
 
@@ -39,11 +40,12 @@ pub const RESOLVE: &str = "/api/artefacts/resolve";
 pub const ARTEFACT: &str = "/api/artefacts/{digest}";
 
 /// What the artefact routes answer from.
-pub struct ArtefactsApi<P, R, A, V, C, G, S> {
+pub struct ArtefactsApi<P, R, A, V, C, G, N, S> {
     placements: ReadablePlacements<P, R, A>,
     /// What the list asks of each listed artefact: its verdict, whether its composition is
-    /// undetermined, and whether it carries a signature that verifies.
-    facts: ListFacts<V, C, G>,
+    /// undetermined, whether it carries a signature that verifies, and how many of its components
+    /// were not compared with any advisory.
+    facts: ListFacts<V, C, G, N>,
     /// Where the composition root says an artefact's composition is answered.
     composition_of: fn(&str) -> String,
     /// Where the composition root says an artefact's findings are answered.
@@ -55,10 +57,10 @@ pub struct ArtefactsApi<P, R, A, V, C, G, S> {
     sessions: S,
 }
 
-impl<P, R, A, V, C, G, S> ArtefactsApi<P, R, A, V, C, G, S> {
+impl<P, R, A, V, C, G, N, S> ArtefactsApi<P, R, A, V, C, G, N, S> {
     pub fn new(
         placements: ReadablePlacements<P, R, A>,
-        facts: ListFacts<V, C, G>,
+        facts: ListFacts<V, C, G, N>,
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
         provenance_of: fn(&str) -> String,
@@ -77,7 +79,7 @@ impl<P, R, A, V, C, G, S> ArtefactsApi<P, R, A, V, C, G, S> {
     }
 }
 
-type Shared<P, R, A, V, C, G, S> = State<Arc<ArtefactsApi<P, R, A, V, C, G, S>>>;
+type Shared<P, R, A, V, C, G, N, S> = State<Arc<ArtefactsApi<P, R, A, V, C, G, N, S>>>;
 
 /// Where the artefact is held.
 #[derive(Debug, Serialize, ToSchema)]
@@ -282,6 +284,10 @@ pub struct ListedArtefactView {
     /// compliant.
     #[schema(example = "pending")]
     verdict: &'static str,
+    /// How many of its components were not compared with any advisory. Absent when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 3)]
+    uncompared: Option<u64>,
     links: ListedArtefactLinks,
 }
 
@@ -325,6 +331,7 @@ impl ListedArtefactView {
             tags: listed.placement.tags,
             is_released: listed.placement.is_released,
             verdict: verdict_text(judged.verdict),
+            uncompared: (judged.uncompared > 0).then_some(judged.uncompared),
             pushed_at: listed
                 .placement
                 .pushed_at
@@ -501,8 +508,8 @@ fn verdict_from(text: &str) -> Option<VerdictState> {
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn list<P, R, A, V, C, G, S>(
-    State(api): Shared<P, R, A, V, C, G, S>,
+pub async fn list<P, R, A, V, C, G, N, S>(
+    State(api): Shared<P, R, A, V, C, G, N, S>,
     Query(query): Query<ListQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -513,6 +520,7 @@ where
     V: VerdictStates,
     C: UndeterminedCompositions,
     G: SignedArtefacts,
+    N: UncomparedComponents,
     S: Sessions,
 {
     let caller = match caller(&api.sessions, &headers).await {
@@ -577,8 +585,8 @@ pub(super) fn unknown() -> Response {
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, R, A, V, C, G, S>(
-    State(api): Shared<P, R, A, V, C, G, S>,
+pub async fn read<P, R, A, V, C, G, N, S>(
+    State(api): Shared<P, R, A, V, C, G, N, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -626,8 +634,8 @@ where
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn resolve<P, R, A, V, C, G, S>(
-    State(api): Shared<P, R, A, V, C, G, S>,
+pub async fn resolve<P, R, A, V, C, G, N, S>(
+    State(api): Shared<P, R, A, V, C, G, N, S>,
     Query(query): Query<TagQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -659,7 +667,7 @@ where
     }
 }
 
-pub fn artefacts_router<P, R, A, V, C, G, S>(api: ArtefactsApi<P, R, A, V, C, G, S>) -> Router
+pub fn artefacts_router<P, R, A, V, C, G, N, S>(api: ArtefactsApi<P, R, A, V, C, G, N, S>) -> Router
 where
     P: Placements + 'static,
     R: Repositories + 'static,
@@ -667,12 +675,13 @@ where
     V: VerdictStates + 'static,
     C: UndeterminedCompositions + 'static,
     G: SignedArtefacts + 'static,
+    N: UncomparedComponents + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACTS, get(list::<P, R, A, V, C, G, S>))
-        .route(RESOLVE, get(resolve::<P, R, A, V, C, G, S>))
-        .route(ARTEFACT, get(read::<P, R, A, V, C, G, S>))
+        .route(ARTEFACTS, get(list::<P, R, A, V, C, G, N, S>))
+        .route(RESOLVE, get(resolve::<P, R, A, V, C, G, N, S>))
+        .route(ARTEFACT, get(read::<P, R, A, V, C, G, N, S>))
         .with_state(Arc::new(api))
 }
 

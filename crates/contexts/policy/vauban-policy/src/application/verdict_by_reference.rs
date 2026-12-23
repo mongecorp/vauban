@@ -31,23 +31,26 @@ where
     let Some(pulled) = placements.pulled(caller, repository, reference).await? else {
         return Ok(None);
     };
+    let comparison = reading
+        .compared
+        .comparison(&pulled.digest.to_string())
+        .await?;
     let mut named = None;
     for placement in pulled.enforced_in {
         let is_named = placement.repository == pulled.named.repository;
         let verdict = verdict_in(reading, caller, placement, &pulled.digest, now).await?;
         if is_refused(&verdict.decision) {
-            return Ok(Some(verdict));
+            return Ok(Some(verdict.answering_for(comparison)));
         }
         if is_named {
             named = Some(verdict);
         }
     }
-    match named {
-        Some(verdict) => Ok(Some(verdict)),
-        None => Ok(Some(
-            verdict_in(reading, caller, pulled.named, &pulled.digest, now).await?,
-        )),
-    }
+    let verdict = match named {
+        Some(verdict) => verdict,
+        None => verdict_in(reading, caller, pulled.named, &pulled.digest, now).await?,
+    };
+    Ok(Some(verdict.answering_for(comparison)))
 }
 
 fn is_refused(decision: &PullDecision) -> bool {

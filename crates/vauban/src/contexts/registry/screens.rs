@@ -21,6 +21,7 @@ use vauban_registry::infrastructure::postgres::{
 };
 
 use crate::contexts::Screens;
+use crate::contexts::intel::component_comparison;
 use crate::contexts::policy::{artefact_judging, read_attachments};
 use crate::signed_artefacts::SignaturesKept;
 
@@ -100,6 +101,7 @@ fn artefacts(screens: &Screens) -> Router {
             },
             compositions: PostgresCompositionRecords::new(pool.clone()),
             signatures: SignaturesKept(PostgresProvenance::new(pool.clone())),
+            comparisons: component_comparison(pool),
         },
         vauban_composition::contract::composition_of,
         vauban_intel::contract::findings_of,

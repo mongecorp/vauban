@@ -1,9 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use vauban_composition::contract::{PackageKind, PackageKinds};
 
 use super::port::EcosystemsHeld;
-use crate::contract::{ComparedComponents, Comparison, FindingsUnavailable};
+use crate::contract::{
+    ComparedComponents, Comparison, FindingsUnavailable, UncomparedComponents,
+    UncomparedUnavailable,
+};
 use crate::domain::{ecosystem_of, system_of};
 
 /// Compares what an artefact is made of with the ecosystems the install holds advisories for.
@@ -12,26 +15,57 @@ pub struct ComponentComparison<K, E> {
     pub ecosystems: E,
 }
 
-impl<K: PackageKinds, E: EcosystemsHeld> ComparedComponents for ComponentComparison<K, E> {
-    async fn comparison(&self, digest: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+impl<K: PackageKinds, E: EcosystemsHeld> ComponentComparison<K, E> {
+    /// The comparison of each of `digests` a component is recorded of.
+    async fn among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Comparison>, FindingsUnavailable> {
         let kinds = self
             .kinds
-            .kinds_of(digest)
+            .kinds_among(digests)
             .await
             .map_err(|error| FindingsUnavailable(Box::new(error)))?;
-        if kinds.is_empty() {
-            return Ok(None);
-        }
-        let ecosystems: Vec<String> = kinds.iter().filter_map(ecosystem).collect();
+        let ecosystems: BTreeSet<String> = kinds.values().flatten().filter_map(ecosystem).collect();
+        let ecosystems: Vec<String> = ecosystems.into_iter().collect();
         let held = self.ecosystems.held_among(&ecosystems).await?;
-        let (compared, uncompared): (Vec<_>, Vec<_>) = kinds
+        Ok(kinds
+            .into_iter()
+            .map(|(digest, kinds)| (digest, compared(&kinds, &held)))
+            .collect())
+    }
+}
+
+impl<K: PackageKinds, E: EcosystemsHeld> ComparedComponents for ComponentComparison<K, E> {
+    async fn comparison(&self, digest: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        Ok(self.among(&[digest.to_owned()]).await?.remove(digest))
+    }
+}
+
+impl<K: PackageKinds, E: EcosystemsHeld> UncomparedComponents for ComponentComparison<K, E> {
+    async fn uncompared_among(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<u64>, UncomparedUnavailable> {
+        let comparisons = self
+            .among(digests)
+            .await
+            .map_err(|error| UncomparedUnavailable(Box::new(error)))?;
+        Ok(digests
             .iter()
-            .partition(|kind| ecosystem(kind).is_some_and(|named| held.contains(&named)));
-        Ok(Some(Comparison {
-            components: components(&compared) + components(&uncompared),
-            uncompared: components(&uncompared),
-            uncompared_systems: systems(&uncompared),
-        }))
+            .map(|digest| comparisons.get(digest).map_or(0, |read| read.uncompared))
+            .collect())
+    }
+}
+
+fn compared(kinds: &[PackageKind], held: &[String]) -> Comparison {
+    let (compared, uncompared): (Vec<_>, Vec<_>) = kinds
+        .iter()
+        .partition(|kind| ecosystem(kind).is_some_and(|named| held.contains(&named)));
+    Comparison {
+        components: components(&compared) + components(&uncompared),
+        uncompared: components(&uncompared),
+        uncompared_systems: systems(&uncompared),
     }
 }
 

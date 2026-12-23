@@ -66,6 +66,16 @@ pub struct RepositoryVerdict {
     pub attached_to: Option<Digest>,
 }
 
+impl RepositoryVerdict {
+    /// The verdict with how much of the artefact it answers for; an attachment is not judged.
+    pub(super) fn answering_for(self, comparison: Option<Comparison>) -> Self {
+        Self {
+            comparison: comparison.filter(|_| self.attached_to.is_none()),
+            ..self
+        }
+    }
+}
+
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
 pub async fn artefact_verdicts<J, B, A, T, C>(
@@ -86,14 +96,17 @@ where
     if readable.is_empty() {
         return Ok(None);
     }
+    let comparison = reading.compared.comparison(&digest.to_string()).await?;
     let mut verdicts = Vec::new();
     for placement in readable {
-        verdicts.push(verdict_in(reading, caller, placement, digest, now).await?);
+        let verdict = verdict_in(reading, caller, placement, digest, now).await?;
+        verdicts.push(verdict.answering_for(comparison.clone()));
     }
     Ok(Some(verdicts))
 }
 
-/// The verdict a pull of `digest` from where `placement` holds it would meet.
+/// The verdict a pull of `digest` from where `placement` holds it would meet, before it is told how
+/// much of the artefact it answers for.
 pub(super) async fn verdict_in<J, B, A, T, C>(
     reading: &VerdictReading<'_, J, B, A, T, C>,
     caller: &Caller,
@@ -170,7 +183,7 @@ where
         verdict,
         decision,
         findings,
-        comparison: reading.compared.comparison(&digest.to_string()).await?,
+        comparison: None,
         signature,
         signed_index,
         provenance_index,

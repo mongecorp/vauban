@@ -1,5 +1,5 @@
 //! What a context intel depends on may ask of it: the advisories filed against the packages a
-//! client names.
+//! client names, and how much of an artefact was compared with any.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -57,3 +57,16 @@ pub enum AffectedUpTo {
 #[derive(Debug, thiserror::Error)]
 #[error("the advisories are unavailable: {0}")]
 pub struct PackageAdvisoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How many components of artefacts were not compared with any advisory.
+pub trait UncomparedComponents: Send + Sync {
+    /// One count per digest, in the order asked; 0 for an artefact no component is recorded of.
+    fn uncompared_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<Vec<u64>, UncomparedUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("what was compared with an advisory cannot be told: {0}")]
+pub struct UncomparedUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);

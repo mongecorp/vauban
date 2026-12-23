@@ -57,7 +57,7 @@ async fn judged(registry: &ServedRegistry, image: &str) -> Value {
 }
 
 #[tokio::test]
-async fn an_image_whose_advisories_are_not_loaded_says_so_with_its_verdict_and_its_findings() {
+async fn an_image_whose_advisories_are_not_loaded_says_so_wherever_it_is_shown() {
     let registry = ServedRegistry::holding(&[APP]).await;
     let image = debian_image(&registry);
 
@@ -65,6 +65,7 @@ async fn an_image_whose_advisories_are_not_loaded_says_so_with_its_verdict_and_i
     let findings = registry
         .reads_signed_in(&format!("/api/artefacts/{image}/findings"))
         .json();
+    let listed = registry.reads_signed_in("/api/artefacts").json();
 
     let none_compared =
         json!({ "components": 1, "uncompared": 1, "uncomparedSystems": ["Debian 12"] });
@@ -72,8 +73,14 @@ async fn an_image_whose_advisories_are_not_loaded_says_so_with_its_verdict_and_i
         (
             &verdict["verdict"],
             &verdict["comparison"],
-            &findings["comparison"]
+            &findings["comparison"],
+            &listed["artefacts"][0]["uncompared"]
         ),
-        (&json!("compliant"), &none_compared, &none_compared)
+        (
+            &json!("compliant"),
+            &none_compared,
+            &none_compared,
+            &json!(1)
+        )
     );
 }
