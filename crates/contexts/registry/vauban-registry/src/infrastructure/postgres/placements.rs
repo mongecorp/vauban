@@ -92,7 +92,10 @@ impl ListingIndexes for PostgresPlacements {
     async fn listed_by(&self, index: &Digest) -> Result<Vec<Digest>, PlacementsError> {
         sqlx::query_scalar!(
             "SELECT DISTINCT l.digest
-               FROM listed_manifest l JOIN artefact a ON a.id = l.artefact_id
+               FROM artefact a
+               JOIN manifest m ON m.artefact_id = a.id
+               JOIN listed_manifest l
+                 ON l.repository_id = m.repository_id AND l.artefact_id = m.artefact_id
               WHERE a.digest = $1
               ORDER BY 1",
             index.to_string(),
