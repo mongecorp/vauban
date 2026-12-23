@@ -1754,6 +1754,24 @@ impl Registry {
         caller
     }
 
+    /// Deploys `bytes` under `coordinates` into `repository`.
+    pub async fn deployed_into(
+        &self,
+        repository: &str,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+    ) -> Result<Deployed, DeployRefused> {
+        let caller = self.deployer(None).await;
+        self.maven(u64::MAX, WITHDRAWAL_WINDOW)
+            .deploy(
+                &caller,
+                &repository.parse().expect("a repository name"),
+                coordinates,
+                bytes,
+            )
+            .await
+    }
+
     /// Deploys `bytes` under `coordinates`, taking files up to `largest` bytes.
     pub async fn deployed_at_most(
         &self,
