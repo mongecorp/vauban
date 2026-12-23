@@ -1964,7 +1964,8 @@ export interface components {
             severity?: string | null;
             /**
              * @description Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-             *     or `keys-not-verified` where the repository trusts keys alone.
+             *     `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+             *     `keys-not-verified` as an earlier version kept it.
              * @example signed-by-untrusted
              */
             signature?: string | null;
@@ -2440,6 +2441,7 @@ export interface components {
             compositionUndetermined: number;
             /** Format: int64 */
             ingested: number;
+            newAdvisories?: components["schemas"]["OverviewNewAdvisories"] | null;
             /** Format: int64 */
             promotionsRefused: number;
             /** Format: int64 */
@@ -2475,6 +2477,19 @@ export interface components {
             parkedDeliveries: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
+        };
+        /** @description The advisories the findings register marks as new in the advisory set in force. */
+        OverviewNewAdvisories: {
+            /**
+             * Format: int64
+             * @example 42
+             */
+            advisorySet: number;
+            /**
+             * Format: int64
+             * @example 3
+             */
+            count: number;
         };
         /** @description A correctness signal against the threshold it is alerted at. */
         OverviewSignal: {
@@ -2824,6 +2839,13 @@ export interface components {
             affectedHoldings: number;
             /** @example GHSA */
             feed: string;
+            /**
+             * Format: int64
+             * @description The advisory set in force when it first reached a holding the caller may read; absent when
+             *     that was before Vauban kept it.
+             * @example 12
+             */
+            firstFoundIn?: number | null;
             /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
@@ -2910,10 +2932,7 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
-            /**
-             * @description Whether a signature made with a declared key is verified: not yet, so a repository trusting
-             *     keys alone has every artefact it holds refused where a signature is required.
-             */
+            /** @description Whether a signature made with a declared key is verified against it: it is. */
             areKeysVerified: boolean;
             /** @description The public keys trusted, each as declared, with its algorithm and fingerprint. */
             keys: components["schemas"]["TrustedKeyView"][];
@@ -3422,8 +3441,9 @@ export interface components {
         };
         /**
          * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
-         *     promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
-         *     `keys-not-verified`.
+         *     promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
+         *     `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
+         *     `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
             identity?: string | null;
@@ -3433,6 +3453,11 @@ export interface components {
              */
             isPromisedOnly?: boolean | null;
             issuer?: string | null;
+            /**
+             * @description Present for a signature made with a key the repository trusts: that key's fingerprint.
+             * @example sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577
+             */
+            keyFingerprint?: string | null;
             /** @example trusted */
             standing: string;
         };

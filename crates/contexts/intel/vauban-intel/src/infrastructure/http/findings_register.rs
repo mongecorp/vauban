@@ -149,6 +149,11 @@ pub struct RegisteredAdvisoryView {
     /// The released holdings in which a waiver in force suppresses every finding of it.
     #[schema(example = 1)]
     waived: u64,
+    /// The advisory set in force when it first reached a holding the caller may read; absent when
+    /// that was before Vauban kept it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 12)]
+    first_found_in: Option<i64>,
     links: RegisteredAdvisoryLinks,
 }
 
@@ -302,6 +307,7 @@ fn view_of(page: RegisterPage, filter: &RegisterFilter) -> FindingsRegisterView 
                 affected_holdings: registered.found.affected,
                 released: registered.found.released,
                 waived: registered.waived,
+                first_found_in: registered.found.first_found_in,
             })
             .collect(),
         severities: page.severities,

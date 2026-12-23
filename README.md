@@ -2,8 +2,8 @@
 
 An artefact registry that knows what is inside every artefact, where it came from, and whether it
 may pass — and **refuses when it may not**. Container images, npm and Maven; local repositories
-for all three, remote ones for all three, virtual ones for images and npm; policy enforced at
-promotion and on the pull path.
+for all three, remote and virtual ones for all three; policy enforced at promotion and on the pull
+path.
 
 It is EUPL-1.2, free permanently.
 
@@ -16,7 +16,8 @@ thousand artefacts this morning, with no blob re-read and no rescan queue.
 Two properties follow, and each is enforced rather than intended:
 
 - **Verified offline.** Signature and provenance verification completes against Sigstore's trusted
-  root, pinned in the release, with no call out; feeds are a mirror the operator hosts.
+  root, the one pinned in the release or one the operator gives, with no call out; feeds are a
+  mirror the operator hosts.
   `just airgap-test` fails if `serve`, `work` or `maintain` reaches anything but the database and
   the store.
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
@@ -26,6 +27,18 @@ Signatures are read in the two forms cosign writes them: the Sigstore bundle cos
 image as a referrer, and the layers cosign 2 stores under the image's tag, `sha256-<digest>.sig`.
 A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
 promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
+In a repository that enforces policy, a manifest holding only signatures or attestations about an
+image that repository holds is served beside it, recognised by what it holds: each layer one whole
+cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
+in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
+`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
+
+A signature made with a key is verified against the public keys a repository's trust declares, at
+most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
+0.15 verifies. No log entry is read for it, and a key does not expire: removing it from the trust
+is what ends it. A key added to a trust has what is held checked against it, a hundred signatures
+at a time; until a signature is, its image is refused as a check under way, and judged again once
+it is.
 
 > **Status — before the first release candidate.** Vauban installs from its published Helm chart
 > and works as a registry today. [Installing](#installing) walks through a first install;
@@ -67,7 +80,6 @@ And across them:
 What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
-- Maven proxy and virtual repositories.
 - Promotion of npm packages and Maven artefacts.
 - Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
   requiring one refuses every package (see [the provenance rule](#provenance-rule)).
@@ -97,7 +109,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do; `ci` runs `ci-system` on a `just up` database made afresh, as a runner's is |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
-| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
+| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
 | `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
@@ -279,19 +291,25 @@ let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-n
 ### How much disk PostgreSQL needs
 
 A full rebuild of the findings holds two `finding` tables side by side until the new one takes the
-place of the old. Each takes about 0.4 GB per million findings, so count the findings to expect:
+place of the old. Each takes about 0.4 GiB per million findings, so count the findings to expect:
 artefacts times findings each.
 
 | Artefacts, at 300 findings each | One `finding` table | Whole database | During a rebuild |
 | --- | --- | --- | --- |
-| 50,000, measured | 6.2 GB | 12 GB | 18 GB |
-| 500,000, ten times that and not measured | 62 GB | 120 GB | 180 GB |
+| 50,000, measured | 6.2 GiB | 12 GiB | 18 GiB |
+| 500,000, ten times that and not measured | 62 GiB | 120 GiB | 180 GiB |
 
-Leave room beyond that for the write-ahead log, and give `migrate.databaseStorageBytes` the size of
-the volume so that `migrate` checks it. If a rebuild fills the disk all the same, the findings in use are
-kept, but the unfinished table keeps the disk full: other writes fail, every `maintain` run stops at
-the rebuild, and PostgreSQL itself stops if its write-ahead log is on that volume. Grow the volume;
-the next `maintain` run starts the rebuild again and completes it.
+Leave room beyond that for the sort that counts the new table, about 0.2 GiB per million findings, and
+for the write-ahead log, about PostgreSQL's `max_wal_size`, 1 GiB by default. Give
+`migrate.databaseStorageBytes` the size of the volume, in bytes; where the log has a volume of its own,
+add 1.25 times `max_wal_size` to it, since the check counts the log with the rest. `migrate` then checks
+the room at each upgrade, for the findings held that day, and `maintain` before each rebuild. Without
+the room, `maintain` starts no rebuild and says how much it lacks, runs its other steps, and tries again
+on its next run: the findings in use stay, and new advisories are still matched into them.
+
+If a rebuild fills the disk all the same, the findings in use are kept, the unfinished table is removed,
+and the next `maintain` run starts the rebuild again. PostgreSQL itself stops if its write-ahead log is on
+that volume: grow the volume, and once it is back that next run completes the rebuild.
 
 ### Signals and alerts
 
@@ -305,7 +323,8 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxFallingBehind` | page | The oldest undelivered outbox event has waited over 15 minutes | Check that `work` runs and reaches PostgreSQL; scale it out, or let `work.autoscaling` do so |
 | `VaubanOutboxUnreachable` | page | `work` has failed to reach PostgreSQL for ten minutes, backing off between tries; the backlog gauges show their last reading meanwhile | Check PostgreSQL and the network between it and `work`: `work` resumes delivering on its own once it reaches the database |
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
-| `VaubanMaintainFailed` | page | A `maintain` run failed: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
@@ -402,7 +421,11 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
 On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
-it and meets a verdict.
+it and meets a verdict. Under a trusted root the suite makes for itself, given by
+`VAUBAN_TRUSTED_ROOT`, `work` verifies the signature of an image signed by a signer it knows, and
+refuses one whose log the root does not name. Under a policy requiring a signature, from a
+repository trusting that signer, the signed image is compliant, and the one a stranger signed and
+an unsigned one are refused.
 
 ### Verifying what you install
 
@@ -450,6 +473,9 @@ helm upgrade … --set registry.trustedRootConfigMap.name=vauban-trusted-root
 kubectl -n vauban rollout restart deployment/vauban-work   # after each later change of the file
 ```
 
+This ConfigMap is what every signature is checked against: whoever may write it can sign as anyone. It
+holds no secret, but give write access to it as sparingly as to a Secret.
+
 The next `maintain` run checks again the signatures refused only because their log or authority was
 unknown, and the images whose signatures it accepts are judged again. Every other signature stays as
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
@@ -486,7 +512,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
 | `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
-| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first ([how much](#how-much-disk-postgresql-needs)); zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
+| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` · `maintain` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate, and `maintain` to rebuild the findings, when the database leaves no room for what a full rebuild writes beside it: a second `finding` table, the sort that counts it and the write-ahead log ([how much](#how-much-disk-postgresql-needs)). `maintain` fails that step alone and tries again on its next run; zero or not a number is refused at startup. Unset, no room is checked, since free disk cannot be read over SQL: `maintain` logs what a rebuild may need and starts it |
 | `VAUBAN_MIGRATION_PATIENCE_SECONDS` | `migrate` | How long `migrate` waits in all for transactions open on the tables it alters, a database backup for instance, 40 by default: it tries for 2 s at a time and leaves reads 5 s in between, then fails naming the migration. An index built beside pushes waits to the end instead |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
@@ -529,6 +555,15 @@ declare one only then. A repository is declared as its name, then what it is, th
 A virtual npm repository answers for a package from its local members alone once any of them
 holds it, whoever asks: a caller who may read none of the members holding it finds no such package.
 
+A virtual Maven repository answers for an artifact the same way, from its local members alone once
+any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
+file comes from the first member that holds it or pulls it through, and when a remote member's
+upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
+member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+pulled through a virtual repository is held in the remote member it came through, so that member's
+own trust, policy and retention apply to it there.
+
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
 (whether pulls are refused by policy, applied with the list and audited; declared, the screen
@@ -541,19 +576,27 @@ Where a repository enforces policy, it is enforced on an image's manifest, howev
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
 
+A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
+can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
+refusal.
+
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
-is judged again. An artefact refused for its age stays refused. One refused for old advisory data is
-judged again by the first pull five minutes later, so pulls resume at most five minutes after the
-feeds do.
+is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
+its age then starts anew. One refused for old advisory data is judged again by the first pull five
+minutes later, so pulls resume at most five minutes after the feeds do.
 
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
-for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+for a pull, once `work` is through with those of the run before; until then the artefact shows none. Refusals for old advisory data are left alone while the
 data is still too old, then judged again by the first run after the feeds are back.
 
 Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
 an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
 `vauban maintain` once after the upgrade.
+
+Until `work` is through with them, a pull of an artefact not judged again yet judges it there and then,
+in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
+One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
 
 Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
@@ -604,8 +647,11 @@ and held only once it matches the strongest checksum its upstream offers beside 
 answers 502 and nothing is held. A redirect within the upstream is followed with its sign-in; one to
 another origin, as a repository that serves its downloads from object storage sends, is followed
 without it, to a public address only, and any other is refused, the upstream and the place it
-redirected to logged. Its `maven-metadata.xml` is not read from the upstream yet: a pinned version
-resolves through a remote, a version range, `LATEST` or `RELEASE` does not.
+redirected to logged. Its `maven-metadata.xml` lists the versions its upstream lists, read at most
+once every 10 minutes, and the versions it holds; while its upstream is down, or slower than 3
+seconds, it answers with the versions it read last, however old, or with those it holds when it never
+read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
+after a while. A file it holds is served whether its upstream answers or not.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

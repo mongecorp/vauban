@@ -2,6 +2,7 @@ mod advisory_set_report;
 mod artefact_judging;
 mod artefact_verdicts;
 mod artefact_waivers;
+mod attachments_beside;
 mod author_names;
 mod denial_reading;
 mod draft_preview;
@@ -19,6 +20,7 @@ mod policy_text;
 pub mod port;
 mod preview_pages;
 mod pull_enforcement;
+mod pushed_again;
 mod rebuilt_released_judging;
 mod released_reevaluation;
 mod superseded_verdicts;
@@ -39,6 +41,7 @@ pub use artefact_verdicts::{
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
+pub use attachments_beside::AttachmentsBeside;
 pub use author_names::{AuthorNames, author_names, authors_of};
 pub use denial_reading::{
     CurrentOutcome, CurrentVerdict, ReadDenial, ReadDenialError, Standing, WaivableFinding,
@@ -61,6 +64,7 @@ pub use policy_change::{
 pub use policy_text::{ImportError, export_policy, import_policy};
 pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};
 pub use pull_enforcement::{PULLS_WAITING_AT_ONCE, PullEnforcement, PullLimits};
+pub use pushed_again::judge_afresh_what_was_pushed_again;
 pub use rebuilt_released_judging::RebuiltReleasedJudging;
 pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
 pub use superseded_verdicts::remove_superseded_verdicts;

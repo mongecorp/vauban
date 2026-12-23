@@ -226,6 +226,9 @@ pub trait FindingsRebuilds: Send + Sync {
     /// The latest rebuild requested and not yet answered.
     fn requested(&self) -> impl Future<Output = Result<Option<i64>, MatchingError>> + Send;
 
+    /// Leaves no projection but the one in use, whatever an unfinished rebuild wrote.
+    fn abandon(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
+
     /// Starts an empty projection beside the one in use.
     fn begin(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
 
@@ -237,6 +240,12 @@ pub trait FindingsRebuilds: Send + Sync {
 
     /// Puts the new projection in use, answering every request up to `request`.
     fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
+/// The room a rebuild of the finding projection has beside the one in use.
+pub trait RoomToRebuild: Send + Sync {
+    /// Refuses a rebuild that would fill the disk with [`MatchingError::NoRoomToRebuild`].
+    fn check(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
 /// A component version an advisory's range affects, by the handle composition gave it for this
@@ -279,6 +288,8 @@ pub enum MatchingError {
     Composition(#[from] vauban_composition::contract::ReadModelError),
     #[error("the advisories or findings are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the findings are not rebuilt: {0}")]
+    NoRoomToRebuild(String),
 }
 
 /// Matching's in-port: an artefact's findings brought up to its composition.
@@ -548,6 +559,9 @@ pub struct FoundAdvisory {
     pub affected: u64,
     /// Of those, the holdings in a repository declared immutable.
     pub released: u64,
+    /// The advisory set in force when it first reached a holding in scope; none when that was
+    /// before it was kept.
+    pub first_found_in: Option<i64>,
 }
 
 /// Where a reading of the register left off.

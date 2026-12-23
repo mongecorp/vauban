@@ -12,6 +12,8 @@ services:
     image: gcr.io/go-containerregistry/crane:v0.22.1@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1
   cosign:
     image: ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d
+  cosign-2:
+    image: ghcr.io/sigstore/cosign/cosign:v2.4.1@sha256:b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31
   syft:
     image: ghcr.io/anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
   oras:
@@ -19,5 +21,8 @@ services:
   # The registry `release-verify` serves the copy from offline.
   distribution:
     image: ghcr.io/distribution/distribution:3.1.5@sha256:93f96e7500eb57652d2c7cdeb70dd7616c50ba8ddac1d07776862217a976a3cc
+  # `promtool`, which plays recorded series to the chart's alerts.
+  prometheus:
+    image: mirror.gcr.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
   conformance:
     image: ghcr.io/opencontainers/distribution-spec/conformance:v1.1.1@sha256:609201aab0905b1e90ded490e5f0dbaadc9a4bef98aca4cd38ff308f588ed27a

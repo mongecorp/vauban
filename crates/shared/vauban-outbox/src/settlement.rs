@@ -30,6 +30,9 @@ pub async fn settlement(
 }
 
 /// [`settlement`] for each of `digests`; one absent from the answer is settled.
+///
+/// `OFFSET 0` keeps each digest looked up by itself: asked for together, PostgreSQL 14 reads every
+/// event of the topic.
 pub async fn unsettled_among(
     executor: impl PgExecutor<'_>,
     topic: &str,
@@ -37,18 +40,23 @@ pub async fn unsettled_among(
     digests: &[String],
 ) -> Result<HashMap<String, Settlement>, OutboxError> {
     let owed = sqlx::query!(
-        r#"SELECT o.payload ->> 'digest' AS "digest!",
+        r#"SELECT asked.digest AS "digest!",
                   bool_or(CASE WHEN d.is_opened THEN d.parked_at ELSE o.parked_at END IS NULL)
                       AS "is_awaited!"
-           FROM outbox o
+           FROM unnest($3::text[]) AS asked(digest)
+           CROSS JOIN LATERAL (
+             SELECT id, parked_at FROM outbox
+             WHERE topic = $1 AND payload ->> 'digest' = asked.digest
+             OFFSET 0
+           ) o
            CROSS JOIN LATERAL (
              SELECT count(*) > 0 AS is_opened, max(parked_at) AS parked_at,
                     count(delivered_at) > 0 AS is_delivered
              FROM outbox_delivery
              WHERE event_id = o.id AND subscriber = $2
            ) d
-           WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3) AND NOT d.is_delivered
-           GROUP BY 1"#,
+           WHERE NOT d.is_delivered
+           GROUP BY asked.digest"#,
         topic,
         subscriber,
         digests,
