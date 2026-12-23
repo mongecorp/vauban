@@ -23,22 +23,24 @@ const JAR_PATH: &str = "/maven2/com/acme/app/1.0/app-1.0.jar";
 type Asked = Arc<Mutex<Vec<(String, bool)>>>;
 
 #[derive(Clone)]
-struct Upstream {
-    origin: String,
+pub(crate) struct Upstream {
+    pub(crate) origin: String,
     asked: Asked,
     /// What it serves at each path.
     served: Arc<Mutex<HashMap<String, Response<Vec<u8>>>>>,
     /// The `user:password` it asks to sign in with, if any.
     sign_in: Option<&'static str>,
-    /// How long it takes to answer for the jar.
-    answering_after: std::time::Duration,
+    /// How long it takes to answer at each path it is slow at.
+    delays: Arc<Mutex<HashMap<String, std::time::Duration>>>,
+    /// Whether it answers every request with a server error.
+    is_failing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn sha1_of(bytes: &[u8]) -> String {
+pub(crate) fn sha1_of(bytes: &[u8]) -> String {
     hex(&Sha1::digest(bytes))
 }
 
@@ -47,7 +49,7 @@ fn sha512_of(bytes: &[u8]) -> String {
 }
 
 /// A jar's bytes, of this spec's own, so no other spec holds its blob.
-fn jar_bytes() -> Vec<u8> {
+pub(crate) fn jar_bytes() -> Vec<u8> {
     format!("a jar {}", uuid::Uuid::now_v7()).into_bytes()
 }
 
@@ -61,7 +63,7 @@ fn jar() -> MavenCoordinates {
     }
 }
 
-fn ok(body: impl Into<Vec<u8>>) -> Response<Vec<u8>> {
+pub(crate) fn ok(body: impl Into<Vec<u8>>) -> Response<Vec<u8>> {
     Response::new(body.into())
 }
 
@@ -76,7 +78,21 @@ fn redirect_to(location: &str) -> Response<Vec<u8>> {
 }
 
 impl Upstream {
-    fn serve(&self, path: &str, response: Response<Vec<u8>>) {
+    /// Answers every request from now on with a server error.
+    pub(crate) fn fail(&self) {
+        self.is_failing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Takes `delay` to answer at `path`.
+    pub(crate) fn slow_at(&self, path: &str, delay: std::time::Duration) {
+        self.delays
+            .lock()
+            .expect("the record is not poisoned")
+            .insert(path.to_owned(), delay);
+    }
+
+    pub(crate) fn serve(&self, path: &str, response: Response<Vec<u8>>) {
         self.served
             .lock()
             .expect("the record is not poisoned")
@@ -84,14 +100,14 @@ impl Upstream {
     }
 
     /// Serves `bytes` as the jar, with the checksums named beside it.
-    fn serve_jar(&self, bytes: &[u8], checksums: &[(&str, String)]) {
+    pub(crate) fn serve_jar(&self, bytes: &[u8], checksums: &[(&str, String)]) {
         self.serve(JAR_PATH, ok(bytes));
         for (extension, checksum) in checksums {
             self.serve(&format!("{JAR_PATH}.{extension}"), ok(checksum.clone()));
         }
     }
 
-    fn asked(&self) -> Vec<String> {
+    pub(crate) fn asked(&self) -> Vec<String> {
         self.asked_signed_in()
             .into_iter()
             .map(|(path, _)| path)
@@ -118,8 +134,20 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
         .lock()
         .expect("the record is not poisoned")
         .push((path.clone(), authorization.is_some()));
-    if path == JAR_PATH {
-        tokio::time::sleep(upstream.answering_after).await;
+    let delay = upstream
+        .delays
+        .lock()
+        .expect("the record is not poisoned")
+        .get(&path)
+        .copied();
+    if let Some(delay) = delay {
+        tokio::time::sleep(delay).await;
+    }
+    if upstream
+        .is_failing
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     if let Some(user_and_password) = upstream.sign_in {
         use base64::Engine;
@@ -152,19 +180,14 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
     }
 }
 
-async fn an_upstream_signing_in(sign_in: Option<&'static str>) -> Upstream {
-    an_upstream_with(sign_in, std::time::Duration::ZERO).await
-}
-
 /// An upstream that takes a while over the jar, so downloads asked at once overlap.
 async fn an_upstream_answering_slowly() -> Upstream {
-    an_upstream_with(None, std::time::Duration::from_millis(300)).await
+    let upstream = an_upstream().await;
+    upstream.slow_at(JAR_PATH, std::time::Duration::from_millis(300));
+    upstream
 }
 
-async fn an_upstream_with(
-    sign_in: Option<&'static str>,
-    answering_after: std::time::Duration,
-) -> Upstream {
+async fn an_upstream_signing_in(sign_in: Option<&'static str>) -> Upstream {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a local port");
@@ -173,14 +196,15 @@ async fn an_upstream_with(
         asked: Arc::default(),
         served: Arc::default(),
         sign_in,
-        answering_after,
+        delays: Arc::default(),
+        is_failing: Arc::default(),
     };
     let router = Router::new().fallback(answer).with_state(upstream.clone());
     tokio::spawn(async move { axum::serve(listener, router).await });
     upstream
 }
 
-async fn an_upstream() -> Upstream {
+pub(crate) async fn an_upstream() -> Upstream {
     an_upstream_signing_in(None).await
 }
 
@@ -190,15 +214,17 @@ fn declaration(upstream: &Upstream) -> String {
 }
 
 /// A registry declaring one remote Maven repository that pulls through from `upstream`.
-async fn mirroring(upstream: &Upstream) -> Registry {
+pub(crate) async fn mirroring(upstream: &Upstream) -> Registry {
     Registry::declaring_all(&[declaration(upstream)]).await
 }
 
-async fn downloaded(registry: &Registry) -> Result<MavenDownloaded, PackageReadingUnavailable> {
+pub(crate) async fn downloaded(
+    registry: &Registry,
+) -> Result<MavenDownloaded, PackageReadingUnavailable> {
     registry.maven_download(None, &jar(), Unenforced).await
 }
 
-async fn served_bytes(registry: &Registry) -> Vec<u8> {
+pub(crate) async fn served_bytes(registry: &Registry) -> Vec<u8> {
     let Ok(MavenDownloaded::Served(blob)) = downloaded(registry).await else {
         panic!("the jar is served");
     };
