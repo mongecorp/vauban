@@ -24,13 +24,18 @@ async function vaubanToken(page: Page): Promise<string> {
   return ((await created.json()) as { secret: string }).secret;
 }
 
-/** Deploys the main jar of com.acme:`artifact`:`version`, as a Maven client puts one. */
-async function deployed(page: Page, artifact: string, version: string): Promise<void> {
+/** Deploys the main jar or the pom of com.acme:`artifact`:`version`, as a Maven client puts one. */
+async function deployed(
+  page: Page,
+  artifact: string,
+  version: string,
+  extension: 'jar' | 'pom',
+): Promise<void> {
   const put = await page.request.put(
-    `/maven/${REPOSITORY}/com/acme/${artifact}/${version}/${artifact}-${version}.jar`,
+    `/maven/${REPOSITORY}/com/acme/${artifact}/${version}/${artifact}-${version}.${extension}`,
     {
       headers: { authorization: `Bearer ${await vaubanToken(page)}` },
-      data: Buffer.from(`the jar of ${artifact} ${version}`),
+      data: Buffer.from(`the ${extension} of ${artifact} ${version}`),
     },
   );
   expect(put.status(), await put.text()).toBe(201);
@@ -42,7 +47,7 @@ test('a deployed release is listed and titled by its group, artifact and version
   await signedIn(page);
   const artifact = `billing-${Date.now()}`;
   const release = `com.acme:${artifact}:2.4.0`;
-  await deployed(page, artifact, '2.4.0');
+  await deployed(page, artifact, '2.4.0', 'jar');
 
   await page.goto(`/supply/artefacts?q=${encodeURIComponent(release)}`);
 
@@ -56,6 +61,29 @@ test('a deployed release is listed and titled by its group, artifact and version
   await expect(page.getByText('Maven archive')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Promotion' })).toHaveCount(0);
   await expectAccessible(page, 'Artefact, a Maven release');
+});
+
+test('a release that holds only a pom is said to leave nothing to judge, on its row and its page', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const artifact = `billing-parent-${Date.now()}`;
+  const release = `com.acme:${artifact}:3`;
+  await deployed(page, artifact, '3', 'pom');
+
+  await page.goto(`/supply/artefacts?q=${encodeURIComponent(release)}`);
+
+  const listed = page.getByRole('row').filter({ hasText: release });
+  await expect(listed).toContainText('Nothing to judge — it holds only a pom');
+  await expectAccessible(page, 'Artefacts, a release that holds only a pom');
+
+  await listed.getByRole('link', { name: release }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: release })).toBeVisible();
+  await expect(page.getByText('Maven pom')).toBeVisible();
+  await expect(page.getByText('It holds only a pom, so there is nothing to judge')).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expectAccessible(page, 'Artefact, a release that holds only a pom');
 });
 
 test('Get set up offers the Maven repositories a token reads, and an address one is read at', async ({
