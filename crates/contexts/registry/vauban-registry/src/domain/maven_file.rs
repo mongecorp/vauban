@@ -123,9 +123,14 @@ impl MavenCoordinates {
         self.classifier.as_deref() == Some("cyclonedx") && self.extension == "json"
     }
 
-    /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
-    pub fn is_pom_or_its_signature(&self) -> bool {
-        self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
+    /// Whether the file is a release's pom or its Gradle module metadata, or a signature of
+    /// either: no code for policy to judge.
+    pub fn holds_no_code(&self) -> bool {
+        self.classifier.is_none()
+            && matches!(
+                self.extension.as_str(),
+                "pom" | "pom.asc" | "module" | "module.asc"
+            )
     }
 
     /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`, a
@@ -196,10 +201,16 @@ mod tests {
     }
 
     #[test]
-    fn counts_a_pom_and_its_signature_as_holding_no_code() {
+    fn counts_a_pom_its_module_metadata_and_their_signatures_as_holding_no_code() {
         assert_eq!(
-            [file(None, "pom"), file(None, "pom.asc")].map(|file| file.is_pom_or_its_signature()),
-            [true, true]
+            [
+                file(None, "pom"),
+                file(None, "pom.asc"),
+                file(None, "module"),
+                file(None, "module.asc"),
+            ]
+            .map(|file| file.holds_no_code()),
+            [true; 4]
         );
     }
 
@@ -212,9 +223,10 @@ mod tests {
             file(None, "jar.asc"),
             file(Some("sources"), "jar"),
             file(Some("cyclonedx"), "pom"),
+            file(Some("fast"), "module"),
         ];
 
-        assert!(others.iter().all(|file| !file.is_pom_or_its_signature()));
+        assert!(others.iter().all(|file| !file.holds_no_code()));
     }
 
     #[test]

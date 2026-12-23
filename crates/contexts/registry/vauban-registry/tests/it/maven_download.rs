@@ -235,6 +235,44 @@ async fn judges_a_release_s_pom_by_its_main_jar() {
     );
 }
 
+fn module_metadata() -> MavenCoordinates {
+    file(None, "module")
+}
+
+#[tokio::test]
+async fn refuses_the_module_metadata_of_a_release_whose_main_jar_policy_refuses() {
+    let (registry, _) = holding_a_release().await;
+    registry
+        .deployed(None, module_metadata(), &bytes_of_a("module"))
+        .await
+        .unwrap();
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .maven_downloaded(None, &module_metadata(), Deciding::always(refused()))
+        .await;
+
+    assert!(matches!(downloaded, MavenDownloaded::Refused(_)));
+}
+
+#[tokio::test]
+async fn judges_a_release_s_module_metadata_by_its_main_jar() {
+    let (registry, jar_bytes) = holding_a_release().await;
+    registry
+        .deployed(None, module_metadata(), &bytes_of_a("module"))
+        .await
+        .unwrap();
+    registry.enforcing_policy().await;
+    let policy = Deciding::always(PullDecision::Serve);
+
+    let downloaded = registry
+        .maven_downloaded(None, &module_metadata(), policy.clone())
+        .await;
+
+    assert!(matches!(downloaded, MavenDownloaded::Served(_)));
+    assert_eq!(policy.asked(), vec![digest_of(&jar_bytes)]);
+}
+
 #[tokio::test]
 async fn serves_unjudged_the_pom_of_a_release_with_no_main_jar() {
     let registry =
@@ -416,6 +454,50 @@ async fn serves_a_release_of_a_pom_and_its_signature_in_a_repository_that_enforc
         .await;
 
     assert!(matches!(downloaded, MavenDownloaded::Served(_)));
+}
+
+#[tokio::test]
+async fn serves_unjudged_a_gradle_platform_of_a_pom_and_its_module_metadata_in_a_repository_that_enforces_policy()
+ {
+    let registry =
+        holding_a_release_without_a_main_jar(&[module_metadata(), file(None, "module.asc")]).await;
+    registry.enforcing_policy().await;
+    let policy = Deciding::always(refused());
+
+    let mut downloads = Vec::new();
+    for downloaded in [pom(), module_metadata(), file(None, "module.asc")] {
+        downloads.push(
+            registry
+                .maven_downloaded(None, &downloaded, policy.clone())
+                .await,
+        );
+    }
+
+    assert!(
+        downloads
+            .iter()
+            .all(|downloaded| matches!(downloaded, MavenDownloaded::Served(_)))
+    );
+    assert_eq!(policy.asked(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn refuses_any_other_file_of_a_release_beside_its_module_metadata_and_no_main_jar() {
+    let registry = holding_a_release_without_a_main_jar(&[module_metadata(), sources()]).await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .maven_downloaded(
+            None,
+            &module_metadata(),
+            Deciding::always(PullDecision::Serve),
+        )
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive)
+    ));
 }
 
 #[tokio::test]
