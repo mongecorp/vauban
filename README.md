@@ -16,7 +16,8 @@ thousand artefacts this morning, with no blob re-read and no rescan queue.
 Two properties follow, and each is enforced rather than intended:
 
 - **Verified offline.** Signature and provenance verification completes against Sigstore's trusted
-  root, pinned in the release, with no call out; feeds are a mirror the operator hosts.
+  root, the one pinned in the release or one the operator gives, with no call out; feeds are a
+  mirror the operator hosts.
   `just airgap-test` fails if `serve`, `work` or `maintain` reaches anything but the database and
   the store.
 - **Unevaluable is a state.** `Verdict` is a three-variant sum type and `NonCompliant` cannot be
@@ -451,6 +452,9 @@ helm upgrade … --set registry.trustedRootConfigMap.name=vauban-trusted-root
 kubectl -n vauban rollout restart deployment/vauban-work   # after each later change of the file
 ```
 
+This ConfigMap is what every signature is checked against: whoever may write it can sign as anyone. It
+holds no secret, but give write access to it as sparingly as to a Secret.
+
 The next `maintain` run checks again the signatures refused only because their log or authority was
 unknown, and the images whose signatures it accepts are judged again. Every other signature stays as
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
@@ -541,6 +545,10 @@ or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
+
+A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
+can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
+refusal.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
