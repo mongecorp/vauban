@@ -769,7 +769,7 @@ async fn says_why_no_signature_was_trusted() {
     let signature = signature_judged_on(Some(SignatureStanding::Untrusted(
         SignatureShortfall::SignedByUntrusted {
             identity: "a stranger".to_owned(),
-            issuer: "https://accounts.google.com".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
         },
     )))
     .await;

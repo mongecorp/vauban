@@ -8949,7 +8949,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Affordance",
-                "description": "Whom the repository that judged the signatures trusts, for a refusal requiring one."
+                "description": "Whom the repository that judged the signatures trusts, for a refusal requiring one, offered\nto whoever is signed in, as only they may read it."
               },
               {
                 "type": "null"

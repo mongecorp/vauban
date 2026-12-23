@@ -21,8 +21,11 @@ pub enum SignatureShortfall {
     /// No signature of it is verified.
     Unsigned,
     /// Signed only by signers that repository does not trust; one of them, by its identity and
-    /// the issuer that vouched for it.
-    SignedByUntrusted { identity: String, issuer: String },
+    /// the issuer that vouched for it, where that issuer was kept.
+    SignedByUntrusted {
+        identity: String,
+        issuer: Option<String>,
+    },
     /// That repository trusts keys alone, and no signature made with a key is verified yet.
     KeysNotVerified,
 }
@@ -37,20 +40,24 @@ impl SignatureShortfall {
     }
 
     /// The untrusted signer it names, if any: its identity and the issuer that vouched for it.
-    pub fn signer(&self) -> Option<(&str, &str)> {
+    pub fn signer(&self) -> Option<(&str, Option<&str>)> {
         match self {
-            Self::SignedByUntrusted { identity, issuer } => Some((identity, issuer)),
+            Self::SignedByUntrusted { identity, issuer } => Some((identity, issuer.as_deref())),
             Self::Unsigned | Self::KeysNotVerified => None,
         }
     }
 
-    /// The shortfall `stated`, with the signer kept beside it; none for a shortfall only a newer
-    /// version knows, or one whose signer is missing.
-    pub fn from_stated(stated: &str, signer: Option<(String, String)>) -> Option<Self> {
+    /// The shortfall `stated`, with the signer's identity and issuer kept beside it; none for a
+    /// shortfall only a newer version knows, or one whose signer is missing.
+    pub fn from_stated(
+        stated: &str,
+        identity: Option<String>,
+        issuer: Option<String>,
+    ) -> Option<Self> {
         match stated {
             "unsigned" => Some(Self::Unsigned),
             "signed-by-untrusted" => {
-                signer.map(|(identity, issuer)| Self::SignedByUntrusted { identity, issuer })
+                identity.map(|identity| Self::SignedByUntrusted { identity, issuer })
             }
             "keys-not-verified" => Some(Self::KeysNotVerified),
             _ => None,

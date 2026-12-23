@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::{Caller, PrincipalNames, Sessions};
+use vauban_identity_contract::{Caller, PrincipalId, PrincipalNames, Sessions};
 
 use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
@@ -71,7 +71,8 @@ pub struct DenialLinks {
     /// What that waiver would suppress, asked before granting it.
     #[serde(skip_serializing_if = "Option::is_none")]
     consequence: Option<Affordance>,
-    /// Whom the repository that judged the signatures trusts, for a refusal requiring one.
+    /// Whom the repository that judged the signatures trusts, for a refusal requiring one, offered
+    /// to whoever is signed in, as only they may read it.
     #[serde(skip_serializing_if = "Option::is_none")]
     trust: Option<Affordance>,
 }
@@ -260,6 +261,7 @@ impl DenialView {
             waivable,
         }: ReadDenial,
         names: &AuthorNames,
+        is_signed_in: bool,
     ) -> Self {
         let is_waivable = denial.is_waivable();
         let signer = denial
@@ -286,7 +288,7 @@ impl DenialView {
                 .as_ref()
                 .map(|shortfall| shortfall.as_str()),
             signed_by: signer.map(|(identity, _)| identity.to_owned()),
-            signed_by_issuer: signer.map(|(_, issuer)| issuer.to_owned()),
+            signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
             trust_declared_by: denial.trusted_by.clone(),
             repository: judged.as_ref().map(|judged| judged.repository.clone()),
             artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
@@ -303,6 +305,7 @@ impl DenialView {
                 trust: denial
                     .signature
                     .and(denial.trusted_by)
+                    .filter(|_| is_signed_in)
                     .map(|trusting| trust_of(&trusting)),
             },
         }
@@ -407,7 +410,8 @@ where
             AuthorNames::unread(author)
         }
     };
-    Json(DenialView::of(denial, &names)).into_response()
+    let is_signed_in = caller.principal() != PrincipalId::ANONYMOUS;
+    Json(DenialView::of(denial, &names, is_signed_in)).into_response()
 }
 
 /// Who the session names, or the anonymous principal without one: an address a CLI prints is

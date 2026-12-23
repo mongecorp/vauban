@@ -795,7 +795,7 @@ fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_a
     let facts = ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
             identity: "a stranger".to_owned(),
-            issuer: "https://accounts.google.com".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
         }),
         ..clean_facts()
     };
@@ -806,7 +806,7 @@ fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_a
         signature_shortfall(verdict),
         Some(SignatureShortfall::SignedByUntrusted {
             identity: "a stranger".to_owned(),
-            issuer: "https://accounts.google.com".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
         })
     );
 }

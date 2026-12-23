@@ -82,7 +82,7 @@ impl Denial {
     }
 
     /// What a client is told of a refusal for its signature, and what clears it, naming the
-    /// repository it asked; none for another refusal.
+    /// repository that refused; none for another refusal.
     pub fn explanation(&self) -> Option<String> {
         let trusting = self
             .judged
@@ -95,13 +95,23 @@ impl Denial {
                  {not_a_vulnerability} Signing this digest with an identity {trusting} trusts, \
                  and pushing the signature, clears it."
             ),
-            SignatureShortfall::SignedByUntrusted { identity, issuer } => format!(
-                "It is signed only by {}, identity issued by {}, a signer {trusting} does not \
-                 trust. {not_a_vulnerability} Signing this digest with an identity {trusting} \
-                 trusts clears it, as does {trusting}'s trust policy naming this signer.",
-                printable(identity),
-                printable(issuer)
-            ),
+            SignatureShortfall::SignedByUntrusted { identity, issuer } => {
+                let signer = match issuer {
+                    Some(issuer) => {
+                        format!(
+                            "{}, identity issued by {}",
+                            printable(identity),
+                            printable(issuer)
+                        )
+                    }
+                    None => printable(identity),
+                };
+                format!(
+                    "It is signed only by {signer}, a signer {trusting} does not trust. \
+                     {not_a_vulnerability} Signing this digest with an identity {trusting} \
+                     trusts clears it, as does {trusting}'s trust policy naming this signer."
+                )
+            }
             SignatureShortfall::KeysNotVerified => format!(
                 "{trusting} trusts public keys alone, and Vauban does not verify a signature \
                  made with a key yet. {not_a_vulnerability} Only {trusting}'s trust policy naming \
@@ -111,18 +121,22 @@ impl Denial {
     }
 }
 
-/// `text` with every control character escaped, so a name a certificate carries cannot break the
-/// line it is told in.
+/// `text` with every control character, and every one that turns the direction text reads in,
+/// escaped, so a name a certificate carries cannot break or disguise the line it is told in.
 fn printable(text: &str) -> String {
     text.chars()
         .map(|character| {
-            if character.is_control() {
+            if character.is_control() || is_bidirectional_control(character) {
                 character.escape_default().collect()
             } else {
                 character.to_string()
             }
         })
         .collect()
+}
+
+fn is_bidirectional_control(character: char) -> bool {
+    matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 #[cfg(test)]
@@ -151,7 +165,7 @@ mod tests {
     fn signed_by(identity: &str) -> SignatureShortfall {
         SignatureShortfall::SignedByUntrusted {
             identity: identity.to_owned(),
-            issuer: "https://accounts.google.com".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
         }
     }
 
@@ -185,6 +199,24 @@ mod tests {
     }
 
     #[test]
+    fn explains_a_refusal_kept_without_its_signer_s_issuer_by_the_identity_alone() {
+        let shortfall = SignatureShortfall::SignedByUntrusted {
+            identity: "ci@example.com".to_owned(),
+            issuer: None,
+        };
+
+        assert_eq!(
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "It is signed only by ci@example.com, a signer acme/releases-mirror does not \
+                 trust. That is not a known vulnerability. Signing this digest with an identity \
+                 acme/releases-mirror trusts clears it, as does acme/releases-mirror's trust \
+                 policy naming this signer."
+            )
+        );
+    }
+
+    #[test]
     fn explains_a_refusal_where_public_keys_alone_are_trusted_as_a_wait_on_vauban() {
         assert_eq!(
             refused_for(SignatureShortfall::KeysNotVerified)
@@ -199,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn names_the_repository_asked_never_the_one_above_whose_trust_judged_it() {
+    fn names_the_repository_that_refused_never_the_one_above_whose_trust_judged_it() {
         let explanation = refused_for(SignatureShortfall::Unsigned)
             .explanation()
             .unwrap_or_default();
@@ -219,6 +251,18 @@ mod tests {
 
         assert!(
             explanation.contains("ci@example.com\\nForged: line") && !explanation.contains('\n'),
+            "{explanation}"
+        );
+    }
+
+    #[test]
+    fn escapes_what_turns_the_direction_a_signer_s_identity_reads_in() {
+        let explanation = refused_for(signed_by("ci\u{202e}moc.elpmaxe@"))
+            .explanation()
+            .unwrap_or_default();
+
+        assert!(
+            explanation.contains("ci\\u{202e}moc.elpmaxe@") && !explanation.contains('\u{202e}'),
             "{explanation}"
         );
     }

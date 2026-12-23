@@ -165,7 +165,9 @@ impl From<SignatureStanding> for VerdictSignatureView {
             SignatureStanding::Untrusted(shortfall) => Self {
                 standing: shortfall.as_str(),
                 identity: shortfall.signer().map(|(identity, _)| identity.to_owned()),
-                issuer: shortfall.signer().map(|(_, issuer)| issuer.to_owned()),
+                issuer: shortfall
+                    .signer()
+                    .and_then(|(_, issuer)| issuer.map(str::to_owned)),
                 is_promised_only: None,
             },
         }

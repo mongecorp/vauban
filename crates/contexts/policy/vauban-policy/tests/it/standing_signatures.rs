@@ -23,7 +23,7 @@ impl SignatureStandings for TrustedUnderOne {
         } else {
             SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
                 identity: "a stranger".to_owned(),
-                issuer: "https://accounts.google.com".to_owned(),
+                issuer: Some("https://accounts.google.com".to_owned()),
             })
         };
         Ok(StandingUnderTrust {
@@ -51,7 +51,7 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
         Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
                 identity: "a stranger".to_owned(),
-                issuer: "https://accounts.google.com".to_owned(),
+                issuer: Some("https://accounts.google.com".to_owned()),
             }),
             trusted_by: Some("released/app".to_owned()),
             provenance: None,

@@ -718,7 +718,7 @@ async fn a_reader_gets_the_untrusted_signer_and_the_repository_whose_trust_judge
     let denial = Denial {
         signature: Some(SignatureShortfall::SignedByUntrusted {
             identity: "ci@example.com".to_owned(),
-            issuer: "https://accounts.google.com".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
         }),
         trusted_by: Some("acme/releases".to_owned()),
         ..Denial::mint(
@@ -747,6 +747,24 @@ async fn a_reader_gets_the_untrusted_signer_and_the_repository_whose_trust_judge
             &serde_json::json!({ "method": "GET", "href": "/api/repository-trust/acme/releases" }),
         )
     );
+}
+
+fn refused_for_its_signature() -> Denial {
+    Denial {
+        signature: Some(SignatureShortfall::Unsigned),
+        trusted_by: Some("acme/releases".to_owned()),
+        ..kept()
+    }
+}
+
+#[tokio::test]
+async fn offers_no_trust_link_to_whoever_reads_the_denial_without_signing_in() {
+    let denial = refused_for_its_signature();
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, None).await;
+
+    assert!(body["links"].get("trust").is_none(), "{body}");
 }
 
 #[tokio::test]

@@ -144,7 +144,7 @@ async fn an_artefact_signed_by_whom_another_repository_trusts_stands_signed_by_u
         standing(&pool, &artefact, Uuid::now_v7()).await,
         SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
             identity: RELEASE.to_owned(),
-            issuer: GITHUB.to_owned(),
+            issuer: Some(GITHUB.to_owned()),
         })
     );
 }
@@ -161,7 +161,7 @@ async fn an_artefact_stands_under_the_trust_its_repository_declared_last() {
         standing(&pool, &artefact, repository).await,
         SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
             identity: RELEASE.to_owned(),
-            issuer: GITHUB.to_owned(),
+            issuer: Some(GITHUB.to_owned()),
         })
     );
 }

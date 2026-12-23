@@ -431,7 +431,7 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
             .as_ref()
             .map(|shortfall| shortfall.as_str().to_owned()),
         signature_signer: signer.map(|(identity, _)| identity.to_owned()),
-        signature_signer_issuer: signer.map(|(_, issuer)| issuer.to_owned()),
+        signature_signer_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
         signature_trusted_by: denial.trusted_by.clone(),
     })?;
     row["ref"] = Value::from(denial.reference.as_str());
@@ -553,7 +553,8 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
         signature: row.signature.as_deref().and_then(|stated| {
             SignatureShortfall::from_stated(
                 stated,
-                row.signature_signer.zip(row.signature_signer_issuer),
+                row.signature_signer.clone(),
+                row.signature_signer_issuer.clone(),
             )
         }),
         trusted_by: row.signature_trusted_by,
