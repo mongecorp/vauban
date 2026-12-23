@@ -122,7 +122,7 @@ pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, Z
     )
     .await;
     match begun {
-        Ok((principal, enrolment)) => (
+        Ok((principal, enrolment)) => never_stored((
             StatusCode::CREATED,
             Json(TotpEnrolmentView {
                 id: enrolment.factor,
@@ -132,8 +132,7 @@ pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, Z
                     TOTP_CONFIRMATION.replace("{id}", &enrolment.factor.to_string()),
                 ),
             }),
-        )
-            .into_response(),
+        )),
         Err(error) => refused(error),
     }
 }

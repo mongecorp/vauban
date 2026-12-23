@@ -490,7 +490,7 @@ pub async fn begin_totp<
         now: SystemTime::now(),
     };
     match application::begin_totp_enrolment(&api.proofs(), &caller, proof).await {
-        Ok(enrolment) => (
+        Ok(enrolment) => never_stored((
             StatusCode::CREATED,
             Json(TotpEnrolmentView {
                 id: enrolment.factor,
@@ -498,8 +498,7 @@ pub async fn begin_totp<
                 uri: enrolment.secret.to_uri(&caller.principal.name),
                 confirm: Affordance::post(factor_href(TOTP_CONFIRMATION, enrolment.factor)),
             }),
-        )
-            .into_response(),
+        )),
         Err(TotpEnrolmentError::Proof(error)) => unproven(error, Affordance::post(TOTP_FACTORS)),
         Err(error) => refused(error).into_response(),
     }
