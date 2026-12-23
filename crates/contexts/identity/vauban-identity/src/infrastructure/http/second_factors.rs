@@ -14,6 +14,7 @@ use vauban_identity_contract::{Audit, Authorisation};
 
 use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
+use super::shown_once::shown_once;
 use super::{SecondFactorsApi, cookie, provider_sign_in};
 use crate::application::{
     self, FreshProof, FreshProofCheck, FreshProofRequired, HeldSession, OwnCredentials,
@@ -459,16 +460,12 @@ pub async fn begin_totp<
         now: SystemTime::now(),
     };
     match application::begin_totp_enrolment(&api.proofs(), &caller, proof).await {
-        Ok(enrolment) => (
-            StatusCode::CREATED,
-            Json(TotpEnrolmentView {
-                id: enrolment.factor,
-                secret: enrolment.secret.to_base32(),
-                uri: enrolment.secret.to_uri(&caller.principal.name),
-                confirm: Affordance::post(factor_href(TOTP_CONFIRMATION, enrolment.factor)),
-            }),
-        )
-            .into_response(),
+        Ok(enrolment) => shown_once(TotpEnrolmentView {
+            id: enrolment.factor,
+            secret: enrolment.secret.to_base32(),
+            uri: enrolment.secret.to_uri(&caller.principal.name),
+            confirm: Affordance::post(factor_href(TOTP_CONFIRMATION, enrolment.factor)),
+        }),
         Err(TotpEnrolmentError::Proof(error)) => unproven(error, Affordance::post(TOTP_FACTORS)),
         Err(error) => refused(error).into_response(),
     }
@@ -697,7 +694,7 @@ pub async fn issue_recovery_codes<
     match issued {
         Ok(issued) => {
             let codes = issued.iter().map(RecoveryCode::to_shown).collect();
-            (StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })).into_response()
+            shown_once(IssuedRecoveryCodesView { codes })
         }
         Err(RecoveryCodesError::Proof(error)) => unproven(error, Affordance::post(RECOVERY_CODES)),
         Err(_) => unavailable().into_response(),

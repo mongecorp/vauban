@@ -192,6 +192,7 @@ struct Answer {
     status: StatusCode,
     cookie: Option<String>,
     retry_after: Option<String>,
+    cache_control: Option<String>,
     body: Value,
 }
 
@@ -208,11 +209,13 @@ async fn send(install: &Install, mut request: Request<Body>) -> Answer {
     let cookie =
         header_text(header::SET_COOKIE).map(|set| set.split(';').next().unwrap().to_owned());
     let retry_after = header_text(header::RETRY_AFTER);
+    let cache_control = header_text(header::CACHE_CONTROL);
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     Answer {
         status,
         cookie,
         retry_after,
+        cache_control,
         body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     }
 }
@@ -2333,4 +2336,28 @@ async fn enrolling_a_one_time_code_factor_ends_the_invitation_to_enrol_again() {
     enrol(&install, &session).await;
     let read = read_session(&install, &session).await;
     assert_eq!(read.body["reEnrolment"], Value::Null);
+}
+
+#[tokio::test]
+async fn issued_recovery_codes_are_answered_never_to_be_stored() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+
+    let issued = issue_recovery_codes(&install, &session).await;
+
+    assert_eq!(issued.cache_control.as_deref(), Some("no-store"));
+}
+
+#[tokio::test]
+async fn a_totp_secret_begun_enrolling_is_answered_never_to_be_stored() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+
+    let begun = send(
+        &install,
+        request("POST", "/api/second-factors/totp", Some(&session), None),
+    )
+    .await;
+
+    assert_eq!(begun.cache_control.as_deref(), Some("no-store"));
 }
