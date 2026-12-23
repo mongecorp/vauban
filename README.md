@@ -570,6 +570,12 @@ them. A release with no main archive that holds anything besides its pom and the
 (a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
 nothing to judge and is served.
 
+A CycloneDX SBOM deployed beside a release's main archive as `<artifact>-<version>-cyclonedx.json`
+is recorded as supplied for that archive by whoever deployed it, and compared with what Vauban read
+of the archive; it never adds to it. A `-cyclonedx.xml` or an SPDX document beside a release is
+held and served, not recorded as supplied, and neither is an SBOM beside a release of several main
+archives.
+
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
 the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,
@@ -588,6 +594,13 @@ Promoting a multi-arch image judges every image its index lists, for the target:
 the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
 one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
+
+What is attached to a promoted image comes with it, for an index and for each image it lists: what
+refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.att` and `.sbom`), with
+no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
+when the target is immutable, or when what it points at carries something the source's does not.
+Signatures are kept by digest, so the target judges them under its own trust policy. Of what refers
+to one manifest, a promotion takes the first 64 by digest; `serve` logs how many it left behind.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
