@@ -150,6 +150,14 @@ export const routes: Routes = [
             data: { trail: $localize`Second factors` },
           },
           {
+            path: 'service-accounts',
+            title: $localize`Service accounts`,
+            loadComponent: () =>
+              import('./service-accounts/service-accounts').then((m) => m.ServiceAccounts),
+            canDeactivate: [asksBeforeLosingASecret],
+            data: { trail: $localize`Service accounts` },
+          },
+          {
             path: 'storage',
             title: $localize`Storage and cache`,
             loadComponent: () =>

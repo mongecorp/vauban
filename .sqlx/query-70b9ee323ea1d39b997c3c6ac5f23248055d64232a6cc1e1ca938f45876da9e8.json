@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trust_policy (repository, version, signers, workflows, keys)\n             SELECT $1, $2, $3, $4, $5\n             WHERE $2 = 1 + (SELECT coalesce(max(version), 0)\n                             FROM trust_policy WHERE repository = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Jsonb",
+        "Jsonb",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70b9ee323ea1d39b997c3c6ac5f23248055d64232a6cc1e1ca938f45876da9e8"
+}

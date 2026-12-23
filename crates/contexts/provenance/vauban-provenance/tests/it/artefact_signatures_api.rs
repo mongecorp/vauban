@@ -140,6 +140,7 @@ impl TrustPolicies for Trusting {
             repository,
             version: 1,
             signers: Vec::new(),
+            workflows: Vec::new(),
             keys: self.0.iter().map(|key| (*key).to_owned()).collect(),
         })
     }

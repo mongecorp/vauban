@@ -407,6 +407,76 @@ openssl s_client -connect vauban.example.com:443 -servername vauban.example.com 
 curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|content-security-policy):'
 ```
 
+### Running the images without the chart
+
+Two images make an install: `vauban`, one binary whose command says what it runs, and `vauban-web`,
+the web interface. Both listen on port 8080 and run as an unprivileged user.
+
+| Command | Runs | Listens |
+| --- | --- | --- |
+| `vauban migrate` | once, to its end, before every other command and at each upgrade | nowhere |
+| `vauban serve` | always, one or more | `VAUBAN_LISTEN`: the API, the registry, `/health` and `/metrics` |
+| `vauban work` | always, one or more | `VAUBAN_LISTEN`: `/metrics` only |
+| `vauban maintain` | on a schedule, once a day in the chart, never two at a time | nowhere |
+| `vauban maintain --apply-declaration` | once, each time the list of repositories changes | nowhere |
+| `vauban-web`, with no command | always, one or more | port 8080: the web interface |
+
+PostgreSQL is prepared as [Installing](#installing) shows, and the store's bucket exists. Every
+command reads its settings from the environment, so one file can serve them all. Docker takes each
+value as it is written, quotes included:
+
+```sh
+umask 077
+cat > vauban.env <<EOF
+DATABASE_URL=postgres://vauban_app:…@db.example.com:5432/vauban?sslmode=verify-full
+VAUBAN_MIGRATION_DATABASE_URL=postgres://vauban_migration:…@db.example.com:5432/vauban?sslmode=verify-full
+VAUBAN_AUDIT_DATABASE_URL=postgres://vauban_audit_writer:…@db.example.com:5432/vauban?sslmode=verify-full
+VAUBAN_S3_ENDPOINT=https://s3.example.com
+VAUBAN_S3_REGION=…
+VAUBAN_S3_BUCKET=vauban
+VAUBAN_S3_ACCESS_KEY_ID=…
+VAUBAN_S3_SECRET_ACCESS_KEY=…
+VAUBAN_PUBLIC_URL=https://vauban.example
+VAUBAN_OCI_ENABLED=true
+VAUBAN_TOKEN_SIGNING_KEYS=$(date +%Y-%m)=$(openssl rand -base64 32)
+VAUBAN_TOTP_KEYS=$(date +%Y-%m)=$(openssl rand -base64 32)
+VAUBAN_BOOTSTRAP_PRINCIPAL=operator
+VAUBAN_BOOTSTRAP_PASSWORD=$(openssl rand -base64 24)
+EOF
+```
+
+`VAUBAN_PUBLIC_URL` is the address people open, the edge's, not `serve`'s. Then, with the version
+to install in place of `<version>`:
+
+```sh
+docker network create vauban
+docker run --rm --network vauban --env-file vauban.env ghcr.io/mongecorp/vauban:<version> migrate
+docker run -d --restart unless-stopped --name vauban-serve --network vauban --env-file vauban.env \
+  ghcr.io/mongecorp/vauban:<version> serve
+docker run -d --restart unless-stopped --name vauban-work --network vauban --env-file vauban.env \
+  ghcr.io/mongecorp/vauban:<version> work
+docker run -d --restart unless-stopped --name vauban-web --network vauban \
+  ghcr.io/mongecorp/vauban-web:<version>
+docker run --rm --network vauban --env-file vauban.env \
+  --env VAUBAN_REPOSITORIES='released;read=operator;write=operator' \
+  ghcr.io/mongecorp/vauban:<version> maintain --apply-declaration
+```
+
+An edge in front terminates TLS and sends `/api`, `/v2`, `/npm` and `/maven` to `serve`, and every
+other path to `vauban-web`. `/metrics` answers without a sign-in, so neither it nor `/health` is
+routed. On nginx, beside what [the edge](#the-edge-in-front-of-vauban) must provide:
+
+```nginx
+location ~ ^/(api|v2|npm|maven)(/|$) {
+    proxy_pass http://vauban-serve:8080;
+    proxy_set_header Host $http_host;
+    client_max_body_size 0;
+}
+location / {
+    proxy_pass http://vauban-web:8080;
+}
+```
+
 ### Outbound connections
 
 Vauban reaches nothing its settings do not name. Every destination, and what names it:
@@ -414,8 +484,8 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 | Destination | Named by | Reached by |
 | --- | --- | --- |
 | PostgreSQL | `DATABASE_URL`, `VAUBAN_MIGRATION_DATABASE_URL`, `VAUBAN_AUDIT_DATABASE_URL` | `serve`, `work`, `maintain`, `migrate` |
-| The S3 durable store | `VAUBAN_S3_ENDPOINT` | `serve`, `maintain` |
-| Upstream registries | a remote repository's registry in `VAUBAN_REPOSITORIES` | `serve`, when a remote repository is read; `work`, for the signature an image was refused without |
+| The S3 durable store | `VAUBAN_S3_ENDPOINT` | `serve`, `work`, `maintain`, `migrate` |
+| Upstream registries | a remote repository's registry in `VAUBAN_REPOSITORIES` | `serve`, when a remote repository is read; `work`, to read a remote npm repository's packages again, and for the signature an image was refused without |
 | The OpenID provider | `VAUBAN_OIDC_ISSUER` | `serve`, when someone signs in through it |
 | A Pwned Passwords range endpoint | `VAUBAN_BREACHED_PASSWORDS_URL` | `serve`, when someone chooses a password |
 | Where OSV serves its data | `VAUBAN_ADVISORY_SOURCE` | `maintain`, to download the feeds before importing them |
@@ -591,12 +661,24 @@ A 204 puts it in force; a 422 says on which line the text cannot be read.
 
 ### Naming whom a repository trusts
 
-Each repository names whom it trusts to sign what it holds: signers, matched exactly by the
-identity their keyless certificate names and the issuer that vouched for it, and up to 16 PEM
-public keys. One that names none trusts nobody, so a rule requiring a signature or a provenance
-refuses all it holds. The repository's page shows whom it trusts, but no screen declares it:
-whoever may set the repository's policy does,
-through `/api/repository-trust/<repository>`, with a session signed in as
+Each repository names whom it trusts to sign what it holds: signers, each with the issuer that
+vouches for it, and up to 16 PEM public keys. A signer is either an `identity`, matched exactly with
+the one its keyless certificate names, or a `workflow`, trusted when it runs for a version tag,
+`v1.4.0` or `1.4.0`, and for no branch and no other tag; a pre-release tag, `v1.4.0-rc.1`, isn't one,
+and its exact identity is declared. So a release workflow is declared once, not again for each
+version: name it by its address, without the `@` and the ref that follow it.
+
+Trusting a workflow trusts whoever can have it run for a version tag, so on GitHub:
+
+- **Name a workflow that only your own repository runs.** The certificate names the workflow that ran,
+  not the repository that called it: a reusable workflow that others may call signs for them too.
+- **Protect the repository's version tags** with a tag ruleset, as the branch you release from. Whoever
+  may push such a tag may sign as the workflow.
+
+A repository that names nobody trusts nobody, so a rule requiring a signature or a provenance refuses
+all it holds. The repository's page shows whom it trusts, but no screen declares it: whoever may set
+the repository's policy does, through `/api/repository-trust/<repository>`, with a session signed in
+as
 [for the policy](#writing-a-policy). A declaration replaces the one before, whole:
 
 ```json
@@ -604,6 +686,10 @@ through `/api/repository-trust/<repository>`, with a session signed in as
   "signers": [
     {
       "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+      "issuer": "https://token.actions.githubusercontent.com"
+    },
+    {
+      "workflow": "https://github.com/acme/app/.github/workflows/release.yml",
       "issuer": "https://token.actions.githubusercontent.com"
     }
   ],
@@ -667,7 +753,7 @@ lists them. The ones an operator sets:
 
 | Variable | Read by | What it is |
 | --- | --- | --- |
-| `DATABASE_URL` | `serve` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
+| `DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
 | `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup unless it exists and never overwritten: changing the password here later changes nothing. No principal ships otherwise |
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
 | `VAUBAN_STALLED_CONNECTION_SECONDS` | `serve` | How long a connection may go without progress, receiving a request, an upload or a download, or between requests, before `serve` closes it, and the most a request's head may take to arrive, at least 1 and 120 by default, longer than ingress-nginx keeps an idle connection to it; a transfer is closed only once nothing has moved for that long, however slow it is. A pod stopping mid-transfer finishes it within `terminationGracePeriodSeconds` only. `serve.stalledConnectionSeconds` in the chart |
@@ -683,8 +769,8 @@ lists them. The ones an operator sets:
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
 | `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
-| `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `maintain` | The durable store |
-| `VAUBAN_LISTEN` | `serve` | The address to serve on, `0.0.0.0:8080` by default |
+| `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `work` · `maintain` · `migrate` | The durable store |
+| `VAUBAN_LISTEN` | `serve` · `work` | The address to serve on, `0.0.0.0:8080` by default; `work` serves only its metrics there |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
@@ -714,6 +800,8 @@ declare one only then. A repository is declared as its name, then what it is, th
 | `dockerhub=registry-1.docker.io` | remote: pulls through the whole registry, `dockerhub/library/alpine` from `library/alpine` |
 | `nginx=registry-1.docker.io/library/nginx` | remote: pulls through one image, or everything below a path |
 | `central=repo.maven.apache.org/maven2;ecosystem=maven` | remote Maven: pulls each file through from Maven Central on its first download |
+| `packages;ecosystem=npm` | local npm: hosts the packages published to it |
+| `npmjs=registry.npmjs.org;ecosystem=npm` | remote npm: pulls each package through from the npm registry when it is first asked for |
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
 A virtual npm repository answers for a package from its local members alone once any of them
@@ -790,6 +878,10 @@ an upgrade, if the policy has one of these limits, and judged again. To not wait
 Until `work` is through with them, a pull of an artefact not judged again yet judges it there and then,
 in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
 One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
+
+Re-evaluation is measured up to 50,000 artefacts, at 300 findings each, on 4 cores with PostgreSQL 17's
+default settings. There, `maintain` takes in 200 changed advisories and judges the released artefacts
+they touch in 65 s, and rebuilds all the findings in 80 s. At 500,000 artefacts nothing is measured yet.
 
 Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
@@ -894,6 +986,73 @@ The tokens' answer names each repository a token reaches with its ecosystem, its
 `VAUBAN_PUBLIC_URL`, the address its npm or Maven client is pointed at. For a virtual repository it
 names the members its owner may read and the token would not, and counts those its owner may not
 read without naming them.
+
+### Service accounts and their tokens
+
+A pipeline signs in as a service account, which has no password, only tokens. An install
+administrator, such as the operator's principal, creates both through the API, from a session: a
+token does not open these addresses. `Origin` is the install's own address; a request that changes
+something is refused without it. These steps are for an administrator with no second factor:
+
+```sh
+umask 077
+VAUBAN=https://vauban.example
+
+# Sign in; the password is asked for, and the session is kept in a file until the end.
+printf 'Password: '; read -rs PASSWORD; export PASSWORD
+jq -n '{name: "operator", password: env.PASSWORD}' \
+  | curl -sS --fail-with-body --cookie-jar session -H "Origin: $VAUBAN" --json @- "$VAUBAN/api/session"
+unset PASSWORD
+
+# Create the service account: 201, with no body.
+curl -sS --fail-with-body --cookie session -H "Origin: $VAUBAN" \
+  --json '{"name": "ci-releases"}' "$VAUBAN/api/service-accounts"
+
+# Once a repository grants it something, issue it a token, for 366 days at most.
+curl -sS --fail-with-body --cookie session -H "Origin: $VAUBAN" \
+  --json '{"name": "pipeline", "expiresInDays": 90, "scope": [
+    {"repository": "released", "action": "read"}, {"repository": "released", "action": "write"}]}' \
+  "$VAUBAN/api/service-accounts/ci-releases/tokens"
+
+rm session
+```
+
+The account may do nothing until a repository's declaration grants it something, such as
+`released;read=ci-releases;write=ci-releases`. Apply that declaration between the last two steps: a
+grant to a name nobody holds yet is skipped, and a token's scope names declared repositories only.
+The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
+Without `scope`, the token reaches everything its account may do. A push needs both `read` and
+`write`: docker asks for the two.
+
+### Connecting npm, pnpm and Yarn
+
+An npm repository is at `/npm/<repository>/`. With `packages;ecosystem=npm` for what you publish,
+`npmjs=registry.npmjs.org;ecosystem=npm` in front of the npm registry, and
+`npm=[packages+npmjs];ecosystem=npm` over both, npm, pnpm and Yarn 1 install everything through the
+virtual repository with this `~/.npmrc`; pnpm 11 and later ignores a token a project's own `.npmrc`
+reads from the environment:
+
+```ini
+registry=https://vauban.example/npm/npm/
+//vauban.example/npm/npm/:_authToken=${VAUBAN_TOKEN}
+//vauban.example/npm/packages/:_authToken=${VAUBAN_TOKEN}
+```
+
+The token is read from the environment, under a name of your choosing. Yarn 1 needs one more line,
+`always-auth=true`. A package is published to the local repository, which its `package.json` names:
+
+```json
+"publishConfig": { "registry": "https://vauban.example/npm/packages/" }
+```
+
+Yarn 2 and later reads `.yarnrc.yml` instead, and publishes with `yarn npm publish`:
+
+```yaml
+npmRegistryServer: "https://vauban.example/npm/npm"
+npmPublishRegistry: "https://vauban.example/npm/packages"
+npmAuthToken: "${VAUBAN_TOKEN}"
+npmAlwaysAuth: true
+```
 
 ### Connecting Maven and Gradle
 
