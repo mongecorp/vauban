@@ -18,6 +18,7 @@ use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::{Action, Attempt, Policy};
 
+use super::outbound_proxy::OutboundProxy;
 use super::paced::{Pace, paced};
 use super::public_address::is_public;
 use crate::domain::{LARGEST_MANIFEST, Upstream};
@@ -46,6 +47,9 @@ pub struct HttpUpstream {
     elsewhere: reqwest::Client,
     /// User and password per registry host, from a Docker `config.json`.
     credentials: HashMap<String, (String, String)>,
+    connecting: Duration,
+    silence: Duration,
+    proxy: Option<OutboundProxy>,
 }
 
 /// A manifest as the upstream served it.
@@ -78,19 +82,28 @@ pub struct DockerConfigError(String);
 
 impl Default for HttpUpstream {
     fn default() -> Self {
-        let (client, elsewhere) = clients(LONGEST_CONNECTING, LONGEST_SILENCE);
+        let proxy = OutboundProxy::from_env();
+        let (client, elsewhere) = clients(LONGEST_CONNECTING, LONGEST_SILENCE, proxy.as_ref());
         Self {
             client,
             elsewhere,
             credentials: HashMap::new(),
+            connecting: LONGEST_CONNECTING,
+            silence: LONGEST_SILENCE,
+            proxy,
         }
     }
 }
 
 /// The clients that ask the upstream itself, and wherever it redirects.
-fn clients(connecting: Duration, silence: Duration) -> (reqwest::Client, reqwest::Client) {
+fn clients(
+    connecting: Duration,
+    silence: Duration,
+    proxy: Option<&OutboundProxy>,
+) -> (reqwest::Client, reqwest::Client) {
+    let proxy = proxy.cloned();
     let bounded = || {
-        vauban_tls::http_client()
+        OutboundProxy::applied(proxy.as_ref(), vauban_tls::http_client())
             .connect_timeout(connecting)
             .read_timeout(silence)
     };
@@ -99,8 +112,13 @@ fn clients(connecting: Duration, silence: Duration) -> (reqwest::Client, reqwest
         .build()
         .expect("a client over Vauban's TLS builds");
     let elsewhere = bounded()
-        .dns_resolver(Arc::new(PublicAddresses))
-        .redirect(Policy::custom(to_public_addresses))
+        .dns_resolver(Arc::new(PublicAddresses {
+            proxy: proxy.clone(),
+        }))
+        .redirect(Policy::custom({
+            let proxy = proxy.clone();
+            move |attempt| to_public_addresses(attempt, proxy.as_ref())
+        }))
         .build()
         .expect("a client over Vauban's TLS builds");
     (client, elsewhere)
@@ -114,10 +132,23 @@ impl HttpUpstream {
     /// Gives up on an upstream it cannot connect to within `connecting`, or that sends nothing for
     /// `silence`.
     pub fn giving_up_after(self, connecting: Duration, silence: Duration) -> Self {
-        let (client, elsewhere) = clients(connecting, silence);
+        let (client, elsewhere) = clients(connecting, silence, self.proxy.as_ref());
         Self {
             client,
             elsewhere,
+            connecting,
+            silence,
+            ..self
+        }
+    }
+
+    /// Goes out through `proxy`, or through none.
+    pub fn through(self, proxy: Option<OutboundProxy>) -> Self {
+        let (client, elsewhere) = clients(self.connecting, self.silence, proxy.as_ref());
+        Self {
+            client,
+            elsewhere,
+            proxy,
             ..self
         }
     }
@@ -182,7 +213,7 @@ impl HttpUpstream {
             return Ok(response);
         };
         let upstream = response.url().clone();
-        if !may_follow(&location) {
+        if !may_follow(&location, self.proxy.as_ref()) {
             tracing::warn!(%upstream, %location, "an upstream redirect to a non-public address is not followed");
             return Err(UpstreamError::RedirectRefused);
         }
@@ -656,8 +687,8 @@ fn within_the_origin(attempt: Attempt) -> Action {
 }
 
 /// Follows a redirect from another origin on only to a name or a public address.
-fn to_public_addresses(attempt: Attempt) -> Action {
-    if may_follow(attempt.url()) && attempt.previous().len() <= MOST_REDIRECTS {
+fn to_public_addresses(attempt: Attempt, proxy: Option<&OutboundProxy>) -> Action {
+    if may_follow(attempt.url(), proxy) && attempt.previous().len() <= MOST_REDIRECTS {
         attempt.follow()
     } else {
         attempt.stop()
@@ -674,11 +705,15 @@ fn elsewhere(response: &reqwest::Response) -> Option<Url> {
     (location.origin() != response.url().origin()).then_some(location)
 }
 
-/// A name, resolved to public addresses only when it is asked, or a public address.
-fn may_follow(url: &Url) -> bool {
+/// A name, resolved to public addresses only when it is asked, or a public address; never the
+/// proxy's own host.
+fn may_follow(url: &Url, proxy: Option<&OutboundProxy>) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
+    if proxy.is_some_and(|proxy| proxy.is_proxy(host)) {
+        return false;
+    }
     match host
         .trim_start_matches('[')
         .trim_end_matches(']')
@@ -690,7 +725,10 @@ fn may_follow(url: &Url) -> bool {
 }
 
 /// Resolves a name to its public addresses only; none of them is an error.
-struct PublicAddresses;
+struct PublicAddresses {
+    /// Whose own host is resolved to whatever addresses it has.
+    proxy: Option<OutboundProxy>,
+}
 
 #[derive(Debug, thiserror::Error)]
 #[error("`{0}` resolves to no public address")]
@@ -698,11 +736,15 @@ struct NoPublicAddress(String);
 
 impl Resolve for PublicAddresses {
     fn resolve(&self, name: Name) -> Resolving {
+        let is_proxy = self
+            .proxy
+            .as_ref()
+            .is_some_and(|proxy| proxy.is_proxy(name.as_str()));
         Box::pin(async move {
             let host = name.as_str().to_owned();
             let public: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await?
-                .filter(|address| is_public(address.ip()))
+                .filter(|address| is_proxy || is_public(address.ip()))
                 .collect();
             if public.is_empty() {
                 return Err(Box::new(NoPublicAddress(host)) as _);
