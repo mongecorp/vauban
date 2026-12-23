@@ -4,18 +4,21 @@
 
 use crate::support;
 
-use std::sync::Arc;
+use std::io::Write;
+use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use sqlx::PgPool;
 use support::{
     DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
 };
+use tracing::subscriber::DefaultGuard;
+use tracing_subscriber::fmt::MakeWriter;
 use vauban_composition::contract::{CompositionSource, Divergence, SuppliedSboms};
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
-    ArtefactIngestedHandler, PostgresCompositionRecords, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite,
+    ArtefactIngestedHandler, LARGEST_SUPPLIED_SBOM_READ, PostgresCompositionRecords,
+    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
 };
 use vauban_outbox::Handler;
 use vauban_registry::contract::ArtefactIngested;
@@ -320,4 +323,85 @@ async fn an_unreadable_supplied_document_claims_nothing_and_is_not_recorded() {
         .await
         .expect("the read model is readable");
     assert!(supplied.is_empty());
+}
+
+/// What is logged on this thread while the guard it comes with is held.
+#[derive(Clone, Default)]
+struct Logged(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Logged {
+    fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .expect("the log is not poisoned")
+            .extend_from_slice(line);
+        Ok(line.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'writer> MakeWriter<'writer> for Logged {
+    type Writer = Self;
+
+    fn make_writer(&'writer self) -> Self {
+        self.clone()
+    }
+}
+
+impl Logged {
+    fn listening() -> (Self, DefaultGuard) {
+        let logged = Self::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(logged.clone())
+            .finish();
+        (logged, tracing::subscriber::set_default(subscriber))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().expect("the log is not poisoned").clone())
+            .expect("a log is UTF-8")
+    }
+}
+
+/// A CycloneDX document claiming zlib, padded to one byte past the largest read.
+fn one_byte_past_the_largest_read() -> Vec<u8> {
+    let mut document = cyclonedx(&[ZLIB]);
+    let largest = usize::try_from(LARGEST_SUPPLIED_SBOM_READ).expect("the limit fits in memory");
+    document.resize(largest + 1, b' ');
+    document
+}
+
+#[tokio::test]
+async fn a_supplied_document_past_the_largest_read_claims_nothing_and_is_not_recorded() {
+    let pool = pool().await;
+    let pushed = pushed(
+        &[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])],
+        one_byte_past_the_largest_read(),
+    );
+    image_then_sbom(&pushed, &pool).await;
+    let supplied = records(&pool)
+        .supplied(&pushed.image.to_string())
+        .await
+        .expect("the read model is readable");
+    assert!(supplied.is_empty());
+}
+
+#[tokio::test]
+async fn a_supplied_document_past_the_largest_read_is_logged_as_not_read() {
+    let pool = pool().await;
+    let pushed = pushed(
+        &[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])],
+        one_byte_past_the_largest_read(),
+    );
+    let (logged, _guard) = Logged::listening();
+    image_then_sbom(&pushed, &pool).await;
+    assert!(
+        logged.text().contains("supplied SBOM not read"),
+        "{}",
+        logged.text()
+    );
 }
