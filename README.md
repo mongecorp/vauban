@@ -604,7 +604,6 @@ curl --fail-with-body --cookie session -D headers "$VAUBAN/api/policy" | jq -r .
 curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
   -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
   --data-binary @policy.toml "$VAUBAN/api/policy"
-rm session headers
 ```
 
 A 204 puts it in force; a 422 says on which line the text cannot be read.
@@ -643,8 +642,8 @@ rm session headers
 ```
 
 A 204 puts it in force, and what the repository holds is judged again under it. The key of a
-`cosign.pub` goes in a string with its line breaks written `\n`:
-`jq -Rs . cosign.pub` writes it so. The answer to a read gives each key's algorithm and fingerprint.
+`cosign.pub` goes in a string with its line breaks written `\n`: `jq -Rs . cosign.pub` writes it
+so. The answer to a read gives each key's algorithm and fingerprint.
 
 ### Signing for a repository that requires signatures
 
