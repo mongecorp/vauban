@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { Page, request as requests } from '@playwright/test';
 import { clientBearer, pulledManifest, pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, expectAccessible, test, untilWorkHasCaughtUp } from './scenario';
+import {
+  applyDeclaration,
+  expect,
+  expectAccessible,
+  openedUntilShown,
+  test,
+  untilWorkHasCaughtUp,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** Where serve answers the registry API, as the fixtures reach it. */
@@ -88,15 +95,12 @@ test('an artefact whose matching was given up on is refused for good, and says a
 
   await whileMatchingIsGivenUp(async () => {
     digest = await pushedImage(page.request, OPERATOR, ENFORCED, `given-up-${Date.now()}`, [CLEAN]);
-    await expect
-      .poll(
-        async () => {
-          await page.goto(`/supply/artefacts/${digest}`);
-          return holding(page).innerText();
-        },
-        { timeout: 60_000 },
-      )
-      .toContain('Could not be evaluated: matching it against the advisories failed.');
+    await openedUntilShown(
+      page,
+      `/supply/artefacts/${digest}`,
+      holding,
+      'Could not be evaluated: matching it against the advisories failed.',
+    );
     await expectAccessible(page, 'an artefact whose matching was given up on');
 
     const refused = await pulled(page, digest);

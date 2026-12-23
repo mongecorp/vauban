@@ -148,7 +148,8 @@ pub(super) struct RepositoryVerdictView {
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
 /// promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
 /// `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
-/// `check-under-way`, or `keys-not-verified` as an earlier version kept it.
+/// `check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or
+/// `keys-not-verified` as an earlier version kept it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictSignatureView {
@@ -170,6 +171,10 @@ pub struct VerdictSignatureView {
     /// that index's digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     index: Option<String>,
+    /// The algorithm the repository does not accept, of the signature's key or of its log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "ecdsa-p256")]
+    algorithm: Option<String>,
 }
 
 impl From<SignatureStanding> for VerdictSignatureView {
@@ -186,6 +191,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 is_promised_only: Some(is_promised_only),
                 key_fingerprint: None,
                 index: None,
+                algorithm: None,
             },
             SignatureStanding::TrustedKey { fingerprint } => Self {
                 standing: "trusted-key",
@@ -194,6 +200,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 is_promised_only: None,
                 key_fingerprint: Some(fingerprint),
                 index: None,
+                algorithm: None,
             },
             SignatureStanding::Untrusted(shortfall) => Self {
                 standing: shortfall.as_str(),
@@ -204,6 +211,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 is_promised_only: None,
                 key_fingerprint: None,
                 index: None,
+                algorithm: shortfall.algorithm().map(str::to_owned),
             },
         }
     }

@@ -21,6 +21,7 @@ does yet.
 | Leaving with a secret shown        | "Leave? The token {name} is shown only here, and leaving loses it." | `scenarios/token-screen.spec.ts`; `journeys/get-set-up.spec.ts`                               |
 | Proof asked                        | "Prove it is you"                                                   | `scenarios/token-states.spec.ts` › "minting a token more than five minutes after signing in…" |
 | Registry not named                 | "The operator has not named where registry clients log in."         | `scenarios/token-states.spec.ts` › "an install that names no public address…"                 |
+| Write alone on an image repository | "docker push also needs read on this repository."                   | `get-set-up.spec.ts`; by hand, ticking write alone on an image repository                     |
 | Expired, or expiring within 7 days | "expired {day}" / "expires {day}, within 7 days"                    | `scenarios/token-screen.spec.ts`                                                              |
 | Revoked                            | "revoked {day} · kept for audit"                                    | `journeys/get-set-up.spec.ts`                                                                 |
 | Revocation refused                 | the server's words in the row                                       | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |

@@ -417,7 +417,11 @@ impl Placements for PostgresPlacements {
                 FROM package_version v
                 JOIN artefact a ON a.id = v.artefact_id
                 JOIN repository r ON r.id = v.repository_id
-               WHERE coalesce(r.declared_by, r.id) = ANY($1)
+                 -- asked once, so a reader of no npm repository walks no version
+               WHERE EXISTS (SELECT 1 FROM repository n
+                              WHERE n.ecosystem = 'npm'
+                                AND coalesce(n.declared_by, n.id) = ANY($1))
+                 AND coalesce(r.declared_by, r.id) = ANY($1)
                  AND ($2::text IS NULL
                       OR strpos(lower(r.name), lower($2)) > 0
                       OR strpos(lower(a.digest), lower($2)) > 0

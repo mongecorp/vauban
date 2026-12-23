@@ -145,7 +145,8 @@ impl From<TrustedWorkflow> for TrustedSignerView {
 }
 
 /// Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,
-/// each with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.
+/// each with its issuer, and PEM public keys; and the algorithms it accepts signatures of. Any may be
+/// left out, and nothing else may be named.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeclareTrust {
@@ -153,6 +154,9 @@ pub struct DeclareTrust {
     signers: Vec<DeclaredSigner>,
     #[serde(default)]
     keys: Vec<String>,
+    /// The only algorithms accepted, of a signature's key and of the log that vouched for it, among
+    /// `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and `rsa`. Left out, all of them are.
+    algorithms: Option<Vec<String>>,
 }
 
 /// A signer to trust: the issuer that vouches for it, and one of `identity` and `workflow`.
@@ -180,6 +184,7 @@ impl TryFrom<DeclareTrust> for TrustDeclaration {
             signers: Vec::new(),
             workflows: Vec::new(),
             keys: declared.keys,
+            algorithms: declared.algorithms,
         };
         for DeclaredSigner {
             identity,
@@ -228,6 +233,10 @@ pub struct RepositoryTrustView {
     signers: Vec<TrustedSignerView>,
     /// The public keys trusted, each as declared, with its algorithm and fingerprint.
     keys: Vec<TrustedKeyView>,
+    /// The only algorithms accepted, where the repository narrowed them; absent, every one Vauban
+    /// verifies is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    algorithms: Option<Vec<String>>,
     /// Whether a signature made with a declared key is verified against it: it is.
     #[serde(rename = "areKeysVerified")]
     are_keys_verified: bool,
@@ -251,6 +260,7 @@ impl RepositoryTrustView {
                 .iter()
                 .map(|kept| TrustedKeyView::of(kept))
                 .collect(),
+            algorithms: trust.policy.algorithms,
             are_keys_verified: true,
             links: RepositoryTrustLinks {
                 own: Affordance {
@@ -472,7 +482,8 @@ where
                 unreadable.status(),
                 "urn:vauban:problem:trust-policy-unreadable",
                 "The declaration is not a trust policy Vauban can read: it names `signers`, each an \
-                 `issuer` with an `identity` or a `workflow`, and `keys`, a list of PEM public keys, and nothing else.",
+                 `issuer` with an `identity` or a `workflow`, `keys`, a list of PEM public keys, and \
+                 `algorithms`, a list of names, and nothing else.",
             );
         }
     };

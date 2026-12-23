@@ -52,6 +52,7 @@ struct DenialRow {
     signature_signer: Option<String>,
     signature_signer_issuer: Option<String>,
     signature_trusted_by: Option<String>,
+    signature_algorithm: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     age_counted_from: Option<OffsetDateTime>,
     provenance: Option<Json<ProvenanceShortfall>>,
@@ -343,12 +344,12 @@ async fn keep_denials(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
             repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
-            signature_signer, signature_signer_issuer, signature_trusted_by, provenance,
-            age_counted_from, rule_kind)
+            signature_signer, signature_signer_issuer, signature_trusted_by,
+            signature_algorithm, provenance, age_counted_from, rule_kind)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
                 signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                provenance, age_counted_from, rule_kind
+                signature_algorithm, provenance, age_counted_from, rule_kind
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -479,6 +480,11 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         signature_signer: signer.map(|(identity, _)| identity.to_owned()),
         signature_signer_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
         signature_trusted_by: denial.trusted_by.clone(),
+        signature_algorithm: denial
+            .signature
+            .as_ref()
+            .and_then(SignatureShortfall::algorithm)
+            .map(str::to_owned),
         age_counted_from: denial.age_counted_from,
         provenance: denial.provenance.clone().map(Json),
         rule_kind: denial.kind.map(|kind| kind.as_str().to_owned()),
@@ -571,7 +577,7 @@ pub(super) async fn denial_under(
         r#"SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
                   repository, artefact_digest, advisory_set_version, severity, fixed_version,
                   signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                  provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
+                  signature_algorithm, provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
                   rule_kind
            FROM denial WHERE ref = $1"#,
         reference,
@@ -607,6 +613,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
                 stated,
                 row.signature_signer.clone(),
                 row.signature_signer_issuer.clone(),
+                row.signature_algorithm.clone(),
             )
         }),
         trusted_by: row.signature_trusted_by,

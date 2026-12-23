@@ -8,8 +8,8 @@ use crate::contract::{
     AttachedProvenance, HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding,
 };
 use crate::domain::{
-    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
-    TrustPolicy, VerifiedSignature,
+    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureAlgorithms,
+    SignatureRefusal, Signer, TrustPolicy, VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -434,6 +434,8 @@ pub trait KeptSignatureStandings: Send + Sync {
 /// A provenance kept for an artefact: what it claims, and whether its signature verified.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptProvenance {
+    /// Those its signature rests on; none while they are not read yet, or where it does not verify.
+    pub algorithms: Option<SignatureAlgorithms>,
     pub attestation_digest: String,
     pub builder: String,
     pub source: String,
