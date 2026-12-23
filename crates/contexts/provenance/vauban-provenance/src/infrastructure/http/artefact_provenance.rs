@@ -15,7 +15,9 @@ use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::repository_trust::{Problem, problem};
-use crate::application::port::{KeptProvenance, KeptProvenances, ProvenanceSignature};
+use crate::application::port::{
+    IngestionSettlements, KeptProvenance, KeptProvenances, ProvenanceSignature,
+};
 use crate::application::{ArtefactProvenance, artefact_provenance};
 
 pub const ARTEFACT_PROVENANCE: &str = "/api/artefacts/{digest}/provenance";
@@ -209,7 +211,7 @@ pub async fn read<P, K, S>(
 ) -> Response
 where
     P: ArtefactPlacements,
-    K: KeptProvenances,
+    K: KeptProvenances + IngestionSettlements,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -232,7 +234,7 @@ where
 pub fn artefact_provenance_router<P, K, S>(api: ArtefactProvenanceApi<P, K, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
-    K: KeptProvenances + 'static,
+    K: KeptProvenances + IngestionSettlements + 'static,
     S: Sessions + 'static,
 {
     Router::new()
