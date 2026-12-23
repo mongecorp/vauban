@@ -430,7 +430,7 @@ fn length_u16(length: usize) -> [u8; 2] {
     u16::try_from(length).expect("a short length").to_be_bytes()
 }
 
-fn digest_of(bytes: &[u8]) -> Digest {
+pub fn digest_of(bytes: &[u8]) -> Digest {
     format!("sha256:{}", hex(&Sha256::digest(bytes)))
         .parse()
         .expect("a SHA-256 in hex is a digest")

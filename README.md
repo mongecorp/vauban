@@ -425,9 +425,10 @@ store named, records every `connect()` each one makes, and fails on any destinat
 On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
 it and meets a verdict. Under a trusted root the suite makes for itself, given by
 `VAUBAN_TRUSTED_ROOT`, `work` verifies the signature of an image signed by a signer it knows, and
-refuses one whose log the root does not name. Under a policy requiring a signature, from a
-repository trusting that signer, the signed image is compliant, and the one a stranger signed and
-an unsigned one are refused.
+the SLSA provenance that signer attests for it, and refuses a signature whose log the root does not
+name. Under a policy requiring a signature and a provenance from a given builder and source, from
+repositories trusting that signer, the signed image is compliant and is promoted, while the one a
+stranger signed and an unsigned one are refused, and the unsigned one's promotion with them.
 
 ### Verifying what you install
 
