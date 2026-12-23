@@ -155,6 +155,7 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations}
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+    ingest_uncomposed_maven_files,
 };
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
 
@@ -889,6 +890,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
+            compose_uncomposed_maven_files(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
             check_unknown_signatures_again(&durable, &signatures).await?;
             read_what_was_attached_before(&durable, signatures).await?;
@@ -2611,6 +2613,22 @@ async fn compose_uncomposed_images(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} images again for composition");
+    Ok(())
+}
+
+/// Ingests again the Maven main archives held that have no composition: those deployed before
+/// composition read a war, an ear or an aar.
+async fn compose_uncomposed_maven_files(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let ingested = ingest_uncomposed_maven_files(
+        &PostgresMavenFiles::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool),
+        UNCOMPOSED_PER_RUN,
+    )
+    .await?;
+    println!("vauban maintain: ingested {ingested} Maven releases again for composition");
     Ok(())
 }
 

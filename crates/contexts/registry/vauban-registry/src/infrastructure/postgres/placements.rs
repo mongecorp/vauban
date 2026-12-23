@@ -45,10 +45,9 @@ impl HeldMediaTypes for PostgresPlacements {
                  FROM artefact a JOIN package_version v ON v.artefact_id = a.id
                 WHERE a.digest = $1
                UNION
-               -- a release's main jar, as MavenCoordinates::is_main_jar reads it: the one ingested
                SELECT $3
-                 FROM artefact a JOIN maven_file f ON f.artefact_id = a.id
-                WHERE a.digest = $1 AND f.classifier = '' AND f.extension = 'jar'"#,
+                 FROM artefact a JOIN maven_file f ON f.held_artefact_id = a.id
+                WHERE a.digest = $1"#,
             digest.to_string(),
             NPM_TARBALL,
             MAVEN_JAR,
