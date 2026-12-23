@@ -2057,6 +2057,12 @@ export interface components {
             ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
+            /**
+             * Format: double
+             * @description The highest CVSS base score the advisory states; absent where it states none.
+             * @example 9.8
+             */
+            score?: number | null;
             /** @example critical */
             severity?: string | null;
             /**
@@ -2509,6 +2515,12 @@ export interface components {
             /** @example released/app */
             repository: string;
             tags: string[];
+            /**
+             * Format: int64
+             * @description How many of its components were not compared with any advisory. Absent when none.
+             * @example 3
+             */
+            uncompared?: number | null;
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
              *     are now, `attached`: signatures or attestations served beside their image, not judged, or
@@ -3167,6 +3179,11 @@ export interface components {
             comparison?: components["schemas"]["ComparisonView"] | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
+            /**
+             * @description Present when the provenance judged is that of an index listing the artefact, not its own:
+             *     that index's digest.
+             */
+            provenanceIndex?: string | null;
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;

@@ -9,6 +9,7 @@ use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::Scoring;
 use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
 use vauban_policy::application::port::{Waivers, WaiversError};
 use vauban_policy::domain::{Waiver, WaiverScope};
@@ -48,6 +49,7 @@ fn finding() -> PublishedFinding {
         component: COMPONENT.to_owned(),
         path: "app/node_modules/rxjs/package.json".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }

@@ -123,7 +123,11 @@ import { mediaTypeSaid } from './named';
             }
             <div [hlmTabsContent]="'findings'">
               @if (page.findings(); as findings) {
-                <vb-artefact-findings [findings]="findings" [asOf]="frame?.view()?.advisorySet" />
+                <vb-artefact-findings
+                  [findings]="findings"
+                  [comparison]="page.comparison()"
+                  [asOf]="frame?.view()?.advisorySet"
+                />
               }
             </div>
             <div [hlmTabsContent]="'waivers'">

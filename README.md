@@ -662,7 +662,7 @@ rule = { kind = "severity_threshold", minimum = "high" }
 Every other kind of rule, each saying in its comment what it refuses:
 
 ```toml
-# A finding scored 9 or above. Vauban reads no score from advisories yet: it refuses nothing.
+# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
 [[rules]]
 id = "no-high-scores"
 author = "operator"
@@ -986,6 +986,21 @@ A refusal concerns what is pulled from then on. A machine that already holds the
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
 
+A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A
+finding's score is the CVSS base score its advisory states, as the feed publishes it. When an
+advisory states several CVSS versions, v2, v3 or v4, the highest base score counts. A finding whose
+advisory states none, or none that can be read, counts as 10.0 once the advisory is scored, so every
+score rule refuses it, as a finding without a severity counts as critical under
+`severity_threshold`. A refusal names the advisory and its score, and an artefact is judged again
+when the score of one of its findings changes.
+
+A score rule acts on an advisory only once it is scored. One imported from now on is scored as it is
+kept. One kept by a release that did not score it counts against no score rule, as before, until the
+first `maintain` run after the upgrade, on `maintain.schedule`, scores it from the record kept. That
+run then rebuilds the findings so they carry their scores, which needs the room
+[above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
+rule refuses where it refused nothing before.
+
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
 is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
@@ -1034,6 +1049,11 @@ so that trust policy decides whose word counts. A refusal names the attestation 
 why it did not count: none attached, its signature not holding, its signer not trusted, or another
 builder or source than required. Vauban reads provenance for images only, so the rule refuses every
 npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+
+In a repository holding an index, a provenance attached to the index that names the required builder
+and source counts for every image the index lists, whoever built that image. It counts where none of
+the image's own does, and the verdict then names the index. Promoting the index counts its provenance
+the same way for the images it brings; an image held or promoted without it counts only its own.
 
 A provenance kept by a release that did not check its signature counts as unverified until it is read
 again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To

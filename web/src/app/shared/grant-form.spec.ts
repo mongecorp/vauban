@@ -40,3 +40,41 @@ describe('GrantForm, translated', () => {
     expect(shown(3)).toContain('Elle supprimerait 3 constats.');
   });
 });
+
+describe('GrantForm', () => {
+  let GrantForm: typeof Form;
+
+  beforeAll(async () => {
+    vi.resetModules();
+    ({ GrantForm } = await import('./grant-form'));
+  });
+
+  function reached(waiver: object): string {
+    const fixture = TestBed.createComponent(GrantForm);
+    fixture.componentRef.setInput('consequence', { waiver, covers: [], suppressedFindings: 0 });
+    fixture.detectChanges();
+    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  it('names the repository a waiver on everything a repository holds reaches', () => {
+    expect(
+      reached({
+        advisory: 'CVE-2026-1234',
+        repository: 'team-a/api',
+        scope: { kind: 'repository', repository: 'team-a/api' },
+      }),
+    ).toContain('It would waive CVE-2026-1234 for everything team-a/api holds.');
+  });
+
+  it('says under whose policy a waiver on another repository is granted', () => {
+    expect(
+      reached({
+        advisory: 'CVE-2026-1234',
+        repository: 'team-a/all',
+        scope: { kind: 'repository', repository: 'team-a/api' },
+      }),
+    ).toContain(
+      'It would waive CVE-2026-1234 for everything team-a/api holds, under team-a/all’s policy.',
+    );
+  });
+});

@@ -177,6 +177,23 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('Copied the path.');
   });
 
+  it('names a digest it copies as a digest', async () => {
+    const fixture = await opened(denial({ path: ARTEFACT }));
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+
+    button(fixture, 'Copy the digest')?.click();
+    await settled(fixture);
+
+    expect(copy).toHaveBeenCalledWith(ARTEFACT);
+    expect(page(fixture)).toContain('Copied the digest.');
+  });
+
+  it('names a path inside a file found by its digest as a path', async () => {
+    const fixture = await opened(denial({ path: `${ARTEFACT}!/BOOT-INF/lib/core.jar` }));
+
+    expect(button(fixture, 'Copy the path')).toBeDefined();
+  });
+
   it('says no fixed version is known and moves the waiver route up, open, to ask for a waiver', async () => {
     const fixture = await opened(denial({ fixedVersion: null }));
 
@@ -319,7 +336,10 @@ describe('Denial', () => {
       'It is signed only by https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main, identity issued by https://token.actions.githubusercontent.com, a signer released/api does not trust.',
     );
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+      'That is not a known vulnerability. released/api’s trust policy naming this signer clears it.',
+    );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed again here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
     );
   });
 
@@ -437,7 +457,10 @@ describe('Denial', () => {
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is signed only with a key released/api does not trust.');
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this key.',
+      'That is not a known vulnerability. released/api’s trust policy naming this key clears it.',
+    );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed again here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
     );
   });
 
@@ -734,6 +757,59 @@ describe('Denial', () => {
     );
   });
 
+  it('offers no way to clear a refusal that no longer stands', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 57 } },
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('This refusal no longer stands: there is nothing to clear.');
+    expect(remedy).not.toContain('Upgrade');
+  });
+
+  const IN_FORCE = { method: 'GET', href: '/api/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9' };
+
+  it('leads to the refusal now in force when the artefact is still refused for another reason', async () => {
+    const fixture = await opened(
+      denial({
+        standing: {
+          state: 'superseded',
+          current: { verdict: 'non-compliant', advisorySet: 57, denial: IN_FORCE },
+        },
+      }),
+    );
+    server
+      .expectOne({ method: 'GET', url: IN_FORCE.href })
+      .flush(denial({ reference: 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9', rule: 'no-high' }), OK);
+    await settled(fixture);
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'This refusal no longer stands, but team-a/api still refuses it, now by rule no-high.',
+    );
+    expect(remedy).not.toContain('nothing to clear');
+    expect(
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('a[href="/supply/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9"]')
+        ?.textContent?.trim(),
+    ).toBe('See the refusal now in force');
+  });
+
+  it('claims nothing is left to clear only once the artefact is compliant again', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'unevaluable', advisorySet: 57 } },
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('This refusal no longer stands.');
+    expect(remedy).not.toContain('nothing to clear');
+    expect(remedy).not.toContain('Upgrade');
+  });
+
   it('leads from the verdict that superseded it to the advisory set behind it', async () => {
     const fixture = await opened(
       denial({
@@ -850,6 +926,17 @@ describe('Denial', () => {
 
     expect(asked).toEqual(WAIVE.prefill);
     expect(page(fixture)).toContain('It would suppress 1 finding.');
+  });
+
+  it('says what the waiver the denial offers would reach before granting it', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    await reviewed(fixture);
+
+    expect(page(fixture)).toContain(
+      `It would waive CVE-2026-1234 for ${OPENSSL} in artefact sha256:4f2a9c0e7b1d, in team-a/api.`,
+    );
   });
 
   it('names the record the waiver the denial offers would cover, and every id it stands for', async () => {

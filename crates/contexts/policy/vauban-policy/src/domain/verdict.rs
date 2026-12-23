@@ -138,8 +138,11 @@ impl UnevaluableReason {
     }
 }
 
+/// What of the indexes listing an artefact counts for it: a verdict kept when less did is not found.
+const COUNTED_OF_AN_INDEX: &str = "signatures and provenances";
+
 /// The indexes listing an artefact, each by its digest and provenance revision, said in a fixed
-/// size: the SHA-256 of their sorted lines, none where no index lists it.
+/// size: the SHA-256 of what counts of them, then their sorted lines, none where no index lists it.
 pub fn signing_indexes(indexes: &[(String, i64)]) -> String {
     if indexes.is_empty() {
         return String::new();
@@ -149,6 +152,7 @@ pub fn signing_indexes(indexes: &[(String, i64)]) -> String {
         .map(|(digest, revision)| format!("{digest}@{revision}"))
         .collect();
     lines.sort();
+    lines.insert(0, COUNTED_OF_AN_INDEX.to_owned());
     Sha256::digest(lines.join("\n"))
         .iter()
         .map(|byte| format!("{byte:02x}"))

@@ -12,6 +12,7 @@ import {
   lucidePaperclip,
 } from '@ng-icons/lucide';
 import { unevaluableBecause, verdictSaid } from '../verdicts';
+import { isPartlyUncompared, uncomparedBesideVerdict } from '../comparison';
 
 type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
@@ -143,6 +144,11 @@ export interface Holding {
                     >, policy version {{ verdict.asOf.policyVersion }}, waiver set
                     {{ verdict.asOf.waiverSet }}.
                   </p>
+                  @if (isPartlyUncompared(verdict.comparison)) {
+                    <p class="text-muted-foreground text-xs">
+                      {{ uncomparedBesideVerdict(verdict.comparison) }}
+                    </p>
+                  }
                 }
               </div>
             }
@@ -153,6 +159,9 @@ export interface Holding {
   `,
 })
 export class ArtefactRepositories {
+  protected readonly isPartlyUncompared = isPartlyUncompared;
+  protected readonly uncomparedBesideVerdict = uncomparedBesideVerdict;
+
   public readonly holdings = input.required<readonly Holding[]>();
 
   protected readonly nothingToJudge = verdictSaid('nothing-to-judge');

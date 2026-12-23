@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT range.feed, range.advisory_id, advisory.severity,\n                    range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n             WHERE range.ecosystem = $1 AND range.package = $2",
+  "query": "SELECT range.feed, range.advisory_id, advisory.severity, advisory.is_scored,\n                    advisory.score, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n             WHERE range.ecosystem = $1 AND range.package = $2",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,28 @@
       },
       {
         "ordinal": 3,
+        "name": "is_scored",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "is_scored"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "score",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "score"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "introduced",
         "type_info": "Text",
         "origin": {
@@ -48,7 +70,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "fixed",
         "type_info": "Text",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "last_affected",
         "type_info": "Text",
         "origin": {
@@ -82,8 +104,10 @@
       true,
       false,
       true,
+      false,
+      true,
       true
     ]
   },
-  "hash": "0a53aa6f93c2171b2ea2f2641e84fab62db4b0606f92460d3ef0bed66d9730e4"
+  "hash": "545445472188d04e035b7bcbdf817113d463977965bbd521fe916bf486e4ea91"
 }

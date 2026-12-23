@@ -1403,6 +1403,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cvss"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11147ff68f855ef1b74c07e9b64489d0967baf41047e82505e13f0a96cf41360"
+
+[[package]]
 name = "darling"
 version = "0.20.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6117,6 +6123,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "cvss",
  "proptest",
  "reqwest 0.12.28",
  "serde",
@@ -6290,6 +6297,7 @@ dependencies = [
  "vauban-composition-contract",
  "vauban-ecosystem",
  "vauban-identity-contract",
+ "vauban-intel-contract",
  "vauban-outbox",
  "vauban-policy-contract",
  "vauban-public-origin",
