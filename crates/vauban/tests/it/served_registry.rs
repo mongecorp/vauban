@@ -3,6 +3,7 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
+use std::thread::JoinHandle;
 
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -19,6 +20,7 @@ const SIGNING_KEYS: &str = "served=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 struct Running {
     process: Child,
     address: String,
+    printed: Option<JoinHandle<String>>,
 }
 
 impl Drop for Running {
@@ -35,8 +37,17 @@ fn running(mut command: Command) -> Running {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let address = crate::announced::listening(&mut process);
-    Running { address, process }
+    let (address, mut stdout) = crate::announced::announced(&mut process);
+    let printed = std::thread::spawn(move || {
+        let mut printed = Vec::new();
+        stdout.read_to_end(&mut printed).expect("stdout reads");
+        String::from_utf8_lossy(&printed).into_owned()
+    });
+    Running {
+        process,
+        address,
+        printed: Some(printed),
+    }
 }
 
 /// What an answer says: its status and its body.
@@ -102,13 +113,16 @@ impl ServedRegistry {
         }
     }
 
-    /// Stops `serve` as the kubelet does, once it has written down what it held.
-    pub fn stops_serving(&mut self) {
+    /// Stops `serve` as the kubelet does, once it has written down what it held, and answers what
+    /// it logged.
+    pub fn stops_serving(&mut self) -> String {
         let asked = Command::new("kill")
             .args(["-TERM", &self.serve.process.id().to_string()])
             .status();
         assert!(asked.expect("kill runs").success());
         self.serve.process.wait().expect("serve exits");
+        let printed = self.serve.printed.take().expect("serve stops once");
+        printed.join().expect("stdout is read to its end")
     }
 
     /// Uploads `content` into `repository`, and answers its digest.

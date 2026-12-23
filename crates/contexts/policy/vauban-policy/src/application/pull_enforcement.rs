@@ -9,10 +9,10 @@ use uuid::Uuid;
 use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
 
-use super::HourlyPulls;
 use super::port::{
     ArtefactEvaluation, EvaluationProgress, JudgeArtefact, VerdictCache, VerdictKeys,
 };
+use super::{HourlyPulls, UnavailablePulls};
 use crate::domain::{Decision, Denial, UnevaluableReason, Verdict};
 use vauban_policy_contract::{
     DenialReference, Enforcement, EvaluationStep, PullDecision, PushTime, Refusal, RefusalKind,
@@ -48,14 +48,19 @@ pub struct PullEnforcement<K, C, J, E> {
     unevaluated_by_hour: Arc<HourlyPulls>,
     judged_inline: AtomicU64,
     refused_unjudged: AtomicU64,
-    refused_unavailable: AtomicU64,
-    unavailable_by_hour: Arc<HourlyPulls>,
+    unavailable: Arc<UnavailablePulls>,
 }
 
 /// Why no verdict decided a pull.
 enum Undecided {
     Unjudged,
-    Unavailable,
+    Unavailable(Cause),
+}
+
+type Cause = Box<dyn std::error::Error + Send + Sync>;
+
+fn unavailable(cause: impl Into<Cause>) -> Undecided {
+    Undecided::Unavailable(cause.into())
 }
 
 /// One pull, as the gate is asked about it.
@@ -81,8 +86,7 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
             unevaluated_by_hour: Arc::default(),
             judged_inline: AtomicU64::new(0),
             refused_unjudged: AtomicU64::new(0),
-            refused_unavailable: AtomicU64::new(0),
-            unavailable_by_hour: Arc::default(),
+            unavailable: Arc::default(),
         }
     }
 
@@ -114,7 +118,7 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
     ) -> Self {
         Self {
             unevaluated_by_hour: unevaluated,
-            unavailable_by_hour: unavailable,
+            unavailable: Arc::new(UnavailablePulls::counting_hours_in(unavailable)),
             ..self
         }
     }
@@ -125,8 +129,8 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
     }
 
     /// The pulls refused because policy could not be asked, by the hour, until written down.
-    pub fn unavailable_by_hour(&self) -> &HourlyPulls {
-        &self.unavailable_by_hour
+    pub fn unavailable(&self) -> Arc<UnavailablePulls> {
+        Arc::clone(&self.unavailable)
     }
 
     pub fn samples(&self) -> Vec<Sample> {
@@ -134,30 +138,30 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
             (
                 "vauban_pulls_unevaluated_total",
                 "Pulls served under a verdict that could not judge the artefact.",
-                &self.unevaluated,
+                self.unevaluated.load(Ordering::Relaxed),
             ),
             (
                 "vauban_pulls_judged_inline_total",
                 "Pulls with no verdict, judged there and then.",
-                &self.judged_inline,
+                self.judged_inline.load(Ordering::Relaxed),
             ),
             (
                 "vauban_pulls_refused_unjudged_total",
                 "Pulls refused because judging them outlasted the pull's timeout.",
-                &self.refused_unjudged,
+                self.refused_unjudged.load(Ordering::Relaxed),
             ),
             (
                 "vauban_pulls_refused_unavailable_total",
                 "Pulls refused because policy could not be asked.",
-                &self.refused_unavailable,
+                self.unavailable.refused(),
             ),
         ]
         .into_iter()
-        .map(|(name, help, counter)| Sample {
+        .map(|(name, help, pulls)| Sample {
             name,
             help,
             kind: Kind::Counter,
-            value: counter.load(Ordering::Relaxed) as f64,
+            value: pulls as f64,
             labels: Vec::new(),
         })
         .chain([self.waiting()])
@@ -212,20 +216,15 @@ where
             .keys
             .current(pull.repository, pull.authority, pull.digest)
             .await
-            .map_err(|_| Undecided::Unavailable)?;
-        if let Some(cached) = self
-            .cache
-            .find(&key)
-            .await
-            .map_err(|_| Undecided::Unavailable)?
-        {
+            .map_err(unavailable)?;
+        if let Some(cached) = self.cache.find(&key).await.map_err(unavailable)? {
             return Ok(cached);
         }
         let lacking = self
             .judging
             .lacking(pull.digest)
             .await
-            .map_err(|_| Undecided::Unavailable)?;
+            .map_err(unavailable)?;
         if let Some(reason) = lacking.filter(UnevaluableReason::is_provisional) {
             return Ok(Verdict::Unevaluable { key, reason });
         }
@@ -233,7 +232,7 @@ where
             .pushed
             .pushed_at()
             .await
-            .ok_or(Undecided::Unavailable)?;
+            .ok_or_else(|| unavailable("when it was pushed cannot be read"))?;
         let judging_room = Arc::clone(&self.judging_room);
         let (room, deadline) = match held_until {
             None => (
@@ -277,8 +276,8 @@ where
         let judged = timeout_at(deadline, judging)
             .await
             .map_err(|_| Undecided::Unjudged)?
-            .map_err(|_| Undecided::Unavailable)?
-            .map_err(|_| Undecided::Unavailable)?;
+            .map_err(unavailable)?
+            .map_err(unavailable)?;
         self.judged_inline.fetch_add(1, Ordering::Relaxed);
         Ok(judged)
     }
@@ -307,30 +306,24 @@ where
         let decision = match self.verdict(&pull).await {
             Ok(verdict) => pull_decision(verdict.decision()),
             Err(Undecided::Unjudged) => PullDecision::RefuseUnjudged,
-            Err(Undecided::Unavailable) => PullDecision::RefuseUnavailable,
+            Err(Undecided::Unavailable(cause)) => {
+                self.unavailable.record(repository, digest, cause.as_ref());
+                PullDecision::RefuseUnavailable
+            }
         };
         let counter = match decision {
             PullDecision::ServeUnevaluated => Some(&self.unevaluated),
             PullDecision::RefuseUnjudged
             | PullDecision::RefuseCompositionNotRecorded
             | PullDecision::RefuseGivenUp(_) => Some(&self.refused_unjudged),
-            PullDecision::RefuseUnavailable => Some(&self.refused_unavailable),
-            PullDecision::Serve | PullDecision::Refuse(_) => None,
+            PullDecision::Serve | PullDecision::Refuse(_) | PullDecision::RefuseUnavailable => None,
         };
         if let Some(counter) = counter {
             counter.fetch_add(1, Ordering::Relaxed);
         }
-        let by_hour = match decision {
-            PullDecision::ServeUnevaluated => Some(&self.unevaluated_by_hour),
-            PullDecision::RefuseUnavailable => Some(&self.unavailable_by_hour),
-            PullDecision::Serve
-            | PullDecision::Refuse(_)
-            | PullDecision::RefuseUnjudged
-            | PullDecision::RefuseCompositionNotRecorded
-            | PullDecision::RefuseGivenUp(_) => None,
-        };
-        if let Some(by_hour) = by_hour {
-            by_hour.record_at(OffsetDateTime::now_utc());
+        if decision == PullDecision::ServeUnevaluated {
+            self.unevaluated_by_hour
+                .record_at(OffsetDateTime::now_utc());
         }
         decision
     }
