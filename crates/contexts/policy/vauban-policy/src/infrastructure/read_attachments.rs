@@ -2,11 +2,13 @@
 //! the registry holds the image it is about. One not read yet is waited for only under the tag
 //! cosign 2 stores an image's signatures or attestations under; anything else is judged meanwhile.
 
+use std::collections::{HashMap, HashSet};
+
 use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments};
 use vauban_registry::contract::{ArtefactHoldings, ManifestTags};
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{Attachment, Attachments, AttachmentsUnavailable};
+use crate::application::port::{Attachment, Attachments, AttachmentsUnavailable, HeldAttachments};
 
 pub struct ReadAttachments<P, H, T> {
     provenance: P,
@@ -45,7 +47,7 @@ where
             .await
             .map_err(unavailable)?;
         match attached_to {
-            AttachedTo::Image(subject) => self.beside(repository, &subject).await,
+            AttachedTo::Image(subject) => self.beside(repository, subject).await,
             AttachedTo::NotReadYet => self.awaited(repository, manifest).await,
             AttachedTo::Nothing => Ok(Attachment::NotBesideItsSubject),
         }
@@ -73,11 +75,11 @@ impl<P, H: ArtefactHoldings, T: ManifestTags> ReadAttachments<P, H, T> {
     async fn beside(
         &self,
         repository: &str,
-        subject: &Digest,
+        subject: Digest,
     ) -> Result<Attachment, AttachmentsUnavailable> {
         let holdings = self
             .holdings
-            .held(std::slice::from_ref(subject))
+            .held(std::slice::from_ref(&subject))
             .await
             .map_err(unavailable)?;
         Ok(
@@ -85,11 +87,49 @@ impl<P, H: ArtefactHoldings, T: ManifestTags> ReadAttachments<P, H, T> {
                 .iter()
                 .any(|holding| holding.repository == repository)
             {
-                Attachment::BesideItsSubject
+                Attachment::BesideItsSubject(subject)
             } else {
                 Attachment::NotBesideItsSubject
             },
         )
+    }
+}
+
+impl<P, H, T> HeldAttachments for ReadAttachments<P, H, T>
+where
+    P: ProvenanceAttachments,
+    H: ArtefactHoldings,
+    T: Send + Sync,
+{
+    async fn are_attached(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> Result<Vec<bool>, AttachmentsUnavailable> {
+        let manifests: Vec<Digest> = held.iter().map(|(_, digest)| (*digest).clone()).collect();
+        let attached: HashMap<Digest, Digest> = self
+            .provenance
+            .attached_among(&manifests)
+            .await
+            .map_err(unavailable)?
+            .into_iter()
+            .collect();
+        if attached.is_empty() {
+            return Ok(vec![false; held.len()]);
+        }
+        let images: Vec<Digest> = attached.values().cloned().collect();
+        let holdings = self.holdings.held(&images).await.map_err(unavailable)?;
+        let holding: HashSet<(&str, &Digest)> = holdings
+            .iter()
+            .map(|image| (image.repository.as_str(), &image.digest))
+            .collect();
+        Ok(held
+            .iter()
+            .map(|(repository, digest)| {
+                attached
+                    .get(*digest)
+                    .is_some_and(|image| holding.contains(&(*repository, image)))
+            })
+            .collect())
     }
 }
 

@@ -160,6 +160,17 @@ async fn refuses_an_upstream_manifest_larger_than_a_push_may_be() {
 }
 
 #[tokio::test]
+async fn refuses_an_upstream_image_manifest_that_names_no_config() {
+    let served = oci::upstream_serving_an_image_manifest_naming_no_config().await;
+    let mirror = Registry::mirroring(&served.repository_url("any")).await;
+    let response = mirror.manifest("v1").await;
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::BAD_REQUEST, Some("MANIFEST_INVALID".to_owned()))
+    );
+}
+
+#[tokio::test]
 async fn refuses_an_upstream_index_listing_more_than_a_thousand_manifests() {
     let served = oci::upstream_serving_an_index_listing(1001).await;
     let mirror = Registry::mirroring(&served.repository_url("any")).await;

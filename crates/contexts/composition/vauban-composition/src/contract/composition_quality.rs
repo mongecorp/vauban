@@ -29,6 +29,7 @@ pub enum UnknownReason {
     LimitCrossed { layer: String, limit: Limit },
     EscapesRoot { layer: String, path: String },
     UnreadableLayer { layer: String, detail: String },
+    UnreadableManifest { detail: String },
 }
 
 /// The hard limits on reading an artefact's layers.
