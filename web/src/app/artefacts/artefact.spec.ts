@@ -405,6 +405,83 @@ describe('Artefact', () => {
     );
   });
 
+  function signedIn(repository: string, signature: object) {
+    return judged([{ repository, verdict: 'compliant', asOf: AS_OF, signature }]);
+  }
+
+  it('says a repository trusts the signer, by identity and issuer', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted',
+      identity: 'ci@acme.example',
+      issuer: 'https://token.actions.githubusercontent.com',
+      isPromisedOnly: false,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts its signer, ci@acme.example, identity issued by https://token.actions.githubusercontent.com.',
+    );
+  });
+
+  it('says when the log only promised to include the trusted signature', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted',
+      identity: 'ci@acme.example',
+      issuer: 'https://token.actions.githubusercontent.com',
+      isPromisedOnly: true,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'The log only promised to include its signature; no proof of inclusion is kept.',
+    );
+  });
+
+  it('says a repository trusts the key that signed it, by fingerprint', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted-key',
+      keyFingerprint: 'sha256:921f1ae0',
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the key that signed it, sha256:921f1ae0.',
+    );
+  });
+
+  it('says a repository trusts none of its signers', async () => {
+    const fixture = await signedIn('team/app', { standing: 'signed-by-untrusted' });
+
+    expect(heldIn(fixture, 'team/app')).toContain('team/app trusts none of its signers.');
+  });
+
+  it('says a repository trusts none of the keys that signed it', async () => {
+    const fixture = await signedIn('team/app', { standing: 'signed-with-untrusted-key' });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts none of the keys that signed it.',
+    );
+  });
+
+  it('says an artefact is unsigned where its signature is judged', async () => {
+    const fixture = await signedIn('team/app', { standing: 'unsigned' });
+
+    expect(heldIn(fixture, 'team/app')).toContain('It is unsigned.');
+  });
+
+  it('says a repository is still checking its signatures against a key it has just declared', async () => {
+    const fixture = await signedIn('team/app', { standing: 'check-under-way' });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app is still checking its signatures against a key it has just declared.',
+    );
+  });
+
+  it('says of a verdict kept before keys were checked that its signatures were not checked against them', async () => {
+    const fixture = await signedIn('team/app', { standing: 'keys-not-verified' });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusted public keys alone, which Vauban did not yet check signatures against.',
+    );
+  });
+
   it('names the rule, advisory and component that make it non-compliant', async () => {
     const fixture = await judged([
       {
@@ -811,6 +888,126 @@ describe('Artefact', () => {
       'Not verified: It is about another artefact. What it states is kept as stated until it verifies.',
     );
     expect(linkNamed(fixture, BUILDER)).toBeUndefined();
+  });
+
+  const SIGNATURES = { method: 'GET', href: `/api/artefacts/${DIGEST}/signatures` };
+  const IDENTITY = 'ci@acme.example';
+  const ISSUER = 'https://token.actions.githubusercontent.com';
+
+  function signature(overrides: object = {}) {
+    return {
+      digest: `sha256:${'5e4f3a2b'.repeat(8)}`,
+      verifies: true,
+      signedBy: { identity: IDENTITY, issuer: ISSUER },
+      loggedAt: '2026-12-01T08:59:30Z',
+      proof: 'inclusion-proof',
+      ...overrides,
+    };
+  }
+
+  async function signaturesOf(answer: object) {
+    const fixture = await read({ signatures: SIGNATURES }, [[SIGNATURES.href, answer]]);
+    tab(fixture, 'Provenance')?.click();
+    await settled(fixture);
+    return fixture;
+  }
+
+  it('sets signatures in a provenance tab between composition and findings, when they are offered', async () => {
+    const fixture = await read({ signatures: SIGNATURES }, [
+      [SIGNATURES.href, { reading: 'not-read-yet', signatures: [] }],
+    ]);
+
+    expect(
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[role="tab"]'), (each) =>
+        each.textContent?.replace(/\s+/g, ' ').trim(),
+      ),
+    ).toEqual(['Composition', 'Provenance', 'Findings', 'Waivers']);
+  });
+
+  it('claims nothing of signatures not read yet', async () => {
+    const fixture = await signaturesOf({ reading: 'not-read-yet', signatures: [] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Signatures are not read yet. Nothing is claimed until they are.',
+    );
+  });
+
+  it('says Vauban does not read signatures for an artefact of this kind', async () => {
+    const fixture = await signaturesOf({ reading: 'never-read-for-this-kind', signatures: [] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Vauban does not read signatures for this kind of artefact.',
+    );
+  });
+
+  it('says no signature is attached when they were read and none was found', async () => {
+    const fixture = await signaturesOf({ reading: 'read', signatures: [] });
+
+    expect(panel(fixture, 'Provenance')).toContain('No signature is attached to this digest.');
+  });
+
+  it('names who signed a keyless signature that verifies, and when the log took it in with a proof', async () => {
+    const fixture = await signaturesOf({ reading: 'read', signatures: [signature()] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      `Signed by ${IDENTITY}, identity issued by ${ISSUER}.`,
+    );
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Logged 2026-12-01 08:59 UTC, with a proof of inclusion.',
+    );
+  });
+
+  it('says when the log only promised to include a signature', async () => {
+    const fixture = await signaturesOf({
+      reading: 'read',
+      signatures: [signature({ proof: 'signed-promise' })],
+    });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Logged 2026-12-01 08:59 UTC; the log only promised to include it.',
+    );
+  });
+
+  it('names the key that made a signature that verifies, by its algorithm and fingerprint', async () => {
+    const fixture = await signaturesOf({
+      reading: 'read',
+      signatures: [
+        signature({
+          signedBy: null,
+          loggedAt: null,
+          proof: null,
+          signedWithKey: { algorithm: 'ed25519', fingerprint: 'sha256:921f1ae0' },
+        }),
+      ],
+    });
+
+    expect(panel(fixture, 'Provenance')).toContain('Signed with a key, Ed25519 sha256:921f1ae0.');
+  });
+
+  it('marks a signature that does not verify in words, and why', async () => {
+    const fixture = await signaturesOf({
+      reading: 'read',
+      signatures: [
+        signature({
+          verifies: false,
+          signedBy: null,
+          loggedAt: null,
+          proof: null,
+          notVerifiedBecause: 'It is about another artefact.',
+        }),
+      ],
+    });
+
+    expect(panel(fixture, 'Provenance')).toContain('Not verified: It is about another artefact.');
+  });
+
+  it('says verifying a signature is not a repository trusting its signer', async () => {
+    const fixture = await signaturesOf({ reading: 'read', signatures: [signature()] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Verifying says who signed it, not that a repository trusts them: each repository says so with its verdict.',
+    );
+    expect(panel(fixture, 'Provenance')).not.toContain('trusted');
   });
 
   it('names each waiver that covers it, in the repository that granted it, why and until when', async () => {

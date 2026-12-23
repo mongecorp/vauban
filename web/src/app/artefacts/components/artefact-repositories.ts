@@ -14,6 +14,7 @@ import { unevaluableBecause, verdictSaid } from '../verdicts';
 type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 type VerdictRefusalView = components['schemas']['VerdictRefusalView'];
+type VerdictSignatureView = components['schemas']['VerdictSignatureView'];
 
 /** A repository holding the artefact, and the verdict a pull from it would meet once read. */
 export interface Holding {
@@ -67,6 +68,11 @@ export interface Holding {
               <div class="flex flex-col gap-1 pl-5">
                 @if (verdict.refusal; as refusal) {
                   <p>{{ refusedBy(refusal) }}</p>
+                }
+                @if (verdict.signature; as signature) {
+                  @if (trustedBy(holding.placement.repository, signature); as said) {
+                    <p class="break-all">{{ said }}</p>
+                  }
                 }
                 @if (verdict.unevaluable; as reason) {
                   <p>{{ whyUnjudged(verdict.verdict, reason) }}</p>
@@ -143,6 +149,30 @@ export class ArtefactRepositories {
       return $localize`Refused by rule ${rule}:rule: in ${component}:component:.`;
     }
     return $localize`Refused by rule ${rule}:rule:.`;
+  }
+
+  /** Whether `repository` trusts what signed the artefact, as its verdict judged it. */
+  protected trustedBy(repository: string, signature: VerdictSignatureView): string {
+    switch (signature.standing) {
+      case 'trusted':
+        return signature.isPromisedOnly
+          ? $localize`${repository}:repository: trusts its signer, ${signature.identity}:identity:, identity issued by ${signature.issuer}:issuer:. The log only promised to include its signature; no proof of inclusion is kept.`
+          : $localize`${repository}:repository: trusts its signer, ${signature.identity}:identity:, identity issued by ${signature.issuer}:issuer:.`;
+      case 'trusted-key':
+        return $localize`${repository}:repository: trusts the key that signed it, ${signature.keyFingerprint}:fingerprint:.`;
+      case 'signed-by-untrusted':
+        return $localize`${repository}:repository: trusts none of its signers.`;
+      case 'signed-with-untrusted-key':
+        return $localize`${repository}:repository: trusts none of the keys that signed it.`;
+      case 'check-under-way':
+        return $localize`${repository}:repository: is still checking its signatures against a key it has just declared.`;
+      case 'keys-not-verified':
+        return $localize`${repository}:repository: trusted public keys alone, which Vauban did not yet check signatures against.`;
+      case 'unsigned':
+        return $localize`It is unsigned.`;
+      default:
+        return '';
+    }
   }
 
   protected moment(pushedAt: string): string {
