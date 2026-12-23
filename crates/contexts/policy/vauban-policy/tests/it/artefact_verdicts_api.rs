@@ -192,10 +192,12 @@ impl PromotionTargets for Promotable {
 }
 
 /// Forty of the artefact's hundred and one components, not compared with any advisory.
-struct FortyUncompared;
+#[derive(Clone, Default)]
+struct FortyUncompared(Arc<Mutex<usize>>);
 
 impl ComparedComponents for FortyUncompared {
     async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        *self.0.lock().expect("an unpoisoned count") += 1;
         Ok(Some(Comparison {
             components: 101,
             uncompared: 40,
@@ -316,7 +318,7 @@ async fn answered_with(
         attached,
         Waiving(may_waive),
         Promotable(may_promote),
-        FortyUncompared,
+        FortyUncompared::default(),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/verdicts"))
@@ -345,7 +347,7 @@ async fn an_image_fetched_again_is_judged_by_the_age_a_pull_would_judge_it_by() 
         Attached::default(),
         Waiving(Some(false)),
         Promotable(Some(false)),
-        FortyUncompared,
+        FortyUncompared::default(),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{DIGEST}/verdicts"))
@@ -1051,4 +1053,27 @@ async fn a_verdict_says_how_many_components_were_not_compared_and_stays_as_judge
             &json!({ "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] })
         )
     );
+}
+
+#[tokio::test]
+async fn an_artefact_held_in_two_repositories_has_its_components_counted_once() {
+    let counted = FortyUncompared::default();
+    let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
+        Readable(vec![placement("released/app"), placement("team/app")]),
+        AgesAsked::default(),
+        Attached::default(),
+        Waiving(Some(false)),
+        Promotable(Some(false)),
+        counted.clone(),
+        Session,
+    ));
+    let request = Request::get(format!("/api/artefacts/{DIGEST}/verdicts"))
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router.oneshot(request).await.expect("a response");
+
+    let times_asked = *counted.0.lock().expect("an unpoisoned count");
+    assert_eq!((response.status(), times_asked), (StatusCode::OK, 1));
 }
