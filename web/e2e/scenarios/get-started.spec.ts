@@ -46,6 +46,17 @@ test('landing on the overview while Get started is incomplete leaves focus at th
   expect(await page.evaluate(() => document.activeElement?.closest('main') === null)).toBe(true);
 });
 
+test('signing in while Get started is incomplete names Get started, by focusing its heading', async ({
+  page,
+}) => {
+  await page.goto('/login');
+
+  await signInAsOperator(page);
+
+  await expect(page).toHaveURL(/\/supply\/start$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Get started' })).toBeFocused();
+});
+
 test('the progress to get started is said as a count of five, on the page and in the rail', async ({
   page,
 }) => {

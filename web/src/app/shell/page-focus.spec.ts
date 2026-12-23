@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, RouterLink } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { PageFocus } from './page-focus';
+import { IN_PLACE, PageFocus } from './page-focus';
 
 @Component({
   imports: [RouterLink],
@@ -80,13 +80,36 @@ describe('PageFocus', () => {
     ]);
   });
 
-  it('moves no focus when a page is opened in place of the one asked for', async () => {
+  async function openedInPlace(url: string): Promise<void> {
+    await TestBed.inject(Router).navigateByUrl(url, { replaceUrl: true, info: IN_PLACE });
+    await harness.fixture.whenStable();
+  }
+
+  it('moves no focus to a page opened in place of the first one opened', async () => {
     const focused = document.activeElement;
 
+    await openedInPlace('/artefact');
+
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it('moves focus to the heading of a page opened in place of one a link opened', async () => {
+    await harness.navigateByUrl('/repositories/team-app');
+    await followed('Another repository');
+
+    await openedInPlace('/artefact');
+
+    expect([document.activeElement?.tagName, document.activeElement?.textContent?.trim()]).toEqual([
+      'H1',
+      'An artefact',
+    ]);
+  });
+
+  it('moves focus when another page replaces the address without opening in place', async () => {
     await TestBed.inject(Router).navigateByUrl('/artefact', { replaceUrl: true });
     await harness.fixture.whenStable();
 
-    expect(document.activeElement).toBe(focused);
+    expect(document.activeElement).toBe(heading());
   });
 
   it('moves no focus when a link changes only what the page shows', async () => {
