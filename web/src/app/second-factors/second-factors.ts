@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck } from '@ng-icons/lucide';
@@ -84,7 +93,7 @@ type Problem = components['schemas']['Problem'];
           </h2>
           @if (own.shownCodes(); as shown) {
             <div class="flex flex-col gap-3 rounded-md border p-4">
-              <p class="flex items-center gap-2 font-medium">
+              <p #codesStatement tabindex="-1" class="flex items-center gap-2 font-medium">
                 <ng-icon name="lucideCircleCheck" aria-hidden="true" />
                 @if (shown.isWithFirstFactor) {
                   <ng-container i18n>Your recovery codes — shown once, here, now</ng-container>
@@ -140,9 +149,19 @@ type Problem = components['schemas']['Problem'];
   `,
 })
 export class SecondFactors implements OnInit {
+  private readonly codesStatement = viewChild<ElementRef<HTMLElement>>('codesStatement');
+
   protected readonly own = inject(OwnFactors);
 
   protected readonly issueRefusal = signal<Problem | undefined>(undefined);
+
+  constructor() {
+    afterRenderEffect(() => {
+      if (this.own.shownCodes()) {
+        this.codesStatement()?.nativeElement.focus();
+      }
+    });
+  }
 
   ngOnInit(): Promise<void> {
     return this.own.load();

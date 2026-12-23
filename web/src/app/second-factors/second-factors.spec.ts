@@ -169,6 +169,12 @@ describe('SecondFactors', () => {
     );
   }
 
+  function codesStatement() {
+    return Array.from(document.querySelectorAll('#recovery-codes ~ div p')).find((said) =>
+      said.textContent?.includes('shown once, here, now'),
+    );
+  }
+
   function dialog() {
     return document.querySelector('[role="dialog"]');
   }
@@ -311,6 +317,19 @@ describe('SecondFactors', () => {
     expect(text(fixture)).toContain('10 of 10 left');
   });
 
+  it('puts focus on what is said of the codes shown with a first authenticator app', async () => {
+    const fixture = await opened(NONE);
+
+    await addAnAuthenticatorApp(
+      fixture,
+      { recoveryCodes: NEW_RECOVERY_CODES },
+      { ...NONE, totp: [LAPTOP], recoveryCodesLeft: 10 },
+    );
+
+    expect(codesStatement()).toBeDefined();
+    expect(document.activeElement).toBe(codesStatement());
+  });
+
   it('shows no recovery codes when a further factor is added', async () => {
     const fixture = await opened();
 
@@ -358,6 +377,7 @@ describe('SecondFactors', () => {
     await sessionReread(fixture);
 
     expect(codesShown(fixture)).toEqual(NEW_RECOVERY_CODES);
+    expect(document.activeElement).toBe(codesStatement());
   });
 
   it('renames a factor through the rename it offers', async () => {
@@ -402,6 +422,7 @@ describe('SecondFactors', () => {
     expect(codesShown(fixture)).toEqual(NEW_RECOVERY_CODES);
     expect(text(fixture)).toContain('Your previous ten no longer work.');
     expect(text(fixture)).toContain('10 of 10 left');
+    expect(document.activeElement).toBe(codesStatement());
   });
 
   it('asks for a fresh proof when the server does, and completes the change with a code', async () => {

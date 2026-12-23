@@ -56,7 +56,7 @@ test('a principal’s first factor shows its ten recovery codes, once', async ({
   await page.getByRole('button', { name: 'Confirm' }).click();
 
   const codes = page.getByRole('region', { name: 'Recovery codes' });
-  await expect(codes).toContainText('Your recovery codes — shown once, here, now');
+  await expect(codes.getByText('Your recovery codes — shown once, here, now')).toBeFocused();
   await expect(codes.getByRole('listitem')).toHaveCount(10);
   await expect(codes).toContainText('10 of 10 left');
   expect(await accessibilityViolations(page), 'AXE violations on the codes shown').toEqual([]);
