@@ -14,12 +14,15 @@ fn kept_with_credentials(address: &str) -> Upstream {
         .expect("an upstream kept before its address was checked")
 }
 
-/// A local address nothing listens on.
-async fn unreachable() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
+/// A local socket bound and never listening, and its address: no other test can take its port
+/// while it is held.
+fn unreachable() -> (tokio::net::TcpSocket, String) {
+    let socket = tokio::net::TcpSocket::new_v4().expect("a socket");
+    socket
+        .bind("127.0.0.1:0".parse().expect("a local address"))
         .expect("a local port");
-    listener.local_addr().expect("a bound address").to_string()
+    let address = socket.local_addr().expect("a bound address").to_string();
+    (socket, address)
 }
 
 /// The address of an upstream that redirects every request to `location`.
@@ -45,7 +48,7 @@ fn names_and_repeats(said: &str, address: &str) -> [bool; 3] {
 
 #[tokio::test]
 async fn an_unreachable_oci_upstream_is_named_without_its_credentials() {
-    let address = unreachable().await;
+    let (_held, address) = unreachable();
 
     let error = HttpUpstream::new()
         .manifest(&kept_with_credentials(&address), "library/app", "v1")
@@ -63,7 +66,7 @@ async fn an_unreachable_oci_upstream_is_named_without_its_credentials() {
 
 #[tokio::test]
 async fn an_unreachable_npm_upstream_is_named_without_its_credentials() {
-    let address = unreachable().await;
+    let (_held, address) = unreachable();
 
     let error = HttpPackageUpstream::new()
         .packument(&kept_with_credentials(&address), "left-pad")

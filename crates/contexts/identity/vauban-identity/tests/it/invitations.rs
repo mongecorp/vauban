@@ -659,9 +659,7 @@ async fn a_password_known_from_a_breach_is_refused() {
 
 #[tokio::test]
 async fn a_breach_corpus_that_cannot_be_reached_lets_the_estimator_decide() {
-    let unreachable = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", unreachable.local_addr().unwrap());
-    drop(unreachable);
+    let (_held, url) = crate::unreachable::refusing();
     let install = install_checking(PwnedPasswordsRange::new(&url)).await;
     let (_, secret) = install.invited().await;
 

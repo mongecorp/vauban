@@ -22,6 +22,7 @@ mod session;
 mod sign_up;
 mod support;
 mod tokens;
+mod unreachable;
 
 /// The router as `serve` assembles it, behind what applies to every route it serves.
 fn as_assembled(router: Router) -> Router {

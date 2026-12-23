@@ -116,9 +116,7 @@ async fn only_five_characters_of_the_hash_leave_and_padding_is_asked_for() {
 
 #[tokio::test]
 async fn an_unreachable_corpus_decides_nothing() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
+    let (_held, url) = crate::unreachable::refusing();
 
     let verdict = PwnedPasswordsRange::new(&url)
         .is_breached(&password("violet tractor mumbles quietly"))

@@ -46,7 +46,7 @@ vauban-identity-contract = { workspace = true, features = ["decision-cases"] }
 serde_json.workspace = true
 sqlx.workspace = true
 time = "0.3"
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["net", "test-util"] }
 totp-rs = { version = "6", default-features = false, features = ["alloc"] }
 tower = { version = "0.5.2", features = ["util"] }
 uuid.workspace = true
