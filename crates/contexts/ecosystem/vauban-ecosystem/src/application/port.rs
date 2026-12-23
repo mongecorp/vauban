@@ -155,8 +155,13 @@ pub enum MavenFileDownload {
         size: u64,
         content: Pin<Box<dyn AsyncRead + Send>>,
     },
-    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
-    Refused { rule: String, denial: String },
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by,
+    /// and `explanation` what the client is told beyond the rule, where policy words more.
+    Refused {
+        rule: String,
+        denial: String,
+        explanation: Option<String>,
+    },
     /// Refused where the repository enforces policy, as its release holds files besides its pom
     /// yet no main archive to judge.
     WithoutMainArchive,
@@ -328,8 +333,13 @@ pub enum NpmTarball {
         size: u64,
         content: Pin<Box<dyn AsyncRead + Send>>,
     },
-    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
-    Refused { rule: String, denial: String },
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by,
+    /// and `explanation` what the client is told beyond the rule, where policy words more.
+    Refused {
+        rule: String,
+        denial: String,
+        explanation: Option<String>,
+    },
     /// Not decided by policy yet, as it is still evaluating the version; asked again after
     /// `retry_after`.
     BeingEvaluated { retry_after: Option<Duration> },

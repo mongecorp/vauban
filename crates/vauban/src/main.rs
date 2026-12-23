@@ -113,8 +113,9 @@ use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    NothingVerified, PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
-    RepositoryTrustChangedHandler, VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
+    WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
@@ -1637,7 +1638,7 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    NothingVerified,
+    StandingSignatures<PostgresProvenance>,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1748,7 +1749,7 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: NothingVerified,
+        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
     }
 }
 

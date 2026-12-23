@@ -247,10 +247,20 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
                 "version": 1,
                 "signers": [releases()],
                 "keys": [KEY],
+                "areKeysVerified": false,
                 "links": { "self": { "method": "GET", "href": HERE } },
             })
         )
     );
+}
+
+#[tokio::test]
+async fn says_no_signature_made_with_a_declared_key_is_verified_yet() {
+    let install = Install::holding(declared_once(), &[Action::Read]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(trust["areKeysVerified"], json!(false));
 }
 
 #[tokio::test]

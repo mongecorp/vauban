@@ -120,6 +120,9 @@ impl NpmRepositories for Unreachable {
     }
 }
 
+/// What a refusal for its signature tells the client, as policy words it.
+pub const SIGNATURE_EXPLANATION: &str = "It is unsigned. That is not a known vulnerability.";
+
 /// How the packages answer a publication.
 #[derive(Clone, Copy)]
 pub enum Answering {
@@ -132,6 +135,8 @@ pub enum Answering {
     Unavailable,
     /// Kept, and every tarball refused by policy.
     RefusedByPolicy,
+    /// Kept, and every tarball refused by policy for its signature, with what clears it.
+    RefusedForItsSignature,
     /// Kept, and every tarball still being evaluated by policy, to be asked again in 7 seconds.
     BeingEvaluated,
     /// Kept, and every tarball's composition or matching given up on.
@@ -209,6 +214,7 @@ impl NpmPackages for Packages {
             Answering::QuotaExceeded => PublishRefused::QuotaExceeded,
             Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
             Answering::RefusedByPolicy
+            | Answering::RefusedForItsSignature
             | Answering::BeingEvaluated
             | Answering::CompositionGivenUp
             | Answering::MatchingGivenUp
@@ -286,6 +292,14 @@ impl NpmPackages for Packages {
                 return Ok(NpmTarball::Refused {
                     rule: "no-critical".to_owned(),
                     denial: "dn_0000".to_owned(),
+                    explanation: None,
+                });
+            }
+            Answering::RefusedForItsSignature => {
+                return Ok(NpmTarball::Refused {
+                    rule: "signed".to_owned(),
+                    denial: "dn_0000".to_owned(),
+                    explanation: Some(SIGNATURE_EXPLANATION.to_owned()),
                 });
             }
             Answering::BeingEvaluated => {
@@ -492,6 +506,7 @@ pub enum Holding {
     Nothing,
     Served,
     Refused,
+    RefusedForItsSignature,
     WithoutMainArchive,
     WithSeveralMainArchives,
     BeingEvaluated,
@@ -536,6 +551,12 @@ impl MavenDownloads for Downloads {
             Holding::Refused => MavenFileDownload::Refused {
                 rule: "no-critical".to_owned(),
                 denial: "dn_0000".to_owned(),
+                explanation: None,
+            },
+            Holding::RefusedForItsSignature => MavenFileDownload::Refused {
+                rule: "signed".to_owned(),
+                denial: "dn_0000".to_owned(),
+                explanation: Some(SIGNATURE_EXPLANATION.to_owned()),
             },
             Holding::WithoutMainArchive => MavenFileDownload::WithoutMainArchive,
             Holding::WithSeveralMainArchives => MavenFileDownload::WithSeveralMainArchives,
