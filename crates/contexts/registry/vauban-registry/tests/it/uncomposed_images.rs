@@ -9,9 +9,11 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::oci::Registry;
 
 use vauban_composition_contract::{ReadModelError, RecordedCompositions};
+use vauban_identity_contract::PrincipalId;
 use vauban_registry::application::ingest_uncomposed_images;
-use vauban_registry::application::port::UncomposedManifests;
+use vauban_registry::application::port::{Manifests, UncomposedManifests};
 use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::domain::PushedManifest;
 use vauban_registry::infrastructure::postgres::PostgresManifests;
 
 /// Spec isolation: one run at a time, since a run examines every image held long enough on the
@@ -202,4 +204,51 @@ async fn a_second_run_examines_none_of_the_images_a_first_found_composed() {
         digests.iter().all(|digest| !asked.contains(digest)),
         "{asked:?}"
     );
+}
+
+/// An image manifest naming no config, held two hours since, as one could be before such a push
+/// was refused; answers its digest.
+async fn held_long_ago_without_a_config(registry: &Registry) -> String {
+    let manifest = serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "layers": [],
+    })
+    .to_string();
+    let digest = registry.uploaded_blob_of(manifest.as_bytes()).await;
+    let held = PushedManifest {
+        repository: registry.name.parse().expect("a repository name"),
+        digest: digest.parse().expect("a digest"),
+        media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+        tag: None,
+        subject: None,
+        references: Vec::new(),
+        lists: Vec::new(),
+        pushed_by: PrincipalId::SYSTEM,
+    };
+    PostgresManifests::new(registry.pool())
+        .record(&held)
+        .await
+        .expect("the manifest is held");
+    sqlx::query(
+        "UPDATE manifest SET pushed_at = now() - interval '2 hours'
+         WHERE artefact_id = (SELECT id FROM artefact WHERE digest = $1)",
+    )
+    .bind(&digest)
+    .execute(&registry.pool())
+    .await
+    .expect("the manifest is aged");
+    digest
+}
+
+#[tokio::test]
+async fn ingests_again_an_image_held_before_that_names_no_config() {
+    let _examining = EXAMINING.lock().await;
+    let registry = Registry::start().await;
+    examine_what_earlier_specs_left(&registry).await;
+    let held = held_long_ago_without_a_config(&registry).await;
+
+    ingested_again(&registry, std::slice::from_ref(&held), 500).await;
+
+    assert_eq!(registry.ingested(&held).await.len(), 2);
 }

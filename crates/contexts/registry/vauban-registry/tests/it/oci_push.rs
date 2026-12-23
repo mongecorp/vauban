@@ -3,7 +3,7 @@
 use crate::oci;
 
 use axum::http::{Method, StatusCode, header};
-use oci::{OCI_MANIFEST, Registry, blob};
+use oci::{OCI_INDEX, OCI_MANIFEST, Registry, blob};
 
 #[tokio::test]
 async fn answers_the_version_check_to_a_client_holding_a_token() {
@@ -319,6 +319,22 @@ async fn refuses_an_image_manifest_that_names_no_config() {
         .await;
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
+async fn stores_an_image_index_which_names_no_config() {
+    let registry = Registry::start().await;
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    let index = serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_INDEX, "manifests": [] });
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_INDEX)],
+            index.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED);
 }
 
 #[tokio::test]
