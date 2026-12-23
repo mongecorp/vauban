@@ -85,5 +85,7 @@ test("a provenance about another image is not counted as this one's", async ({ p
   );
   await expect.poll(() => provenanceOf(page.request, referrer), { timeout: 60_000 }).toBeDefined();
 
-  expect(await provenanceOf(page.request, digest)).toEqual({ reading: 'read', attestations: [] });
+  await expect
+    .poll(() => provenanceOf(page.request, digest), { timeout: 60_000 })
+    .toEqual({ reading: 'read', attestations: [] });
 });
