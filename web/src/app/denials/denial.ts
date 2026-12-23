@@ -83,7 +83,58 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             What you can do
           </h2>
           <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
-            @if (!denial.advisory) {
+            @if (denial.signature; as signature) {
+              @let trusting = denial.trustDeclaredBy;
+              @switch (signature) {
+                @case ('signed-by-untrusted') {
+                  @if (denial.signedByIssuer; as issuer) {
+                    <p class="font-semibold" i18n>
+                      It is signed only by {{ denial.signedBy }}, identity issued by {{ issuer }}, a
+                      signer {{ trusting }} does not trust.
+                    </p>
+                  } @else {
+                    <p class="font-semibold" i18n>
+                      It is signed only by {{ denial.signedBy }}, a signer {{ trusting }} does not
+                      trust.
+                    </p>
+                  }
+                  <p i18n>
+                    That is not a known vulnerability. Signing this digest with an identity
+                    {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
+                    this signer.
+                  </p>
+                }
+                @case ('keys-not-verified') {
+                  <p class="font-semibold" i18n>
+                    {{ trusting }} trusts public keys alone, and Vauban does not verify a signature
+                    made with a key yet.
+                  </p>
+                  <p i18n>
+                    That is not a known vulnerability. Only {{ trusting }}’s trust policy naming a
+                    signer clears it.
+                  </p>
+                }
+                @case ('unsigned') {
+                  <p class="font-semibold" i18n>It is unsigned.</p>
+                  <p i18n>
+                    {{ trusting }} serves only what a signer it trusts has signed. That is not a
+                    known vulnerability. Signing this digest with an identity {{ trusting }} trusts,
+                    and pushing the signature, clears it.
+                  </p>
+                }
+              }
+              @if (denial.links.trust && trusting) {
+                <p>
+                  <a
+                    class="underline"
+                    [routerLink]="'/supply/repositories/' + trusting"
+                    [fragment]="'trusted-signers'"
+                    i18n
+                    >What {{ trusting }} trusts</a
+                  >
+                </p>
+              }
+            } @else if (!denial.advisory) {
               <p class="font-semibold" i18n>Its composition could not be read in full.</p>
               <p i18n>
                 This rule refuses what Vauban cannot see into. That is not a known vulnerability.
