@@ -135,7 +135,8 @@ use vauban_provenance::application::{
 use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
-    self as provenance_http, RepositoryTrustApi, repository_trust_router,
+    self as provenance_http, ArtefactSignaturesApi, RepositoryTrustApi, artefact_signatures_router,
+    repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, KeyChecks, KeyChecksPageHandler,
@@ -2463,6 +2464,7 @@ async fn web_session(
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
             vauban_provenance::contract::provenance_of,
+            vauban_provenance::contract::signatures_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
@@ -2513,6 +2515,16 @@ async fn web_session(
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),
             authorisation(),
             audit.clone(),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(artefact_signatures_router(ArtefactSignaturesApi::new(
+            ReadablePlacements::new(
+                PostgresPlacements::new(pool.clone()),
+                PostgresRepositories::new(pool.clone()),
+                RegistryReading::new(authorisation()),
+            ),
+            PostgresProvenance::new(pool.clone()),
+            PostgresTrustPolicies::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(policy_router(PolicyApi::new(
