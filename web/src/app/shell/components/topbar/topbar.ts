@@ -79,7 +79,11 @@ import { Trail } from '../trail/trail';
           /></span>
         </button>
         <ng-template #principalMenu>
-          <hlm-dropdown-menu class="min-w-40">
+          <hlm-dropdown-menu class="max-w-72 min-w-40">
+            <hlm-dropdown-menu-label class="font-normal break-all">{{
+              signedInAs(signedIn.principal.name)
+            }}</hlm-dropdown-menu-label>
+            <hlm-dropdown-menu-separator />
             @if (signedIn.affordances.tokens) {
               <a hlmDropdownMenuItem routerLink="/supply/settings/tokens" i18n>Get set up</a>
             }
