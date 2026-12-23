@@ -86,6 +86,7 @@ export class Artefacts implements OnInit {
   readonly ecosystem = input<string>();
   readonly verdict = input<string>();
   readonly composition = input<string>();
+  readonly signed = input<string>();
 
   constructor() {
     keepInAddress(this.available.filters);
@@ -99,6 +100,7 @@ export class Artefacts implements OnInit {
       ecosystem: this.ecosystem() ?? '',
       verdict: this.verdict() ?? '',
       composition: this.composition() ?? '',
+      signed: this.signed() ?? '',
     });
   }
 }

@@ -7,7 +7,7 @@ use vauban_policy::application::port::{Attachment, Attachments, HeldAttachments}
 use vauban_policy::infrastructure::ReadAttachments;
 use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments, ReadModelError};
 use vauban_registry::contract::{
-    ArtefactHoldings, Holding, HoldingsError, ManifestTags, PlacementsError,
+    ArtefactHoldings, HeldReferrers, Holding, HoldingsError, ManifestTags, PlacementsError,
 };
 use vauban_storage::contract::Digest;
 
@@ -72,6 +72,13 @@ struct Tagged(String);
 impl ManifestTags for Tagged {
     async fn tags_ever_at(&self, _: &str, _: &Digest) -> Result<Vec<String>, PlacementsError> {
         Ok(vec![self.0.clone()])
+    }
+}
+
+/// Refers to another manifest: the manifest named `d` alone.
+impl HeldReferrers for Tagged {
+    async fn are_referrers(&self, held: &[(&str, &Digest)]) -> Result<Vec<bool>, PlacementsError> {
+        Ok(held.iter().map(|(_, held)| **held == digest('d')).collect())
     }
 }
 
@@ -147,4 +154,18 @@ async fn among_many_only_what_is_held_with_its_image_is_attached() {
         .expect("the attachments are readable");
 
     assert_eq!(attached, [true, false, false]);
+}
+
+#[tokio::test]
+async fn among_many_a_manifest_that_refers_to_another_is_attached_whatever_it_holds() {
+    let provenance = Provenance(AttachedTo::Nothing);
+    let attachments = ReadAttachments::new(provenance, HeldIn(REPOSITORY), Tagged(signature_tag()));
+    let (sbom, another) = (digest('d'), digest('c'));
+
+    let attached = attachments
+        .are_attached(&[(REPOSITORY, &another), (REPOSITORY, &sbom)])
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(attached, [false, true]);
 }

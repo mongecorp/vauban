@@ -60,6 +60,16 @@ pub enum Uncomposed {
     Never,
 }
 
+/// Whether composition is done with each of artefacts it recorded nothing of: composing it was
+/// given up on, or there was nothing to compose.
+pub trait CompositionsEnded: Send + Sync {
+    /// One per digest, in the order asked.
+    fn have_ended(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<Vec<bool>, ReadModelError>> + Send;
+}
+
 /// The `artefact_facts_version` of many artefacts at once, as verdicts are keyed on it.
 pub trait FactsVersions: Send + Sync {
     /// One version per digest, in the order asked; 0 for an artefact nothing was recorded of.
