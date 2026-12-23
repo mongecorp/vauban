@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation};
 
+use super::never_stored::never_stored;
 use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie, provider_sign_in};
@@ -210,11 +211,6 @@ impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, 
             audit: &self.audit,
         }
     }
-}
-
-/// The answer, kept out of every cache: it shows a secret this once.
-pub(super) fn never_stored(answer: impl IntoResponse) -> Response {
-    ([(header::CACHE_CONTROL, "no-store")], answer).into_response()
 }
 
 fn shown(codes: &[RecoveryCode]) -> Vec<String> {
