@@ -5,8 +5,8 @@ import { dirname } from 'node:path';
 import type { components } from '../../contract/ts/api';
 
 type Affordance = components['schemas']['Affordance'];
+type ConfirmedTotpView = components['schemas']['ConfirmedTotpView'];
 type IssuedInvitationView = components['schemas']['IssuedInvitationView'];
-type IssuedRecoveryCodesView = components['schemas']['IssuedRecoveryCodesView'];
 type SecondFactorPolicyView = components['schemas']['SecondFactorPolicyView'];
 type SecondFactorsView = components['schemas']['SecondFactorsView'];
 type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
@@ -159,17 +159,14 @@ export async function principalWithTotp(
     await caller.send('GET', '/api/second-factors')
   ).json()) as SecondFactorsView;
 
-  const issued = await caller.follow(factors.issueRecoveryCodes);
-  expect(issued.status()).toBe(201);
-  const { codes } = (await issued.json()) as IssuedRecoveryCodesView;
-
   const begun = await caller.follow(factors.enrolTotp);
   expect(begun.status()).toBe(201);
   const enrolment = (await begun.json()) as TotpEnrolmentView;
   const confirmed = await caller.follow(enrolment.confirm, { code: totpCode(enrolment.secret) });
-  expect(confirmed.status()).toBe(204);
+  expect(confirmed.status()).toBe(201);
+  const { recoveryCodes } = (await confirmed.json()) as ConfirmedTotpView;
 
   await caller.send('DELETE', '/api/session');
   await caller.dispose();
-  return { ...principal, secret: enrolment.secret, recoveryCodes: codes };
+  return { ...principal, secret: enrolment.secret, recoveryCodes: recoveryCodes! };
 }

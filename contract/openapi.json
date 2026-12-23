@@ -5201,8 +5201,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "Enrolled"
+          "201": {
+            "description": "Enrolled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedTotpView"
+                }
+              }
+            }
           },
           "400": {
             "description": "The request is malformed: a parameter or the body cannot be read",
@@ -8977,6 +8984,25 @@
           }
         }
       },
+      "ConfirmedTotpView": {
+        "type": "object",
+        "description": "The TOTP factor confirmed.",
+        "properties": {
+          "recoveryCodes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Issued with the caller's first factor, shown this once; null beside another.",
+            "example": [
+              "abcd-efgh-ijkm-npqr"
+            ]
+          }
+        }
+      },
       "ConsequenceView": {
         "type": "object",
         "description": "What a waiver would cover and suppress.",
@@ -9553,6 +9579,19 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "recoveryCodes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Issued with the caller's first factor, shown this once; null beside another.",
+            "example": [
+              "abcd-efgh-ijkm-npqr"
+            ]
           }
         }
       },
