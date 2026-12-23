@@ -133,8 +133,8 @@ pub(super) struct RepositoryVerdictView {
 
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
 /// promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
-/// `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
-/// `keys-not-verified` as an earlier version kept it.
+/// `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
+/// `check-under-way`, or `keys-not-verified` as an earlier version kept it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictSignatureView {

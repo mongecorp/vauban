@@ -59,12 +59,13 @@ pub struct Denial {
 pub enum ProvenanceShortfall {
     /// Vauban reads provenance for images alone.
     NotReadForPackages,
-    NoneAttached,
-    /// Its signature does not hold against the trusted root, or was never checked.
-    Unverified {
-        attestation: String,
-        why: String,
+    NoneAttached {
+        /// Whether that is only because the artefact's upstream could not be asked for one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_upstream_to_ask: bool,
     },
+    /// Its signature does not hold against the trusted root, or was never checked.
+    Unverified { attestation: String, why: String },
     SignedByUntrusted {
         attestation: String,
         identity: String,
@@ -152,6 +153,11 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
              {not_a_vulnerability} Signing this digest with an identity {trusting} trusts, \
              and pushing the signature, clears it."
         ),
+        SignatureShortfall::UpstreamNotAsked => format!(
+            "The registry it comes from could not be asked for its signatures. {trusting} serves \
+             only what a signer it trusts has signed. {not_a_vulnerability} A signature {trusting} \
+             trusts, pulled through {trusting}, clears it."
+        ),
         SignatureShortfall::SignedByUntrusted { identity, issuer } => {
             let signer = match issuer {
                 Some(issuer) => signer_issued_by(identity, issuer),
@@ -192,7 +198,16 @@ fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> St
              requiring one refuses every package in {refusing}. {not_a_vulnerability} Only \
              {refusing}'s policy no longer requiring provenance clears it."
         ),
-        ProvenanceShortfall::NoneAttached => format!(
+        ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true,
+        } => format!(
+            "The registry it comes from could not be asked whether an SLSA provenance is attached \
+             to it. {refusing} serves only what a signer it trusts vouches was built as its policy \
+             requires. {not_a_vulnerability} {attach}"
+        ),
+        ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+        } => format!(
             "No SLSA provenance is attached to it. {refusing} serves only what a signer it trusts \
              vouches was built as its policy requires. {not_a_vulnerability} {attach}"
         ),
@@ -332,11 +347,61 @@ mod tests {
     }
 
     #[test]
-    fn explains_a_refusal_of_an_artefact_with_no_provenance_attached() {
+    fn explains_a_refusal_for_a_provenance_its_upstream_could_not_be_asked_for() {
+        let explanation = refused_for_provenance(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true,
+        })
+        .explanation()
+        .expect("an explanation");
+        assert!(explanation.starts_with(
+            "The registry it comes from could not be asked whether an SLSA provenance is attached \
+             to it."
+        ));
+    }
+
+    #[test]
+    fn keeps_a_missing_provenance_as_an_earlier_version_reads_it() {
+        for is_upstream_to_ask in [false, true] {
+            let shortfall = ProvenanceShortfall::NoneAttached { is_upstream_to_ask };
+            let kept = serde_json::to_value(&shortfall).expect("a shortfall serialises");
+            assert_eq!(kept["shortfall"], "none-attached");
+        }
+    }
+
+    #[test]
+    fn reads_a_missing_provenance_an_earlier_version_kept() {
+        let kept = serde_json::json!({ "shortfall": "none-attached" });
         assert_eq!(
-            refused_for_provenance(ProvenanceShortfall::NoneAttached)
+            serde_json::from_value::<ProvenanceShortfall>(kept).expect("a kept shortfall"),
+            ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: false
+            }
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_signature_its_upstream_could_not_be_asked_for() {
+        assert_eq!(
+            refused_for(SignatureShortfall::UpstreamNotAsked)
                 .explanation()
                 .as_deref(),
+            Some(
+                "The registry it comes from could not be asked for its signatures. acme/releases-mirror \
+                 serves only what a signer it trusts has signed. That is not a known \
+                 vulnerability. A signature acme/releases-mirror trusts, pulled through acme/releases-mirror, \
+                 clears it."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_of_an_artefact_with_no_provenance_attached() {
+        assert_eq!(
+            refused_for_provenance(ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: false,
+            })
+            .explanation()
+            .as_deref(),
             Some(
                 "No SLSA provenance is attached to it. acme/releases serves only what a signer it \
                  trusts vouches was built as its policy requires. That is not a known \

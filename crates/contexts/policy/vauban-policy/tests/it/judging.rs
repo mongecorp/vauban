@@ -389,7 +389,26 @@ fn refuses_an_artefact_with_no_provenance_attached_saying_none_is() {
 
     assert_eq!(
         provenance_shortfall(verdict),
-        Some(ProvenanceShortfall::NoneAttached)
+        Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false
+        })
+    );
+}
+
+#[test]
+fn refuses_an_image_whose_upstream_could_not_be_asked_for_a_provenance_saying_so() {
+    let facts = ArtefactFacts {
+        provenance: ProvenanceRead::UpstreamNotAsked,
+        ..clean_facts()
+    };
+
+    let verdict = required(None, None).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true
+        })
     );
 }
 

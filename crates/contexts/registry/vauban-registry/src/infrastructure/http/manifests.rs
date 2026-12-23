@@ -469,7 +469,7 @@ pub(super) enum Arrival {
     /// Pushed, by this principal: what it lists as an index was pushed before.
     Pushed(PrincipalId),
     /// Pulled through from an upstream: what it lists comes once it is asked for.
-    PulledThrough,
+    PulledThrough { has_attachments_to_ask: bool },
 }
 
 /// Records a manifest under `repository` once every blob it references is held there, and what a
@@ -490,9 +490,11 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
     let media_type = media_type_of(declared_type, &document)?;
     let blobs = digests_of(&document, &["layers"], true)?;
     let lists = digests_of(&document, &["manifests"], false)?;
-    let (pushed_by, counted) = match arrival {
-        Arrival::Pushed(principal) => (principal, lists.clone()),
-        Arrival::PulledThrough => (PrincipalId::SYSTEM, Vec::new()),
+    let (pushed_by, counted, has_attachments_to_ask) = match arrival {
+        Arrival::Pushed(principal) => (principal, lists.clone(), false),
+        Arrival::PulledThrough {
+            has_attachments_to_ask,
+        } => (PrincipalId::SYSTEM, Vec::new(), has_attachments_to_ask),
     };
     for blob in &blobs {
         let is_held = manifests.holds(repository, blob).await.map_err(|error| {
@@ -525,6 +527,7 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
         subject,
         references: blobs.into_iter().chain(counted).collect(),
         lists,
+        has_attachments_to_ask,
         pushed_by,
     };
     manifests

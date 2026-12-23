@@ -133,8 +133,14 @@ fn unvouched(
     builder: Option<&str>,
     source: Option<&str>,
 ) -> Option<ProvenanceShortfall> {
-    let ProvenanceRead::Attached(attached) = read else {
-        return Some(ProvenanceShortfall::NotReadForPackages);
+    let attached = match read {
+        ProvenanceRead::Attached(attached) => attached,
+        ProvenanceRead::NotReadForPackages => return Some(ProvenanceShortfall::NotReadForPackages),
+        ProvenanceRead::UpstreamNotAsked => {
+            return Some(ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: true,
+            });
+        }
     };
     let is_required = |provenance: &AttachedProvenance| {
         builder.is_none_or(|builder| builder == provenance.builder)
@@ -154,7 +160,9 @@ fn unvouched(
             AttestationStanding::Unverified(_) => 2,
         });
     let Some(closest) = closest else {
-        return Some(ProvenanceShortfall::NoneAttached);
+        return Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+        });
     };
     let attestation = closest.attestation_digest.clone();
     Some(match &closest.standing {
