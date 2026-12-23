@@ -365,7 +365,7 @@ async fn an_advisory_whose_bound_cannot_be_ordered_finds_the_version_without_com
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
     let (artefact, corpus) = holding(&pool, &package).await;
-    let unordered = advisory("GHSA-1", &package, "1.0", "2026-12-01T00:00:00Z");
+    let unordered = advisory("GHSA-1", &package, "2026.05.1", "2026-12-01T00:00:00Z");
     committed(&pool, &feed, &[unordered]).await;
 
     rematched(&pool, &corpus).await;
@@ -379,7 +379,7 @@ async fn matching_the_artefact_finds_what_its_advisory_set_found_without_compari
     let pool = pool().await;
     let (feed, package) = (unique("feed"), unique("pkg"));
     let (artefact, corpus) = holding(&pool, &package).await;
-    let unordered = advisory("GHSA-1", &package, "1.0", "2026-12-01T00:00:00Z");
+    let unordered = advisory("GHSA-1", &package, "2026.05.1", "2026-12-01T00:00:00Z");
     committed(&pool, &feed, &[unordered]).await;
     rematched(&pool, &corpus).await;
     let found_by_the_set = ArtefactFindings::of(&PostgresFindings::new(pool.clone()), &artefact)
