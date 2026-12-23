@@ -5,6 +5,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use time::format_description::well_known::Rfc3339;
 use vauban_policy_contract::{EvaluationStep, Refusal, Undecided};
+use vauban_telemetry::RefusedOnPurpose;
 
 #[derive(Debug, Clone)]
 pub(super) enum OciError {
@@ -212,6 +213,9 @@ impl IntoResponse for OciError {
             Self::PolicyUnavailable => seconds(Undecided::PolicyUnavailable),
             _ => None,
         };
+        if let Self::CouldNotBeEvaluated(_) = &self {
+            response.extensions_mut().insert(RefusedOnPurpose);
+        }
         if let Some(retry_after) = retry_after
             && let Ok(value) = axum::http::HeaderValue::from_str(&retry_after)
         {
@@ -254,4 +258,16 @@ fn detail(refusal: &Refusal, address: Option<&str>) -> serde_json::Value {
         detail["address"] = address.into();
     }
     detail
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pull_policy_cannot_decide_is_refused_on_purpose_even_where_no_retry_passes() {
+        let refused = OciError::CouldNotBeEvaluated(EvaluationStep::Composition).into_response();
+
+        assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
 }

@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, PrincipalNames};
 use vauban_public_origin::PublicOrigin;
+use vauban_telemetry::RefusedOnPurpose;
 
 use super::npm_audit::audit;
 use crate::application::addressed;
@@ -613,6 +614,7 @@ fn unauthorized() -> Response {
 /// Unavailable until policy decides, asked again after `retry_after`.
 fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
     let mut response = error(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.extensions_mut().insert(RefusedOnPurpose);
     if let Some(retry_after) = retry_after {
         response.headers_mut().insert(
             header::RETRY_AFTER,
@@ -631,5 +633,17 @@ fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
     match failed {
         NpmPackagesUnavailable::UpstreamFailed(_) => error(StatusCode::BAD_GATEWAY, "Bad gateway"),
         NpmPackagesUnavailable::Unavailable(_) => unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tarball_policy_cannot_decide_is_refused_on_purpose_even_where_no_retry_passes() {
+        let refused = undecided("the version could not be evaluated", None);
+
+        assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }

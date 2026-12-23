@@ -8,6 +8,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::Caller;
+use vauban_telemetry::RefusedOnPurpose;
 
 use super::maven::{malformed, not_found, plain};
 use crate::application::port::{
@@ -193,6 +194,7 @@ fn content_type(file: &MavenPath) -> &'static str {
 /// Unavailable until policy decides, asked again after `retry_after`.
 fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
     let mut response = plain(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.extensions_mut().insert(RefusedOnPurpose);
     if let Some(retry_after) = retry_after {
         response.headers_mut().insert(
             header::RETRY_AFTER,
@@ -211,5 +213,17 @@ fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
         MavenDownloadsUnavailable::Unavailable(_) => {
             plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_policy_cannot_decide_is_refused_on_purpose_even_where_no_retry_passes() {
+        let refused = undecided("The release could not be evaluated", None);
+
+        assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }

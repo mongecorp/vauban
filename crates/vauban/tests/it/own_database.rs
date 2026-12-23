@@ -54,6 +54,17 @@ impl OwnDatabase {
         execute(&self.name, statements.to_owned()).await;
     }
 
+    /// Ends every session of Vauban's roles on this database and lets none open again.
+    pub async fn closes_to_vauban(&self) {
+        let statements = format!(
+            "REVOKE CONNECT ON DATABASE {} FROM PUBLIC;
+             SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+              WHERE datname = current_database() AND pid <> pg_backend_pid();",
+            self.name
+        );
+        self.as_superuser(&statements).await;
+    }
+
     pub async fn pool(&self) -> PgPool {
         PgPool::connect(&self.app_url())
             .await

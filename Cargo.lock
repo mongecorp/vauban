@@ -6052,6 +6052,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel-contract",
  "vauban-public-origin",
+ "vauban-telemetry",
 ]
 
 [[package]]

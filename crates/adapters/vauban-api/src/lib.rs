@@ -12,6 +12,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use vauban_telemetry::Sample;
 
 mod administration;
+mod answers;
 mod frame;
 mod getting_started;
 mod home;
@@ -20,6 +21,7 @@ mod overview;
 mod protocols;
 mod unreadable;
 
+pub use answers::{Answers, counting_answers};
 pub use frame::{
     Attention, FRAME, FrameMode, FrameState, FrameStateUnavailable, FrameView, GettingStarted,
     GettingStartedSteps, frame_router,
