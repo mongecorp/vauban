@@ -96,7 +96,7 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
     LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
     PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
-    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers, judge_expired_again,
     keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
@@ -105,10 +105,10 @@ use vauban_policy::infrastructure::http::{
     waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
-    PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
-    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
-    PostgresVersionsInForce, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
+    PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
+    PostgresReleasedJudgingPages, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
+    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
@@ -762,7 +762,7 @@ impl ImageManifests for InstalledManifests {
         self.stored()?.supplied_sbom(digest, media_type).await
     }
 
-    async fn supplied_document(&self, digest: &Digest) -> Result<Option<Vec<u8>>, ManifestError> {
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
         self.stored()?.supplied_document(digest).await
     }
 }
@@ -901,7 +901,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
-            collected.and(synced)
+            let judged = judge_expired_verdicts_again(&durable).await;
+            collected.and(synced).and(judged)
         }
         Cmd::Migrate {
             database_url,
@@ -2843,6 +2844,23 @@ async fn reevaluate_released_artefacts(
         "vauban maintain: {} released artefacts judged, {} could not be judged",
         reevaluated.judged, reevaluated.unjudged
     );
+    Ok(())
+}
+
+/// Leaves to `work` the held artefacts whose verdicts have ended, once the feeds are up to date.
+async fn judge_expired_verdicts_again(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let expired = judge_expired_again(
+        &PostgresExpiredVerdicts::new(pool.clone()),
+        &PostgresPolicies::new(pool.clone()),
+        &PostgresAdvisorySets::new(pool.clone()),
+        &PostgresUnjudgedArtefacts::new(pool),
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!("vauban maintain: {expired} artefacts whose verdicts ended are judged again");
     Ok(())
 }
 

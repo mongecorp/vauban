@@ -6,6 +6,7 @@ mod author_names;
 mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
+mod expired_judging;
 mod held_rejudging;
 mod impact_tally;
 mod live_waivers;
@@ -46,6 +47,7 @@ pub use draft_preview::{
     DraftImpact, DraftPreview, DraftPreviewError, PreviewCount, PreviewProgress,
 };
 pub use enforcement_preview::EnforcementPreview;
+pub use expired_judging::judge_expired_again;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
 pub use live_waivers::LiveWaivers;
 pub use named_refusals::NamedRefusals;

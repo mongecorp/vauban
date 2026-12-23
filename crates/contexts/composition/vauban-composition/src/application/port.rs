@@ -103,11 +103,11 @@ pub trait ImageManifests: Send + Sync {
         media_type: &str,
     ) -> impl Future<Output = Result<Option<SuppliedDocument>, ManifestError>> + Send;
 
-    /// The bytes of an SBOM deployed on its own, `None` past the largest one read.
+    /// The bytes of an SBOM deployed on its own; none past the largest one read.
     fn supplied_document(
         &self,
         digest: &Digest,
-    ) -> impl Future<Output = Result<Option<Vec<u8>>, ManifestError>> + Send;
+    ) -> impl Future<Output = Result<Vec<u8>, ManifestError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

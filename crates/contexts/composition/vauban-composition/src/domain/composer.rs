@@ -67,8 +67,8 @@ where
         let subject: Digest = supplied.subject.parse()?;
         let sbom: Digest = supplied.sbom.parse()?;
         let document = match self.manifests.supplied_document(&sbom).await {
-            Ok(Some(content)) => SuppliedDocument { subject, content },
-            Ok(None) | Err(ManifestError::Missing(_)) => return Ok(()),
+            Ok(content) => SuppliedDocument { subject, content },
+            Err(ManifestError::Missing(_)) => return Ok(()),
             Err(error) => return Err(error.into()),
         };
         self.record_supplied(Some(&supplied.supplied_by), &sbom, document)
