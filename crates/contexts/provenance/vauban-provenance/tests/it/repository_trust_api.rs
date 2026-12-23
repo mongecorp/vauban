@@ -553,3 +553,22 @@ async fn refuses_a_key_declared_beside_another_block_by_its_position_alone() {
         )
     );
 }
+
+#[tokio::test]
+async fn refuses_keys_sent_as_one_text_without_repeating_what_was_sent() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, problem) = install
+        .declare(HERE, Some("\"0\""), json!({ "keys": KEY }))
+        .await;
+
+    assert_eq!(
+        (status, &problem["detail"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!(
+                "The declaration is not a trust policy Vauban can read: it names `signers`, each an `identity` and an `issuer`, and `keys`, a list of PEM public keys, and nothing else."
+            )
+        )
+    );
+}

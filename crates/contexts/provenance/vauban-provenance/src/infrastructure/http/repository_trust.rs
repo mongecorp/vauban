@@ -417,7 +417,14 @@ where
     };
     let Json(declaration) = match declaration {
         Ok(declaration) => declaration,
-        Err(unreadable) => return unreadable.into_response(),
+        Err(unreadable) => {
+            return problem(
+                unreadable.status(),
+                "urn:vauban:problem:trust-policy-unreadable",
+                "The declaration is not a trust policy Vauban can read: it names `signers`, each an \
+                 `identity` and an `issuer`, and `keys`, a list of PEM public keys, and nothing else.",
+            );
+        }
     };
     let declared = declare_trust(
         &api.policies,
