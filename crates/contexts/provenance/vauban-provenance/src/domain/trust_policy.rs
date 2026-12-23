@@ -14,6 +14,10 @@ pub struct TrustPolicy {
     pub keys: Vec<String>,
 }
 
+/// The most keys one trust declares: each signature made with a key is checked against every key
+/// in force.
+pub const MOST_KEYS_TRUSTED: usize = 16;
+
 /// What is declared of a trust policy, before it is kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustDeclaration {
@@ -29,6 +33,8 @@ pub enum UntrustworthyDeclaration {
     NullInSigner,
     #[error("key {0} is not a public key a signature can be verified with")]
     UnusableKey(usize),
+    #[error("a trust declares at most {MOST_KEYS_TRUSTED} keys")]
+    TooManyKeys,
 }
 
 impl TrustPolicy {
@@ -60,6 +66,9 @@ impl TrustPolicy {
             .any(|signer| signer.identity.contains('\0') || signer.issuer.contains('\0'))
         {
             return Err(UntrustworthyDeclaration::NullInSigner);
+        }
+        if declaration.keys.len() > MOST_KEYS_TRUSTED {
+            return Err(UntrustworthyDeclaration::TooManyKeys);
         }
         if let Some(unusable) = declaration
             .keys
@@ -444,6 +453,23 @@ mod tests {
             declared(&[(WORKFLOW, "")], &[]),
             Err(UntrustworthyDeclaration::UnnamedSigner)
         );
+    }
+
+    #[test]
+    fn refuses_more_keys_than_a_trust_declares_at_most() {
+        let keys = vec![KEY; MOST_KEYS_TRUSTED + 1];
+
+        assert_eq!(
+            declared(&[], &keys),
+            Err(UntrustworthyDeclaration::TooManyKeys)
+        );
+    }
+
+    #[test]
+    fn takes_as_many_keys_as_a_trust_declares_at_most() {
+        let keys = vec![KEY; MOST_KEYS_TRUSTED];
+
+        assert!(declared(&[], &keys).is_ok());
     }
 
     #[test]
