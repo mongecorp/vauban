@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO removed_fetch (repository_id, digest, first_fetched_at)\n         VALUES ($1, $2, $3)\n         ON CONFLICT (repository_id, digest) DO UPDATE SET removed_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f1812d64913f7fddd14b086cc0461b134f8d56ce66cea56cc0e06f02c26ff77"
+}

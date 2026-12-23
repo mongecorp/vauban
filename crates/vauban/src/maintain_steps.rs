@@ -57,6 +57,8 @@ impl Upkeep {
         steps.run("the clean-up of policy previews", step).await;
         let step = crate::forget_maven_artifacts_upstreams_lack(&durable);
         steps.run("the Maven artifacts upstreams lack", step).await;
+        let step = crate::forget_old_removed_fetches(&durable);
+        steps.run("the clean-up of removed images", step).await;
         let step = crate::remove_verdicts_superseded(&durable);
         steps.run("the removal of superseded verdicts", step).await;
         let step = crate::rebuild_findings_when_asked(&durable, &audit, database_storage);

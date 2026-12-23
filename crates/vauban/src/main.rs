@@ -93,10 +93,10 @@ use vauban_policy::application::port::{
     HourlyPullLog, PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
-    ArtefactJudging, AttachmentsBeside, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
-    HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals, NewlyEnforcedJudging,
-    PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement, PullLimits,
-    RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
+    ArtefactJudging, AttachedStates, AttachmentsBeside, CurrentVerdictKeys, DraftPreview,
+    EnforcementPreview, HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals,
+    NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement,
+    PullLimits, RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
     expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers,
     remove_superseded_verdicts,
 };
@@ -145,7 +145,7 @@ use vauban_provenance::infrastructure::{
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::ingest_uncomposed_images;
 use vauban_registry::application::port::{
-    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, Repositories,
+    DeclarationTurns, JsonDocumentError, JsonDocuments, ReadThrough, RemovedFetches, Repositories,
     RepositoriesError,
 };
 use vauban_registry::application::{
@@ -1298,6 +1298,7 @@ async fn work(
                 judging: artefact_judging(pool.clone(), manifests.clone()),
                 policies: PostgresPolicies::new(pool.clone()),
                 previews: PostgresPolicyPreviews::new(pool.clone()),
+                attachments: read_attachments(&pool),
             }),
         )
         .subscribe(
@@ -1654,11 +1655,7 @@ async fn oci_registry(
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
     );
     let trail = trail();
-    let attachments = ReadAttachments::new(
-        PostgresProvenance::new(pool.clone()),
-        PostgresArtefactHoldings::new(pool.clone()),
-        PostgresPlacements::new(pool.clone()),
-    );
+    let attachments = read_attachments(&pool);
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
     let unavailable = enforcement.unavailable();
@@ -1709,6 +1706,17 @@ async fn oci_registry(
 /// The read cache's running signals, as it reports them now.
 type ObservedCache = Arc<dyn Fn() -> CacheSignals + Send + Sync>;
 
+/// What provenance read as attached to an image, and where the registry holds that image.
+fn read_attachments(
+    pool: &PgPool,
+) -> ReadAttachments<PostgresProvenance, PostgresArtefactHoldings, PostgresPlacements> {
+    ReadAttachments::new(
+        PostgresProvenance::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
+    )
+}
+
 type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
@@ -1729,6 +1737,8 @@ type Judging = ArtefactJudging<
     StandingEvidence<
         StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
         ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+        PostgresPlacements,
+        PostgresProvenance,
     >,
 >;
 
@@ -1868,6 +1878,8 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
                 kept: PostgresProvenance::new(pool.clone()),
                 held: PostgresPlacements::new(pool.clone()),
             },
+            attachments: PostgresPlacements::new(pool.clone()),
+            reading: PostgresProvenance::new(pool.clone()),
         },
     }
 }
@@ -2309,6 +2321,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone(), manifests.clone()),
+                read_attachments(&pool),
                 AuthorisedWaiverAccess::new(authorisation()),
                 PromotionPreviews {
                     placements: ReadablePlacements::new(
@@ -2332,6 +2345,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone(), manifests.clone()),
+                read_attachments(&pool),
                 AuthorisedWaiverAccess::new(authorisation()),
                 PromotionPreviews {
                     placements: ReadablePlacements::new(
@@ -2420,15 +2434,18 @@ async fn web_session(
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
             ),
-            PageVerdicts::new(
-                PostgresCompositionRecords::new(pool.clone()),
-                PostgresFindings::new(pool.clone()),
-                PostgresProvenance::new(pool.clone()),
-                PostgresAdvisorySets::new(pool.clone()),
-                PostgresPolicies::new(pool.clone()),
-                PostgresWaivers::new(pool.clone()),
-                PostgresVerdictCache::new(pool.clone()),
-            ),
+            AttachedStates {
+                states: PageVerdicts::new(
+                    PostgresCompositionRecords::new(pool.clone()),
+                    PostgresFindings::new(pool.clone()),
+                    PostgresProvenance::new(pool.clone()),
+                    PostgresAdvisorySets::new(pool.clone()),
+                    PostgresPolicies::new(pool.clone()),
+                    PostgresWaivers::new(pool.clone()),
+                    PostgresVerdictCache::new(pool.clone()),
+                ),
+                attachments: read_attachments(&pool),
+            },
             PostgresCompositionRecords::new(pool.clone()),
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
@@ -2445,6 +2462,7 @@ async fn web_session(
                     pulls: PostgresPullLog::new(pool.clone()),
                     judging: artefact_judging(pool.clone(), manifests.clone()),
                     advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                    attachments: read_attachments(&pool),
                 },
                 AuditedTrail::new(authorisation(), audit.clone()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -2840,7 +2858,7 @@ async fn tell_apart_key_bundles_kept_before(
     let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
     let records = PostgresProvenance::new(pool);
     let now = OffsetDateTime::now_utc();
-    let told_apart = tell_apart_key_bundles(
+    let run = tell_apart_key_bundles(
         &records,
         &documents,
         signatures,
@@ -2848,7 +2866,10 @@ async fn tell_apart_key_bundles_kept_before(
         now,
     )
     .await?;
-    println!("vauban maintain: told apart {told_apart} bundles made with a key kept before");
+    println!(
+        "vauban maintain: told apart {} bundles made with a key kept before; {} the store could not serve left to the next run",
+        run.told_apart, run.left
+    );
     Ok(())
 }
 
@@ -2919,6 +2940,19 @@ async fn forget_old_read_cache_signals(
 ) -> Result<(), Box<dyn std::error::Error>> {
     PostgresCacheSignals::new(durable.pool().await?)
         .forget_before(OffsetDateTime::now_utc() - READ_CACHE_SIGNALS_KEPT)
+        .await?;
+    Ok(())
+}
+
+/// How long when a remote repository first fetched an image is kept once the image is removed.
+const REMOVED_FETCHES_KEPT: time::Duration = time::Duration::days(365);
+
+/// Forgets when images removed more than [`REMOVED_FETCHES_KEPT`] ago were first fetched.
+async fn forget_old_removed_fetches(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresManifests::new(durable.pool().await?)
+        .forget_removed_before(OffsetDateTime::now_utc() - REMOVED_FETCHES_KEPT)
         .await?;
     Ok(())
 }

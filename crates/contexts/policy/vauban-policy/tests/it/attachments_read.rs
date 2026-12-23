@@ -3,7 +3,7 @@
 //! is tagged as cosign 2 stores what it attaches.
 
 use time::OffsetDateTime;
-use vauban_policy::application::port::{Attachment, Attachments};
+use vauban_policy::application::port::{Attachment, Attachments, HeldAttachments};
 use vauban_policy::infrastructure::ReadAttachments;
 use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments, ReadModelError};
 use vauban_registry::contract::{
@@ -34,6 +34,17 @@ impl ProvenanceAttachments for Provenance {
     async fn attached_to(&self, _: &Digest) -> Result<AttachedTo, ReadModelError> {
         Ok(self.0.clone())
     }
+
+    async fn attached_among(
+        &self,
+        manifests: &[Digest],
+    ) -> Result<Vec<(Digest, Digest)>, ReadModelError> {
+        let AttachedTo::Image(image) = &self.0 else {
+            return Ok(Vec::new());
+        };
+        let read = manifests.iter().filter(|read| **read == manifest());
+        Ok(read.map(|read| (read.clone(), image.clone())).collect())
+    }
 }
 
 /// The image, held in one repository only.
@@ -49,7 +60,7 @@ impl ArtefactHoldings for HeldIn {
                 repository: self.0.to_owned(),
                 authority: uuid::Uuid::nil(),
                 is_released: false,
-                pushed_at: OffsetDateTime::UNIX_EPOCH,
+                aged_from: OffsetDateTime::UNIX_EPOCH,
             })
             .collect())
     }
@@ -84,7 +95,7 @@ async fn standing(provenance: AttachedTo, held_in: &'static str) -> Attachment {
 async fn signatures_about_an_image_the_repository_holds_are_beside_their_subject() {
     assert_eq!(
         standing(AttachedTo::Image(image()), REPOSITORY).await,
-        Attachment::BesideItsSubject
+        Attachment::BesideItsSubject(image())
     );
 }
 
@@ -118,4 +129,22 @@ async fn a_manifest_attached_to_nothing_is_not_beside_any_subject() {
         standing(AttachedTo::Nothing, REPOSITORY).await,
         Attachment::NotBesideItsSubject
     );
+}
+
+#[tokio::test]
+async fn among_many_only_what_is_held_with_its_image_is_attached() {
+    let provenance = Provenance(AttachedTo::Image(image()));
+    let attachments = ReadAttachments::new(provenance, HeldIn(REPOSITORY), Tagged(signature_tag()));
+    let (manifest, another) = (manifest(), digest('c'));
+
+    let attached = attachments
+        .are_attached(&[
+            (REPOSITORY, &manifest),
+            (ELSEWHERE, &manifest),
+            (REPOSITORY, &another),
+        ])
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(attached, [true, false, false]);
 }

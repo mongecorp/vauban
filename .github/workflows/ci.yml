@@ -119,6 +119,18 @@ jobs:
           path: ~/.cache/vauban-golden-corpus
           key: golden-corpus-${{ hashFiles('crates/contexts/composition/vauban-composition/tests/golden/corpus.lock') }}
 
+      # mvn and the Central files maven-clients serves are pinned by digest: what an earlier list
+      # fetched is restored, so a run asks Central only for the files it still lacks.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: maven-clients-cache
+        if: matrix.part == 'system'
+        with:
+          path: ~/.cache/vauban-maven-clients
+          key: maven-clients-${{ hashFiles('tests/maven-clients/central.sha256') }}-
+          restore-keys: |
+            maven-clients-${{ hashFiles('tests/maven-clients/central.sha256') }}-
+            maven-clients-
+
       - run: just "ci-$PART"
         env: { PART: "${{ matrix.part }}" }
 
@@ -127,6 +139,17 @@ jobs:
         with:
           path: ~/.cache/vauban-golden-corpus
           key: golden-corpus-${{ hashFiles('crates/contexts/composition/vauban-composition/tests/golden/corpus.lock') }}
+
+      # Saved by what it holds, a failed run's part included, only when it holds more than it
+      # restored, so a rerun asks only for the rest and no pull request saves main's copy again.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: >-
+          !cancelled() && matrix.part == 'system' && hashFiles('target/maven-clients/cached') != ''
+          && steps.maven-clients-cache.outputs.cache-matched-key != format('maven-clients-{0}-{1}',
+          hashFiles('tests/maven-clients/central.sha256'), hashFiles('target/maven-clients/cached'))
+        with:
+          path: ~/.cache/vauban-maven-clients
+          key: maven-clients-${{ hashFiles('tests/maven-clients/central.sha256') }}-${{ hashFiles('target/maven-clients/cached') }}
 
       # Only what this run built is cached, so the cache main saves stops growing (#153).
       - run: just prune-build

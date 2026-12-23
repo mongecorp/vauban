@@ -9,7 +9,7 @@ use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use vauban_outbox::Handler;
-use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments};
+use vauban_provenance::contract::{AttachedTo, AttachmentsReading, ProvenanceAttachments};
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
@@ -155,6 +155,29 @@ async fn an_image_is_attached_to_nothing() {
 }
 
 #[tokio::test]
+async fn among_many_manifests_only_those_attached_to_an_image_are_answered_with_it() {
+    let pool = pool().await;
+    let layer = b"a filesystem among many";
+    let signatures = ingested(SIGNATURES, &[PAYLOAD], &pool).await;
+    let image = ingested(
+        &holding("application/vnd.oci.image.layer.v1.tar", layer),
+        &[layer],
+        &pool,
+    )
+    .await;
+
+    let attached = PostgresProvenance::new(pool)
+        .attached_among(&[signatures.clone(), image])
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(
+        attached,
+        [(signatures, SIGNED_IMAGE.parse().expect("a digest"))]
+    );
+}
+
+#[tokio::test]
 async fn an_ingestion_delivered_again_changes_nothing() {
     let pool = pool().await;
     let pushed = pushed(SIGNATURES, &[PAYLOAD]).await;
@@ -166,6 +189,63 @@ async fn an_ingestion_delivered_again_changes_nothing() {
         attached_to(&pool, &pushed.manifest).await,
         AttachedTo::Image(SIGNED_IMAGE.parse().expect("a digest"))
     );
+}
+
+/// Announces the ingestion of a manifest of its own, which nothing delivers, and answers its digest.
+async fn announced(pool: &PgPool) -> Digest {
+    let named = uuid::Uuid::now_v7().to_string();
+    let manifest = digest_of(named.as_bytes());
+    let event = json!({ "repository": "library/app", "digest": manifest.to_string(),
+                        "media_type": IMAGE_MANIFEST });
+    let mut connection = pool.acquire().await.expect("a connection");
+    vauban_outbox::enqueue(&mut connection, ARTEFACT_INGESTED, &event)
+        .await
+        .expect("the ingestion is announced");
+    manifest
+}
+
+async fn taken_back(pool: &PgPool, manifest: &Digest) {
+    sqlx::query("DELETE FROM outbox WHERE payload ->> 'digest' = $1")
+        .bind(manifest.to_string())
+        .execute(pool)
+        .await
+        .expect("the announcement is taken back");
+}
+
+async fn is_any_unread(pool: &PgPool, manifests: &[Digest]) -> bool {
+    PostgresProvenance::new(pool.clone())
+        .is_any_unread(manifests)
+        .await
+        .expect("the readings are readable")
+}
+
+#[tokio::test]
+async fn a_manifest_is_unread_until_its_ingestion_is_handled() {
+    let pool = pool().await;
+    let never_announced = digest_of(b"never announced");
+    let manifest = announced(&pool).await;
+
+    let before = is_any_unread(&pool, &[never_announced.clone(), manifest.clone()]).await;
+    taken_back(&pool, &manifest).await;
+    let after = is_any_unread(&pool, &[never_announced, manifest]).await;
+
+    assert_eq!((before, after), (true, false));
+}
+
+#[tokio::test]
+async fn a_manifest_whose_reading_was_given_up_on_is_not_unread() {
+    let pool = pool().await;
+    let manifest = announced(&pool).await;
+    sqlx::query("UPDATE outbox SET parked_at = now() WHERE payload ->> 'digest' = $1")
+        .bind(manifest.to_string())
+        .execute(&pool)
+        .await
+        .expect("its reading is given up on");
+
+    let is_unread = is_any_unread(&pool, std::slice::from_ref(&manifest)).await;
+
+    taken_back(&pool, &manifest).await;
+    assert!(!is_unread);
 }
 
 #[tokio::test]

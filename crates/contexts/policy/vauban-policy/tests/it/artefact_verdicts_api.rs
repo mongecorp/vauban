@@ -2,6 +2,7 @@
 //! read, as a pull there would meet it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -13,7 +14,8 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
-    ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
+    Attachment, Attachments, AttachmentsUnavailable, ForeseeJudgement, Judgement, WaiverAccess,
+    WaiverAccessError,
 };
 use vauban_policy::domain::{
     Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
@@ -24,6 +26,8 @@ use vauban_registry::contract::{
     ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
 };
 use vauban_storage::contract::Digest;
+
+use crate::attached::Attached;
 
 const SESSION: &str = "vauban_session=a-live-session";
 const DIGEST: &str = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e";
@@ -36,6 +40,7 @@ fn placement(repository: &str) -> Placement {
         tags: Vec::new(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }
@@ -98,6 +103,31 @@ impl ForeseeJudgement for Foresee {
             findings: self.1.clone(),
             is_kept: self.2,
             signature: self.3.clone(),
+        })
+    }
+}
+
+/// Compliant, whatever is asked, keeping when each artefact's age was counted from.
+#[derive(Clone, Default)]
+struct AgesAsked(Arc<Mutex<Vec<OffsetDateTime>>>);
+
+impl ForeseeJudgement for AgesAsked {
+    async fn foresee_judgement(
+        &self,
+        repository: &str,
+        _: Uuid,
+        _: &Digest,
+        aged_from: OffsetDateTime,
+        _: OffsetDateTime,
+    ) -> Result<Judgement, JudgingError> {
+        self.0.lock().expect("an unpoisoned record").push(aged_from);
+        Ok(Judgement {
+            verdict: Verdict::Compliant {
+                key: key(repository),
+            },
+            findings: Vec::new(),
+            is_kept: false,
+            signature: None,
         })
     }
 }
@@ -233,6 +263,18 @@ async fn answered(
     signature: Option<SignatureStanding>,
     findings: Vec<JudgedFinding>,
     is_kept: bool,
+    may: (Option<bool>, Option<bool>),
+    readable: Vec<Placement>,
+    verdicts: Vec<(&str, Verdict)>,
+    digest: &str,
+) -> (StatusCode, Value) {
+    let judged = (signature, findings, is_kept);
+    answered_with(Attached::default(), judged, may, readable, verdicts, digest).await
+}
+
+async fn answered_with(
+    attached: impl Attachments + 'static,
+    (signature, findings, is_kept): (Option<SignatureStanding>, Vec<JudgedFinding>, bool),
     (may_waive, may_promote): (Option<bool>, Option<bool>),
     readable: Vec<Placement>,
     verdicts: Vec<(&str, Verdict)>,
@@ -249,6 +291,7 @@ async fn answered(
             is_kept,
             signature,
         ),
+        attached,
         Waiving(may_waive),
         Promotable(may_promote),
         Session,
@@ -263,6 +306,34 @@ async fn answered(
         .await
         .expect("a body");
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn an_image_fetched_again_is_judged_by_the_age_a_pull_would_judge_it_by() {
+    let first_fetched = datetime!(2026-10-01 09:00 UTC);
+    let fetched_again = Placement {
+        aged_from: first_fetched,
+        ..placement("mirror/app")
+    };
+    let judging = AgesAsked::default();
+    let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
+        Readable(vec![fetched_again]),
+        judging.clone(),
+        Attached::default(),
+        Waiving(Some(false)),
+        Promotable(Some(false)),
+        Session,
+    ));
+    let request = Request::get(format!("/api/artefacts/{DIGEST}/verdicts"))
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router.oneshot(request).await.expect("a response");
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let asked = judging.0.lock().expect("an unpoisoned record");
+    assert_eq!(*asked, [first_fetched]);
 }
 
 #[tokio::test]
@@ -787,4 +858,67 @@ async fn says_why_no_signature_was_trusted() {
 #[tokio::test]
 async fn names_no_signature_for_a_verdict_judged_on_none() {
     assert_eq!(signature_judged_on(None).await, Value::Null);
+}
+
+const IMAGE: &str = "sha256:9b1d7c5e3f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c";
+
+fn refused_as_an_image() -> Verdict {
+    Verdict::NonCompliant {
+        key: key("released/app"),
+        denial: Box::new(Denial::mint(
+            "known-composition".to_owned(),
+            "bob".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )),
+    }
+}
+
+async fn refused_but(attached: impl Attachments + 'static) -> Value {
+    let (_, verdicts) = answered_with(
+        attached,
+        (None, vec![high_finding(None)], true),
+        (Some(true), Some(true)),
+        vec![placement("released/app")],
+        vec![("released/app", refused_as_an_image())],
+        DIGEST,
+    )
+    .await;
+    verdicts["verdicts"][0].clone()
+}
+
+#[tokio::test]
+async fn answers_a_signature_beside_its_image_as_attached_to_it_with_nothing_judged_or_offered() {
+    let (manifest, image) = (DIGEST.parse(), IMAGE.parse());
+    let beside = Attached(manifest.ok().zip(image.ok()));
+
+    assert_eq!(
+        refused_but(beside).await,
+        json!({
+            "repository": "released/app",
+            "verdict": "attached",
+            "attachedTo": IMAGE,
+            "asOf": { "policyVersion": 7, "advisorySet": 42, "waiverSet": 3 },
+            "findings": [],
+            "affordances": {},
+        })
+    );
+}
+
+/// A manifest under a signature's tag, not read yet.
+struct NotReadYet;
+
+impl Attachments for NotReadYet {
+    async fn standing(&self, _: &str, _: &Digest) -> Result<Attachment, AttachmentsUnavailable> {
+        Ok(Attachment::NotReadYet)
+    }
+}
+
+#[tokio::test]
+async fn answers_a_manifest_under_a_signature_s_tag_as_pending_until_it_is_read() {
+    let verdict = refused_but(NotReadYet).await;
+
+    assert_eq!(
+        (&verdict["verdict"], verdict.get("refusal")),
+        (&json!("pending"), None)
+    );
 }
