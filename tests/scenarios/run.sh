@@ -85,7 +85,36 @@ for _ in $(seq 100); do
   sleep 0.3
 done
 
-(cd web && pnpm exec playwright test --config playwright.scenarios.config.ts "$@") || {
-  docker logs scenarios-serve 2>&1 | tail -50
-  exit 1
+# Every value a setting holds that a log could repeat, told as *** instead.
+masked() {
+  local line value name
+  while IFS= read -r line; do
+    for name in "${SETTINGS[@]}"; do
+      value=${!name}
+      [[ ${#value} -ge 8 ]] && line=${line//"${value}"/***}
+    done
+    printf '%s\n' "${line}"
+  done
 }
+
+# What serve and work logged during each attempt that failed, a retried one included.
+logs_of_failed_attempts() {
+  jq -r '.. | objects | select(has("tests") and has("title")) | .title as $title
+      | .tests[].results[] | select(.status != "passed" and .status != "skipped")
+      | [$title, .startTime, ((.startTime | sub("\\.[0-9]+Z$"; "Z") | fromdate) + .duration / 1000 + 5 | todate)]
+      | @tsv' "$1" |
+    while IFS=$'\t' read -r title since until; do
+      for container in scenarios-serve scenarios-work; do
+        echo "── ${container} while \"${title}\" failed, ${since} to ${until}"
+        docker logs --since "${since}" --until "${until}" "${container}" 2>&1 | masked
+      done
+    done
+}
+
+results=$(mktemp)
+export SCENARIO_RESULTS="${results}"
+status=0
+(cd web && pnpm exec playwright test --config playwright.scenarios.config.ts "$@") || status=$?
+logs_of_failed_attempts "${results}"
+rm -f "${results}"
+exit "${status}"
