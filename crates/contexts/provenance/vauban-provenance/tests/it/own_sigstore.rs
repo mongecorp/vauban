@@ -6,8 +6,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rcgen::{
     BasicConstraints, CertificateParams, CertifiedIssuer, CustomExtension, DnType,
-    ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, PublicKeyData,
-    SanType, SerialNumber, SigningKey, date_time_ymd,
+    ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256,
+    PKCS_ECDSA_P384_SHA384, PublicKeyData, SanType, SerialNumber, SigningKey, date_time_ymd,
 };
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -75,6 +75,14 @@ impl OwnSigstore {
             authority_key,
             certificate_log: p256_key(),
             transparency_log: p256_key(),
+        }
+    }
+
+    /// As `new` makes one, its transparency log signing on another curve than its signers do.
+    pub fn logging_on_p384() -> Self {
+        Self {
+            transparency_log: KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).expect("a P-384 key"),
+            ..Self::new()
         }
     }
 

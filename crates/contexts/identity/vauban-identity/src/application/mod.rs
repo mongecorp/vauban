@@ -48,8 +48,8 @@ pub use invitations::{
 pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};
 pub use passkey_enrolment::{
-    PasskeyCeremony, PasskeyEnrolmentError, begin_passkey_enrolment,
-    close_ended_passkey_ceremonies, finish_passkey_enrolment, remove_passkey, rename_passkey,
+    EnrolledPasskey, PasskeyCeremony, PasskeyEnrolmentError, begin_passkey_enrolment,
+    close_ended_passkey_ceremonies, enrol_answered_passkey, remove_passkey, rename_passkey,
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use password_resets::{
@@ -58,16 +58,17 @@ pub use password_resets::{
     reset_password, withdraw_reset_link,
 };
 pub use port::{
-    AuditNames, AuditRecords, BreachedPasswords, DeclaredMember, DeclaredRepository, EnrolledTotp,
-    Filing, Grants, HeldCredential, HeldPasskey, HeldPasskeyCeremony, HeldPendingSession,
-    HeldProviderSignIn, HeldSession, HeldToken, IdentityProvider, IdentityStoreError, Invitations,
-    KeptRecord, ListedPrincipal, LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies,
-    PasskeyCeremonyKind, Passkeys, PasswordResets, Passwords, PasswordsBusy, PendingInvitation,
-    PendingRequest, PendingReset, PendingSessions, PrincipalDirectory, Principals,
-    ProviderCreation, ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns,
-    ReEnrolment, RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
-    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
-    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
+    AuditNames, AuditRecords, BreachedPasswords, DeclaredMember, DeclaredRepository, EnrolledAs,
+    EnrolledTotp, Enrolment, EnrolmentOutcome, Filing, Grants, HeldCredential, HeldPasskey,
+    HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession, HeldToken,
+    IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal, LiveToken,
+    OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PasswordResets,
+    Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingReset, PendingSessions,
+    PrincipalDirectory, Principals, ProviderCreation, ProviderError, ProviderPrincipal,
+    ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace, RecordTarget,
+    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
+    TotpFactors,
 };
 pub use principal_listing::{
     PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,
@@ -102,11 +103,12 @@ pub use sign_up::{
     forget_expired_sign_up_requests, request_sign_up, sign_up_requests, switch_sign_up,
 };
 pub use tokens::{
-    MintedToken, Reachable, TokenError, TokenRequest, create_service_account, mint_personal_token,
-    mint_service_token, reachable_repositories, revoke_service_token, revoke_token,
-    service_accounts, service_tokens, token_reach, tokens_of,
+    MintedToken, Reachable, ServiceTokens, TokenError, TokenRequest, create_service_account,
+    mint_personal_token, mint_service_token, reachable_repositories, revoke_service_token,
+    revoke_token, service_accounts, service_tokens, token_reach, tokens_of,
 };
 pub use totp_enrolment::{
-    Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
-    remove_totp_factor, rename_totp_factor, reseal_totp_factors, totp_factors,
+    Resealing, TotpConfirmation, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment,
+    confirm_totp_enrolment, remove_totp_factor, rename_totp_factor, reseal_totp_factors,
+    totp_factors,
 };

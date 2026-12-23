@@ -161,6 +161,7 @@ pub enum KeySigned<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyCheck {
     pub key_fingerprint: String,
+    pub key_algorithm: &'static str,
     pub is_verified: bool,
 }
 
@@ -180,7 +181,8 @@ pub trait KeySignatures: Send + Sync {
 
     /// Keeps each check of the signature `signature` over `subject`, in one transaction, moving
     /// the artefact's revision when one was not kept before; a check saying the key made it takes
-    /// the place of one saying it did not.
+    /// the place of one saying it did not. One kept without its key's algorithm takes it, which
+    /// moves none.
     fn keep_key_checks(
         &self,
         subject: &Digest,
@@ -236,7 +238,8 @@ pub trait KeyCheckPages: Send + Sync {
 /// Where claims are kept, with the revision they move.
 pub trait ProvenanceRecords: Send + Sync {
     /// All of it in one transaction, with how the attestation's signature checked; a claim already
-    /// kept from this attestation takes only a check it was not kept with.
+    /// kept from this attestation takes only a check it was not kept with, or its algorithms, which
+    /// move no revision.
     fn keep(
         &self,
         subject: &Digest,
@@ -264,7 +267,8 @@ pub trait ProvenanceRecords: Send + Sync {
 
 /// Where signatures are kept, with the revision they move.
 pub trait SignatureRecords: Send + Sync {
-    /// All of it in one transaction; a signature already kept changes nothing.
+    /// All of it in one transaction; a signature already kept takes only the algorithms it was not
+    /// kept with, which move no revision.
     fn keep_signature(
         &self,
         subject: &Digest,
@@ -451,14 +455,6 @@ pub trait KeptProvenances: Send + Sync {
         &self,
         artefact: &str,
     ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
-}
-
-/// Whether what was pushed of an artefact has been read for what is attached to it.
-pub trait IngestionSettlements: Send + Sync {
-    fn is_settled(
-        &self,
-        artefact: &str,
-    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
 /// A signature kept for an artefact: its own digest, the document it was read from, and what

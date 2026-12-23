@@ -3,14 +3,14 @@ use std::time::SystemTime;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
 use super::passkey_enrolment::{begin_registration, enrol_answered_passkey};
-use super::recovery_codes::issue_first_recovery_codes;
 use super::second_step::{complete, waiting_principal};
 use super::totp_enrolment::await_first_code;
 use super::{
-    IdentityStoreError, OwnCredentials, PasskeyCeremonies, PasskeyCeremony, PasskeyEnrolmentError,
-    Passkeys, PendingSessions, RecoveryCodes, RecoveryCodesError, SecondStepError, SecondStepProof,
-    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, TotpEnrolment, TotpEnrolmentError,
-    TotpFactors, confirm_totp_enrolment, held_factor_kinds, read_pending_session,
+    EnrolledAs, IdentityStoreError, OwnCredentials, PasskeyCeremonies, PasskeyCeremony,
+    PasskeyEnrolmentError, Passkeys, PendingSessions, SecondStepError, SecondStepProof, Sessions,
+    SignInThrottle, SignedIn, SignedInPrincipal, TotpConfirmation, TotpEnrolment,
+    TotpEnrolmentError, TotpFactors, confirm_totp_enrolment, held_factor_kinds,
+    read_pending_session,
 };
 use crate::domain::{
     CreationChallengeResponse, RecoveryCode, RegisterPublicKeyCredential, SessionSecret,
@@ -36,8 +36,6 @@ pub enum DueEnrolmentError {
     Totp(#[from] TotpEnrolmentError),
     #[error(transparent)]
     Passkey(#[from] PasskeyEnrolmentError),
-    #[error(transparent)]
-    RecoveryCodes(#[from] RecoveryCodesError),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
 }
@@ -74,7 +72,6 @@ pub async fn complete_with_totp_enrolment(
     sessions: &impl Sessions,
     factors: &impl TotpFactors,
     passkeys: &impl Passkeys,
-    codes: &impl RecoveryCodes,
     keyring: &TotpKeyring,
     throttle: &impl SignInThrottle,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
@@ -82,17 +79,15 @@ pub async fn complete_with_totp_enrolment(
 ) -> Result<EnrolledSession, DueEnrolmentError> {
     let principal = waiting_principal(pending, throttle, confirmation.pending).await?;
     holding_none(factors, passkeys, principal.id).await?;
-    confirm_totp_enrolment(
-        factors,
-        keyring,
-        own,
-        principal.id,
-        confirmation.factor,
-        confirmation.code,
-        confirmation.now,
-    )
-    .await?;
-    let recovery_codes = issue_first_recovery_codes(codes, own, principal.id).await?;
+    let first = TotpConfirmation {
+        principal: principal.id,
+        factor: confirmation.factor,
+        code: confirmation.code,
+        now: confirmation.now,
+    };
+    let recovery_codes = confirm_totp_enrolment(factors, keyring, own, first, EnrolledAs::First)
+        .await?
+        .ok_or(DueEnrolmentError::FactorHeld)?;
     let signed_in = complete(
         pending,
         sessions,
@@ -136,7 +131,6 @@ pub async fn complete_with_passkey_enrolment(
     sessions: &impl Sessions,
     factors: &impl TotpFactors,
     passkeys: &impl Passkeys,
-    codes: &impl RecoveryCodes,
     ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
     throttle: &impl SignInThrottle,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
@@ -145,8 +139,18 @@ pub async fn complete_with_passkey_enrolment(
 ) -> Result<EnrolledSession, DueEnrolmentError> {
     let principal = waiting_principal(pending, throttle, secret).await?;
     holding_none(factors, passkeys, principal.id).await?;
-    enrol_answered_passkey(ceremony, passkeys, own, principal.id, credential).await?;
-    let recovery_codes = issue_first_recovery_codes(codes, own, principal.id).await?;
+    let enrolled = enrol_answered_passkey(
+        ceremony,
+        passkeys,
+        own,
+        principal.id,
+        credential,
+        EnrolledAs::First,
+    )
+    .await?;
+    let recovery_codes = enrolled
+        .recovery_codes
+        .ok_or(DueEnrolmentError::FactorHeld)?;
     let signed_in = complete(
         pending,
         sessions,

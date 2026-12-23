@@ -1,7 +1,7 @@
 //! A signature made with a key is checked against each key a trust in force declares, and what
 //! that came to is kept once per signature and key: at its push, and once a key is declared later.
 
-use crate::signatures_pushed::{deliver_under, pool, signed};
+use crate::signatures_pushed::{another_image, deliver_under, pool, signed};
 use crate::support::{MemoryStore, Untagged};
 use crate::tag_signatures_pushed::{self, KEYED, SIGNED_IMAGE, released, signature_of};
 
@@ -54,6 +54,7 @@ async fn trusting(pool: &PgPool, keys: &[&str]) -> Uuid {
         repository,
         version: 1,
         signers: Vec::new(),
+        workflows: Vec::new(),
         keys: keys.iter().map(|key| (*key).to_owned()).collect(),
     };
     PostgresTrustPolicies::new(pool.clone())
@@ -84,6 +85,20 @@ async fn verified_with(pool: &PgPool, subject: &str, signature: &str, key: &str)
     .bind(signature)
     .bind(fingerprint(key))
     .fetch_optional(pool)
+    .await
+    .expect("the facts are readable")
+}
+
+/// The algorithm of `key` as kept with the check of `signature` over `subject` against it.
+async fn algorithm_of(pool: &PgPool, subject: &str, signature: &str, key: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT key_algorithm FROM key_signature_fact
+          WHERE artefact_digest = $1 AND signature_digest = $2 AND key_fingerprint = $3",
+    )
+    .bind(subject)
+    .bind(signature)
+    .bind(fingerprint(key))
+    .fetch_one(pool)
     .await
     .expect("the facts are readable")
 }
@@ -155,6 +170,62 @@ async fn a_bundle_cosign_3_made_with_a_key_is_checked_at_its_push_against_each_k
             verified_with(&pool, BUNDLED_IMAGE, &signature, &stranger).await,
         ),
         (Some(true), Some(false))
+    );
+}
+
+#[tokio::test]
+async fn a_signature_made_with_a_key_is_kept_with_that_key_s_algorithm() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let pool = pool().await;
+    trusting(&pool, &[BUNDLE_KEY]).await;
+
+    let (_, signature) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
+
+    assert_eq!(
+        algorithm_of(&pool, BUNDLED_IMAGE, &signature.to_string(), BUNDLE_KEY).await,
+        Some("ecdsa-p256".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_check_kept_before_takes_its_key_s_algorithm_when_read_again_and_is_not_judged_anew() {
+    let _alone = ONE_AT_A_TIME.lock().await;
+    let pool = pool().await;
+    let records = PostgresProvenance::new(pool.clone());
+    let subject = another_image();
+    let signature = image(&another_image());
+    records
+        .keep_signature(&image(&subject), &signature, &signature, &made_with_a_key())
+        .await
+        .expect("the signature is kept");
+    let made_with = KeyCheck {
+        key_fingerprint: fingerprint(BUNDLE_KEY),
+        key_algorithm: "ecdsa-p256",
+        is_verified: true,
+    };
+    let checks = [made_with];
+    records
+        .keep_key_checks(&image(&subject), &signature, &checks)
+        .await
+        .expect("the check is kept");
+    sqlx::query("UPDATE key_signature_fact SET key_algorithm = NULL WHERE artefact_digest = $1")
+        .bind(&subject)
+        .execute(&pool)
+        .await
+        .expect("the check is as a release before this one kept it");
+    let before = records.revision(&subject).await.expect("readable");
+
+    records
+        .keep_key_checks(&image(&subject), &signature, &checks)
+        .await
+        .expect("the check is kept again");
+
+    assert_eq!(
+        (
+            algorithm_of(&pool, &subject, &signature.to_string(), BUNDLE_KEY).await,
+            records.revision(&subject).await.expect("readable")
+        ),
+        (Some("ecdsa-p256".to_owned()), before)
     );
 }
 
@@ -365,22 +436,18 @@ async fn a_signature_checked_without_its_document_is_trusted_once_pushed_again()
     let pool = pool().await;
     let records = PostgresProvenance::new(pool.clone());
     let pushed = signed(BUNDLED_IMAGE, KEYED_BUNDLE);
-    let made_with_a_key = SignatureCheck {
-        trusted_root: "sha256:root".to_owned(),
-        assurance: Assurance::InclusionProof,
-        outcome: Err(SignatureRefusal::SignedWithAKey),
-    };
     records
         .keep_signature(
             &image(BUNDLED_IMAGE),
             &pushed.signature,
             &pushed.bundle,
-            &made_with_a_key,
+            &made_with_a_key(),
         )
         .await
         .expect("the signature is kept");
     let not_made_with = KeyCheck {
         key_fingerprint: fingerprint(BUNDLE_KEY),
+        key_algorithm: "ecdsa-p256",
         is_verified: false,
     };
     records
@@ -401,6 +468,15 @@ async fn a_signature_checked_without_its_document_is_trusted_once_pushed_again()
         .await,
         Some(true)
     );
+}
+
+/// What checking a signature made with a key against a trusted root comes to.
+fn made_with_a_key() -> SignatureCheck {
+    SignatureCheck {
+        trusted_root: "sha256:root".to_owned(),
+        assurance: Assurance::InclusionProof,
+        outcome: Err(SignatureRefusal::SignedWithAKey),
+    }
 }
 
 fn image(digest: &str) -> Digest {

@@ -5,12 +5,14 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::contract::HeldMediaTypes;
 use vauban_storage::contract::Digest;
 
-use super::check_with_keys::{fingerprinted, key_checks};
+use super::check_with_keys::{key_checks, usable};
 use super::port::{
     AttestationError, Attestations, KeySignatures, KeySigned, ProvenanceFailure, ProvenanceRecords,
     RecordProvenance, SignatureCheck, SignatureChecks, SignatureRecords,
 };
-use crate::domain::{AttachedContent, LevelsClaim, ProvenanceClaim, SignatureRefusal};
+use crate::domain::{
+    AttachedContent, KeyDescription, LevelsClaim, ProvenanceClaim, SignatureRefusal,
+};
 
 pub struct ProvenanceRecording<A, R, S, H> {
     attestations: A,
@@ -163,8 +165,8 @@ where
         if check.outcome != Err(SignatureRefusal::SignedWithAKey) {
             return Ok(());
         }
-        let keys = fingerprinted(self.records.keys_in_force().await?);
-        let keys: Vec<&(String, String)> = keys.iter().collect();
+        let keys = usable(&self.records.keys_in_force().await?);
+        let keys: Vec<&KeyDescription> = keys.iter().collect();
         let checks = key_checks(&self.signatures, signed, &keys);
         Ok(self
             .records
@@ -369,6 +371,7 @@ mod tests {
             *recording.records.checks.lock().expect("unpoisoned"),
             vec![KeyCheck {
                 key_fingerprint: described(KEY).expect("a usable key").fingerprint,
+                key_algorithm: "ecdsa-p256",
                 is_verified: true,
             }]
         );

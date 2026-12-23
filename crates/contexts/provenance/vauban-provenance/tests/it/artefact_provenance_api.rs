@@ -8,10 +8,8 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_provenance::application::port::{
-    IngestionSettlements, KeptProvenance, KeptProvenances, ProvenanceSignature,
-};
-use vauban_provenance::contract::ReadModelError;
+use vauban_provenance::application::port::{KeptProvenance, KeptProvenances, ProvenanceSignature};
+use vauban_provenance::contract::{AttachmentsReading, ReadModelError};
 use vauban_provenance::domain::Signer;
 use vauban_provenance::infrastructure::http::{ArtefactProvenanceApi, artefact_provenance_router};
 use vauban_registry::contract::{ArtefactPlacements, MAVEN_JAR, Placement, PlacementsError};
@@ -95,9 +93,9 @@ impl KeptProvenances for Kept {
     }
 }
 
-impl IngestionSettlements for Kept {
-    async fn is_settled(&self, _: &str) -> Result<bool, ReadModelError> {
-        Ok(self.is_settled)
+impl AttachmentsReading for Kept {
+    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, ReadModelError> {
+        Ok(!self.is_settled)
     }
 }
 
