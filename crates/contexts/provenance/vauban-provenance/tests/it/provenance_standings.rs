@@ -15,7 +15,8 @@ use vauban_provenance::application::port::{
     KeptProvenance, KeptProvenances, ProvenanceSignature, TrustPolicies,
 };
 use vauban_provenance::contract::{
-    AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceRead, ProvenanceStandings,
+    AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceClaims, ProvenanceRead,
+    ProvenanceStandings,
 };
 use vauban_provenance::domain::{Signer, TrustDeclaration};
 use vauban_provenance::infrastructure::{
@@ -253,6 +254,69 @@ async fn a_provenance_kept_before_its_signature_was_checked_is_verified_when_rea
             AttestationStanding::Trusted { identity, issuer }
         )
     );
+}
+
+/// The algorithms the signature of `attestation` over `image` is kept with.
+pub(crate) async fn algorithms(pool: &PgPool, image: &Digest, attestation: &Digest) -> Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('key', key_algorithm, 'log', log_algorithm)
+           FROM provenance_claim WHERE artefact_digest = $1 AND attestation_digest = $2",
+    )
+    .bind(image.to_string())
+    .bind(attestation.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the claims are readable")
+}
+
+#[tokio::test]
+async fn a_provenance_is_kept_with_the_algorithms_of_its_signer_s_key_and_of_its_log() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::logging_on_p384());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+
+    pushed(&pool, &store, &attestation, &sigstore).await;
+
+    assert_eq!(
+        algorithms(&pool, &image, &attestation).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" })
+    );
+}
+
+#[tokio::test]
+async fn a_provenance_kept_before_takes_its_algorithms_when_read_again_and_is_not_judged_anew() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::logging_on_p384());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+    pushed(&pool, &store, &attestation, &sigstore).await;
+    sqlx::query(
+        "UPDATE provenance_claim SET key_algorithm = NULL, log_algorithm = NULL
+          WHERE artefact_digest = $1",
+    )
+    .bind(image.to_string())
+    .execute(&pool)
+    .await
+    .expect("the claim is as a release before this one kept it");
+    let before = revision(&pool, &image).await;
+
+    pushed(&pool, &store, &attestation, &sigstore).await;
+
+    assert_eq!(
+        (
+            algorithms(&pool, &image, &attestation).await,
+            revision(&pool, &image).await
+        ),
+        (json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" }), before)
+    );
+}
+
+pub(crate) async fn revision(pool: &PgPool, image: &Digest) -> i64 {
+    PostgresProvenance::new(pool.clone())
+        .revision(&image.to_string())
+        .await
+        .expect("the revision is readable")
 }
 
 #[tokio::test]

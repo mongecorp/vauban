@@ -2,6 +2,7 @@
 //! the trusted root alone and kept as a fact about that image, as a referrer's is; its log entry is
 //! vouched for by the log's signed promise, not by an inclusion proof.
 
+use crate::signatures_pushed::algorithms;
 use crate::support::{Held, MemoryStore};
 
 use std::sync::Arc;
@@ -166,6 +167,19 @@ async fn keeps_a_keyless_signature_stored_under_its_image_s_tag_as_verified_on_t
             json!({ "identity": COSIGN_RELEASE, "issuer": GOOGLE, "refusal": null,
                      "assurance": "signed-promise" })
         )
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_signature_under_a_tag_with_the_algorithms_of_its_key_and_of_the_log() {
+    let pool = pool().await;
+
+    deliver(&released().await, &pool).await;
+
+    let signature = signature_of(KEYLESS).parse().expect("a digest");
+    assert_eq!(
+        algorithms(&pool, SIGNED_IMAGE, &signature).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p256" })
     );
 }
 
