@@ -94,10 +94,12 @@ impl AttachedManifests for PostgresPlacements {
                     LIMIT $3),
                attached AS (
                    SELECT repository_id, artefact_id FROM referrer
-                    WHERE repository_id IN (SELECT repository_id FROM looked_at)
+                    WHERE (repository_id, artefact_id)
+                          IN (SELECT repository_id, artefact_id FROM looked_at)
                    UNION
                    SELECT repository_id, artefact_id FROM tag_move
-                    WHERE repository_id IN (SELECT repository_id FROM looked_at)
+                    WHERE (repository_id, artefact_id)
+                          IN (SELECT repository_id, artefact_id FROM looked_at)
                       AND tag LIKE 'sha256-%')
                SELECT looked_at.repository_id, looked_at.artefact_id, looked_at.media_type,
                       repository.name AS repository, artefact.digest,

@@ -893,11 +893,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             compose_uncomposed_maven_files(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
             check_unknown_signatures_again(&durable, &signatures).await?;
-            read_what_was_attached_before(&durable, signatures).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
-            collected.and(synced)
+            let read = read_what_was_attached_before(&durable, signatures).await;
+            collected.and(synced).and(read)
         }
         Cmd::Migrate {
             database_url,

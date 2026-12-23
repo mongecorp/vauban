@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH looked_at AS (\n                   SELECT repository_id, artefact_id, media_type FROM manifest\n                    WHERE $1::uuid IS NULL OR (repository_id, artefact_id) > ($1, $2::uuid)\n                    ORDER BY repository_id, artefact_id\n                    LIMIT $3),\n               attached AS (\n                   SELECT repository_id, artefact_id FROM referrer\n                    WHERE repository_id IN (SELECT repository_id FROM looked_at)\n                   UNION\n                   SELECT repository_id, artefact_id FROM tag_move\n                    WHERE repository_id IN (SELECT repository_id FROM looked_at)\n                      AND tag LIKE 'sha256-%')\n               SELECT looked_at.repository_id, looked_at.artefact_id, looked_at.media_type,\n                      repository.name AS repository, artefact.digest,\n                      (looked_at.repository_id, looked_at.artefact_id) IN (SELECT * FROM attached)\n                          AS \"is_attached!\"\n                 FROM looked_at\n                 JOIN repository ON repository.id = looked_at.repository_id\n                 JOIN artefact ON artefact.id = looked_at.artefact_id\n                ORDER BY looked_at.repository_id, looked_at.artefact_id",
+  "query": "WITH looked_at AS (\n                   SELECT repository_id, artefact_id, media_type FROM manifest\n                    WHERE $1::uuid IS NULL OR (repository_id, artefact_id) > ($1, $2::uuid)\n                    ORDER BY repository_id, artefact_id\n                    LIMIT $3),\n               attached AS (\n                   SELECT repository_id, artefact_id FROM referrer\n                    WHERE (repository_id, artefact_id)\n                          IN (SELECT repository_id, artefact_id FROM looked_at)\n                   UNION\n                   SELECT repository_id, artefact_id FROM tag_move\n                    WHERE (repository_id, artefact_id)\n                          IN (SELECT repository_id, artefact_id FROM looked_at)\n                      AND tag LIKE 'sha256-%')\n               SELECT looked_at.repository_id, looked_at.artefact_id, looked_at.media_type,\n                      repository.name AS repository, artefact.digest,\n                      (looked_at.repository_id, looked_at.artefact_id) IN (SELECT * FROM attached)\n                          AS \"is_attached!\"\n                 FROM looked_at\n                 JOIN repository ON repository.id = looked_at.repository_id\n                 JOIN artefact ON artefact.id = looked_at.artefact_id\n                ORDER BY looked_at.repository_id, looked_at.artefact_id",
   "describe": {
     "columns": [
       {
@@ -81,5 +81,5 @@
       null
     ]
   },
-  "hash": "ee46a0be056283e674e5285d6145225ff9c39550f24ba165e510d234de446d1b"
+  "hash": "8d41545fc7af44b50934a7fb69f2411c3b04ef489856342f72f9babeb0507035"
 }

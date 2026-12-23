@@ -223,3 +223,28 @@ async fn passes_over_a_manifest_that_can_never_be_read() {
 
     assert_eq!((read, kept.now()), (8, first_pass(Some(16), true)));
 }
+
+/// Records every manifest but one, whose document the store cannot serve for now.
+struct StoreDownFor(String);
+
+impl RecordProvenance for StoreDownFor {
+    async fn record(&self, ingested: &ArtefactIngested) -> Result<(), ProvenanceFailure> {
+        if ingested.digest == self.0 {
+            let down = std::io::Error::other("the store is unavailable");
+            return Err(AttestationError::StoreUnavailable(Box::new(down)).into());
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn stops_where_the_store_is_unavailable_and_keeps_the_last_batch_read_whole() {
+    let (held, kept) = (Held::of(5), Kept::from(None));
+
+    let read = read_attached_before(&held, &StoreDownFor(digest_of(3)), &kept, 2, BEGAN).await;
+
+    assert_eq!(
+        (read.is_err(), kept.now()),
+        (true, first_pass(Some(2), false))
+    );
+}
