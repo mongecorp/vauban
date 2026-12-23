@@ -51,6 +51,9 @@ impl Answer {
     }
 }
 
+/// How long a pull waits for its verdict: longer than a loaded machine takes to judge one.
+const PATIENT_JUDGING_MS: &str = "30000";
+
 /// The registry as one principal meets it, who may do anything in its repositories.
 pub struct ServedRegistry {
     serve: Running,
@@ -66,6 +69,7 @@ impl ServedRegistry {
         let mut serve = database.vauban("serve");
         serve
             .env("VAUBAN_OCI_ENABLED", "true")
+            .env("VAUBAN_PULL_JUDGING_TIMEOUT_MS", PATIENT_JUDGING_MS)
             .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
             .env_remove("VAUBAN_REPOSITORIES");
         Self {

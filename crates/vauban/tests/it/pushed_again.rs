@@ -89,7 +89,12 @@ async fn an_image_refused_for_its_age_is_served_again_where_it_is_deleted_and_pu
          UPDATE vauban.manifest SET pushed_at = pushed_at - interval '31 days';";
     registry.database.as_superuser(a_month_later).await;
     let refused = [PUSHED_AGAIN, LEFT_ALONE].map(|held| pulled(&registry, held, &digest));
-    assert_eq!(refused.each_ref().map(|answer| answer.status), [403, 403]);
+    assert_eq!(
+        refused.each_ref().map(|answer| answer.status),
+        [403, 403],
+        "{:?}",
+        refused.each_ref().map(|answer| &answer.body)
+    );
 
     let path = format!("/v2/{PUSHED_AGAIN}/manifests/{digest}");
     let deleted = registry.asks("DELETE", &path, IMAGE, b"");
@@ -98,7 +103,12 @@ async fn an_image_refused_for_its_age_is_served_again_where_it_is_deleted_and_pu
     registry.database.all_delivered().await;
 
     let [again, alone] = [PUSHED_AGAIN, LEFT_ALONE].map(|held| pulled(&registry, held, &digest));
-    assert_eq!((again.status, alone.status), (200, 403));
+    assert_eq!(
+        (again.status, alone.status),
+        (200, 403),
+        "{:?}",
+        (&again.body, &alone.body)
+    );
     let same_refusal = denial(&refused[1]);
     assert_eq!(denial(&alone), same_refusal);
 }
