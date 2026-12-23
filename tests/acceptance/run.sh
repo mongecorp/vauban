@@ -36,11 +36,13 @@ docker_as_principal() { DOCKER_CONFIG="${WORK}" docker "$@"; }
 # Puts back the policy found in force, so the database the next suite meets is as this one met it.
 policy_restored() {
   [[ -s "${WORK}/policy.json" ]] || return 0
-  local etag
+  local etag status
   etag="$(api -o /dev/null -D - "${BASE}/api/policy" | tr -d '\r' | sed -n 's/^etag: //Ip')"
-  jq -r .text "${WORK}/policy.json" \
-    | api -o /dev/null -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
-      --data-binary @- "${BASE}/api/policy" || true
+  status="$(jq -r .text "${WORK}/policy.json" \
+    | api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
+      --data-binary @- "${BASE}/api/policy")" || true
+  [[ "${status}" == 204 ]] \
+    || echo "acceptance: the policy in force before the run was not put back (${status:-no answer})" >&2
 }
 
 restore() {
@@ -67,7 +69,10 @@ until_composed() {
           WHERE topic = 'artefact.ingested' AND payload->>'digest' = :'digest'")" == 0 ]] && return
     sleep 0.5
   done
-  fail "work did not compose $1 within a minute"
+  fail "work did not compose $1 within a minute: $(psql_as "${DATABASE_URL}" -v digest="$1" <<< \
+    "SELECT string_agg(DISTINCT coalesce(d.subscriber || ': ' || d.failure, 'not delivered yet'), '; ')
+       FROM outbox o LEFT JOIN outbox_delivery d ON d.event_id = o.id
+       WHERE o.topic = 'artefact.ingested' AND o.payload->>'digest' = :'digest'")"
 }
 
 # Every object the store has handed out so far, as the store itself counts them.
