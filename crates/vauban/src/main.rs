@@ -105,16 +105,17 @@ use vauban_policy::infrastructure::http::{
     waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
-    PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresReleasedJudgingPages, PostgresSupersededVerdicts, PostgresUnevaluatedPulls,
-    PostgresUnjudgedArtefacts, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts,
+    PostgresKeptRefusals, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
+    PostgresRejudgingPages, PostgresReleasedJudgingPages, PostgresSupersededVerdicts,
+    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
+    PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReleasedJudgingHandler,
     RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
     WaiverExpiryReachedHandler,
 };
@@ -224,10 +225,10 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_HOLDINGS_CHANGED.to_owned(),
             ],
         ),
-        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (
             POLICY,
             vec![
+                HOLDINGS_CHANGED.to_owned(),
                 ARTEFACTS_UNJUDGED.to_owned(),
                 COMPOSITION_UNDETERMINED.to_owned(),
                 ENFORCED_REPOSITORY_JUDGING.to_owned(),
@@ -244,6 +245,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
+        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (REGISTRY, vec![UPSTREAM_PACKUMENT_STALE.to_owned()]),
     ]
 }
@@ -1201,6 +1203,14 @@ async fn work(
             )),
         )
         .subscribe(
+            HOLDINGS_CHANGED,
+            POLICY,
+            PushedAgainHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresKeptRefusals::new(pool.clone()),
+            ),
+        )
+        .subscribe(
             FINDINGS_REBUILT,
             POLICY,
             FindingsRebuiltHandler::new(
@@ -1584,6 +1594,7 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
+            documents: manifests.clone(),
             images: FetchedImages {
                 listed: ListedImages {
                     manifests: PostgresManifests::new(pool.clone()),
@@ -2949,7 +2960,7 @@ async fn judge_expired_verdicts_again(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let expired = judge_expired_again(
-        &PostgresExpiredVerdicts::new(pool.clone()),
+        &PostgresExpiredVerdicts::new(pool.clone(), POLICY),
         &PostgresPolicies::new(pool.clone()),
         &PostgresAdvisorySets::new(pool.clone()),
         &PostgresUnjudgedArtefacts::new(pool),

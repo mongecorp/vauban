@@ -384,17 +384,50 @@ async fn read_at_most(
     Ok(Some(body))
 }
 
+/// The longest wait an upstream's `Retry-After` is taken for.
+const LONGEST_RETRY_AFTER: u64 = 7 * 24 * 60 * 60;
+
+/// How many seconds an upstream's `Retry-After` asks to wait, given as seconds or as an HTTP date,
+/// at most a week; none when it says neither.
+pub(super) fn retry_after_seconds(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let said = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim();
+    let seconds = match said.parse::<u64>() {
+        Ok(seconds) => seconds,
+        Err(_) => {
+            let at = httpdate::parse_http_date(said).ok()?;
+            at.duration_since(std::time::SystemTime::now())
+                .map_or(0, |wait| wait.as_secs())
+        }
+    };
+    Some(seconds.min(LONGEST_RETRY_AFTER))
+}
+
 fn held(response: reqwest::Response) -> Result<Option<reqwest::Response>, UpstreamError> {
-    match response.status() {
-        status if status.is_success() => Ok(Some(response)),
+    let status = response.status();
+    if status.is_success() {
+        return Ok(Some(response));
+    }
+    let retry_after = retry_after_seconds(response.headers());
+    let is_limiting = response
+        .headers()
+        .contains_key(reqwest::header::RETRY_AFTER)
+        || matches!(
+            status,
+            reqwest::StatusCode::TOO_MANY_REQUESTS | reqwest::StatusCode::SERVICE_UNAVAILABLE
+        );
+    if is_limiting {
+        let upstream = response.url().origin().ascii_serialization();
+        tracing::warn!(%upstream, %status, retry_after_seconds = ?retry_after, "an upstream is limiting requests");
+        return Err(UpstreamError::RateLimited {
+            retry_after: retry_after.map(|seconds| seconds.to_string()),
+        });
+    }
+    match status {
         reqwest::StatusCode::NOT_FOUND => Ok(None),
-        reqwest::StatusCode::TOO_MANY_REQUESTS => Err(UpstreamError::RateLimited {
-            retry_after: response
-                .headers()
-                .get(reqwest::header::RETRY_AFTER)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned),
-        }),
         status => Err(UpstreamError::Refused(status)),
     }
 }
@@ -463,6 +496,37 @@ impl MavenUpstream for HttpUpstream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn retry_after(value: &str) -> Option<u64> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::RETRY_AFTER,
+            value.parse().expect("a header"),
+        );
+        retry_after_seconds(&headers)
+    }
+
+    #[test]
+    fn reads_a_retry_after_given_in_seconds() {
+        assert_eq!(retry_after("80698"), Some(80698));
+    }
+
+    #[test]
+    fn reads_a_retry_after_given_as_an_http_date() {
+        let in_an_hour = std::time::SystemTime::now() + Duration::from_secs(3600);
+        let seconds = retry_after(&httpdate::fmt_http_date(in_an_hour)).expect("a wait");
+        assert!((3590..=3600).contains(&seconds), "{seconds}");
+    }
+
+    #[test]
+    fn takes_a_retry_after_for_a_week_at_most() {
+        assert_eq!(retry_after("99999999999"), Some(LONGEST_RETRY_AFTER));
+    }
+
+    #[test]
+    fn reads_no_wait_from_a_retry_after_that_is_neither() {
+        assert_eq!(retry_after("soon<script>"), None);
+    }
 
     #[test]
     fn sends_no_credentials_where_its_upstream_redirects_to_another_origin() {
