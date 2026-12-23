@@ -45,10 +45,11 @@ impl<J: PromotionGate, N: PrincipalNames> PromotionGate for NamedRefusals<J, N> 
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let decided = self
             .judging
-            .on_promotion(repository, authority, digest, pushed_at)
+            .on_promotion(repository, authority, digest, pushed_at, arriving_with)
             .await;
         self.named(decided).await
     }
@@ -61,10 +62,11 @@ impl<J: PromotionPreview, N: PrincipalNames> PromotionPreview for NamedRefusals<
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let foreseen = self
             .judging
-            .foresee_promotion(repository, authority, digest, pushed_at)
+            .foresee_promotion(repository, authority, digest, pushed_at, arriving_with)
             .await;
         self.named(foreseen).await
     }

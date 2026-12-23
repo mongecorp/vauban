@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { Page } from '@playwright/test';
 import { pulledManifest, pushedImage, pushedImageOfUnknownComposition } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, expectAccessible, test } from './scenario';
+import { applyDeclaration, expect, expectAccessible, openedUntilShown, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 /** A repository that enforces policy from the moment it is declared. */
@@ -67,15 +67,7 @@ test('an artefact pushed with no finding into an enforcing repository is judged 
     CLEAN,
   ]);
 
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
-        return holding(page).innerText();
-      },
-      { timeout: 60_000 },
-    )
-    .toContain('Compliant');
+  await openedUntilShown(page, `/supply/artefacts/${digest}`, holding, 'Compliant');
   await expect(holding(page)).toContainText(/As of advisory set \d+, policy version \d+/);
   await expectAccessible(page, 'an artefact judged compliant');
   expect((await pulledManifest(page.request, OPERATOR, ENFORCED, digest)).status).toBe(200);
@@ -114,27 +106,16 @@ test('an artefact composed but not matched yet reads as pending, and its pull wa
     digest = await pushedImage(page.request, OPERATOR, ENFORCED, `unmatched-${Date.now()}`, [
       CLEAN,
     ]);
-    await expect
-      .poll(
-        async () => {
-          await page.goto(`/supply/artefacts/${digest}`);
-          return holding(page).innerText();
-        },
-        { timeout: 60_000 },
-      )
-      .toContain('Pending: it is not matched against the advisories yet.');
+    await openedUntilShown(
+      page,
+      `/supply/artefacts/${digest}`,
+      holding,
+      'Pending: it is not matched against the advisories yet.',
+    );
     await expectAccessible(page, 'an artefact composed but not matched yet');
     expect((await pulledManifest(page.request, OPERATOR, ENFORCED, digest)).status).toBe(503);
   });
 
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
-        return holding(page).innerText();
-      },
-      { timeout: 60_000 },
-    )
-    .toContain('Compliant');
+  await openedUntilShown(page, `/supply/artefacts/${digest}`, holding, 'Compliant');
   expect((await pulledManifest(page.request, OPERATOR, ENFORCED, digest)).status).toBe(200);
 });

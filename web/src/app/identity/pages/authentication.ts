@@ -2,11 +2,10 @@ import { ChangeDetectionStrategy, Component, ViewEncapsulation } from '@angular/
 import { RouterOutlet, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideShield } from '@ng-icons/lucide';
-import { LoginForm } from '../components/login-form';
 
 @Component({
   selector: 'vb-login',
-  imports: [RouterOutlet, RouterLink, LoginForm, NgIcon],
+  imports: [RouterOutlet, RouterLink, NgIcon],
   providers: [provideIcons({ lucideShield })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `

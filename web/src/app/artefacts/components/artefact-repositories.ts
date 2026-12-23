@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { algorithmSaid } from '@shared/key-algorithm';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCircleCheck,
   lucideCircleHelp,
+  lucideCircleMinus,
   lucideCircleX,
   lucideClock,
   lucidePaperclip,
@@ -20,6 +22,7 @@ type VerdictSignatureView = components['schemas']['VerdictSignatureView'];
 export interface Holding {
   readonly placement: ArtefactPlacementView;
   readonly verdict: RepositoryVerdictView | undefined;
+  readonly isNothingToJudge: boolean;
 }
 
 /** Each repository holding it, its tags, when pushed, and its verdict with why, on one row each. */
@@ -30,6 +33,7 @@ export interface Holding {
     provideIcons({
       lucideCircleCheck,
       lucideCircleHelp,
+      lucideCircleMinus,
       lucideCircleX,
       lucideClock,
       lucidePaperclip,
@@ -58,6 +62,11 @@ export interface Holding {
                 <span class="ml-3 flex items-center gap-1">
                   <ng-icon [name]="said(verdict).icon" aria-hidden="true" />
                   {{ said(verdict).said }}
+                </span>
+              } @else if (holding.isNothingToJudge) {
+                <span class="ml-3 flex items-center gap-1">
+                  <ng-icon [name]="nothingToJudge.icon" aria-hidden="true" />
+                  {{ nothingToJudge.said }}
                 </span>
               }
               <span class="text-muted-foreground ml-auto font-mono text-xs" i18n>
@@ -123,6 +132,8 @@ export interface Holding {
 export class ArtefactRepositories {
   public readonly holdings = input.required<readonly Holding[]>();
 
+  protected readonly nothingToJudge = verdictSaid('nothing-to-judge');
+
   protected short(digest: string): string {
     return digest.slice(0, 'sha256:'.length + 12);
   }
@@ -174,6 +185,12 @@ export class ArtefactRepositories {
         return $localize`${repository}:repository: trusts none of the keys that signed it.`;
       case 'check-under-way':
         return $localize`${repository}:repository: is still checking its signatures against a key it has just declared.`;
+      case 'algorithm-not-accepted':
+        return $localize`${repository}:repository: does not accept ${algorithmSaid(signature.algorithm)}:algorithm:, the algorithm it is signed with.`;
+      case 'log-algorithm-not-accepted':
+        return $localize`${repository}:repository: does not accept ${algorithmSaid(signature.algorithm)}:algorithm:, the algorithm of the log that recorded its signature.`;
+      case 'algorithm-not-known':
+        return $localize`Which algorithm it is signed with is not read yet.`;
       case 'keys-not-verified':
         return $localize`${repository}:repository: trusted public keys alone, which Vauban did not yet check signatures against.`;
       case 'upstream-not-asked':

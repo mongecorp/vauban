@@ -24,6 +24,9 @@ screen, and sets `tests/e2e/policy.toml` as the policy
 in force, through the API, signed in as the bootstrap principal.
 Each journey spec takes its state from here.
 
+`pushedMultiPlatformImage()` pushes an image for each architecture named and the index listing
+them, as a multi-platform build pushes them, for docker to pull and cosign to sign.
+
 `pushedSigned()` pushes a signed image the way cosign leaves one, with its Sigstore bundle attached
 as a referrer. It is one of the images in `tests/scenarios/signatures`:
 

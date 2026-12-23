@@ -37,6 +37,7 @@ use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 const REPOSITORY: &str = "team/app";
 
@@ -53,6 +54,7 @@ type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 >;
@@ -78,6 +80,7 @@ fn gate(pool: &PgPool, announcements: &Arc<Announcements>) -> Gate {
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresProvenance::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
             PostgresVersionsInForce::new(pool.clone()),
         )

@@ -13,15 +13,15 @@ use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation};
 
 use super::second_factors::{
-    PasskeyCredential, PasskeyRegistrationView, TotpCode, TotpEnrolmentView, passkey_refused,
-    refused as totp_refused,
+    PasskeyCredential, PasskeyRegistrationView, TotpCode, TotpEnrolmentView, another_held,
+    never_stored, passkey_refused, refused as totp_refused,
 };
 use super::session::{self, Affordance, Problem, SessionView, signed_in_with, throttled};
 use super::{EnrolmentApi, cookie};
 use crate::application::{
     self, DueEnrolmentError, DueTotpConfirmation, EnrolledSession, OwnCredentials,
-    PasskeyCeremonies, PasskeyCeremony, Passkeys, PendingSessions, RecoveryCodes, SecondStepError,
-    Sessions, SignInThrottle, TotpFactors,
+    PasskeyCeremonies, PasskeyCeremony, Passkeys, PendingSessions, SecondStepError, Sessions,
+    SignInThrottle, TotpFactors,
 };
 use crate::domain::{RecoveryCode, SessionHash};
 
@@ -29,9 +29,9 @@ pub const TOTP_CONFIRMATION: &str = "/api/session/enrolment/totp/{id}/confirmati
 pub const PASSKEY_REGISTRATION: &str = "/api/session/enrolment/passkey/registration";
 
 /// The enrolment routes' state, as every request shares it.
-type Shared<Q, S, T, F, K, R, Z, A, C> = State<Arc<EnrolmentApi<Q, S, T, F, K, R, Z, A, C>>>;
+type Shared<Q, S, T, F, K, Z, A, C> = State<Arc<EnrolmentApi<Q, S, T, F, K, Z, A, C>>>;
 
-impl<Q, S, T, F, K, R, Z, A, C> EnrolmentApi<Q, S, T, F, K, R, Z, A, C> {
+impl<Q, S, T, F, K, Z, A, C> EnrolmentApi<Q, S, T, F, K, Z, A, C> {
     fn ceremony<'a>(&'a self, pending: &'a SessionHash) -> PasskeyCeremony<'a, C> {
         PasskeyCeremony {
             relying_party: self.relying_party.as_ref(),
@@ -64,20 +64,17 @@ fn enrolled_and_signed_in(enrolled: EnrolledSession) -> Response {
         .iter()
         .map(RecoveryCode::to_shown)
         .collect();
-    signed_in_with(enrolled.signed_in, |session| EnrolledSessionView {
-        session,
-        recovery_codes,
-    })
+    never_stored(signed_in_with(enrolled.signed_in, |session| {
+        EnrolledSessionView {
+            session,
+            recovery_codes,
+        }
+    }))
 }
 
 fn refused(error: DueEnrolmentError) -> Response {
     match error {
-        DueEnrolmentError::FactorHeld => Problem::new(
-            StatusCode::FORBIDDEN,
-            "second-factor-held",
-            "You hold a second factor already. Prove it to finish signing in.",
-        )
-        .into_response(),
+        DueEnrolmentError::FactorHeld => another_held().into_response(),
         DueEnrolmentError::SecondStep(SecondStepError::NotPending) => {
             Problem::session_required().into_response()
         }
@@ -86,9 +83,9 @@ fn refused(error: DueEnrolmentError) -> Response {
         DueEnrolmentError::Passkey(error) => {
             passkey_refused(error, Affordance::post(session::ENROL_PASSKEY))
         }
-        DueEnrolmentError::SecondStep(_)
-        | DueEnrolmentError::RecoveryCodes(_)
-        | DueEnrolmentError::Store(_) => Problem::unavailable().into_response(),
+        DueEnrolmentError::SecondStep(_) | DueEnrolmentError::Store(_) => {
+            Problem::unavailable().into_response()
+        }
     }
 }
 
@@ -109,8 +106,8 @@ fn refused(error: DueEnrolmentError) -> Response {
          content_type = "application/problem+json")
     )
 )]
-pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, R, Z, A, C>(
-    State(api): Shared<Q, S, T, F, K, R, Z, A, C>,
+pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, Z, A, C>(
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
     headers: HeaderMap,
 ) -> Response {
     let Some(pending) = cookie::secret_of(&headers) else {
@@ -125,7 +122,7 @@ pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, R
     )
     .await;
     match begun {
-        Ok((principal, enrolment)) => (
+        Ok((principal, enrolment)) => never_stored((
             StatusCode::CREATED,
             Json(TotpEnrolmentView {
                 id: enrolment.factor,
@@ -135,8 +132,7 @@ pub async fn begin_totp<Q: PendingSessions, S, T, F: TotpFactors, K: Passkeys, R
                     TOTP_CONFIRMATION.replace("{id}", &enrolment.factor.to_string()),
                 ),
             }),
-        )
-            .into_response(),
+        )),
         Err(error) => refused(error),
     }
 }
@@ -173,12 +169,11 @@ pub async fn confirm_totp<
     T: SignInThrottle,
     F: TotpFactors,
     K: Passkeys,
-    R: RecoveryCodes,
     Z: Authorisation,
     A: Audit,
     C,
 >(
-    State(api): Shared<Q, S, T, F, K, R, Z, A, C>,
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
     Path(id): Path<uuid::Uuid>,
     headers: HeaderMap,
     Json(asked): Json<TotpCode>,
@@ -197,7 +192,6 @@ pub async fn confirm_totp<
         &api.sessions,
         &api.totp,
         &api.passkeys,
-        &api.recovery_codes,
         &api.keyring,
         &api.throttle,
         api.own_credentials(),
@@ -233,12 +227,11 @@ pub async fn begin_passkey<
     T,
     F: TotpFactors,
     K: Passkeys,
-    R,
     Z,
     A,
     C: PasskeyCeremonies,
 >(
-    State(api): Shared<Q, S, T, F, K, R, Z, A, C>,
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
     headers: HeaderMap,
 ) -> Response {
     let Some(pending) = cookie::secret_of(&headers) else {
@@ -298,12 +291,11 @@ pub async fn finish_passkey<
     T: SignInThrottle,
     F: TotpFactors,
     K: Passkeys,
-    R: RecoveryCodes,
     Z: Authorisation,
     A: Audit,
     C: PasskeyCeremonies,
 >(
-    State(api): Shared<Q, S, T, F, K, R, Z, A, C>,
+    State(api): Shared<Q, S, T, F, K, Z, A, C>,
     headers: HeaderMap,
     Json(PasskeyCredential(credential)): Json<PasskeyCredential>,
 ) -> Response {
@@ -316,7 +308,6 @@ pub async fn finish_passkey<
         &api.sessions,
         &api.totp,
         &api.passkeys,
-        &api.recovery_codes,
         api.ceremony(&hash),
         &api.throttle,
         api.own_credentials(),

@@ -17,7 +17,9 @@ use vauban_policy_contract::{VerdictState, VerdictStates, verdicts_of, waivers_o
 use vauban_storage::contract::Digest;
 
 use super::ecosystem::EcosystemView;
-use super::repositories::{Affordance, Problem, caller, problem, unavailable};
+use super::repositories::{
+    Affordance, ListRefusedProblem, Problem, caller, list_refused, problem, unavailable,
+};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use time::OffsetDateTime;
@@ -30,7 +32,7 @@ use crate::application::{
     ArtefactsPage, JudgedPlacement, ListFacts, Narrowing, ReadablePlacements,
 };
 use crate::contract::ArtefactTags;
-use crate::contract::{ArtefactPlacements, HeldPackage, Placement};
+use crate::contract::{HeldPackage, Placement};
 
 pub const ARTEFACTS: &str = "/api/artefacts";
 pub const RESOLVE: &str = "/api/artefacts/resolve";
@@ -121,7 +123,8 @@ impl From<HeldPackage> for HeldPackageView {
     }
 }
 
-/// What may be read about the artefact; each other link is offered by the context that answers it.
+/// What may be read about the artefact; each other link is offered by the context that answers it,
+/// and none of them for a Maven release that holds only its pom.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtefactLinks {
@@ -173,6 +176,13 @@ impl ArtefactView {
         signatures_of: fn(&str) -> String,
     ) -> Self {
         let is_index = placements.first().is_some_and(Placement::is_index);
+        let is_pom = placements.first().is_some_and(Placement::is_pom);
+        let judged_at = |address_of: fn(&str) -> String| {
+            (!is_pom).then(|| Affordance {
+                method: "GET",
+                href: address_of(&digest.to_string()),
+            })
+        };
         Self {
             digest: digest.to_string(),
             media_type: placements
@@ -206,30 +216,12 @@ impl ArtefactView {
                     method: "GET",
                     href: format!("{ARTEFACTS}/{digest}"),
                 },
-                verdicts: Some(Affordance {
-                    method: "GET",
-                    href: verdicts_of(&digest.to_string()),
-                }),
-                waivers: Some(Affordance {
-                    method: "GET",
-                    href: waivers_of(&digest.to_string()),
-                }),
-                composition: Some(Affordance {
-                    method: "GET",
-                    href: composition_of(&digest.to_string()),
-                }),
-                findings: Some(Affordance {
-                    method: "GET",
-                    href: findings_of(&digest.to_string()),
-                }),
-                provenance: Some(Affordance {
-                    method: "GET",
-                    href: provenance_of(&digest.to_string()),
-                }),
-                signatures: Some(Affordance {
-                    method: "GET",
-                    href: signatures_of(&digest.to_string()),
-                }),
+                verdicts: judged_at(verdicts_of),
+                waivers: judged_at(waivers_of),
+                composition: judged_at(composition_of),
+                findings: judged_at(findings_of),
+                provenance: judged_at(provenance_of),
+                signatures: judged_at(signatures_of),
                 images: is_index.then(|| Affordance {
                     method: "GET",
                     href: format!("{ARTEFACTS}/{digest}/images"),
@@ -285,8 +277,9 @@ pub struct ListedArtefactView {
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
-    /// are now, or `attached`: signatures or attestations served beside their image, not judged.
-    /// Neither of the last two is compliant.
+    /// are now, `attached`: signatures or attestations served beside their image, not judged, or
+    /// `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is
+    /// compliant.
     #[schema(example = "pending")]
     verdict: &'static str,
     links: ListedArtefactLinks,
@@ -413,30 +406,42 @@ fn encoded(value: &str) -> String {
 }
 
 /// The query and page a list request names; none when a criterion names nothing known.
-fn list_query(query: &ListQuery) -> Option<(ArtefactQuery, Narrowing, Option<ListCursor>)> {
-    let ecosystem = match query.ecosystem.as_deref() {
-        None => None,
-        Some(text) => Some(ecosystem_from(text)?),
-    };
-    let verdict = match query.verdict.as_deref() {
-        None => None,
-        Some(text) => Some(verdict_from(text)?),
-    };
-    let is_composition_undetermined = match query.composition.as_deref() {
-        None => false,
-        Some("undetermined") => true,
-        Some(_) => return None,
-    };
-    let is_signed = match query.signed.as_deref() {
-        None => false,
-        Some("true") => true,
-        Some(_) => return None,
+/// Why a list was refused: filters it does not have, by name, or a page it did not offer.
+enum ListRefusal {
+    Filters(Vec<&'static str>),
+    Page,
+}
+
+fn list_query(
+    query: &ListQuery,
+) -> Result<(ArtefactQuery, Narrowing, Option<ListCursor>), ListRefusal> {
+    let ecosystem = known(query.ecosystem.as_deref(), ecosystem_from);
+    let verdict = known(query.verdict.as_deref(), verdict_from);
+    let composition = known(query.composition.as_deref(), |text| {
+        (text == "undetermined").then_some(())
+    });
+    let signed = known(query.signed.as_deref(), |text| {
+        (text == "true").then_some(())
+    });
+    let refused: Vec<&'static str> = [
+        ("ecosystem", ecosystem.is_none()),
+        ("verdict", verdict.is_none()),
+        ("composition", composition.is_none()),
+        ("signed", signed.is_none()),
+    ]
+    .into_iter()
+    .filter_map(|(name, is_refused)| is_refused.then_some(name))
+    .collect();
+    let (Some(ecosystem), Some(verdict), Some(composition), Some(signed)) =
+        (ecosystem, verdict, composition, signed)
+    else {
+        return Err(ListRefusal::Filters(refused));
     };
     let after = match query.after.as_deref() {
         None => None,
-        Some(text) => Some(cursor_from(text)?),
+        Some(text) => Some(cursor_from(text).ok_or(ListRefusal::Page)?),
     };
-    Some((
+    Ok((
         ArtefactQuery {
             text: query.q.clone().filter(|text| !text.is_empty()),
             repository: query.repository.clone(),
@@ -444,14 +449,25 @@ fn list_query(query: &ListQuery) -> Option<(ArtefactQuery, Narrowing, Option<Lis
         },
         Narrowing {
             verdict,
-            is_composition_undetermined,
-            is_signed,
+            is_composition_undetermined: composition.is_some(),
+            is_signed: signed.is_some(),
         },
         after,
     ))
 }
 
-fn verdict_text(verdict: VerdictState) -> &'static str {
+/// A criterion left out admits everything; one given must name something known.
+fn known<T>(text: Option<&str>, parse: impl Fn(&str) -> Option<T>) -> Option<Option<T>> {
+    match text {
+        None => Some(None),
+        Some(text) => parse(text).map(Some),
+    }
+}
+
+fn verdict_text(verdict: Option<VerdictState>) -> &'static str {
+    let Some(verdict) = verdict else {
+        return "nothing-to-judge";
+    };
     match verdict {
         VerdictState::Compliant => "compliant",
         VerdictState::NonCompliant => "non-compliant",
@@ -480,7 +496,7 @@ fn verdict_from(text: &str) -> Option<VerdictState> {
     params(ListQuery),
     responses(
         (status = 200, description = "A page of the artefacts the caller may read, newest push first; narrowed by verdict, a page may hold fewer rows than a full one, or none, and still name a next", body = ArtefactsView),
-        (status = 400, description = "An ecosystem or verdict not known, or a page this did not offer", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "A filter not known, each named, or a page this did not offer", body = ListRefusedProblem, content_type = "application/problem+json"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
@@ -503,12 +519,19 @@ where
         Ok(caller) => caller,
         Err(refusal) => return refusal.into_response(),
     };
-    let Some((filter, wanted, after)) = list_query(&query) else {
-        return problem(
-            StatusCode::BAD_REQUEST,
-            "urn:vauban:problem:artefacts-query-invalid",
-            "Name a known ecosystem, verdict and composition, `signed=true` alone, and follow a next page as an answer named it.",
-        );
+    let (filter, wanted, after) = match list_query(&query) {
+        Ok(asked) => asked,
+        Err(refusal) => {
+            let filters = match refusal {
+                ListRefusal::Filters(refused) => Some(refused),
+                ListRefusal::Page => None,
+            };
+            return list_refused(
+                "urn:vauban:problem:artefacts-query-invalid",
+                "Name a known ecosystem, verdict and composition, `signed=true` alone, and follow a next page as an answer named it.",
+                filters,
+            );
+        }
     };
     let page = api
         .placements
@@ -572,7 +595,7 @@ where
     let Ok(digest) = digest.parse::<Digest>() else {
         return unknown();
     };
-    match api.placements.readable(&caller, &digest).await {
+    match api.placements.shown(&caller, &digest).await {
         Ok(placements) if placements.is_empty() => unknown(),
         Ok(placements) => Json(ArtefactView::of(
             &digest,

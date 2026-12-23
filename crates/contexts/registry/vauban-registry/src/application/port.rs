@@ -112,6 +112,12 @@ pub trait Placements: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
 
+    /// Where a Maven release that holds only its pom is held, by that pom's `digest`.
+    fn placed_by_pom(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
+
     /// The authority of `repository` and the digest `tag` points at in it, if the tag exists.
     fn tagged(
         &self,
@@ -611,9 +617,9 @@ pub trait Manifests: Send + Sync {
         upstream: &Digest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
-    /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, once per
-    /// `interval` however many ask, where it is a remote repository that holds it; whether this ask
-    /// was the one.
+    /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, and to
+    /// each index it holds listing it, once per `interval` however many ask, where it is a remote
+    /// repository that holds them; whether this ask was the one for any.
     fn want_attachments(
         &self,
         repository: &RepositoryName,

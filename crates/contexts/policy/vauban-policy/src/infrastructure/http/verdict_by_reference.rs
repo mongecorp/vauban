@@ -12,6 +12,7 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 use utoipa::{IntoParams, OpenApi};
 use vauban_identity_contract::{Identity, Sessions};
+use vauban_intel::contract::ComparedComponents;
 use vauban_registry::contract::{PromotionTargets, PulledPlacements};
 
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
@@ -25,23 +26,29 @@ pub const VERDICT: &str = "/api/verdict";
 pub const VERDICT_BY_REFERENCE: &str = "/api/verdict{?repository,reference}";
 
 /// What the verdict route answers from.
-pub struct VerdictByReferenceApi<P, J, B, W, T, S, I> {
+pub struct VerdictByReferenceApi<P, J, B, W, T, C, S, I> {
     placements: P,
     judging: J,
     attachments: B,
     waivers: W,
     targets: T,
+    compared: C,
     sessions: S,
     bearers: I,
 }
 
-impl<P, J, B, W, T, S, I> VerdictByReferenceApi<P, J, B, W, T, S, I> {
+impl<P, J, B, W, T, C, S, I> VerdictByReferenceApi<P, J, B, W, T, C, S, I> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one thing the route answers from"
+    )]
     pub fn new(
         placements: P,
         judging: J,
         attachments: B,
         waivers: W,
         targets: T,
+        compared: C,
         sessions: S,
         bearers: I,
     ) -> Self {
@@ -51,13 +58,14 @@ impl<P, J, B, W, T, S, I> VerdictByReferenceApi<P, J, B, W, T, S, I> {
             attachments,
             waivers,
             targets,
+            compared,
             sessions,
             bearers,
         }
     }
 }
 
-type Shared<P, J, B, W, T, S, I> = State<Arc<VerdictByReferenceApi<P, J, B, W, T, S, I>>>;
+type Shared<P, J, B, W, T, C, S, I> = State<Arc<VerdictByReferenceApi<P, J, B, W, T, C, S, I>>>;
 
 #[derive(Debug, Deserialize, IntoParams)]
 pub(super) struct ReferenceQuery {
@@ -104,8 +112,8 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdict cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, B, W, T, S, I>(
-    State(api): Shared<P, J, B, W, T, S, I>,
+pub async fn read<P, J, B, W, T, C, S, I>(
+    State(api): Shared<P, J, B, W, T, C, S, I>,
     Query(query): Query<ReferenceQuery>,
     headers: HeaderMap,
 ) -> Response
@@ -115,6 +123,7 @@ where
     B: Attachments,
     W: WaiverAccess,
     T: PromotionTargets,
+    C: ComparedComponents,
     S: Sessions,
     I: Identity,
 {
@@ -139,6 +148,7 @@ where
             attachments: &api.attachments,
             access: &api.waivers,
             targets: &api.targets,
+            compared: &api.compared,
         },
         &caller,
         &query.repository,
@@ -156,8 +166,8 @@ where
     }
 }
 
-pub fn verdict_by_reference_router<P, J, B, W, T, S, I>(
-    api: VerdictByReferenceApi<P, J, B, W, T, S, I>,
+pub fn verdict_by_reference_router<P, J, B, W, T, C, S, I>(
+    api: VerdictByReferenceApi<P, J, B, W, T, C, S, I>,
 ) -> Router
 where
     P: PulledPlacements + 'static,
@@ -165,11 +175,12 @@ where
     B: Attachments + 'static,
     W: WaiverAccess + 'static,
     T: PromotionTargets + 'static,
+    C: ComparedComponents + 'static,
     S: Sessions + 'static,
     I: Identity + 'static,
 {
     Router::new()
-        .route(VERDICT, get(read::<P, J, B, W, T, S, I>))
+        .route(VERDICT, get(read::<P, J, B, W, T, C, S, I>))
         .with_state(Arc::new(api))
 }
 

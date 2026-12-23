@@ -1,6 +1,7 @@
 //! Principals and sessions kept in PostgreSQL.
 
 mod audit_names;
+mod enrolment;
 mod grants;
 mod invitations;
 mod passkey_ceremonies;

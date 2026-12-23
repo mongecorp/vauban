@@ -23,6 +23,10 @@ const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
     said: $localize`:@@verdict.attached:Attached to an image — not judged`,
     icon: 'lucidePaperclip',
   },
+  'nothing-to-judge': {
+    said: $localize`:@@verdict.nothing-to-judge:Nothing to judge — it holds only a pom`,
+    icon: 'lucideCircleMinus',
+  },
 });
 
 const unevaluableReasons = (): Readonly<Record<string, string>> => ({

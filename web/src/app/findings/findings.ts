@@ -6,6 +6,7 @@ import { DegradedBanners } from '@shared/degraded-banners';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
+import { TableImports } from '@shared/table';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { AffectedArtefacts } from './components/affected-artefacts';
@@ -27,6 +28,7 @@ import { FindingsRegister } from './findings-register';
     NoMatch,
     Refusal,
     RouterLink,
+    TableImports,
   ],
   providers: [FindingsRegister, provideIcons({ lucideCircleCheck, lucideCircleMinus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,7 +36,7 @@ import { FindingsRegister } from './findings-register';
     <vb-degraded-banners [degraded]="register.staleFeeds()" />
     <section class="flex flex-col gap-6 p-6">
       <header class="flex flex-col gap-1">
-        <h1 class="text-2xl font-semibold" i18n>Findings</h1>
+        <h1 id="findings" class="text-2xl font-semibold" i18n>Findings</h1>
         <p class="text-muted-foreground" i18n>One row per advisory, the most released first.</p>
         @if (register.advisorySet(); as advisorySet) {
           <p class="text-muted-foreground text-sm">
@@ -74,96 +76,107 @@ import { FindingsRegister } from './findings-register';
           />
         } @else if (advisories.length === 0) {
           <p i18n>
-            No findings across the repositories you can read, as of advisory set
-            {{ register.advisorySet() }}.
+            No findings across the repositories you can read, as of
+            <a class="underline" [routerLink]="['/supply/advisories', register.advisorySet()]"
+              >advisory set {{ register.advisorySet() }}</a
+            >.
           </p>
         } @else {
           <p class="text-muted-foreground text-sm" i18n>
             Counted where held: an artefact in three repositories counts three times.
           </p>
-          <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b text-left">
-                <th scope="col" class="py-2 pr-3 font-medium" i18n>Advisory</th>
-                <th scope="col" class="py-2 pr-3 font-medium" i18n>Severity</th>
-                <th scope="col" class="py-2 pr-3 text-right font-medium" i18n>Held</th>
-                <th scope="col" class="py-2 pr-3 text-right font-medium" i18n>Released</th>
-                <th scope="col" class="py-2 pr-3 font-medium" i18n>Fix</th>
-                <th scope="col" class="py-2 text-right font-medium" i18n>Waived</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of advisories; track row.feed + row.advisory) {
-                <tr class="border-b align-top">
-                  <th scope="row" class="py-2 pr-3 text-left font-normal">
-                    @if (row.links.affected) {
-                      <button
-                        type="button"
-                        class="text-left underline-offset-4 hover:underline"
-                        [attr.aria-expanded]="register.isExpanded(row)"
-                        (click)="register.toggle(row)"
-                      >
+          <div
+            class="@container overflow-x-auto"
+            role="region"
+            aria-labelledby="findings"
+            tabindex="0"
+          >
+            <table vbTable class="min-w-220">
+              <thead vbTableHead>
+                <tr>
+                  <th vbHeaderCell scope="col" i18n>Advisory</th>
+                  <th vbHeaderCell scope="col" class="w-28" i18n>Severity</th>
+                  <th vbHeaderCell scope="col" class="w-20 text-right" i18n>Held</th>
+                  <th vbHeaderCell scope="col" class="w-28 text-right" i18n>Released</th>
+                  <th vbHeaderCell scope="col" class="w-40" i18n>Fix</th>
+                  <th vbHeaderCell scope="col" class="w-52 text-right" i18n>Waived</th>
+                </tr>
+              </thead>
+              <tbody vbTableBody>
+                @for (row of advisories; track row.feed + row.advisory) {
+                  <tr class="align-top">
+                    <th scope="row" class="p-3 font-normal">
+                      @if (row.links.affected) {
+                        <button
+                          type="button"
+                          class="text-left underline-offset-4 hover:underline"
+                          [attr.aria-expanded]="register.isExpanded(row)"
+                          (click)="register.toggle(row)"
+                        >
+                          <span class="font-medium">{{ row.advisory }}</span>
+                          <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
+                        </button>
+                      } @else {
                         <span class="font-medium">{{ row.advisory }}</span>
                         <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
-                      </button>
-                    } @else {
-                      <span class="font-medium">{{ row.advisory }}</span>
-                      <span class="text-muted-foreground block text-xs"> {{ row.feed }}</span>
-                    }
-                    @if (row.firstFoundIn && row.firstFoundIn === register.advisorySet()) {
-                      <span class="mt-1 block w-fit rounded border px-1.5 text-xs" i18n>
-                        New in advisory set {{ row.firstFoundIn }}
-                      </span>
-                    } @else if (row.firstFoundIn) {
-                      <span class="text-muted-foreground block text-xs" i18n>
-                        First found in advisory set {{ row.firstFoundIn }}
-                      </span>
-                    } @else {
-                      <span class="text-muted-foreground block text-xs" i18n>
-                        First found in an advisory set not recorded
-                      </span>
-                    }
-                  </th>
-                  <td class="py-2 pr-3">
-                    @if (row.severity) {
-                      <span class="rounded border px-1.5 text-xs">{{
-                        severitySaid(row.severity)
-                      }}</span>
-                    } @else {
-                      <span class="text-muted-foreground" i18n>Not stated</span>
-                    }
-                  </td>
-                  <td class="py-2 pr-3 text-right tabular-nums">{{ row.affectedHoldings }}</td>
-                  <td class="py-2 pr-3 text-right tabular-nums">{{ row.released }}</td>
-                  <td class="py-2 pr-3">
-                    @if (row.isFixAvailable) {
-                      <span class="inline-flex items-center gap-1"
-                        ><ng-icon name="lucideCircleCheck" aria-hidden="true" /><span i18n
-                          >Published</span
-                        ></span
-                      >
-                    } @else {
-                      <span class="inline-flex items-center gap-1"
-                        ><ng-icon name="lucideCircleMinus" aria-hidden="true" /><span i18n
-                          >None published</span
-                        ></span
-                      >
-                    }
-                  </td>
-                  <td class="py-2 text-right tabular-nums" i18n>
-                    {{ row.waived }} waived of {{ row.released }} released
-                  </td>
-                </tr>
-                @if (row.links.affected && register.isExpanded(row)) {
-                  <tr class="border-b">
-                    <td colspan="6" class="py-2 pl-4">
-                      <vb-affected-artefacts [link]="row.links.affected" />
+                      }
+                      @if (row.firstFoundIn && row.firstFoundIn === register.advisorySet()) {
+                        <span class="mt-1 block w-fit rounded border px-1.5 text-xs" i18n>
+                          New in advisory set {{ row.firstFoundIn }}
+                        </span>
+                      } @else if (row.firstFoundIn) {
+                        <span class="text-muted-foreground block text-xs" i18n>
+                          First found in advisory set {{ row.firstFoundIn }}
+                        </span>
+                      } @else {
+                        <span class="text-muted-foreground block text-xs" i18n>
+                          First found in an advisory set not recorded
+                        </span>
+                      }
+                    </th>
+                    <td vbCell>
+                      @if (row.severity) {
+                        <span class="rounded border px-1.5 text-xs">{{
+                          severitySaid(row.severity)
+                        }}</span>
+                      } @else {
+                        <span class="text-muted-foreground" i18n>Not stated</span>
+                      }
+                    </td>
+                    <td vbCell class="text-right tabular-nums">{{ row.affectedHoldings }}</td>
+                    <td vbCell class="text-right tabular-nums">{{ row.released }}</td>
+                    <td vbCell>
+                      @if (row.isFixAvailable) {
+                        <span class="inline-flex items-center gap-1"
+                          ><ng-icon name="lucideCircleCheck" aria-hidden="true" /><span i18n
+                            >Published</span
+                          ></span
+                        >
+                      } @else {
+                        <span class="inline-flex items-center gap-1"
+                          ><ng-icon name="lucideCircleMinus" aria-hidden="true" /><span i18n
+                            >None published</span
+                          ></span
+                        >
+                      }
+                    </td>
+                    <td vbCell class="text-right tabular-nums" i18n>
+                      {{ row.waived }} waived of {{ row.released }} released
                     </td>
                   </tr>
+                  @if (row.links.affected && register.isExpanded(row)) {
+                    <tr>
+                      <td vbCell colspan="6">
+                        <div class="sticky left-3 max-w-[calc(100cqw-1.5rem)]">
+                          <vb-affected-artefacts [link]="row.links.affected" />
+                        </div>
+                      </td>
+                    </tr>
+                  }
                 }
-              }
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
           <vb-findings-total [total]="register.total()" />
           @if (register.refusal(); as refusal) {
             <vb-refusal [problem]="refusal" />

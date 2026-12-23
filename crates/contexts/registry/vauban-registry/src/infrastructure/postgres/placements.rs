@@ -11,8 +11,8 @@ use crate::application::port::{
 };
 use crate::contract::{
     ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
-    HeldPackage, HeldReferrers, MAVEN_JAR, MOST_ATTACHMENTS, ManifestCursor, ManifestTags,
-    NPM_TARBALL, Placement, PlacementsError, SIGNED_KINDS,
+    HeldPackage, HeldReferrers, ListingIndexes, MAVEN_JAR, MAVEN_POM, MOST_ATTACHMENTS,
+    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError, SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -58,6 +58,55 @@ impl HeldMediaTypes for PostgresPlacements {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)
+    }
+}
+
+impl ListingIndexes for PostgresPlacements {
+    async fn listing(
+        &self,
+        asked: &[(String, String)],
+    ) -> Result<Vec<Vec<Digest>>, PlacementsError> {
+        let repositories: Vec<String> = asked.iter().map(|(name, _)| name.clone()).collect();
+        let digests: Vec<String> = asked.iter().map(|(_, digest)| digest.to_string()).collect();
+        let rows = sqlx::query!(
+            r#"SELECT asked.n AS "n!", a.digest AS "index!"
+                 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS asked(repository, digest, n)
+                 JOIN repository r ON r.name = asked.repository
+                 JOIN listed_manifest l ON l.repository_id = r.id AND l.digest = asked.digest
+                 JOIN artefact a ON a.id = l.artefact_id
+                ORDER BY asked.n, a.digest"#,
+            &repositories,
+            &digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut listing = vec![Vec::new(); asked.len()];
+        for row in rows {
+            let index = row.index.parse().map_err(unavailable)?;
+            let at = usize::try_from(row.n - 1).map_err(unavailable)?;
+            listing[at].push(index);
+        }
+        Ok(listing)
+    }
+
+    async fn listed_by(&self, index: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        sqlx::query_scalar!(
+            "SELECT DISTINCT l.digest
+               FROM artefact a
+               JOIN manifest m ON m.artefact_id = a.id
+               JOIN listed_manifest l
+                 ON l.repository_id = m.repository_id AND l.artefact_id = m.artefact_id
+              WHERE a.digest = $1
+              ORDER BY 1",
+            index.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .map(|digest| digest.parse().map_err(unavailable))
+        .collect()
     }
 }
 
@@ -296,6 +345,36 @@ impl Placements for PostgresPlacements {
             .collect())
     }
 
+    async fn placed_by_pom(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
+        let rows = sqlx::query!(
+            r#"SELECT r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
+                    r.is_immutable AS "is_immutable!", f.deployed_at AS "deployed_at!",
+                    f.group_id || ':' || f.artifact_id AS "package!", f.version AS "version!"
+               FROM artefact a
+               JOIN pom_only_release f ON f.artefact_id = a.id
+               JOIN repository r ON r.id = f.repository_id
+              WHERE a.digest = $1
+              ORDER BY 1"#,
+            digest.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| Placement {
+                repository: row.repository,
+                authority: row.authority,
+                media_type: MAVEN_POM.to_owned(),
+                tags: Vec::new(),
+                is_released: row.is_immutable,
+                pushed_at: row.deployed_at,
+                aged_from: row.deployed_at,
+                package: held_package(Some(row.package), Some(row.version)),
+            })
+            .collect())
+    }
+
     async fn tagged(
         &self,
         repository: &str,
@@ -368,7 +447,11 @@ impl Placements for PostgresPlacements {
                 FROM package_version v
                 JOIN artefact a ON a.id = v.artefact_id
                 JOIN repository r ON r.id = v.repository_id
-               WHERE coalesce(r.declared_by, r.id) = ANY($1)
+                 -- asked once, so a reader of no npm repository walks no version
+               WHERE EXISTS (SELECT 1 FROM repository n
+                              WHERE n.ecosystem = 'npm'
+                                AND coalesce(n.declared_by, n.id) = ANY($1))
+                 AND coalesce(r.declared_by, r.id) = ANY($1)
                  AND ($2::text IS NULL
                       OR strpos(lower(r.name), lower($2)) > 0
                       OR strpos(lower(a.digest), lower($2)) > 0
@@ -409,6 +492,29 @@ impl Placements for PostgresPlacements {
                           AND (f.deployed_at, r.name, a.digest) < ($5, $6, $7)))
                ORDER BY f.deployed_at DESC, r.name DESC, a.digest DESC
                LIMIT $8)
+             UNION ALL
+             (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $11,
+                     r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
+                     f.group_id || ':' || f.artifact_id, f.version
+                FROM pom_only_release f
+                JOIN artefact a ON a.id = f.artefact_id
+                JOIN repository r ON r.id = f.repository_id
+               WHERE EXISTS (SELECT 1 FROM repository m
+                              WHERE m.ecosystem = 'maven'
+                                AND coalesce(m.declared_by, m.id) = ANY($1))
+                 AND coalesce(r.declared_by, r.id) = ANY($1)
+                 AND ($2::text IS NULL
+                      OR strpos(lower(r.name), lower($2)) > 0
+                      OR strpos(lower(a.digest), lower($2)) > 0
+                      OR strpos(lower(f.group_id || ':' || f.artifact_id || ':' || f.version),
+                                lower($2)) > 0)
+                 AND ($3::text IS NULL OR r.name = $3)
+                 AND ($4::text IS NULL OR r.ecosystem = $4)
+                 AND ($5::timestamptz IS NULL
+                      OR (f.deployed_at <= $5
+                          AND (f.deployed_at, r.name, a.digest) < ($5, $6, $7)))
+               ORDER BY f.deployed_at DESC, r.name DESC, a.digest DESC
+               LIMIT $8)
              ORDER BY 7 DESC, 2 DESC, 1 DESC
              LIMIT $8"#,
             authorities,
@@ -421,6 +527,7 @@ impl Placements for PostgresPlacements {
             i64::from(limit),
             NPM_TARBALL,
             MAVEN_JAR,
+            MAVEN_POM,
         )
         .fetch_all(&mut *transaction)
         .await

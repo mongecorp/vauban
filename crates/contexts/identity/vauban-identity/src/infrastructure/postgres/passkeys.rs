@@ -3,8 +3,9 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
+use super::enrolment::{foreseen, keep_first_codes};
 use super::{name_from_column, store_error};
-use crate::application::{HeldPasskey, IdentityStoreError, Passkeys};
+use crate::application::{Enrolment, EnrolmentOutcome, HeldPasskey, IdentityStoreError, Passkeys};
 use crate::domain::{FactorName, Passkey};
 
 #[derive(Clone)]
@@ -54,23 +55,32 @@ impl Passkeys for PostgresPasskeys {
 
     async fn add(
         &self,
-        principal: PrincipalId,
-        id: uuid::Uuid,
+        enrolment: &Enrolment<'_>,
         passkey: &Passkey,
-    ) -> Result<bool, IdentityStoreError> {
+    ) -> Result<EnrolmentOutcome, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        let outcome = foreseen(&mut transaction, enrolment).await?;
+        if outcome == EnrolmentOutcome::AnotherHeld {
+            return Ok(outcome);
+        }
         let added = sqlx::query!(
             "INSERT INTO passkey (id, principal_id, credential_id, credential, counter)
              VALUES ($1, $2, $3, $4, 0)
              ON CONFLICT (credential_id) DO NOTHING",
-            id,
-            principal.as_uuid(),
+            enrolment.factor,
+            enrolment.principal.as_uuid(),
             passkey.cred_id().as_slice(),
             stored(passkey)?
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(store_error)?;
-        Ok(added.rows_affected() == 1)
+        if added.rows_affected() == 0 {
+            return Ok(EnrolmentOutcome::Refused);
+        }
+        keep_first_codes(&mut transaction, enrolment, outcome).await?;
+        transaction.commit().await.map_err(store_error)?;
+        Ok(outcome)
     }
 
     async fn record_use(

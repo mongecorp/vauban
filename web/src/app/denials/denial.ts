@@ -13,6 +13,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
+import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
@@ -134,6 +135,39 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     </p>
                     <p i18n>That is not a known vulnerability. Retry shortly.</p>
                   }
+                  @case ('algorithm-not-accepted') {
+                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                    <p class="font-semibold" i18n>
+                      It is signed with {{ algorithm }}, which {{ trusting }} does not accept.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Signing this digest again with an algorithm
+                      {{ trusting }} accepts clears it. So does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
+                    </p>
+                  }
+                  @case ('log-algorithm-not-accepted') {
+                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                    <p class="font-semibold" i18n>
+                      The log that recorded its signature signs with {{ algorithm }}, which
+                      {{ trusting }} does not accept.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Signing this digest with a key
+                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
+                    </p>
+                  }
+                  @case ('algorithm-not-known') {
+                    <p class="font-semibold" i18n>
+                      Which algorithm its signature was made with is not read yet.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Vauban reads it within a day of its
+                      upgrade; pull it again then. Signing this digest again with an algorithm
+                      {{ trusting }} accepts clears it at once.
+                    </p>
+                  }
                   @case ('upstream-not-asked') {
                     <p class="font-semibold" i18n>
                       The registry it comes from could not be asked for its signatures.
@@ -188,13 +222,43 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                 }
               }
               @case ('licence') {
-                <p class="font-semibold break-all" i18n>
-                  {{ denial.component }} carries a licence {{ denial.repository }}’s policy refuses.
-                </p>
-                <p class="break-all" i18n>
-                  That is not a known vulnerability. Replacing {{ denial.component }} clears it, as
-                  does {{ denial.repository }}’s policy accepting its licence.
-                </p>
+                @switch (denial.licence?.shortfall) {
+                  @case ('not-allowed') {
+                    <p class="font-semibold break-all" i18n>
+                      {{ denial.component }} is licensed under {{ denial.licence?.expression }},
+                      which {{ denial.repository }}’s policy does not allow.
+                    </p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. Replacing {{ denial.component }} with one
+                      under a licence {{ denial.repository }} allows clears it, as does
+                      {{ denial.repository }}’s policy allowing this licence.
+                    </p>
+                  }
+                  @case ('undetermined') {
+                    <p class="font-semibold break-all" i18n>
+                      Vauban could not determine the licence of {{ denial.component }}, and
+                      {{ denial.repository }}’s policy refuses what it cannot tell.
+                    </p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. A version of {{ denial.component }} that
+                      declares its licence clears it, as does {{ denial.repository }}’s policy
+                      accepting an undetermined licence.
+                    </p>
+                  }
+                  @default {
+                    <p class="font-semibold break-all" i18n>
+                      {{ denial.component }} was refused by {{ denial.repository }}’s policy on
+                      licences.
+                    </p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. If its licence is not allowed, replacing
+                      {{ denial.component }} with one under a licence {{ denial.repository }} allows
+                      clears it, as does {{ denial.repository }}’s policy allowing that licence. If
+                      its licence could not be determined, a version that declares it clears it, as
+                      does {{ denial.repository }}’s policy accepting an undetermined licence.
+                    </p>
+                  }
+                }
               }
               @case ('age') {
                 @if (denial.ageCountedFrom; as countedFrom) {
@@ -409,6 +473,7 @@ export class Denial {
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
   protected readonly severitySaid = severitySaid;
+  protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
   protected provenanceSaid(denial: DenialView) {

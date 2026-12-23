@@ -14,6 +14,8 @@ use crate::percentile::p95;
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const LIST_BUDGET: Duration = Duration::from_millis(300);
+/// What a request over one ecosystem may take beside others its reader may read nothing of.
+const LIST_BUDGET_BESIDE_UNREAD: Duration = Duration::from_millis(100);
 const PLACEMENTS: i64 = 100_000;
 const PAGE: u32 = 51;
 const PAGES_A_REQUEST_READS: usize = 4;
@@ -134,9 +136,10 @@ async fn a_crowded_maven_repository() {
          SELECT gen_random_uuid(), format('sha256:b1d8%s', lpad(to_hex(n), 60, '0'))
          FROM generate_series(1, $2) AS n",
         "INSERT INTO maven_file (repository_id, group_id, artifact_id, version, extension,
-                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at)
+                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at,
+                                 may_stand_for_release)
          SELECT $1, 'com.acme', 'app', format('1.0.%s', n), extension, id, 1, '', '', '', $1,
-                now() - n * interval '1 second' - interval '250 milliseconds'
+                now() - n * interval '1 second' - interval '250 milliseconds', false
          FROM (SELECT id, row_number() OVER (ORDER BY digest) AS n
                  FROM artefact WHERE digest LIKE 'sha256:b1d8%') a,
               unnest(ARRAY['jar', 'pom']) AS extension",
@@ -266,7 +269,7 @@ async fn a_list_request_over_images_and_maven_releases_reads_its_pages_within_th
 }
 
 #[tokio::test]
-async fn a_list_request_over_images_alone_stays_within_the_list_budget_beside_other_ecosystems() {
+async fn a_list_request_over_images_alone_walks_nothing_held_in_other_ecosystems() {
     a_crowded_repository().await;
     a_crowded_package_repository().await;
     a_crowded_maven_repository().await;
@@ -274,5 +277,5 @@ async fn a_list_request_over_images_alone_stays_within_the_list_budget_beside_ot
 
     let p95 = p95_of_requests_over(&[REPOSITORY]).await;
 
-    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+    assert!(p95 < LIST_BUDGET_BESIDE_UNREAD, "p95 {p95:?}");
 }
