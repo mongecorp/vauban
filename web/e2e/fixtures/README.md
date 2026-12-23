@@ -32,6 +32,16 @@ as a referrer. It is one of the images in `tests/scenarios/signatures`:
 | `signed`               | by `SCENARIO_SIGNER`, who is trusted once a repository declares so |
 | `signed-by-a-stranger` | by a signer the scenarios' trusted root does not know              |
 
+`attachedProvenance()` attaches to one of them a SLSA provenance of the `signed` image, as cosign
+attaches an attestation:
+
+| Provenance           | What it is                                                                        |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `provenance`         | built by `SCENARIO_BUILD`, attested by `SCENARIO_SIGNER`: it verifies on `signed` |
+| `altered-provenance` | the same with its builder changed after it was signed: it does not verify         |
+
+Attached to `signed-by-a-stranger`, `provenance` is about another image, and is not counted as its.
+
 The scenarios' `serve`, `work` and `maintain` check signatures against
 `tests/scenarios/signatures/trusted_root.json` alone, which `tests/scenarios/run.sh` gives them as
 `VAUBAN_TRUSTED_ROOT`; a repository trusts the signer once `/api/repository-trust` declares

@@ -254,6 +254,12 @@ const SIGSTORE_BUNDLE = 'application/vnd.dev.sigstore.bundle.v0.3+json';
 /** A signed image the scenarios push: one that verifies, and one by a signer nobody trusts. */
 export type SignedImage = 'signed' | 'signed-by-a-stranger';
 
+/** Who built the `signed` image, and from what, as its attested provenance says. */
+export const SCENARIO_BUILD = {
+  builder: 'https://ci.specs.example/builder',
+  source: 'git+https://git.specs.example/app@refs/heads/main',
+};
+
 /** Who signed the images that verify, as their certificate names them. */
 export const SCENARIO_SIGNER = {
   identity: 'signer@specs.example',
@@ -262,6 +268,40 @@ export const SCENARIO_SIGNER = {
 
 function signedFile(name: string): Buffer {
   return readFileSync(join(SIGNED, name));
+}
+
+/** Attaches the Sigstore `bundle` to `manifest` in `repository`, as cosign attaches one: a referrer. */
+async function attached(
+  request: APIRequestContext,
+  bearer: string,
+  repository: string,
+  manifest: Buffer,
+  bundle: Buffer,
+): Promise<void> {
+  const empty = Buffer.from('{}');
+  const [bundleDigest, emptyDigest] = [
+    await pushedBlob(request, bearer, repository, bundle),
+    await pushedBlob(request, bearer, repository, empty),
+  ];
+  const referrer = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_MANIFEST,
+      artifactType: SIGSTORE_BUNDLE,
+      config: {
+        mediaType: 'application/vnd.oci.empty.v1+json',
+        digest: emptyDigest,
+        size: empty.length,
+      },
+      layers: [{ mediaType: SIGSTORE_BUNDLE, digest: bundleDigest, size: bundle.length }],
+      subject: { mediaType: OCI_MANIFEST, digest: digestOf(manifest), size: manifest.length },
+    }),
+  );
+  const answer = await request.put(`/v2/${repository}/manifests/${digestOf(referrer)}`, {
+    headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_MANIFEST },
+    data: referrer,
+  });
+  expect(answer.status(), await answer.text()).toBe(201);
 }
 
 /**
@@ -293,27 +333,33 @@ export async function pushedSigned(
     await pushedBlob(request, bearer, repository, signedFile(`blobs/${digest.slice(7)}`));
   }
   await put(tag, OCI_MANIFEST, manifest);
-  const bundle = signedFile(`${image}.bundle.json`);
-  const empty = Buffer.from('{}');
-  const [bundleDigest, emptyDigest] = [
-    await pushedBlob(request, bearer, repository, bundle),
-    await pushedBlob(request, bearer, repository, empty),
-  ];
-  const signature = Buffer.from(
-    JSON.stringify({
-      schemaVersion: 2,
-      mediaType: OCI_MANIFEST,
-      artifactType: SIGSTORE_BUNDLE,
-      config: {
-        mediaType: 'application/vnd.oci.empty.v1+json',
-        digest: emptyDigest,
-        size: empty.length,
-      },
-      layers: [{ mediaType: SIGSTORE_BUNDLE, digest: bundleDigest, size: bundle.length }],
-      subject: { mediaType: OCI_MANIFEST, digest: digestOf(manifest), size: manifest.length },
-    }),
-  );
-  await put(digestOf(signature), OCI_MANIFEST, signature);
+  await attached(request, bearer, repository, manifest, signedFile(`${image}.bundle.json`));
   await request.dispose();
   return digestOf(manifest);
+}
+
+/** The SLSA provenance of the `signed` image: as `SCENARIO_SIGNER` attested it, or altered since. */
+export type Provenance = 'provenance' | 'altered-provenance';
+
+/**
+ * Attaches `provenance`, a statement about the `signed` image, to `image`, already pushed to
+ * `repository`.
+ */
+export async function attachedProvenance(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  image: SignedImage,
+  provenance: Provenance,
+): Promise<void> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  await attached(
+    request,
+    bearer,
+    repository,
+    signedFile(`${image}.manifest.json`),
+    signedFile(`${provenance}.bundle.json`),
+  );
+  await request.dispose();
 }
