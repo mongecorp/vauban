@@ -8,7 +8,10 @@ use super::InvalidPublicUrl;
 /// Where a registry client logs in to this install: its public URL's host, and its port when
 /// the URL names one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegistryHost(String);
+pub struct RegistryHost {
+    host: String,
+    origin: String,
+}
 
 impl FromStr for RegistryHost {
     type Err = InvalidPublicUrl;
@@ -16,16 +19,27 @@ impl FromStr for RegistryHost {
     fn from_str(public_url: &str) -> Result<Self, Self::Err> {
         let url = Url::parse(public_url).map_err(|_| InvalidPublicUrl::Url)?;
         let host = url.host_str().ok_or(InvalidPublicUrl::Host)?;
-        Ok(Self(match url.port() {
+        let host = match url.port() {
             Some(port) => format!("{host}:{port}"),
             None => host.to_owned(),
-        }))
+        };
+        Ok(Self {
+            origin: format!("{}://{host}", url.scheme()),
+            host,
+        })
+    }
+}
+
+impl RegistryHost {
+    /// The public URL's scheme, host and port, which every client address starts with.
+    pub fn origin(&self) -> &str {
+        &self.origin
     }
 }
 
 impl fmt::Display for RegistryHost {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.host)
     }
 }
 

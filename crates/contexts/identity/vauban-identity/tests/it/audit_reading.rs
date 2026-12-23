@@ -14,11 +14,12 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::LocalAuthorisation;
 use vauban_identity::application::{
-    IdentityStoreError, RepositoryDirectory, Tokens, appoint_install_administrator,
-    bootstrap_principal,
+    DeclaredRepository, IdentityStoreError, RepositoryDirectory, Tokens,
+    appoint_install_administrator, bootstrap_principal,
 };
 use vauban_identity::domain::{
-    Password, SessionLifetime, TokenKind, TokenScope, TokenSecret, TokenTerms,
+    ClientEcosystem, Password, RepositoryShape, SessionLifetime, TokenKind, TokenScope,
+    TokenSecret, TokenTerms,
 };
 use vauban_identity::infrastructure::audit::{PostgresAudit, PostgresAuditRecords};
 use vauban_identity::infrastructure::http::{self, AuditApi, SessionApi, TrustedProxies};
@@ -53,11 +54,17 @@ impl RepositoryDirectory for Declared {
         Ok(self.0.get(&id).cloned())
     }
 
-    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
         Ok(self
             .0
             .iter()
-            .map(|(id, name)| (*id, name.clone()))
+            .map(|(id, name)| DeclaredRepository {
+                id: *id,
+                name: name.clone(),
+                ecosystem: ClientEcosystem::Oci,
+                shape: RepositoryShape::Local,
+                members: Vec::new(),
+            })
             .collect())
     }
 }

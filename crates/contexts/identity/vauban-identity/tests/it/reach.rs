@@ -5,20 +5,27 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use uuid::Uuid;
 use vauban_identity::application::{
-    IdentityStoreError, RepositoryDirectory, reachable_repositories,
+    DeclaredRepository, IdentityStoreError, RepositoryDirectory, reachable_repositories,
 };
+use vauban_identity::domain::{ClientEcosystem, RepositoryShape};
 use vauban_identity_contract::{Action, AuthorisationError, PrincipalId, Reach};
 
 const DECLARED: usize = 1_000;
 
 /// A thousand declared repositories, named in the order they were declared.
-struct Declared(Vec<(Uuid, String)>);
+struct Declared(Vec<DeclaredRepository>);
 
 impl Declared {
     fn many() -> Self {
         Self(
             (0..DECLARED)
-                .map(|index| (Uuid::now_v7(), format!("team/{index:04}")))
+                .map(|index| DeclaredRepository {
+                    id: Uuid::now_v7(),
+                    name: format!("team/{index:04}"),
+                    ecosystem: ClientEcosystem::Oci,
+                    shape: RepositoryShape::Local,
+                    members: Vec::new(),
+                })
                 .collect(),
         )
     }
@@ -33,7 +40,7 @@ impl RepositoryDirectory for Declared {
         Ok(None)
     }
 
-    async fn declared(&self) -> Result<Vec<(Uuid, String)>, IdentityStoreError> {
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
         Ok(self.0.clone())
     }
 }
@@ -62,8 +69,8 @@ impl Reach for Counted {
 
 fn reaching(declared: &Declared) -> Counted {
     Counted {
-        readable: declared.0[0].0,
-        writable: declared.0[1].0,
+        readable: declared.0[0].id,
+        writable: declared.0[1].id,
         asked: AtomicUsize::new(0),
     }
 }

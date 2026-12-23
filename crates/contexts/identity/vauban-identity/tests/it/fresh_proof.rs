@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, appoint_install_administrator,
-    bootstrap_principal,
+    DeclaredRepository, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
+    appoint_install_administrator, bootstrap_principal,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret};
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -56,7 +56,7 @@ impl RepositoryDirectory for NoRepositories {
         Ok(None)
     }
 
-    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
         Ok(Vec::new())
     }
 }

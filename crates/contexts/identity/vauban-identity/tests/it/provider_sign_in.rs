@@ -17,8 +17,8 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    IdentityStoreError, LocalAuthorisation, RepositoryDirectory, SecondFactorPolicy,
-    bootstrap_principal, close_ended_provider_sign_ins,
+    DeclaredRepository, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
+    SecondFactorPolicy, bootstrap_principal, close_ended_provider_sign_ins,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TotpKeyring};
 use vauban_identity::infrastructure::audit::PostgresAudit;
@@ -184,7 +184,7 @@ impl RepositoryDirectory for NoRepositories {
         Ok(None)
     }
 
-    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
         Ok(Vec::new())
     }
 }

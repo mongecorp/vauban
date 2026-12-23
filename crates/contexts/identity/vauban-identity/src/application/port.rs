@@ -6,10 +6,10 @@ use vauban_identity_contract::{Action, PrincipalId, Resource};
 
 use super::{HeldFactorKinds, SignedInPrincipal};
 use crate::domain::{
-    ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password, PasswordHash,
-    PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash, RecoveryCodeHash, ResetHash,
-    SealedTotpSecret, SessionHash, SessionLifetime, ThrottleKey, ThrottlePolicy, TimeStep,
-    TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
+    ClientEcosystem, ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password,
+    PasswordHash, PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash,
+    RecoveryCodeHash, RepositoryShape, ResetHash, SealedTotpSecret, SessionHash, SessionLifetime,
+    ThrottleKey, ThrottlePolicy, TimeStep, TokenHash, TokenKind, TokenName, TokenScope, TokenTerms,
 };
 
 /// Where principals and their password credentials are kept, found by name.
@@ -123,10 +123,29 @@ pub trait RepositoryDirectory: Send + Sync {
         id: uuid::Uuid,
     ) -> impl Future<Output = Result<Option<String>, IdentityStoreError>> + Send;
 
-    /// Every declared repository, by id and name; none reached below another.
+    /// Every declared repository; none reached below another.
     fn declared(
         &self,
-    ) -> impl Future<Output = Result<Vec<(uuid::Uuid, String)>, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<DeclaredRepository>, IdentityStoreError>> + Send;
+}
+
+/// A declared repository as its clients meet it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredRepository {
+    pub id: uuid::Uuid,
+    pub name: String,
+    pub ecosystem: ClientEcosystem,
+    pub shape: RepositoryShape,
+    /// A virtual repository's members, in the order a pull resolves through them.
+    pub members: Vec<DeclaredMember>,
+}
+
+/// A virtual repository's member, and the declared repository whose grants reach it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredMember {
+    pub name: String,
+    pub authority: uuid::Uuid,
+    pub authority_name: String,
 }
 
 /// A token as kept: never its secret.
