@@ -8,6 +8,7 @@ mod compositions_read_together;
 mod extraction;
 mod given_up_compositions;
 mod golden_corpus;
+mod judged_again_on_supply;
 mod language_manifests;
 mod layer_traversal;
 mod licences;

@@ -11,7 +11,8 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, EvaluationStep, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, EvaluationStep, PullDecision, PulledArtefact, Refusal,
+    RefusalKind,
 };
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
@@ -40,7 +41,7 @@ impl Enforcement for Deciding {
         _: &str,
         authority: Uuid,
         _: &Digest,
-        pushed: &impl PushTime,
+        pushed: &impl PulledArtefact,
     ) -> PullDecision {
         self.asked.fetch_add(1, Ordering::SeqCst);
         let pushed_at = pushed
@@ -359,7 +360,13 @@ async fn an_image_kept_below_a_remote_before_it_enforced_is_judged_once_it_does(
 struct DecidingOfOne(String, PullDecision);
 
 impl Enforcement for DecidingOfOne {
-    async fn on_pull(&self, _: &str, _: Uuid, digest: &Digest, _: &impl PushTime) -> PullDecision {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: Uuid,
+        digest: &Digest,
+        _: &impl PulledArtefact,
+    ) -> PullDecision {
         match digest.to_string() == self.0 {
             true => self.1.clone(),
             false => PullDecision::Serve,
@@ -431,4 +438,86 @@ async fn a_layer_is_read_as_a_blob_without_asking_policy() {
         (response.status, deciding.asked.load(Ordering::SeqCst)),
         (StatusCode::OK, 0)
     );
+}
+
+/// Serves every pull, and remembers whether it was told of an index.
+#[derive(Clone, Default)]
+struct ToldOfAnIndex(Arc<Mutex<Option<bool>>>);
+
+impl Enforcement for ToldOfAnIndex {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+        pulled: &impl PulledArtefact,
+    ) -> PullDecision {
+        let is_an_index = pulled.is_an_index().await;
+        *self.0.lock().expect("no test thread panics") = Some(is_an_index);
+        PullDecision::Serve
+    }
+}
+
+/// Whether policy is told of an index when `document`, pushed as an index's, is pulled.
+async fn is_told_of_an_index(registry: Registry, document: &serde_json::Value) -> Option<bool> {
+    let document = serde_json::to_vec(document).expect("a JSON document");
+    registry.pushed_index("v1", &document).await;
+    let told = ToldOfAnIndex::default();
+    let registry = registry.enforced_by(told.clone()).await;
+    let response = pull(&registry, Method::GET).await;
+    assert_eq!(response.status, StatusCode::OK);
+    *told.0.lock().expect("no test thread panics")
+}
+
+/// An index listing an image `registry` holds.
+async fn index_in(registry: &Registry) -> serde_json::Value {
+    let (image, digest) = registry.pushed_manifest("image").await;
+    serde_json::from_slice(&oci::image_index(&[(&image, &digest)])).expect("a JSON document")
+}
+
+#[tokio::test]
+async fn policy_is_told_that_an_index_pulled_is_one() {
+    let registry = Registry::start().await;
+    let index = index_in(&registry).await;
+
+    assert_eq!(is_told_of_an_index(registry, &index).await, Some(true));
+}
+
+#[tokio::test]
+async fn policy_is_told_that_an_annotated_index_pulled_is_one() {
+    let registry = Registry::start().await;
+    let mut index = index_in(&registry).await;
+    index["annotations"] = serde_json::json!({ "org.opencontainers.image.version": "1.0" });
+
+    assert_eq!(is_told_of_an_index(registry, &index).await, Some(true));
+}
+
+#[tokio::test]
+async fn an_image_pushed_as_an_index_is_not_told_to_be_one() {
+    let registry = Registry::start().await;
+    let (image, _) = registry.pushed_manifest("image").await;
+    let image = serde_json::from_slice(&image).expect("a JSON document");
+
+    assert_eq!(is_told_of_an_index(registry, &image).await, Some(false));
+}
+
+#[tokio::test]
+async fn an_index_that_also_holds_layers_is_not_told_to_be_one() {
+    let registry = Registry::start().await;
+    let mut index = index_in(&registry).await;
+    index["Layers"] = serde_json::json!([]);
+
+    assert_eq!(is_told_of_an_index(registry, &index).await, Some(false));
+}
+
+#[tokio::test]
+async fn an_image_pulled_is_not_told_to_be_an_index() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let told = ToldOfAnIndex::default();
+    let registry = registry.enforced_by(told.clone()).await;
+
+    pull(&registry, Method::GET).await;
+
+    assert_eq!(*told.0.lock().expect("no test thread panics"), Some(false));
 }

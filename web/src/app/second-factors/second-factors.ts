@@ -12,6 +12,7 @@ import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck } from '@ng-icons/lucide';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { Confirmation } from '@shared/confirmation';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { RecoveryCodes } from '@shared/recovery-codes';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -28,6 +29,7 @@ type Problem = components['schemas']['Problem'];
 @Component({
   selector: 'vb-second-factors',
   imports: [
+    Confirmation,
     FactorRow,
     FreshProofDialog,
     HlmButtonImports,
@@ -126,12 +128,23 @@ type Problem = components['schemas']['Problem'];
               variant="outline"
               size="sm"
               type="button"
-              (click)="issue(factors.issueRecoveryCodes)"
+              (click)="isAskingToIssue.set(true)"
               i18n
             >
-              Issue new recovery codes
+              Issue new recovery codes…
             </button>
           </div>
+          <vb-confirmation
+            question="Replace your recovery codes?"
+            i18n-question
+            consequence="The codes you hold now stop working at once."
+            i18n-consequence
+            action="Issue new codes"
+            i18n-action
+            [isAsking]="isAskingToIssue()"
+            (confirmed)="issue(factors.issueRecoveryCodes)"
+            (cancelled)="isAskingToIssue.set(false)"
+          />
           @if (issueRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
@@ -154,6 +167,7 @@ export class SecondFactors implements OnInit {
   protected readonly own = inject(OwnFactors);
 
   protected readonly issueRefusal = signal<Problem | undefined>(undefined);
+  protected readonly isAskingToIssue = signal(false);
 
   constructor() {
     afterRenderEffect(() => {
@@ -168,6 +182,7 @@ export class SecondFactors implements OnInit {
   }
 
   protected async issue(offered: Affordance) {
+    this.isAskingToIssue.set(false);
     const issued = await this.own.issueRecoveryCodes(offered);
     this.issueRefusal.set('problem' in issued ? issued.problem : undefined);
   }

@@ -54,7 +54,10 @@ test('an administrator creates a service account, issues it a narrowed token sho
   await expect(account.getByRole('listitem')).toContainText(`read on ${REPOSITORY}`);
   await expectAccessible(page, 'Service accounts, a token shown once');
 
-  await account.getByRole('button', { name: 'Revoke pipeline' }).click();
+  await account.getByRole('button', { name: 'Revoke pipeline…' }).click();
+  const asking = page.getByRole('dialog', { name: 'Revoke the token pipeline?' });
+  await expectAccessible(page, 'Service accounts, asked before revoking a token');
+  await asking.getByRole('button', { name: 'Revoke' }).click();
   await expect(account.getByRole('listitem')).toContainText('kept for audit');
   await expect(page.getByText('Revoked pipeline.')).toBeVisible();
 });
