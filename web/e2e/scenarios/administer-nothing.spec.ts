@@ -95,15 +95,23 @@ test('a person who administers nothing is told there is no audit record to read'
   await expectAccessible(page, 'Audit, not offered');
 });
 
-test('a person who administers nothing is told Find affected is not offered to them', async ({
+test('a person who administers nothing finds what an advisory affects in the repositories they read', async ({
   page,
   browser,
 }) => {
   await joined(browser, page);
-  await page.goto('/supply/affected/CVE-2099-20001');
+  await page.goto('/supply');
+  await page
+    .getByRole('navigation', { name: 'Supply' })
+    .getByRole('link', { name: 'Find affected' })
+    .click();
+  await page.getByRole('textbox').first().fill('SCENARIOS-POLICIES-1');
+  await page.getByRole('textbox').first().press('Enter');
 
-  await expect(page.getByText('Find affected is not offered to you.')).toBeVisible();
-  await expectAccessible(page, 'Find affected, not offered');
+  await expect(page.getByRole('region', { name: 'What it affects' })).toHaveText(
+    /Affected\s*0\s*Undetermined — cannot tell\s*0\s*Unaffected\s*0/,
+  );
+  await expectAccessible(page, 'Find affected, for a person who reads no repository');
 });
 
 test('a person who administers nothing is told there are no service accounts to administer', async ({
