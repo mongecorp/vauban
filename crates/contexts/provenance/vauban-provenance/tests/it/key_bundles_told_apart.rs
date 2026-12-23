@@ -7,8 +7,8 @@ use std::sync::Mutex;
 
 use time::macros::datetime;
 use vauban_provenance::application::port::{
-    AttestationError, BundlesKeptBefore, KeptDocuments, KeyBundleReading, KeySigned, RecordsError,
-    RefusedSignature, SignatureCheck, SignatureChecks, TagSignature,
+    AttestationError, BundlesKeptBefore, CheckedAgainError, KeptDocuments, KeyBundleReading,
+    KeySigned, RecordsError, RefusedSignature, SignatureCheck, SignatureChecks, TagSignature,
 };
 use vauban_provenance::application::{KeyBundlesToldApart, tell_apart_key_bundles};
 use vauban_provenance::contract::KeyCheckedUpTo;
@@ -41,6 +41,8 @@ struct KeptBefore {
     refused: Vec<RefusedSignature>,
     reading: Mutex<Option<KeyBundleReading>>,
     told_apart: Mutex<Vec<Digest>>,
+    /// The run is cut short once it has asked for this many pages.
+    pages_before_a_cut: Mutex<Option<usize>>,
 }
 
 impl BundlesKeptBefore for KeptBefore {
@@ -61,6 +63,12 @@ impl BundlesKeptBefore for KeptBefore {
         after: Option<&KeyCheckedUpTo>,
         limit: usize,
     ) -> Result<Vec<RefusedSignature>, RecordsError> {
+        if let Some(pages) = self.pages_before_a_cut.lock().expect("unpoisoned").as_mut() {
+            if *pages == 0 {
+                return Err(RecordsError("the run is cut short".into()));
+            }
+            *pages -= 1;
+        }
         Ok(self
             .refused
             .iter()
@@ -172,9 +180,17 @@ impl SignatureChecks for Checks {
 }
 
 async fn tell_apart(kept: &KeptBefore, store: &Store) -> KeyBundlesToldApart {
-    tell_apart_key_bundles(kept, store, &Checks, BATCH, datetime!(2026-12-23 09:00 UTC))
+    tell_apart_in_pages_of(BATCH, kept, store)
         .await
         .expect("the pass runs")
+}
+
+async fn tell_apart_in_pages_of(
+    batch: usize,
+    kept: &KeptBefore,
+    store: &Store,
+) -> Result<KeyBundlesToldApart, CheckedAgainError> {
+    tell_apart_key_bundles(kept, store, &Checks, batch, datetime!(2026-12-23 09:00 UTC)).await
 }
 
 fn is_done(kept: &KeptBefore) -> bool {
@@ -224,9 +240,10 @@ async fn the_bundles_after_one_the_store_cannot_serve_are_told_apart_in_the_same
 }
 
 #[tokio::test]
-async fn the_next_run_tells_apart_the_bundle_the_store_could_not_serve() {
+async fn a_store_out_of_reach_for_two_runs_has_the_third_tell_its_bundle_apart() {
     let kept = kept_before(&[1, 2, 3]);
     let store = the_middle_one_out_of_reach();
+    tell_apart(&kept, &store).await;
     tell_apart(&kept, &store).await;
     store.now_serving(2, MADE_WITH_A_KEY);
 
@@ -263,4 +280,23 @@ async fn a_bundle_gone_from_the_store_is_passed_over() {
     tell_apart(&kept, &store).await;
 
     assert_eq!((told_apart(&kept), is_done(&kept)), (vec![digest(2)], true));
+}
+
+#[tokio::test]
+async fn a_run_cut_short_after_leaving_a_bundle_has_the_next_run_tell_it_apart() {
+    let kept = kept_before(&[1, 2, 3]);
+    let store = the_middle_one_out_of_reach();
+    *kept.pages_before_a_cut.lock().expect("unpoisoned") = Some(2);
+    let _cut_short = tell_apart_in_pages_of(1, &kept, &store).await;
+    *kept.pages_before_a_cut.lock().expect("unpoisoned") = None;
+    store.now_serving(2, MADE_WITH_A_KEY);
+
+    tell_apart_in_pages_of(1, &kept, &store)
+        .await
+        .expect("the pass runs");
+
+    assert_eq!(
+        (told_apart(&kept).contains(&digest(2)), is_done(&kept)),
+        (true, true)
+    );
 }

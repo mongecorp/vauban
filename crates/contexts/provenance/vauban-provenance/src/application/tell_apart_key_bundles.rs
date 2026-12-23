@@ -15,14 +15,16 @@ use crate::domain::SignatureRefusal;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct KeyBundlesToldApart {
     pub told_apart: u64,
-    /// Those the store could not serve: the next run reads the pass again from its start.
+    /// Those the store could not serve: the next run reads on from the last page read before the
+    /// first of them.
     pub left: u64,
 }
 
 /// Reads again `batch` bundles at a time, going on from where the last run stopped, and keeps as
 /// made with a key each one that is. A second pass follows the first a day after it began, for
 /// what an older `work` kept meanwhile, and none after that. A bundle gone or unreadable is passed
-/// over; while the store cannot serve one, the pass reads on and is left undone for the next run.
+/// over; while the store cannot serve one, the pass reads on, keeps its place before it, and is
+/// left undone for the next run, even one cut short.
 pub async fn tell_apart_key_bundles(
     kept: &impl BundlesKeptBefore,
     documents: &impl KeptDocuments,
@@ -34,8 +36,9 @@ pub async fn tell_apart_key_bundles(
     let Some(mut reading) = reading_to_go_on_with(kept, now).await? else {
         return Ok(run);
     };
+    let mut read_up_to = reading.after.clone();
     loop {
-        let page = kept.refused_before(reading.after.as_ref(), batch).await?;
+        let page = kept.refused_before(read_up_to.as_ref(), batch).await?;
         for refused in &page {
             match is_made_with_a_key(documents, checks, refused).await {
                 Ok(true) => {
@@ -48,19 +51,21 @@ pub async fn tell_apart_key_bundles(
                 }
             }
         }
-        reading.after = page.last().map(|last| KeyCheckedUpTo {
-            artefact: last.subject.to_string(),
-            signature: last.signature.to_string(),
-        });
-        if page.len() < batch {
-            reading.is_done = run.left == 0;
-            if !reading.is_done {
-                reading.after = None;
-            }
-            kept.keep_key_bundle_reading(&reading).await?;
+        if let Some(last) = page.last() {
+            read_up_to = Some(KeyCheckedUpTo {
+                artefact: last.subject.to_string(),
+                signature: last.signature.to_string(),
+            });
+        }
+        if run.left == 0 {
+            reading.after.clone_from(&read_up_to);
+        }
+        let is_last_page = page.len() < batch;
+        reading.is_done = is_last_page && run.left == 0;
+        kept.keep_key_bundle_reading(&reading).await?;
+        if is_last_page {
             return Ok(run);
         }
-        kept.keep_key_bundle_reading(&reading).await?;
     }
 }
 
