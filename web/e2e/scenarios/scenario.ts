@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, Page, test as base } from '@playwright/test';
+import { expect, Locator, Page, test as base } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
 
 /** What went wrong in the browser while a scenario ran, whatever the scenario asserted. */
@@ -429,4 +429,20 @@ export function listenForAnnouncements(page: Page): Promise<void> {
 /** What the page's live regions announced since the listening began. */
 export function announced(page: Page): Promise<string> {
   return page.evaluate(() => (window as unknown as { announced: string[] }).announced.join(' '));
+}
+
+/**
+ * Opens `url` until `shown` of its page holds `seen`, waiting on each opening for the page to
+ * read it before opening it again.
+ */
+export async function openedUntilShown(
+  page: Page,
+  url: string,
+  shown: (page: Page) => Locator,
+  seen: string | RegExp,
+): Promise<void> {
+  await expect(async () => {
+    await page.goto(url);
+    await expect(shown(page)).toContainText(seen, { timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
 }
