@@ -1,3 +1,5 @@
+mod attached_content;
+mod attached_contents_read;
 mod attached_read_before;
 mod attestation_verification;
 mod attestations_pushed;
@@ -8,6 +10,9 @@ mod key_signature_verification;
 mod key_signatures_checked;
 mod own_sigstore;
 mod provenance_claims;
+mod provenance_standings;
+mod provenance_verification;
+mod provenances_checked_again;
 mod repository_trust_api;
 mod signature_standings;
 mod signature_verification;
