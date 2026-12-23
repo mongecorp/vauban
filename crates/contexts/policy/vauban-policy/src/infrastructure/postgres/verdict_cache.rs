@@ -140,6 +140,31 @@ impl VerdictCache for PostgresVerdictCache {
         verdict_of(key.clone(), verdict)
     }
 
+    async fn ever_judged(&self, key: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        let judged = self.ever_judged_among(std::slice::from_ref(key)).await?;
+        Ok(judged == [true])
+    }
+
+    async fn ever_judged_among(&self, keys: &[VerdictKey]) -> Result<Vec<bool>, VerdictCacheError> {
+        let (repositories, digests): (Vec<String>, Vec<String>) = keys
+            .iter()
+            .map(|key| (key.repository.clone(), key.artefact_digest.clone()))
+            .unzip();
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM verdict v
+                               WHERE v.repository = asked.repository
+                                 AND v.artefact_digest = asked.digest) AS "judged!"
+                 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
+                      AS asked(repository, digest, n)
+                ORDER BY asked.n"#,
+            &repositories,
+            &digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
     async fn find_among(
         &self,
         keys: &[VerdictKey],
@@ -491,6 +516,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
         UnevaluableReason::CompositionNotRecorded => "composition_not_recorded",
         UnevaluableReason::FindingsNotMatched => "findings_not_matched",
+        UnevaluableReason::AttachmentsNotRead => "attachments_not_read",
         UnevaluableReason::CompositionGivenUp => "composition_given_up",
         UnevaluableReason::MatchingGivenUp => "matching_given_up",
         UnevaluableReason::CompositionPartial => "composition_partial",

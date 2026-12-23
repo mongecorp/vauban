@@ -580,9 +580,10 @@ any of them holds it. The members are asked in order, and one that can't answer 
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
 member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
-group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
-pulled through a virtual repository is held in the remote member it came through, so that member's
-own trust, policy and retention apply to it there.
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down
+lists what it kept or holds, and never hides the others'. A file pulled through a virtual repository
+is held in the remote member it came through, so that member's own trust, policy and retention apply
+to it there.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
@@ -595,6 +596,10 @@ or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
+
+Where a rule requires a signature or provenance, an image is first judged once the signatures and
+attestations held with it have been read, and a pull waits for that as for the rest of its evaluation. One
+attached to an image already judged has it judged again, and the image keeps its verdict until then.
 
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
@@ -701,7 +706,8 @@ refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.
 no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
 when the target is immutable, or when what it points at carries something the source's does not.
 Signatures are kept by digest, so the target judges them under its own trust policy. Of what refers
-to one manifest, a promotion takes the first 64 by digest; `serve` logs how many it left behind.
+to one manifest, a promotion takes 64: the signatures first, then the attestations and SBOMs, then the
+rest, each kind by digest. `serve` logs how many it left behind.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

@@ -3,6 +3,7 @@ mod announced;
 mod announced_specs;
 mod announcements_heard;
 mod api_home;
+mod attachments_awaited;
 mod attachments_beside_their_image;
 mod audited_registry;
 mod composition;
