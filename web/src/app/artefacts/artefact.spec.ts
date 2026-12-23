@@ -352,6 +352,13 @@ describe('Artefact', () => {
     expect(page(fixture)).not.toMatch(/Compliant|As of|Pending/);
   });
 
+  it('says there is nothing to judge, and offers no facet, where the server offers no verdict, composition or findings', async () => {
+    const fixture = await opened(artefact({ links: { self: { method: 'GET', href: READ } } }));
+
+    expect(page(fixture)).toContain('there is nothing to judge');
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[role=tab]')).toHaveLength(0);
+  });
+
   it('offers no facet of a release that holds only a pom', async () => {
     const fixture = await opened(pomAlone());
 
@@ -764,8 +771,9 @@ describe('Artefact', () => {
 
   async function read(links: object, answers: [string, object][]) {
     const fixture = await opened(
-      artefact({ links: { self: { method: 'GET', href: READ }, ...links } }),
+      artefact({ links: { self: { method: 'GET', href: READ }, verdicts: VERDICTS, ...links } }),
     );
+    server.expectOne({ method: 'GET', url: VERDICTS.href }).flush({ verdicts: [] }, OK);
     for (const [url, answer] of answers) {
       server.expectOne({ method: 'GET', url }).flush(answer, OK);
     }

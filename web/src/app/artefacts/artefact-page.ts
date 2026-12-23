@@ -6,7 +6,7 @@ import { expanded } from '@core/api-home/uri-template';
 import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
-import { isMavenPom, packageVersion } from './named';
+import { packageVersion } from './named';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
@@ -88,7 +88,11 @@ export class ArtefactPage {
     () => this.artefact()?.placements.some((held) => !!held.links.promotionTargets) ?? false,
   );
 
-  readonly isNothingToJudge = computed(() => isMavenPom(this.artefact()?.mediaType ?? ''));
+  /** The server offers no verdict, composition or findings of it. */
+  readonly isNothingToJudge = computed(() => {
+    const links = this.artefact()?.links;
+    return !!links && !links.verdicts && !links.composition && !links.findings;
+  });
 
   /** Each repository holding it, with the verdict a pull from it would meet once read. */
   readonly holdings = computed(() =>
