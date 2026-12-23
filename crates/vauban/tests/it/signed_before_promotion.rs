@@ -124,6 +124,7 @@ async fn signed_in_built(signing: &RequiringASignature, image: &str) -> String {
         .sigstore
         .image_signed_under_tag(image.parse().expect("a digest"), CERTIFIED_FROM + 60);
     let registry = &signing.registry;
+    registry.uploads(BUILT, b"{}");
     registry.uploads(BUILT, &signed.payload);
     let path = format!("/v2/{BUILT}/manifests/{}", signature_tag(image));
     let answer = registry.asks("PUT", &path, IMAGE, &signed.manifest);

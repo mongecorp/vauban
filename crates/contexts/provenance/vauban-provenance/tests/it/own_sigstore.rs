@@ -42,8 +42,8 @@ pub struct SignedArtefact {
     pub artefact: Digest,
 }
 
-/// A signature cosign 2 stores under an image's tag: the manifest of its layer, and the payload
-/// that layer signs.
+/// A signature cosign 2 stores under an image's tag: the manifest of its layer, whose config is
+/// `{}`, and the payload that layer signs.
 pub struct SignedUnderTag {
     pub manifest: Vec<u8>,
     pub payload: Vec<u8>,
@@ -166,6 +166,11 @@ impl OwnSigstore {
         let manifest = json!({
             "schemaVersion": 2,
             "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": {
+                "mediaType": "application/vnd.oci.image.config.v1+json",
+                "digest": digest_of(b"{}").to_string(),
+                "size": 2,
+            },
             "layers": [{
                 "mediaType": SIMPLE_SIGNING,
                 "digest": digest_of(&payload).to_string(),
