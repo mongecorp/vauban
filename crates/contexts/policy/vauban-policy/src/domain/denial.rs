@@ -296,14 +296,16 @@ fn licence_explanation(
         ),
         Some(LicenceShortfall::Undetermined) => format!(
             "Vauban could not determine the licence of {component}, and {refusing}'s policy \
-             refuses what it cannot tell. {NOT_A_VULNERABILITY} A component whose licence is \
-             declared clears it, as does {refusing}'s policy accepting an undetermined licence."
+             refuses what it cannot tell. {NOT_A_VULNERABILITY} A version of {component} that \
+             declares its licence clears it, as does {refusing}'s policy accepting an \
+             undetermined licence."
         ),
         None => format!(
-            "{component} was refused by {refusing}'s rule on licences. {NOT_A_VULNERABILITY} \
-             Replacing {component} with one under a licence {refusing} allows, or one whose \
-             licence is declared, clears it, as does {refusing}'s policy allowing its licence or \
-             accepting an undetermined one."
+            "{component} was refused by {refusing}'s policy on licences. {NOT_A_VULNERABILITY} \
+             If its licence is not allowed, replacing {component} with one under a licence \
+             {refusing} allows clears it, as does {refusing}'s policy allowing that licence. If \
+             its licence could not be determined, a version that declares it clears it, as does \
+             {refusing}'s policy accepting an undetermined licence."
         ),
     }
 }
@@ -1033,8 +1035,8 @@ mod tests {
             Some(
                 "Vauban could not determine the licence of pkg:npm/left-pad@1.3.0, and \
                  acme/releases's policy refuses what it cannot tell. That is not a known \
-                 vulnerability. A component whose licence is declared clears it, as does \
-                 acme/releases's policy accepting an undetermined licence."
+                 vulnerability. A version of pkg:npm/left-pad@1.3.0 that declares its licence \
+                 clears it, as does acme/releases's policy accepting an undetermined licence."
             )
         );
     }
@@ -1044,10 +1046,12 @@ mod tests {
         assert_eq!(
             refused_for_licence(None).explanation().as_deref(),
             Some(
-                "pkg:npm/left-pad@1.3.0 was refused by acme/releases's rule on licences. That is \
-                 not a known vulnerability. Replacing pkg:npm/left-pad@1.3.0 with one under a \
-                 licence acme/releases allows, or one whose licence is declared, clears it, as \
-                 does acme/releases's policy allowing its licence or accepting an undetermined one."
+                "pkg:npm/left-pad@1.3.0 was refused by acme/releases's policy on licences. That \
+                 is not a known vulnerability. If its licence is not allowed, replacing \
+                 pkg:npm/left-pad@1.3.0 with one under a licence acme/releases allows clears it, \
+                 as does acme/releases's policy allowing that licence. If its licence could not \
+                 be determined, a version that declares it clears it, as does acme/releases's \
+                 policy accepting an undetermined licence."
             )
         );
     }
