@@ -560,9 +560,10 @@ any of them holds it. The members are asked in order, and one that can't answer 
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
 member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
-group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
-pulled through a virtual repository is held in the remote member it came through, so that member's
-own trust, policy and retention apply to it there.
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down
+lists what it kept or holds, and never hides the others'. A file pulled through a virtual repository
+is held in the remote member it came through, so that member's own trust, policy and retention apply
+to it there.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
