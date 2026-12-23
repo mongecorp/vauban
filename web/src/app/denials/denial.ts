@@ -182,8 +182,13 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     <p class="font-semibold" i18n>It is unsigned.</p>
                     <p i18n>
                       {{ trusting }} serves only what a signer it trusts has signed. That is not a
-                      known vulnerability. Signing this digest with an identity or a key
-                      {{ trusting }} trusts, and pushing the signature, clears it.
+                      known vulnerability.
+                    </p>
+                    <p i18n>
+                      Signing reads the image first, so it cannot be signed here: sign it with an
+                      identity or a key {{ trusting }} trusts in a repository that does not require
+                      a signature, then promote it to {{ denial.repository }}. Its signatures go
+                      with it.
                     </p>
                   }
                   @default {

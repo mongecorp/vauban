@@ -529,6 +529,37 @@ describe('Artefact', () => {
     );
   });
 
+  const INDEX = 'sha256:7d1c2a3b4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9';
+
+  it('names the index whose signer a repository trusts, when it is trusted through the index listing it', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted',
+      identity: 'ci@acme.example',
+      issuer: 'https://token.actions.githubusercontent.com',
+      index: INDEX,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the signer of the index sha256:7d1c2a3b4e5f that lists it, ci@acme.example, identity issued by https://token.actions.githubusercontent.com.',
+    );
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(`a[href="/supply/artefacts/${INDEX}"]`),
+    ).not.toBeNull();
+  });
+
+  it('names the index whose key a repository trusts, when it is trusted through the index listing it', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted-key',
+      keyFingerprint: 'sha256:921f1ae0',
+      index: INDEX,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the key that signed the index sha256:7d1c2a3b4e5f that lists it, sha256:921f1ae0.',
+    );
+    expect(heldIn(fixture, 'team/app')).not.toContain('trusts the key that signed it');
+  });
+
   it('says a repository trusts the key that signed it, by fingerprint', async () => {
     const fixture = await signedIn('team/app', {
       standing: 'trusted-key',

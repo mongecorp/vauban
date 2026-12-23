@@ -79,7 +79,30 @@ export interface Holding {
                   <p>{{ refusedBy(refusal) }}</p>
                 }
                 @if (verdict.signature; as signature) {
-                  @if (signature.standing === 'trusted') {
+                  @if (signature.standing === 'trusted' && signature.index; as index) {
+                    <p class="break-all" i18n>
+                      {{ holding.placement.repository }} trusts the signer of the index
+                      <a
+                        class="font-mono text-xs underline underline-offset-4"
+                        [routerLink]="['/supply/artefacts', index]"
+                        [title]="index"
+                        >{{ short(index) }}</a
+                      >
+                      that lists it, <bdi>{{ signature.identity }}</bdi>, identity issued by
+                      <bdi>{{ signature.issuer }}</bdi>.
+                    </p>
+                  } @else if (signature.standing === 'trusted-key' && signature.index; as index) {
+                    <p class="break-all" i18n>
+                      {{ holding.placement.repository }} trusts the key that signed the index
+                      <a
+                        class="font-mono text-xs underline underline-offset-4"
+                        [routerLink]="['/supply/artefacts', index]"
+                        [title]="index"
+                        >{{ short(index) }}</a
+                      >
+                      that lists it, {{ signature.keyFingerprint }}.
+                    </p>
+                  } @else if (signature.standing === 'trusted') {
                     <p class="break-all" i18n>
                       {{ holding.placement.repository }} trusts its signer,
                       <bdi>{{ signature.identity }}</bdi>, identity issued by

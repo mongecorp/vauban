@@ -290,14 +290,18 @@ describe('Denial', () => {
     });
   }
 
-  it('explains an unsigned artefact by the trust of the repository that declared it, and how signing clears it', async () => {
+  it('explains an unsigned artefact by the trust of the repository that declared it, and signing it where that is allowed', async () => {
     const fixture = await opened(signatureDenial());
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is unsigned.');
     expect(remedy).toContain(
-      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts, and pushing the signature, clears it.',
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability.',
     );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
+    );
+    expect(remedy).not.toContain('pushing the signature');
     expect(remedy).not.toContain('composition');
   });
 
