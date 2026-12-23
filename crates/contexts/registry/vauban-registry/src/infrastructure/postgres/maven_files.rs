@@ -11,7 +11,8 @@ use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
 use crate::domain::{
-    ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates, RepositoryName,
+    ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenCoordinates,
+    RepositoryName, matched_version,
 };
 
 pub struct PostgresMavenFiles {
@@ -207,7 +208,11 @@ impl MavenFiles for PostgresMavenFiles {
                 digest: row.digest,
                 media_type: MAVEN_JAR.to_owned(),
                 pushed_by: Some(row.deployed_by.to_string()),
-                held_as: Some(HeldAs::maven(&row.group_id, &row.artifact_id, &row.version)),
+                held_as: Some(HeldAs::maven(
+                    &row.group_id,
+                    &row.artifact_id,
+                    &matched_version(&row.version),
+                )),
             })
             .collect())
     }
@@ -309,7 +314,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             held_as: Some(HeldAs::maven(
                 &file.coordinates.group,
                 &file.coordinates.artifact,
-                &file.coordinates.version,
+                &matched_version(&file.coordinates.version),
             )),
         };
         vauban_outbox::enqueue(transaction, ARTEFACT_INGESTED, &ingested)
