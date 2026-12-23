@@ -683,6 +683,26 @@ describe('Denial', () => {
     expect(listening?.textContent).toContain('Superseded');
   });
 
+  it('says the waiver is granted only once the refusal’s new standing is read', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: '/api/waivers' })
+      .flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+    const beforeReadAgain = page(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(WAIVED, OK);
+    await settled(fixture);
+
+    expect(beforeReadAgain).not.toContain('Waiver granted.');
+    expect(page(fixture)).toContain('Waiver granted.');
+    expect(page(fixture)).toContain('Superseded');
+  });
+
   it('keeps the waiver granted in view once the refusal it cleared is superseded', async () => {
     const fixture = await opened(waivable());
     justified(fixture);

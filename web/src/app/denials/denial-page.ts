@@ -106,20 +106,28 @@ export class DenialPage {
     this.isGranting.set(true);
     try {
       await firstValueFrom(this.server.waive(offered, waiver));
+      const again = await this.readAgain();
       this.waiverRefusal.set(undefined);
       this.isWaived.set(true);
-      await this.readAgain();
+      if (again) {
+        this.denial.set(again);
+      }
     } catch (refusal) {
       this.waiverRefusal.set(problemOf(refusal));
     }
     this.isGranting.set(false);
   }
 
-  /** Reads the denial again where it was read, for its standing after a change. */
-  private async readAgain(): Promise<void> {
+  /** The denial read again where it was read, for its standing after a change; none if unread. */
+  private async readAgain(): Promise<DenialView | undefined> {
     const self = this.denial()?.links.self;
-    if (self) {
-      this.denial.set(await firstValueFrom(this.server.read(self.method, self.href)));
+    if (!self) {
+      return undefined;
+    }
+    try {
+      return await firstValueFrom(this.server.read(self.method, self.href));
+    } catch {
+      return undefined;
     }
   }
 }
