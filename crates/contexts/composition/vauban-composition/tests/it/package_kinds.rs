@@ -1,5 +1,7 @@
 //! What kinds of package an artefact is made of, as the store counts them.
 
+use std::collections::HashMap;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::application::port::CompositionRecords;
@@ -50,7 +52,7 @@ fn kind(purl_type: &str, distro: Option<&str>, components: u64) -> PackageKind {
 }
 
 #[tokio::test]
-async fn an_artefact_s_packages_are_counted_by_type_and_distribution_release() {
+async fn an_artefact_s_packages_are_counted_by_type_and_release_and_one_never_composed_has_none() {
     let records = records().await;
     let artefact = digest();
     let vendored = at(PackageType::Golang, None, "/usr/bin/server");
@@ -86,21 +88,20 @@ async fn an_artefact_s_packages_are_counted_by_type_and_distribution_release() {
         .await
         .expect("the composition is recorded");
 
+    let never_composed = digest().to_string();
+    let artefact = artefact.to_string();
+
     assert_eq!(
         records
-            .kinds_of(&artefact.to_string())
+            .kinds_among(&[artefact.clone(), never_composed])
             .await
             .expect("the kinds are readable"),
-        [
-            kind("deb", Some("ubuntu-22.04"), 2),
-            kind("golang", None, 2)
-        ]
+        HashMap::from([(
+            artefact,
+            vec![
+                kind("deb", Some("ubuntu-22.04"), 2),
+                kind("golang", None, 2)
+            ]
+        )])
     );
-}
-
-#[tokio::test]
-async fn an_artefact_never_composed_has_no_kind_of_package() {
-    let kinds = records().await.kinds_of(&digest().to_string()).await;
-
-    assert_eq!(kinds.expect("the kinds are readable"), []);
 }

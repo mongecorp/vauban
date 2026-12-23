@@ -6290,6 +6290,7 @@ dependencies = [
  "vauban-composition-contract",
  "vauban-ecosystem",
  "vauban-identity-contract",
+ "vauban-intel-contract",
  "vauban-outbox",
  "vauban-policy-contract",
  "vauban-public-origin",

@@ -2510,6 +2510,12 @@ export interface components {
             repository: string;
             tags: string[];
             /**
+             * Format: int64
+             * @description How many of its components were not compared with any advisory. Absent when none.
+             * @example 3
+             */
+            uncompared?: number | null;
+            /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
              *     are now, `attached`: signatures or attestations served beside their image, not judged, or
              *     `nothing-to-judge`: a Maven release that holds only its pom. None of the last three is

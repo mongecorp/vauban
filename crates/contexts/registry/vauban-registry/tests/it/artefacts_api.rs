@@ -14,6 +14,7 @@ use uuid::Uuid;
 use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel_contract::{UncomparedComponents, UncomparedUnavailable};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
@@ -365,6 +366,27 @@ impl RepositoryReading for Readable {
     }
 }
 
+/// How many components of each digest were not compared with any advisory, and the pages asked of
+/// it.
+#[derive(Clone, Default)]
+struct Uncompared(HashMap<String, u64>, Arc<Mutex<Vec<usize>>>);
+
+impl UncomparedComponents for Uncompared {
+    async fn uncompared_among(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<u64>, UncomparedUnavailable> {
+        self.1
+            .lock()
+            .expect("an unpoisoned record")
+            .push(digests.len());
+        Ok(digests
+            .iter()
+            .map(|digest| self.0.get(digest).copied().unwrap_or_default())
+            .collect())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -430,6 +452,7 @@ async fn list_composed(composed: Composed, uri: &str) -> Value {
             verdicts: Judging::default(),
             compositions: composed,
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -460,6 +483,38 @@ async fn list_signed(signed: Signed, uri: &str) -> Value {
             verdicts: Judging::default(),
             compositions: Composed::default(),
             signatures: signed,
+            comparisons: Uncompared::default(),
+        },
+        composition_of,
+        findings_of,
+        provenance_of,
+        signatures_of,
+        Session,
+    ));
+    let request = Request::get(uri)
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+/// As [`list_composed`], with the verdicts and the counts of components not compared as given.
+async fn list_compared(judging: Judging, uncompared: Uncompared, uri: &str) -> Value {
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(
+            Held(pushed_one_a_minute(250)),
+            Declared(Vec::new()),
+            Readable::of(vec![authority(1)]),
+        ),
+        ListFacts {
+            verdicts: judging,
+            compositions: Composed::default(),
+            signatures: Signed::default(),
+            comparisons: uncompared,
         },
         composition_of,
         findings_of,
@@ -492,6 +547,7 @@ async fn get_judged(
             verdicts: judging,
             compositions: Composed::default(),
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -766,6 +822,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
             verdicts: Judging::default(),
             compositions: Composed::default(),
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -810,6 +867,7 @@ async fn resolved_through_members_for(readable: Vec<uuid::Uuid>) -> (StatusCode,
             verdicts: Judging::default(),
             compositions: Composed::default(),
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -1502,4 +1560,37 @@ async fn passes_over_no_unsigned_artefact_as_not_judged_yet() {
     .await;
 
     assert_eq!(listed.get("pendingLeftOut"), None);
+}
+
+#[tokio::test]
+async fn a_listed_artefact_says_how_many_of_its_components_were_not_compared_and_nothing_of_none() {
+    let uncompared = Uncompared(HashMap::from([(digest_pushed(249), 19)]), Arc::default());
+
+    let page = list_compared(Judging::default(), uncompared, "/api/artefacts").await;
+
+    assert_eq!(
+        (
+            page["artefacts"][0].get("uncompared"),
+            page["artefacts"][1].get("uncompared")
+        ),
+        (Some(&json!(19)), None)
+    );
+}
+
+#[tokio::test]
+async fn a_narrowed_list_counts_only_the_artefacts_it_shows_and_once() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(249), digest_pushed(120)],
+        ..Judging::default()
+    };
+    let uncompared = Uncompared::default();
+
+    list_compared(
+        judging,
+        uncompared.clone(),
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+
+    assert_eq!(*uncompared.1.lock().expect("an unpoisoned record"), [2]);
 }
