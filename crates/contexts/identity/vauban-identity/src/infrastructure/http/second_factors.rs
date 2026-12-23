@@ -16,10 +16,10 @@ use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie, provider_sign_in};
 use crate::application::{
-    self, FreshProof, FreshProofCheck, FreshProofRequired, HeldSession, OwnCredentials,
+    self, EnrolledAs, FreshProof, FreshProofCheck, FreshProofRequired, HeldSession, OwnCredentials,
     PasskeyCeremonies, PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, Proofs,
     RecoveryCodes, RecoveryCodesError, SecondFactorPolicy, SecondStepError, Sessions,
-    SignInThrottle, TotpEnrolmentError, TotpFactors,
+    SignInThrottle, TotpConfirmation, TotpEnrolmentError, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, FactorName, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
@@ -212,6 +212,11 @@ impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, 
     }
 }
 
+/// The answer, kept out of every cache: it shows a secret this once.
+pub(super) fn never_stored(answer: impl IntoResponse) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], answer).into_response()
+}
+
 fn shown(codes: &[RecoveryCode]) -> Vec<String> {
     codes.iter().map(RecoveryCode::to_shown).collect()
 }
@@ -255,12 +260,20 @@ pub(super) fn refused(error: TotpEnrolmentError) -> Problem {
             "You hold no one-time code factor by that id.",
         ),
         TotpEnrolmentError::LastFactor => return last_factor(),
+        TotpEnrolmentError::AnotherHeld => return another_held(),
         TotpEnrolmentError::Store(_)
         | TotpEnrolmentError::OwnCredentials(_)
-        | TotpEnrolmentError::RecoveryCodes(_)
         | TotpEnrolmentError::Proof(_) => return unavailable(),
     };
     Problem::new(status, kind, detail)
+}
+
+pub(super) fn another_held() -> Problem {
+    Problem::new(
+        StatusCode::FORBIDDEN,
+        "second-factor-held",
+        "You hold a second factor already. Prove it to finish signing in.",
+    )
 }
 
 fn last_factor() -> Problem {
@@ -516,9 +529,9 @@ pub async fn confirm_totp<
     F: TotpFactors,
     Z: Authorisation,
     A: Audit,
-    R: RecoveryCodes,
+    R,
     T,
-    P: Passkeys,
+    P,
     C,
     X,
 >(
@@ -531,26 +544,27 @@ pub async fn confirm_totp<
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
-    let confirmed = application::confirm_own_totp_enrolment(
+    let confirmation = TotpConfirmation {
+        principal: caller.principal.id,
+        factor: id,
+        code: &asked.code,
+        now: SystemTime::now(),
+    };
+    let confirmed = application::confirm_totp_enrolment(
         &api.totp,
-        &api.passkeys,
-        &api.recovery,
         &api.keyring,
         api.own_credentials(),
-        caller.principal.id,
-        id,
-        &asked.code,
-        SystemTime::now(),
+        confirmation,
+        EnrolledAs::Any,
     )
     .await;
     match confirmed {
         Ok(issued) => {
             let recovery_codes = issued.as_deref().map(shown);
-            (
+            never_stored((
                 StatusCode::CREATED,
                 Json(ConfirmedTotpView { recovery_codes }),
-            )
-                .into_response()
+            ))
         }
         Err(error) => refused(error).into_response(),
     }
@@ -724,7 +738,7 @@ pub async fn issue_recovery_codes<
     match issued {
         Ok(issued) => {
             let codes = shown(&issued);
-            (StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })).into_response()
+            never_stored((StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })))
         }
         Err(RecoveryCodesError::Proof(error)) => unproven(error, Affordance::post(RECOVERY_CODES)),
         Err(_) => unavailable().into_response(),
@@ -773,9 +787,8 @@ pub(super) fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance)
         PasskeyEnrolmentError::Proof(error) => {
             return unproven(error, retried);
         }
-        PasskeyEnrolmentError::Store(_)
-        | PasskeyEnrolmentError::OwnCredentials(_)
-        | PasskeyEnrolmentError::RecoveryCodes(_) => {
+        PasskeyEnrolmentError::AnotherHeld => return another_held().into_response(),
+        PasskeyEnrolmentError::Store(_) | PasskeyEnrolmentError::OwnCredentials(_) => {
             return unavailable().into_response();
         }
     };
@@ -870,10 +883,10 @@ pub async fn begin_passkey<
 )]
 pub async fn finish_passkey<
     S: Sessions,
-    F: TotpFactors,
+    F,
     Z: Authorisation,
     A: Audit,
-    R: RecoveryCodes,
+    R,
     T,
     P: Passkeys,
     C: PasskeyCeremonies,
@@ -891,14 +904,13 @@ pub async fn finish_passkey<
         return Problem::session_required().into_response();
     };
     let hash = secret.hash();
-    let enrolled = application::finish_own_passkey_enrolment(
+    let enrolled = application::enrol_answered_passkey(
         api.ceremony(&hash),
-        &api.totp,
         &api.passkeys,
-        &api.recovery,
         api.own_credentials(),
         caller.principal.id,
         &credential,
+        EnrolledAs::Any,
     )
     .await;
     match enrolled {
@@ -907,7 +919,7 @@ pub async fn finish_passkey<
                 id: enrolled.id,
                 recovery_codes: enrolled.recovery_codes.as_deref().map(shown),
             };
-            (StatusCode::CREATED, Json(enrolled)).into_response()
+            never_stored((StatusCode::CREATED, Json(enrolled)))
         }
         Err(error) => passkey_refused(error, Affordance::post(PASSKEYS)),
     }

@@ -14,11 +14,12 @@ use sqlx::PgPool;
 use support::SoftPasskey;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    LocalAuthorisation, appoint_install_administrator, bootstrap_principal,
-    close_ended_passkey_ceremonies, close_ended_pending_sessions, reseal_totp_factors,
+    EnrolledAs, Enrolment, LocalAuthorisation, TotpFactors, appoint_install_administrator,
+    bootstrap_principal, close_ended_passkey_ceremonies, close_ended_pending_sessions,
+    reseal_totp_factors,
 };
 use vauban_identity::domain::{
-    PasskeyRelyingParty, Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret,
+    PasskeyRelyingParty, Password, RecoveryCode, SessionLifetime, TimeStep, TotpKeyring, TotpSecret,
 };
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{
@@ -31,6 +32,7 @@ use vauban_identity::infrastructure::postgres::{
     PostgresPrincipals, PostgresRecoveryCodes, PostgresSecondFactorReset, PostgresSessions,
     PostgresSignInThrottle, PostgresTotpFactors,
 };
+use vauban_identity_contract::PrincipalId;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
@@ -192,6 +194,7 @@ struct Answer {
     status: StatusCode,
     cookie: Option<String>,
     retry_after: Option<String>,
+    cache_control: Option<String>,
     body: Value,
 }
 
@@ -208,11 +211,13 @@ async fn send(install: &Install, mut request: Request<Body>) -> Answer {
     let cookie =
         header_text(header::SET_COOKIE).map(|set| set.split(';').next().unwrap().to_owned());
     let retry_after = header_text(header::RETRY_AFTER);
+    let cache_control = header_text(header::CACHE_CONTROL);
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     Answer {
         status,
         cookie,
         retry_after,
+        cache_control,
         body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     }
 }
@@ -736,12 +741,16 @@ struct Audited {
     actor_is_the_principal: bool,
 }
 
-async fn audited(install: &Install, name: &str) -> Vec<Audited> {
-    let (principal,): (uuid::Uuid,) = sqlx::query_as("SELECT id FROM principal WHERE name = $1")
+async fn principal_id(install: &Install, name: &str) -> uuid::Uuid {
+    sqlx::query_scalar("SELECT id FROM principal WHERE name = $1")
         .bind(name)
         .fetch_one(&install.pool)
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn audited(install: &Install, name: &str) -> Vec<Audited> {
+    let principal = principal_id(install, name).await;
     sqlx::query_as(
         "SELECT code, action, outcome, actor = principal AS actor_is_the_principal
          FROM audit_record WHERE principal = $1 AND repository IS NULL ORDER BY recorded_at",
@@ -885,6 +894,101 @@ async fn enrolling_a_first_passkey_issues_ten_recovery_codes() {
     let session = signed_in(&install, &principal(&install).await).await;
     let enrolled = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
     assert_eq!(shown_in(&enrolled.body["recoveryCodes"]).len(), 10);
+}
+
+/// Confirms the TOTP factor `begun` awaits, with its current code.
+async fn confirm_begun(install: &Install, session: &str, begun: &Answer) -> Answer {
+    let code = code_of(begun.body["secret"].as_str().unwrap(), SystemTime::now());
+    send(
+        install,
+        request(
+            "POST",
+            begun.body["confirm"]["href"].as_str().unwrap(),
+            Some(session),
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn two_first_factors_confirmed_at_once_issue_one_set_of_recovery_codes_which_signs_in() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let totp = begin_enrolment(&install, &session, None).await;
+    let registration = begin_passkey(&install, &session, None).await;
+    let credential = SoftPasskey::counting().register(&registration.body["options"], ORIGIN);
+
+    let (confirmed, finished) = tokio::join!(
+        confirm_begun(&install, &session, &totp),
+        finish_passkey(&install, &session, credential)
+    );
+
+    let shown: Vec<Value> = [&confirmed, &finished]
+        .into_iter()
+        .filter_map(|answer| answer.body["recoveryCodes"].as_array().cloned())
+        .flatten()
+        .collect();
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let recovered = recover(&install, &pending, shown[0].as_str().unwrap()).await;
+    assert_eq!(
+        (
+            confirmed.status,
+            finished.status,
+            shown.len(),
+            recovered.status
+        ),
+        (
+            StatusCode::CREATED,
+            StatusCode::CREATED,
+            10,
+            StatusCode::CREATED
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_first_factor_whose_recovery_codes_cannot_be_kept_is_not_enrolled() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let begun = begin_enrolment(&install, &session, None).await;
+    let held_twice = RecoveryCode::issue()[0].hash();
+    let enrolment = Enrolment {
+        principal: PrincipalId::from_uuid(principal_id(&install, &name).await),
+        factor: begun.body["id"].as_str().unwrap().parse().unwrap(),
+        enrolled_as: EnrolledAs::Any,
+        first_codes: &[held_twice.clone(), held_twice],
+    };
+
+    let kept = PostgresTotpFactors::new(install.pool.clone())
+        .confirm(&enrolment, TimeStep::at(SystemTime::now()))
+        .await;
+
+    let listed = list_factors(&install, &session).await;
+    assert_eq!((kept.is_err(), &listed.body["totp"]), (true, &json!([])));
+}
+
+#[tokio::test]
+async fn an_answer_showing_recovery_codes_is_never_stored() {
+    let install = install().await;
+    let by_code = signed_in(&install, &principal(&install).await).await;
+    let begun = begin_enrolment(&install, &by_code, None).await;
+    let by_passkey = signed_in(&install, &principal(&install).await).await;
+
+    let answers = [
+        issue_recovery_codes(&install, &by_code).await,
+        confirm_begun(&install, &by_code, &begun).await,
+        enrol_passkey(&install, &by_passkey, &SoftPasskey::counting()).await,
+    ];
+
+    assert_eq!(
+        answers
+            .each_ref()
+            .map(|answer| (answer.status, answer.cache_control.as_deref())),
+        [(StatusCode::CREATED, Some("no-store")); 3]
+    );
 }
 
 #[tokio::test]
