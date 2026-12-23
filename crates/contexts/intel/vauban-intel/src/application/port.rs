@@ -475,7 +475,7 @@ pub struct ResolvedAdvisory {
     pub is_no_longer_listed: bool,
 }
 
-/// Who may ask what an advisory affects across the install: whoever administers it.
+/// Who is answered what an advisory affects across the whole install: whoever administers it.
 pub trait AffectedAccess: Send + Sync {
     fn may_ask(
         &self,

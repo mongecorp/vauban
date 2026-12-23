@@ -5,9 +5,10 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, HeldArtefactsUnavailable, Holding,
-    HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity, IngestActivityUnavailable,
-    Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings, RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder,
+    Holding, HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity,
+    IngestActivityUnavailable, Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings,
+    RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -417,6 +418,28 @@ impl IngestActivity for PostgresArtefactHoldings {
         .await
         .map_err(|error| IngestActivityUnavailable(Box::new(error)))?;
         Ok(u64::try_from(ingested).expect("a count is never negative"))
+    }
+}
+
+impl HeldUnder for PostgresArtefactHoldings {
+    async fn held_under(
+        &self,
+        authorities: &[uuid::Uuid],
+    ) -> Result<Vec<String>, HeldArtefactsUnavailable> {
+        sqlx::query_scalar!(
+            "SELECT a.digest FROM artefact a
+              WHERE a.id IN (SELECT h.artefact_id
+                               FROM holding h
+                               JOIN repository r ON r.id = h.repository_id
+                              WHERE coalesce(r.declared_by, r.id) = ANY($1)
+                                AND NOT EXISTS (SELECT 1 FROM referrer x
+                                                 WHERE x.repository_id = h.repository_id
+                                                   AND x.artefact_id = h.artefact_id))",
+            authorities,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))
     }
 }
 
