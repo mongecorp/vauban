@@ -66,6 +66,18 @@ describe('Topbar', () => {
     ).not.toBeNull();
   });
 
+  it('says whom the person is signed in as at the head of the account menu, the name whole', async () => {
+    const fixture = await opened();
+
+    (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLButtonElement>('[aria-label="Signed in as alex"]')!
+      .click();
+    await fixture.whenStable();
+    const menu = document.querySelector('[role="menu"]');
+
+    expect(menu?.firstElementChild?.textContent?.trim()).toBe('Signed in as alex');
+  });
+
   it("leads to the principal's second factors, as the session offers", async () => {
     const fixture = await opened();
 
