@@ -177,6 +177,7 @@ pub fn screens(screens: &Screens) -> Router {
     .merge(intel_http::affected_router(intel_http::AffectedApi::new(
         AffectedBy::new(
             AuthorisedFeedsAccess::new(screens.authorisation()),
+            screens.reading(),
             PostgresAdvisoryResolution::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresCompositionRecords::new(pool.clone()),

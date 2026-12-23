@@ -41,9 +41,8 @@ mod tests {
 
     use super::*;
 
-    const ADMINISTERED: [(&str, &str); 12] = [
+    const ADMINISTERED: [(&str, &str); 11] = [
         ("advisoryFeeds", "/api/advisory-feeds"),
-        ("affected", "/api/advisories/{id}/affected"),
         ("audit", "/api/audit"),
         ("cacheSignals", "/api/cache-signals"),
         ("gettingStarted", "/api/getting-started"),
@@ -57,7 +56,8 @@ mod tests {
     ];
 
     /// What a signed-out caller is refused with "sign in" when following.
-    const SIGNED_IN_ONLY: [(&str, &str); 9] = [
+    const SIGNED_IN_ONLY: [(&str, &str); 10] = [
+        ("affected", "/api/advisories/{id}/affected"),
         ("artefact", "/api/artefacts/{digest}"),
         ("artefacts", "/api/artefacts"),
         ("findings", "/api/findings"),

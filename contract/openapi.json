@@ -100,16 +100,6 @@
               }
             }
           },
-          "403": {
-            "description": "The caller does not administer the install",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "503": {
             "description": "What the advisory affects cannot be read for now",
             "content": {
@@ -12201,17 +12191,13 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
+        "required": [
+          "affected"
+        ],
         "properties": {
           "affected": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Affordance",
-                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects, artefact by artefact, among what the caller may read."
           }
         }
       },

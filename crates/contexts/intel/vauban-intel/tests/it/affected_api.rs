@@ -91,11 +91,10 @@ fn one_of_each() -> Option<AffectedAnswer> {
     })
 }
 
-/// Answers what it is given, or refuses the caller; remembers the pages it was asked for.
+/// Answers what it is given; remembers the pages it was asked for.
 #[derive(Clone)]
 struct Answering {
     answer: Option<AffectedAnswer>,
-    may_ask: bool,
     asked_for: Arc<Mutex<Pages>>,
 }
 
@@ -103,15 +102,7 @@ impl Answering {
     fn with(answer: Option<AffectedAnswer>) -> Self {
         Self {
             answer,
-            may_ask: true,
             asked_for: Arc::default(),
-        }
-    }
-
-    fn refusing() -> Self {
-        Self {
-            may_ask: false,
-            ..Self::with(one_of_each())
         }
     }
 }
@@ -123,9 +114,6 @@ impl FindAffected for Answering {
         _: &str,
         pages: Pages,
     ) -> Result<Option<AffectedAnswer>, AffectedByError> {
-        if !self.may_ask {
-            return Err(AffectedByError::NotAdministrator);
-        }
         *self.asked_for.lock().unwrap() = pages;
         Ok(self.answer.clone())
     }
@@ -326,14 +314,6 @@ async fn answers_an_id_no_feed_knows_with_no_record_and_nothing_counted() {
             "unaffected": { "count": 0 },
         })
     );
-}
-
-#[tokio::test]
-async fn refuses_a_caller_who_does_not_administer_the_install() {
-    let (status, body) = get(Answering::refusing()).await;
-
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body["type"], "urn:vauban:problem:not-install-administrator");
 }
 
 #[tokio::test]

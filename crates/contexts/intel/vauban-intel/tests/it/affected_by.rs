@@ -13,12 +13,13 @@ use vauban_intel::application::port::{
     FeedsAccessError, ResolvedAdvisory,
 };
 use vauban_intel::application::{
-    AffectedAnswer, AffectedArtefact, AffectedBy, AffectedByError, CauseCount, FindAffected, Pages,
+    AffectedAnswer, AffectedArtefact, AffectedBy, CauseCount, FindAffected, Pages,
     UndeterminedArtefact, UndeterminedCause,
 };
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{
-    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, Holding, HoldingsError,
+    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder, Holding, HoldingsError,
+    ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
@@ -45,6 +46,8 @@ pub fn digest(name: &str) -> String {
 /// what is of complete composition and what the GHSA is found in.
 pub struct Install {
     may_ask: bool,
+    /// The repositories the caller may read, who does not administer the install.
+    readable: Vec<&'static str>,
     knows_the_id: bool,
     holdings: Vec<(String, &'static str, bool)>,
     complete: Vec<String>,
@@ -57,6 +60,7 @@ impl Install {
     pub fn knowing_the_advisory() -> Self {
         Self {
             may_ask: true,
+            readable: Vec::new(),
             knows_the_id: true,
             holdings: Vec::new(),
             complete: Vec::new(),
@@ -73,9 +77,11 @@ impl Install {
         }
     }
 
-    pub fn not_administered_by_the_caller(self) -> Self {
+    /// Asked by a reader of `repositories` alone, who does not administer the install.
+    pub fn read_by_a_reader_of(self, repositories: &[&'static str]) -> Self {
         Self {
             may_ask: false,
+            readable: repositories.to_vec(),
             ..self
         }
     }
@@ -135,6 +141,40 @@ impl Install {
 impl AffectedAccess for &Install {
     async fn may_ask(&self, _: &Caller) -> Result<bool, FeedsAccessError> {
         Ok(self.may_ask)
+    }
+}
+
+/// The declared repository whose grants reach `repository`: one of its own, by its name.
+fn authority_of(repository: &str) -> Uuid {
+    Uuid::from_u128(repository.bytes().fold(1, |hash: u128, byte| {
+        hash.wrapping_mul(31).wrapping_add(u128::from(byte))
+    }))
+}
+
+impl ReadableAuthorities for &Install {
+    async fn readable(&self, _: &Caller) -> Result<Vec<Uuid>, ReadableAuthoritiesUnavailable> {
+        Ok(self
+            .readable
+            .iter()
+            .map(|name| authority_of(name))
+            .collect())
+    }
+}
+
+impl HeldUnder for &Install {
+    async fn held_under(
+        &self,
+        authorities: &[Uuid],
+    ) -> Result<Vec<String>, HeldArtefactsUnavailable> {
+        let mut held: Vec<String> = self
+            .holdings
+            .iter()
+            .filter(|(_, repository, _)| authorities.contains(&authority_of(repository)))
+            .map(|(digest, ..)| digest.clone())
+            .collect();
+        held.sort();
+        held.dedup();
+        Ok(held)
     }
 }
 
@@ -208,7 +248,7 @@ impl ArtefactHoldings for &Install {
             .map(|(digest, repository, is_released)| Holding {
                 digest: digest.parse().expect("a well-formed digest"),
                 repository: (*repository).to_owned(),
-                authority: Uuid::nil(),
+                authority: authority_of(repository),
                 is_released: *is_released,
                 aged_from: time::OffsetDateTime::UNIX_EPOCH,
             })
@@ -217,7 +257,7 @@ impl ArtefactHoldings for &Install {
 }
 
 async fn asked_of(install: &Install, pages: Pages) -> Option<AffectedAnswer> {
-    AffectedBy::new(install, install, install, install, install)
+    AffectedBy::new(install, install, install, install, install, install)
         .answer(&administrator(), CVE, pages)
         .await
         .expect("the install is readable")
@@ -393,14 +433,77 @@ async fn answers_nothing_for_an_id_no_feed_knows() {
 }
 
 #[tokio::test]
-async fn refuses_a_caller_who_does_not_administer_the_install() {
-    let install = Install::knowing_the_advisory().not_administered_by_the_caller();
+async fn answers_a_reader_over_the_artefacts_in_the_repositories_they_may_read() {
+    let install = Install::knowing_the_advisory()
+        .held("theirs", "team/app")
+        .held("not-theirs", "other/app")
+        .found_in("theirs")
+        .found_in("not-theirs")
+        .read_by_a_reader_of(&["team/app"]);
 
-    let refused = AffectedBy::new(&install, &install, &install, &install, &install)
-        .answer(&administrator(), CVE, Pages::default())
-        .await;
+    let answer = answer(&install).await;
 
-    assert!(matches!(refused, Err(AffectedByError::NotAdministrator)));
+    assert_eq!(
+        (listed(&answer), answer.affected.count),
+        (vec![digest("theirs")], 1)
+    );
+}
+
+#[tokio::test]
+async fn names_to_a_reader_only_the_repositories_they_may_read_that_hold_an_artefact() {
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .held("affected", "secret/app")
+        .found_in("affected")
+        .read_by_a_reader_of(&["team/app"]);
+
+    assert_eq!(
+        answer(&install).await.affected.artefacts[0].repositories,
+        ["team/app"]
+    );
+}
+
+#[tokio::test]
+async fn counts_a_reader_s_undetermined_and_unaffected_over_what_they_may_read() {
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .held("clean", "team/app")
+        .held("unknown", "team/app")
+        .held("clean-elsewhere", "other/app")
+        .held("unknown-elsewhere", "other/app")
+        .complete("affected")
+        .complete("clean")
+        .complete("clean-elsewhere")
+        .found_in("affected")
+        .read_by_a_reader_of(&["team/app"]);
+
+    assert_eq!(counts(&answer(&install).await), (1, 1, 1));
+}
+
+#[tokio::test]
+async fn answers_a_reader_who_may_read_no_repository_that_nothing_is_affected() {
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .complete("affected")
+        .found_in("affected")
+        .read_by_a_reader_of(&[]);
+
+    let answer = answer(&install).await;
+
+    assert_eq!(
+        (counts(&answer), listed(&answer), answer.advisories.len()),
+        ((0, 0, 0), Vec::<String>::new(), 1)
+    );
+}
+
+#[tokio::test]
+async fn lists_no_undetermined_artefact_a_reader_may_not_read() {
+    let install = Install::knowing_the_advisory()
+        .held("partial", "other/app")
+        .partial("partial")
+        .read_by_a_reader_of(&["team/app"]);
+
+    assert!(undetermined(&answer(&install).await).is_empty());
 }
 
 fn undetermined(answer: &AffectedAnswer) -> Vec<String> {
