@@ -992,6 +992,17 @@ async fn an_answer_showing_recovery_codes_is_never_stored() {
 }
 
 #[tokio::test]
+async fn an_answer_showing_an_authenticator_s_setup_key_is_never_stored() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+
+    let begun = begin_enrolment(&install, &session, None).await;
+
+    assert!(begun.body["secret"].is_string());
+    assert_eq!(begun.cache_control.as_deref(), Some("no-store"));
+}
+
+#[tokio::test]
 async fn a_recovery_code_issued_with_the_first_factor_signs_in() {
     let install = install().await;
     let (name, codes) = principal_with_recovery_codes(&install).await;

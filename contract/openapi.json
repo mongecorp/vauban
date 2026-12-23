@@ -319,11 +319,11 @@
             }
           },
           "400": {
-            "description": "An ecosystem or verdict not known, or a page this did not offer",
+            "description": "A filter not known, each named, or a page this did not offer",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ListRefusedProblem"
                 }
               }
             }
@@ -3392,11 +3392,11 @@
             }
           },
           "400": {
-            "description": "A filter names no kind, ecosystem or enforcement state",
+            "description": "A filter names no kind, ecosystem or enforcement state; each refused is named",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Problem"
+                  "$ref": "#/components/schemas/ListRefusedProblem"
                 }
               }
             }
@@ -10679,6 +10679,42 @@
           }
         }
       },
+      "ListRefusedProblem": {
+        "type": "object",
+        "description": "A list refused: a problem that names, when they are what it refused, the filters it does not have.",
+        "required": [
+          "type",
+          "detail",
+          "status"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "filters": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Each query parameter refused, by its name in the address; absent when no filter was refused.",
+            "example": [
+              "kind"
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "example": "urn:vauban:problem:repository-filter-invalid"
+          }
+        }
+      },
       "ListedArtefactLinks": {
         "type": "object",
         "required": [
@@ -14140,6 +14176,13 @@
               "string",
               "null"
             ]
+          },
+          "index": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when the standing is that of an index listing the artefact, not its own: that\nindex's digest."
           },
           "isPromisedOnly": {
             "type": [

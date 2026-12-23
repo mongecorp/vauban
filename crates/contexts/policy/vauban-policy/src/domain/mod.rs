@@ -13,7 +13,7 @@ pub use denial::{Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfal
 pub use judging::LONGEST_EXPRESSION_KEPT;
 pub use policy::{AuthoredRule, InvalidPolicy, Policy};
 pub use rule::{Rule, Severity};
-pub use verdict::{Decision, UnevaluableReason, Verdict, VerdictKey};
+pub use verdict::{Decision, UnevaluableReason, Verdict, VerdictKey, signing_indexes};
 pub use waiver::{
     InvalidWaiver, NamedAdvisory, RegisteredWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope,
     WaiverStanding, named_whole,
