@@ -275,6 +275,45 @@ async fn overlapping_ranges_of_one_advisory_name_its_latest_fix_whichever_comes_
     );
 }
 
+/// The fix named for a version that cannot be ordered, under `fixes` of one advisory in that order.
+async fn fix_named_under(fixes: &[&str]) -> Vec<Option<String>> {
+    let ranges = fixes.iter().map(|fixed| filed("DSA-1", fixed)).collect();
+    findings_of(vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")], ranges)
+        .await
+        .into_iter()
+        .map(|finding| finding.fixed_version)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_latest_fix_that_can_be_ordered_is_named_whichever_order_the_fixes_come_in() {
+    let named = [
+        fix_named_under(&["3.0.11-1", "3.0.9-1", "3.0.5_1"]).await,
+        fix_named_under(&["3.0.11-1", "3.0.5_1", "3.0.9-1"]).await,
+        fix_named_under(&["3.0.9-1", "3.0.11-1", "3.0.5_1"]).await,
+        fix_named_under(&["3.0.9-1", "3.0.5_1", "3.0.11-1"]).await,
+        fix_named_under(&["3.0.5_1", "3.0.11-1", "3.0.9-1"]).await,
+        fix_named_under(&["3.0.5_1", "3.0.9-1", "3.0.11-1"]).await,
+    ];
+    assert_eq!(named, [(); 6].map(|_| vec![Some("3.0.11-1".to_owned())]));
+}
+
+#[tokio::test]
+async fn many_ranges_of_one_advisory_with_fixes_some_of_which_cannot_be_ordered_find_it_once() {
+    let fixes: Vec<String> = (1..=40)
+        .map(|patch| match patch % 3 {
+            0 => format!("3.0.{patch}_1"),
+            _ => format!("3.0.{patch}-1"),
+        })
+        .collect();
+    let fixes: Vec<&str> = fixes.iter().map(String::as_str).collect();
+
+    assert_eq!(
+        fix_named_under(&fixes).await,
+        vec![Some("3.0.40-1".to_owned())]
+    );
+}
+
 #[tokio::test]
 async fn a_component_past_the_fix_has_no_finding() {
     let findings = findings_of(

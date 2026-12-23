@@ -204,24 +204,30 @@ impl AdvisoryRange {
     }
 }
 
-/// A fix before none, a later fix before an earlier one where the ecosystem orders both, and their
-/// characters otherwise.
+/// A fix the ecosystem orders before one it does not, and either before none; among fixes it
+/// orders, the later first, then by their characters; among the others, by their characters.
 fn later_fix_first(
     ordering: Option<PackageEcosystem>,
     one: Option<&str>,
     other: Option<&str>,
 ) -> Ordering {
-    let (Some(one), Some(other)) = (one, other) else {
-        return other.is_some().cmp(&one.is_some());
+    let rank = |fix: Option<&str>| match fix {
+        Some(fix) if ordering.is_some_and(|ordering| is_bound_orderable(ordering, fix)) => 0,
+        Some(_) => 1,
+        None => 2,
     };
-    let in_order = ordering
-        .filter(|&ordering| {
-            is_bound_orderable(ordering, one) && is_bound_orderable(ordering, other)
-        })
-        .map_or(Ordering::Equal, |ordering| {
+    let in_rank = match (ordering, one, other) {
+        (Some(ordering), Some(one), Some(other))
+            if rank(Some(one)) == 0 && rank(Some(other)) == 0 =>
+        {
             ordering.compare_versions(other, one)
-        });
-    in_order.then_with(|| other.cmp(one))
+        }
+        _ => Ordering::Equal,
+    };
+    rank(one)
+        .cmp(&rank(other))
+        .then(in_rank)
+        .then_with(|| other.cmp(&one))
 }
 
 /// Whether an advisory's `bound` can be ordered: for npm, one that states only its major, or its
