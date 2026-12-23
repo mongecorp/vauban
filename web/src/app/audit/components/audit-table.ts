@@ -16,95 +16,103 @@ type AuditRecordView = components['schemas']['AuditRecordView'];
   providers: [provideIcons({ lucideCircleCheck, lucideCircleX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <table vbTable>
-      <caption class="sr-only" i18n>
-        The audit record, newest first
-      </caption>
-      <thead vbTableHead>
-        <tr>
-          <th vbHeaderCell scope="col" class="w-44" i18n>When</th>
-          <th vbHeaderCell scope="col" i18n>Who</th>
-          <th vbHeaderCell scope="col" i18n>What</th>
-          <th vbHeaderCell scope="col" i18n>On</th>
-          <th vbHeaderCell scope="col" class="w-32" i18n>Outcome</th>
-        </tr>
-      </thead>
-      <tbody vbTableBody>
-        @for (record of records(); track record.id) {
-          <tr class="align-top">
-            <td vbCell class="font-mono text-xs">{{ moment(record.recordedAt) }}</td>
-            <td vbCell class="break-words">
-              <div>{{ named(record.actor) }}</div>
-              @if (record.token; as token) {
-                <div class="text-muted-foreground" i18n>through token {{ named(token) }}</div>
-              }
-              @if (record.authority.id !== record.actor.id) {
-                <div class="text-muted-foreground" i18n>
-                  on the authority of {{ named(record.authority) }}
-                </div>
-              }
-              @if (record.delegation.length > 0) {
-                <div class="text-muted-foreground" i18n>
-                  delegated through {{ delegation(record.delegation) }}
-                </div>
-              }
-            </td>
-            <td vbCell class="break-words">
-              <div>{{ record.action }}</div>
-              <div class="text-muted-foreground font-mono text-xs">{{ record.event }}</div>
-            </td>
-            <td vbCell class="break-words">
-              @if (record.repository; as repository) {
-                <div>{{ named(repository) }}</div>
-              }
-              @if (record.package; as package) {
-                <div class="break-all" i18n>package {{ package }}</div>
-              }
-              @if (record.tag; as tag) {
-                <div class="break-all" i18n>tag {{ tag }}</div>
-              }
-              @if (record.version; as version) {
-                <div class="break-all" i18n>version {{ version }}</div>
-              }
-              @if (record.artefact; as artefact) {
-                <div>
-                  <a
-                    class="font-mono text-xs underline"
-                    [title]="artefact"
-                    [routerLink]="['/supply/artefacts', artefact]"
-                    >{{ short(artefact) }}</a
-                  >
-                </div>
-              }
-              @if (record.principal; as principal) {
-                <div i18n>principal {{ named(principal) }}</div>
-              }
-              @if (record.waiver; as waiver) {
-                <div class="font-mono text-xs break-all" i18n>waiver {{ waiver }}</div>
-              }
-            </td>
-            <td vbCell>
-              <div class="flex items-center gap-1">
-                <ng-icon
-                  [name]="record.outcome === 'denied' ? 'lucideCircleX' : 'lucideCircleCheck'"
-                  aria-hidden="true"
-                />
-                {{ outcome(record.outcome) }}
-              </div>
-              @if (record.decisionReference; as reference) {
-                <div>
-                  <a
-                    class="text-muted-foreground font-mono text-xs break-all underline"
-                    [routerLink]="['/supply/denials', reference]"
-                    >{{ reference }}</a
-                  >
-                </div>
-              }
-            </td>
+    <div
+      class="overflow-x-auto"
+      role="region"
+      aria-label="The audit record"
+      i18n-aria-label
+      tabindex="0"
+    >
+      <table vbTable class="min-w-160">
+        <caption class="sr-only" i18n>
+          The audit record, newest first
+        </caption>
+        <thead vbTableHead>
+          <tr>
+            <th vbHeaderCell scope="col" class="w-44" i18n>When</th>
+            <th vbHeaderCell scope="col" i18n>Who</th>
+            <th vbHeaderCell scope="col" i18n>What</th>
+            <th vbHeaderCell scope="col" i18n>On</th>
+            <th vbHeaderCell scope="col" class="w-32" i18n>Outcome</th>
           </tr>
-        }
-      </tbody>
-    </table>
+        </thead>
+        <tbody vbTableBody>
+          @for (record of records(); track record.id) {
+            <tr class="align-top">
+              <td vbCell class="font-mono text-xs">{{ moment(record.recordedAt) }}</td>
+              <td vbCell class="break-words">
+                <div>{{ named(record.actor) }}</div>
+                @if (record.token; as token) {
+                  <div class="text-muted-foreground" i18n>through token {{ named(token) }}</div>
+                }
+                @if (record.authority.id !== record.actor.id) {
+                  <div class="text-muted-foreground" i18n>
+                    on the authority of {{ named(record.authority) }}
+                  </div>
+                }
+                @if (record.delegation.length > 0) {
+                  <div class="text-muted-foreground" i18n>
+                    delegated through {{ delegation(record.delegation) }}
+                  </div>
+                }
+              </td>
+              <td vbCell class="break-words">
+                <div>{{ record.action }}</div>
+                <div class="text-muted-foreground font-mono text-xs">{{ record.event }}</div>
+              </td>
+              <td vbCell class="break-words">
+                @if (record.repository; as repository) {
+                  <div>{{ named(repository) }}</div>
+                }
+                @if (record.package; as package) {
+                  <div class="break-all" i18n>package {{ package }}</div>
+                }
+                @if (record.tag; as tag) {
+                  <div class="break-all" i18n>tag {{ tag }}</div>
+                }
+                @if (record.version; as version) {
+                  <div class="break-all" i18n>version {{ version }}</div>
+                }
+                @if (record.artefact; as artefact) {
+                  <div>
+                    <a
+                      class="font-mono text-xs underline"
+                      [title]="artefact"
+                      [routerLink]="['/supply/artefacts', artefact]"
+                      >{{ short(artefact) }}</a
+                    >
+                  </div>
+                }
+                @if (record.principal; as principal) {
+                  <div i18n>principal {{ named(principal) }}</div>
+                }
+                @if (record.waiver; as waiver) {
+                  <div class="font-mono text-xs break-all" i18n>waiver {{ waiver }}</div>
+                }
+              </td>
+              <td vbCell>
+                <div class="flex items-center gap-1">
+                  <ng-icon
+                    [name]="record.outcome === 'denied' ? 'lucideCircleX' : 'lucideCircleCheck'"
+                    aria-hidden="true"
+                  />
+                  {{ outcome(record.outcome) }}
+                </div>
+                @if (record.decisionReference; as reference) {
+                  <div>
+                    <a
+                      class="text-muted-foreground font-mono text-xs break-all underline"
+                      [routerLink]="['/supply/denials', reference]"
+                      >{{ reference }}</a
+                    >
+                  </div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
   `,
 })
 export class AuditTable {

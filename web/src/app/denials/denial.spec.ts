@@ -377,6 +377,46 @@ describe('Denial', () => {
     expect(remedy).not.toContain('unsigned');
   });
 
+  it('names the algorithm not accepted, and that signing again with an accepted one clears it', async () => {
+    const fixture = await opened(
+      signatureDenial({ signature: 'algorithm-not-accepted', signatureAlgorithm: 'ecdsa-p256' }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is signed with ECDSA P-256, which released/api does not accept.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest again with an algorithm released/api accepts clears it. So does released/api’s trust policy accepting ECDSA P-256.',
+    );
+  });
+
+  it('names the log’s algorithm not accepted, and offers a trusted key', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'log-algorithm-not-accepted',
+        signatureAlgorithm: 'ecdsa-p256',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest with a key released/api trusts clears it, as does released/api’s trust policy accepting ECDSA P-256.',
+    );
+    expect(remedy).not.toContain('Signing this digest again');
+  });
+
+  it('says when an algorithm not read yet is read', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'algorithm-not-known' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Which algorithm its signature was made with is not read yet.');
+    expect(remedy).toContain(
+      'Vauban reads it within a day of its upgrade; pull it again then. Signing this digest again with an algorithm released/api accepts clears it at once.',
+    );
+  });
+
   it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 
@@ -470,16 +510,38 @@ describe('Denial', () => {
     );
   });
 
-  it('names the component whose licence the policy refuses, and what clears it', async () => {
+  it('names the licence the policy does not allow, and what clears it', async () => {
     const fixture = await opened(
-      refused('licence', { component: OPENSSL, path: '/var/lib/dpkg/status' }),
+      refused('licence', {
+        component: OPENSSL,
+        path: '/var/lib/dpkg/status',
+        licence: { shortfall: 'not-allowed', expression: 'GPL-3.0-only' },
+      }),
     );
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain(
-      `${OPENSSL} carries a licence team-a/api’s policy refuses. That is not a known vulnerability. Replacing ${OPENSSL} clears it, as does team-a/api’s policy accepting its licence.`,
+      `${OPENSSL} is licensed under GPL-3.0-only, which team-a/api’s policy does not allow. That is not a known vulnerability. Replacing ${OPENSSL} with one under a licence team-a/api allows clears it, as does team-a/api’s policy allowing this licence.`,
     );
     expect(remedy).toContain('Found at /var/lib/dpkg/status');
+  });
+
+  it('says a licence that could not be determined, and that a version declaring it clears it', async () => {
+    const fixture = await opened(
+      refused('licence', { component: OPENSSL, licence: { shortfall: 'undetermined' } }),
+    );
+
+    expect(region(fixture, 'What you can do')).toContain(
+      `Vauban could not determine the licence of ${OPENSSL}, and team-a/api’s policy refuses what it cannot tell. That is not a known vulnerability. A version of ${OPENSSL} that declares its licence clears it, as does team-a/api’s policy accepting an undetermined licence.`,
+    );
+  });
+
+  it('claims neither case for a licence refusal kept before they were told apart', async () => {
+    const fixture = await opened(refused('licence', { component: OPENSSL }));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      `${OPENSSL} was refused by team-a/api’s policy on licences. That is not a known vulnerability. If its licence is not allowed, replacing ${OPENSSL} with one under a licence team-a/api allows clears it, as does team-a/api’s policy allowing that licence. If its licence could not be determined, a version that declares it clears it, as does team-a/api’s policy accepting an undetermined licence.`,
+    );
   });
 
   function provenanceRefused(provenance: object) {

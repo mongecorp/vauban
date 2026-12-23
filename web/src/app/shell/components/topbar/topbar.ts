@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { Router, RouterLink } from '@angular/router';
 import { Session } from '@core/session/session';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronDown, lucideShield } from '@ng-icons/lucide';
+import { lucideChevronDown, lucideCircleUser, lucideShield } from '@ng-icons/lucide';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
@@ -13,11 +13,11 @@ import { Trail } from '../trail/trail';
 @Component({
   selector: 'vb-topbar',
   imports: [HlmButtonImports, HlmDropdownMenuImports, HlmSidebarImports, NgIcon, RouterLink, Trail],
-  providers: [provideIcons({ lucideChevronDown, lucideShield })],
+  providers: [provideIcons({ lucideChevronDown, lucideCircleUser, lucideShield })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header
-      class="bg-card sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-3 border-b px-4 lg:px-6"
+      class="bg-card sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-2 border-b px-4 sm:gap-3 lg:px-6"
     >
       <button
         hlmSidebarTrigger
@@ -27,7 +27,7 @@ import { Trail } from '../trail/trail';
       ></button>
       <a routerLink="/supply" class="flex items-center gap-2 font-medium">
         <ng-icon class="text-primary" name="lucideShield" aria-hidden="true" />
-        <span i18n="the product's name, not translated">Vauban</span>
+        <span class="sr-only sm:not-sr-only" i18n="the product's name, not translated">Vauban</span>
       </a>
       <button
         hlmBtn
@@ -72,11 +72,18 @@ import { Trail } from '../trail/trail';
           [attr.aria-label]="signedInAs(signedIn.principal.name)"
           [hlmDropdownMenuTrigger]="principalMenu"
         >
-          {{ signedIn.principal.name }}
-          <ng-icon name="lucideChevronDown" aria-hidden="true" />
+          <span class="flex sm:hidden"><ng-icon name="lucideCircleUser" aria-hidden="true" /></span>
+          <span class="hidden max-w-48 truncate sm:inline">{{ signedIn.principal.name }}</span>
+          <span class="hidden sm:flex"
+            ><ng-icon name="lucideChevronDown" aria-hidden="true"
+          /></span>
         </button>
         <ng-template #principalMenu>
-          <hlm-dropdown-menu class="min-w-40">
+          <hlm-dropdown-menu class="max-w-72 min-w-40">
+            <hlm-dropdown-menu-label class="font-normal break-all">{{
+              signedInAs(signedIn.principal.name)
+            }}</hlm-dropdown-menu-label>
+            <hlm-dropdown-menu-separator />
             @if (signedIn.affordances.tokens) {
               <a hlmDropdownMenuItem routerLink="/supply/settings/tokens" i18n>Get set up</a>
             }

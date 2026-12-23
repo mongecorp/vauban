@@ -167,13 +167,31 @@ cargo run --bin vauban -- work --listen 127.0.0.1:0 &
 until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
 VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
   cargo run --bin vauban -- maintain --apply-declaration
+VAUBAN_ADVISORY_FEEDS=Alpine VAUBAN_ADVISORY_MIRROR="$(mktemp -d)" \
+  VAUBAN_ADVISORY_SOURCE=https://osv-vulnerabilities.storage.googleapis.com \
+  cargo run --bin vauban -- maintain
 (cd web && pnpm install && pnpm start)
 ```
 
+With nothing cached, that takes about five minutes on four cores and a fast connection, downloads
+about 450 MB beside the Rust toolchain, and fills 5 GB of disk. Alpine's advisories are 10 MB of
+that download and under two of those minutes.
+
 Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
-and `docker push` work as shown. The development server forwards the API, `/v2`, `/npm` and
-`/maven` to `serve`, as the chart's edge does. These values are for your machine only;
-[Installing](#installing) covers an install others use.
+works as shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB, in
+another terminal:
+
+```bash
+docker pull alpine:3.18.0
+docker tag alpine:3.18.0 localhost:4200/released:3.18.0
+docker push localhost:4200/released:3.18.0
+```
+
+Findings then lists the advisories that affect it, and which have a fix.
+
+The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
+does. These values are for your machine only; [Installing](#installing) covers an install others
+use.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
@@ -521,8 +539,8 @@ outbound:
 ```
 
 Create the ConfigMap before installing or upgrading: the migrate hook mounts it first. The proxy is
-used for everything outside the cluster but the exceptions: a host, a domain with all below it, or a
-CIDR block, which matches only an address written as one in a setting. Never through it, whatever
+used for everything outside the cluster but the exceptions, each without a port: a host, a domain with
+all below it, or a CIDR block, which matches only an address written as one in a setting. Never through it, whatever
 the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
 address is kept in clear in the pods, so it holds no password.
 
@@ -783,6 +801,33 @@ curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
 rm session headers
 ```
 
+Beside `signers` and `keys`, `algorithms` names the only signature algorithms the repository accepts:
+
+```text
+"algorithms": ["ecdsa-p384", "ed25519"]
+```
+
+- **It may only narrow** what Vauban verifies: `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and
+  `rsa`. Left out, all five are accepted.
+- **It holds for the key that signed and, for a keyless signature, for the transparency log that
+  vouched for it.** Sigstore's public log signs with ECDSA P-256, as `cosign` does by default: a list
+  without `ecdsa-p256` accepts no signature made through it.
+- **An algorithm left out of a new declaration is withdrawn at once.** What the repository holds is
+  judged again, and a rule requiring a signature or a provenance refuses what rests on that algorithm
+  alone, naming it. Signing the artefact again with accepted algorithms clears it; a second trusted
+  signature with one keeps it accepted all along.
+- **A trusted key of an algorithm left out stays declared.** The declaration is taken, so an old key
+  never holds a withdrawal back, and nothing signed with that key is accepted.
+- **After an upgrade from a release that kept no algorithm,** a repository with such a list refuses a
+  signature until `maintain` has read its algorithm: on its first run after the upgrade, or a day
+  later for what an older `work` still kept meanwhile.
+
+Vauban itself stops verifying an algorithm when Sigstore no longer issues or logs with it, when a
+published, practical attack breaks what it gives a signature, or when national guidance deprecates it
+for new signatures. That comes in a release whose notes name it, never silently in a patch. From that
+upgrade a signature made with it no longer counts anywhere, in a repository whose own list still names
+it too; a declared list is never changed otherwise.
+
 A 204 puts it in force, and what the repository holds is judged again under it. The key of a
 `cosign.pub` goes in a string with its line breaks written `\n`: `jq -Rs . cosign.pub` writes it
 so. The answer to a read gives each key's algorithm and fingerprint.
@@ -804,6 +849,12 @@ signed before it gets there, by a signer the repository's trust policy names, or
 - **An image pushed straight to the repository after the rule is on:** push it again to a repository
   that does not require a signature, sign it there, and promote it. A refusal for a missing signature
   cannot be waived: a waiver names a finding, and this refusal has none.
+- **A multi-platform image:** sign its index, as `cosign sign` does by default. In a repository
+  holding the index, a signature on it by a signer the repository trusts counts for each image the
+  index lists, and the verdict names the index. Promoting the index counts its signature the same
+  way for the images it brings, before any of them is served there. An image held or promoted
+  without that index counts only its own signatures: `cosign sign --recursive` signs each image as
+  well.
 
 ### S3 compatibility
 

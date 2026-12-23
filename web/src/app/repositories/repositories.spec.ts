@@ -302,7 +302,7 @@ describe('Repositories', () => {
     await settled(fixture);
 
     expect(text(fixture).replace(/\s+/g, ' ')).toContain(
-      'Showing repositories whose name starts with “released/”, Local, enforced.',
+      'Showing repositories whose name starts with “released/”, of kind local, enforced.',
     );
   });
 
@@ -356,7 +356,43 @@ describe('Repositories', () => {
     expect(narrowed.request.params.get('ecosystem')).toBe('npm');
     narrowed.flush({ repositories: [NPM_RELEASED] }, OK);
     await settled(fixture);
-    expect(text(fixture)).toContain('Showing repositories npm.');
+    expect(text(fixture)).toContain('Showing repositories for npm.');
+  });
+
+  it('says the address asks for filters the list does not have, names them, and clears one alone', async () => {
+    await served({ repositories: LIST });
+    const fixture = TestBed.createComponent(Repositories);
+    fixture.componentRef.setInput('kind', 'cloud');
+    fixture.componentRef.setInput('ecosystem', 'npm');
+    fixture.detectChanges();
+    server
+      .expectOne((request) => request.url === LIST.href)
+      .flush(
+        {
+          type: 'urn:vauban:problem:repository-filter-invalid',
+          detail:
+            'Filter by kind local, remote or virtual, ecosystem oci, npm or maven, and enforcement enabled or disabled.',
+          status: 400,
+          filters: ['kind'],
+        },
+        BAD_REQUEST,
+      );
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'This address asks for a filter the list doesn’t have: kind “cloud”.',
+    );
+    expect(text(fixture)).not.toContain('Showing');
+
+    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.trim() === 'Clear kind')!
+      .click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === LIST.href);
+    expect(asked.request.params.toString()).toBe('ecosystem=npm');
+    asked.flush({ repositories: [NPM_RELEASED] }, OK);
+    await settled(fixture);
+    expect(text(fixture)).not.toContain('This address asks');
   });
 
   it('opens narrowed to the filters the address names, each field showing its own', async () => {

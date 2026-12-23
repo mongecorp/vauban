@@ -142,7 +142,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       '@acme/ui@2.3.1',
-      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-released2026-12-01 09:00 UTCCompliant',
+      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -151,7 +151,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       'com.acme:billing-core:2.4.0',
-      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releases2026-12-01 09:00 UTCCompliant',
+      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -244,6 +244,128 @@ describe('Artefacts', () => {
     expect((document.getElementById('artefacts-verdict') as HTMLSelectElement | null)?.value).toBe(
       'pending',
     );
+  });
+
+  const QUERY_REFUSED = {
+    type: 'urn:vauban:problem:artefacts-query-invalid',
+    detail:
+      'Name a known ecosystem, verdict and composition, `signed=true` alone, and follow a next page as an answer named it.',
+    status: 400,
+  };
+
+  async function openedAt(address: Record<string, string>, refused: string[]) {
+    const fixture = TestBed.createComponent(Artefacts);
+    for (const [name, value] of Object.entries(address)) {
+      fixture.componentRef.setInput(name, value);
+    }
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: refused }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+    return fixture;
+  }
+
+  it('says in plain words that the address asks for a filter the list does not have, and shows nothing', async () => {
+    const fixture = await openedAt({ verdict: 'foo' }, ['verdict']);
+
+    expect(text(fixture)).toContain(
+      'This address asks for a filter the list doesn’t have: verdict “foo”.',
+    );
+    expect(text(fixture)).not.toContain('Showing');
+    expect(text(fixture)).not.toContain('signed=true');
+  });
+
+  it('names only the refused filter beside one the list has, and clears it alone', async () => {
+    const fixture = await openedAt({ ecosystem: 'npm', signed: 'yes' }, ['signed']);
+    expect(text(fixture)).toContain(
+      'This address asks for a filter the list doesn’t have: signature “yes”.',
+    );
+    expect(control('Clear ecosystem')).toBeUndefined();
+
+    control('Clear signature')!.click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('ecosystem')).toBe('npm');
+    expect(asked.request.params.has('signed')).toBe(false);
+    asked.flush(page(), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain('Showing artefacts from npm, newest push first.');
+  });
+
+  it('names every filter the list does not have', async () => {
+    await openedAt({ verdict: 'foo', composition: 'whole' }, ['verdict', 'composition']);
+
+    expect(document.body.textContent).toContain(
+      'This address asks for filters the list doesn’t have: verdict “foo”, composition “whole”.',
+    );
+  });
+
+  function said() {
+    return document.querySelector('[aria-live="polite"]')?.textContent?.replace(/\s+/g, ' ').trim();
+  }
+
+  it('says the filters the list does not have where a screen reader is already listening', async () => {
+    const fixture = await openedAt({ verdict: 'foo', signed: 'yes' }, ['verdict', 'signed']);
+    expect(said()).toBe(
+      'This address asks for filters the list doesn’t have: verdict “foo”, signature “yes”.',
+    );
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: ['signed'] }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+
+    expect(said()).toBe('This address asks for a filter the list doesn’t have: signature “yes”.');
+  });
+
+  it('moves focus to the next filter to clear while one is still refused', async () => {
+    const fixture = await openedAt({ verdict: 'foo', signed: 'yes' }, ['verdict', 'signed']);
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: ['signed'] }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+
+    expect(document.activeElement).toBe(control('Clear signature'));
+  });
+
+  it('moves focus to what the list shows once the last refused filter is cleared', async () => {
+    const fixture = await openedAt({ verdict: 'foo' }, ['verdict']);
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await settled(fixture);
+
+    expect(document.activeElement).toBe(document.querySelector('[aria-live="polite"]'));
+    expect(said()).toBe('Showing every artefact you may read, newest push first.');
+  });
+
+  it('shortens a long value the address asks for', async () => {
+    const fixture = await openedAt({ verdict: 'x'.repeat(60) }, ['verdict']);
+
+    expect(text(fixture)).toContain(`verdict “${'x'.repeat(31)}…”`);
+  });
+
+  it('shows the server’s words for a refusal that names no filter', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(QUERY_REFUSED, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('follow a next page as an answer named it');
   });
 
   it('offers each ecosystem in the case it writes its own name', async () => {
@@ -552,6 +674,22 @@ describe('Artefacts', () => {
     await settled(fixture);
     expect(field('Verdict').value).toBe('pending');
     expect(leftOut()).toBe('');
+  });
+
+  it('moves focus to what the list shows once narrowed to Pending', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+
+    const statement = document.querySelector('[aria-live="polite"]');
+    expect(document.activeElement).toBe(statement);
+    expect(statement?.textContent).toContain('Showing artefacts matching “api”, pending');
   });
 
   it('says nothing of artefacts left out when the page leaves none out', async () => {
