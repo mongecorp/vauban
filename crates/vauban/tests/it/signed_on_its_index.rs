@@ -30,6 +30,11 @@ struct RequiringASignature {
 }
 
 async fn app_trusting(signer: Signer) -> RequiringASignature {
+    app_trusting_with(signer, None).await
+}
+
+/// [`APP`] trusting `signer`, with only `algorithms` accepted where it names some.
+async fn app_trusting_with(signer: Signer, algorithms: Option<Vec<String>>) -> RequiringASignature {
     let sigstore = OwnSigstore::new();
     let mut trusted_root = NamedTempFile::new().expect("a temporary file");
     trusted_root
@@ -59,7 +64,7 @@ async fn app_trusting(signer: Signer) -> RequiringASignature {
         signers: vec![signer],
         keys: vec![],
         workflows: vec![],
-        algorithms: None,
+        algorithms,
     };
     PostgresTrustPolicies::new(pool.clone())
         .keep(&trust, APP)
@@ -372,6 +377,25 @@ async fn an_image_promoted_without_its_signed_index_is_not_promoted() {
     assert_eq!(
         refused_by(&answer),
         (403, Some("signed".to_owned())),
+        "{}",
+        answer.body
+    );
+}
+
+#[tokio::test]
+async fn an_image_its_index_lists_is_refused_where_the_index_s_algorithm_is_not_accepted() {
+    let only_ed25519 = Some(vec!["ed25519".to_owned()]);
+    let signing = app_trusting_with(OwnSigstore::signer(), only_ed25519).await;
+    let image = image(&signing.registry, APP);
+    let index = index_listing(&signing.registry, APP, &image);
+    signed(&signing, APP, &index).await;
+
+    let answer = pulled(&signing.registry, &image);
+
+    let is_refused_for_its_algorithm = answer.body.contains("does not accept");
+    assert_eq!(
+        (answer.status, is_refused_for_its_algorithm),
+        (403, true),
         "{}",
         answer.body
     );
