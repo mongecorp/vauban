@@ -1,9 +1,8 @@
 //! Whom a repository trusts to sign what it holds: signers named by identity and issuer, and keys.
 
-use sigstore::crypto::CosignVerificationKey;
 use uuid::Uuid;
 
-use super::{Assurance, Signer};
+use super::{Assurance, Signer, declared_key};
 use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
@@ -62,16 +61,21 @@ impl TrustPolicy {
         {
             return Err(UntrustworthyDeclaration::NullInSigner);
         }
-        if let Some(unusable) = declaration.keys.iter().position(|key| {
-            key.contains('\0') || CosignVerificationKey::try_from_pem(key.as_bytes()).is_err()
-        }) {
-            return Err(UntrustworthyDeclaration::UnusableKey(unusable));
-        }
+        let keys = declaration
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(position, key)| {
+                declared_key(key)
+                    .map(|declared| declared.key)
+                    .ok_or(UntrustworthyDeclaration::UnusableKey(position))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             repository: self.repository,
             version: self.version + 1,
             signers: declaration.signers,
-            keys: declaration.keys,
+            keys,
         })
     }
 
@@ -306,6 +310,25 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_public_key_alone_of_a_key_declared_with_text_around_it() {
+        let named = format!("the release key\n{KEY}");
+
+        let policy = declared(&[], &[&named]).expect("a usable key");
+
+        assert_eq!(policy.keys, vec![KEY.to_owned()]);
+    }
+
+    #[test]
+    fn refuses_a_key_declared_beside_another_block_by_its_position() {
+        let two = format!("{KEY}{KEY}");
+
+        assert_eq!(
+            declared(&[], &[KEY, &two]),
+            Err(UntrustworthyDeclaration::UnusableKey(1))
+        );
+    }
+
+    #[test]
     fn refuses_a_signer_whose_name_holds_a_null_character() {
         assert_eq!(
             declared(&[("release\u{0}", GITHUB)], &[]),
@@ -328,6 +351,16 @@ mod tests {
         assert_eq!(
             declared(&[], &[&key]),
             Err(UntrustworthyDeclaration::UnusableKey(0))
+        );
+    }
+
+    #[test]
+    fn refuses_a_key_of_a_kind_no_signature_is_verified_with() {
+        let secp256k1 = "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEim6U1V0Q5tj9bpWOVYtqxJcxDzb0XaYR\nme2eCaiWFhRqN/F9fXC2Bq2Y5KhF+KlbZYIqxcpERrUg6BNkhHrj7Q==\n-----END PUBLIC KEY-----\n";
+
+        assert_eq!(
+            declared(&[], &[KEY, secp256k1]),
+            Err(UntrustworthyDeclaration::UnusableKey(1))
         );
     }
 
