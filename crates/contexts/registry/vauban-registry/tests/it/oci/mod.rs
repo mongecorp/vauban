@@ -2434,6 +2434,24 @@ impl Registry {
         serve(self.router.clone().layer(gate)).await
     }
 
+    /// Serves a registry that answers every request with `status`, and `retry_after` if any.
+    pub async fn serve_answering(&self, status: StatusCode, retry_after: Option<&str>) -> Served {
+        let retry_after = retry_after.map(str::to_owned);
+        let answering = Router::new().fallback(move || {
+            let retry_after = retry_after.clone();
+            async move {
+                let mut response = status.into_response();
+                if let Some(retry_after) = retry_after {
+                    response
+                        .headers_mut()
+                        .insert("retry-after", retry_after.parse().expect("a header value"));
+                }
+                response
+            }
+        });
+        serve(answering).await
+    }
+
     /// Serves a registry that answers every request with 429 and `retry_after`.
     pub async fn serve_rate_limited(&self, retry_after: &str) -> Served {
         let retry_after = retry_after.to_owned();
