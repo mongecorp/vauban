@@ -427,8 +427,10 @@ pub trait KeptProvenances: Send + Sync {
         &self,
         artefact: &str,
     ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
+}
 
-    /// Whether what was pushed of the artefact has been read for its provenance.
+/// Whether what was pushed of an artefact has been read for what is attached to it.
+pub trait IngestionSettlements: Send + Sync {
     fn is_settled(
         &self,
         artefact: &str,
@@ -457,17 +459,12 @@ pub enum KeptCheck {
     Refused(SignatureRefusal),
 }
 
-/// The signatures kept for an artefact, and whether what was pushed of it has been read for them.
+/// The signatures kept for an artefact.
 pub trait KeptSignatures: Send + Sync {
     fn kept_signatures(
         &self,
         artefact: &str,
     ) -> impl Future<Output = Result<Vec<KeptSignature>, ReadModelError>> + Send;
-
-    fn is_settled(
-        &self,
-        artefact: &str,
-    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
 /// Each provenance kept for an artefact, as it stands under the trust of the repository holding it.

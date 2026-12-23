@@ -16,7 +16,7 @@ use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::repository_trust::{Problem, problem};
-use crate::application::port::{KeptSignatures, TrustPolicies};
+use crate::application::port::{IngestionSettlements, KeptSignatures, TrustPolicies};
 use crate::application::{
     ArtefactSignatures, AttachedSignature, NotVerifiedBecause, SignatureVerification,
     artefact_signatures,
@@ -278,7 +278,7 @@ pub async fn read<P, K, T, S>(
 ) -> Response
 where
     P: ArtefactPlacements,
-    K: KeptSignatures,
+    K: KeptSignatures + IngestionSettlements,
     T: TrustPolicies,
     S: Sessions,
 {
@@ -302,7 +302,7 @@ where
 pub fn artefact_signatures_router<P, K, T, S>(api: ArtefactSignaturesApi<P, K, T, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
-    K: KeptSignatures + 'static,
+    K: KeptSignatures + IngestionSettlements + 'static,
     T: TrustPolicies + 'static,
     S: Sessions + 'static,
 {

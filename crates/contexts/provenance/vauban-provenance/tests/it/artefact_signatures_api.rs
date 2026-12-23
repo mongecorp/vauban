@@ -9,7 +9,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_provenance::application::port::{
-    KeptCheck, KeptSignature, KeptSignatures, TrustPolicies, TrustPoliciesError,
+    IngestionSettlements, KeptCheck, KeptSignature, KeptSignatures, TrustPolicies,
+    TrustPoliciesError,
 };
 use vauban_provenance::contract::ReadModelError;
 use vauban_provenance::domain::{Assurance, KeyChecks, SignatureRefusal, Signer, TrustPolicy};
@@ -114,7 +115,9 @@ impl KeptSignatures for Kept {
     async fn kept_signatures(&self, _: &str) -> Result<Vec<KeptSignature>, ReadModelError> {
         Ok(self.signatures.clone())
     }
+}
 
+impl IngestionSettlements for Kept {
     async fn is_settled(&self, _: &str) -> Result<bool, ReadModelError> {
         Ok(self.is_settled)
     }

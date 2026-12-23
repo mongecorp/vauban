@@ -8,11 +8,12 @@ use vauban_storage::contract::Digest;
 
 use super::{PROVENANCE, PostgresTrustPolicies};
 use crate::application::port::{
-    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptCheck, KeptProvenance,
-    KeptProvenanceStandings, KeptProvenances, KeptSignature, KeptSignatureStandings,
-    KeptSignatures, KeyBundleReading, KeyCheck, KeyCheckPages, KeySignatures, Pass,
-    ProvenanceRecords, ProvenanceSignature, RecordsError, RefusedProvenance, RefusedProvenances,
-    RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
+    AttachedReading, AttachedReadings, BundlesKeptBefore, IngestionSettlements, KeptCheck,
+    KeptProvenance, KeptProvenanceStandings, KeptProvenances, KeptSignature,
+    KeptSignatureStandings, KeptSignatures, KeyBundleReading, KeyCheck, KeyCheckPages,
+    KeySignatures, Pass, ProvenanceRecords, ProvenanceSignature, RecordsError, RefusedProvenance,
+    RefusedProvenances, RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords,
+    TrustPolicies,
 };
 use crate::contract::{
     AttachedProvenance, AttachedTo, AttestationStanding, ClaimedLevels, ClaimedProvenance,
@@ -772,6 +773,16 @@ impl ProvenanceClaims for PostgresProvenance {
     }
 }
 
+impl IngestionSettlements for PostgresProvenance {
+    async fn is_settled(&self, artefact: &str) -> Result<bool, ReadModelError> {
+        let settlement =
+            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, artefact)
+                .await
+                .map_err(unreadable)?;
+        Ok(settlement != Settlement::Awaited)
+    }
+}
+
 impl KeptProvenances for PostgresProvenance {
     async fn kept(&self, artefact: &str) -> Result<Vec<KeptProvenance>, ReadModelError> {
         let rows = sqlx::query!(
@@ -803,14 +814,6 @@ impl KeptProvenances for PostgresProvenance {
                 },
             })
             .collect())
-    }
-
-    async fn is_settled(&self, artefact: &str) -> Result<bool, ReadModelError> {
-        let settlement =
-            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, artefact)
-                .await
-                .map_err(unreadable)?;
-        Ok(settlement != Settlement::Awaited)
     }
 }
 
@@ -958,14 +961,6 @@ impl KeptSignatures for PostgresProvenance {
             })
         })
         .collect()
-    }
-
-    async fn is_settled(&self, artefact: &str) -> Result<bool, ReadModelError> {
-        let settlement =
-            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, artefact)
-                .await
-                .map_err(unreadable)?;
-        Ok(settlement != Settlement::Awaited)
     }
 }
 

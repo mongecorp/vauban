@@ -9,7 +9,10 @@ use vauban_registry::contract::{
 };
 use vauban_storage::contract::{Digest, DigestError};
 
-use super::port::{KeptCheck, KeptSignature, KeptSignatures, TrustPolicies, TrustPoliciesError};
+use super::port::{
+    IngestionSettlements, KeptCheck, KeptSignature, KeptSignatures, TrustPolicies,
+    TrustPoliciesError,
+};
 use crate::contract::ReadModelError;
 use crate::domain::{Assurance, KeyChecks, KeyDescription, SignatureRefusal, Signer, described};
 
@@ -64,7 +67,7 @@ pub enum ArtefactSignaturesError {
 /// None alike when the caller may read the artefact nowhere and when no repository holds it.
 pub async fn artefact_signatures(
     placements: &impl ArtefactPlacements,
-    kept: &impl KeptSignatures,
+    kept: &(impl KeptSignatures + IngestionSettlements),
     trusts: &impl TrustPolicies,
     caller: &Caller,
     digest: &Digest,
