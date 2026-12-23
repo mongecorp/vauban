@@ -10,6 +10,7 @@ import { ArtefactComposition } from './components/artefact-composition';
 import { ArtefactFindings } from './components/artefact-findings';
 import { ArtefactImages } from './components/artefact-images';
 import { ArtefactProvenance } from './components/artefact-provenance';
+import { ArtefactSignatures } from './components/artefact-signatures';
 import { ArtefactPromotion } from './components/artefact-promotion';
 import { ArtefactQuality } from './components/artefact-quality';
 import { ArtefactRepositories } from './components/artefact-repositories';
@@ -26,6 +27,7 @@ import { mediaTypeSaid } from './named';
     ArtefactImages,
     ArtefactPromotion,
     ArtefactProvenance,
+    ArtefactSignatures,
     ArtefactQuality,
     ArtefactRepositories,
     ArtefactWaivers,
@@ -76,7 +78,7 @@ import { mediaTypeSaid } from './named';
         <hlm-tabs [tab]="'composition'">
           <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
             <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
-            @if (page.provenance()) {
+            @if (page.signatures() || page.provenance()) {
               <button [hlmTabsTrigger]="'provenance'" i18n>Provenance</button>
             }
             <button [hlmTabsTrigger]="'findings'">
@@ -96,9 +98,20 @@ import { mediaTypeSaid } from './named';
               />
             }
           </div>
-          @if (page.provenance(); as provenance) {
-            <div [hlmTabsContent]="'provenance'">
-              <vb-artefact-provenance [provenance]="provenance" />
+          @if (page.signatures() || page.provenance()) {
+            <div [hlmTabsContent]="'provenance'" class="flex flex-col gap-6">
+              @if (page.signatures(); as signatures) {
+                <section aria-labelledby="signatures" class="flex flex-col gap-2">
+                  <h2 id="signatures" class="font-semibold" i18n>Signatures</h2>
+                  <vb-artefact-signatures [signatures]="signatures" />
+                </section>
+              }
+              @if (page.provenance(); as provenance) {
+                <section aria-labelledby="provenance" class="flex flex-col gap-2">
+                  <h2 id="provenance" class="font-semibold" i18n>Provenance</h2>
+                  <vb-artefact-provenance [provenance]="provenance" />
+                </section>
+              }
             </div>
           }
           <div [hlmTabsContent]="'findings'">
