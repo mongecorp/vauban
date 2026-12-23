@@ -38,7 +38,7 @@ impl<S> StoredImageManifests<S> {
 
 #[derive(Deserialize)]
 struct Manifest {
-    config: Descriptor,
+    config: Option<Descriptor>,
     layers: Vec<Descriptor>,
 }
 
@@ -73,7 +73,7 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         }
         let manifest: Manifest = serde_json::from_slice(&self.read(digest).await?)
             .map_err(|error| unreadable(digest, error))?;
-        if !self.is_an_image(digest, &manifest.config).await? {
+        if !self.is_an_image(digest, manifest.config.as_ref()).await? {
             return Ok(None);
         }
         let layers = manifest
@@ -128,12 +128,15 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
 
 impl<S: BlobStore> StoredImageManifests<S> {
     /// Whether `config` is an image's: declared so, or whatever it declares, unless it is read
-    /// whole and names no root filesystem.
+    /// whole and names no root filesystem. A manifest that names none is taken for an image's.
     async fn is_an_image(
         &self,
         manifest: &Digest,
-        config: &Descriptor,
+        config: Option<&Descriptor>,
     ) -> Result<bool, ManifestError> {
+        let Some(config) = config else {
+            return Ok(true);
+        };
         if IMAGE_CONFIGS.contains(&config.media_type.as_str()) {
             return Ok(true);
         }

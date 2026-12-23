@@ -223,3 +223,10 @@ async fn an_artefact_whose_config_is_not_an_object_is_awaited_as_an_image() {
     let listed = awaited_with_config("application/vnd.example.settings+json", b"[]").await;
     assert_eq!(listed, Uncomposed::Awaited);
 }
+
+#[tokio::test]
+async fn an_image_manifest_that_names_no_config_is_awaited_as_an_image() {
+    let configless = br#"{"schemaVersion":2,"layers":[]}"#.to_vec();
+    let image = awaited(Held::As(IMAGE_MANIFEST), configless).await;
+    assert_eq!(image.expect("readable"), Uncomposed::Awaited);
+}
