@@ -2,8 +2,8 @@
 
 An artefact registry that knows what is inside every artefact, where it came from, and whether it
 may pass — and **refuses when it may not**. Container images, npm and Maven; local repositories
-for all three, remote ones for all three, virtual ones for images and npm; policy enforced at
-promotion and on the pull path.
+for all three, remote and virtual ones for all three; policy enforced at promotion and on the pull
+path.
 
 It is EUPL-1.2, free permanently.
 
@@ -67,7 +67,6 @@ And across them:
 What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
-- Maven proxy and virtual repositories.
 - Promotion of npm packages and Maven artefacts.
 - Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
   provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
@@ -533,6 +532,15 @@ declare one only then. A repository is declared as its name, then what it is, th
 
 A virtual npm repository answers for a package from its local members alone once any of them
 holds it, whoever asks: a caller who may read none of the members holding it finds no such package.
+
+A virtual Maven repository answers for an artifact the same way, from its local members alone once
+any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
+file comes from the first member that holds it or pulls it through, and when a remote member's
+upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
+member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+pulled through a virtual repository is held in the remote member it came through, so that member's
+own trust, policy and retention apply to it there.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
