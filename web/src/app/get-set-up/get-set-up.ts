@@ -5,17 +5,20 @@ import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
+import { PackageClients } from './components/package-clients';
 import { Snippet } from '@shared/snippet';
 import { TokenRow } from '@shared/token-row';
 import { OwnTokens } from './own-tokens.service';
 import { tokenLeavingQuestion } from './words';
 
+type ClientEcosystem = components['schemas']['ClientEcosystemView'];
+type ReachableView = components['schemas']['ReachableView'];
 type TokenView = components['schemas']['TokenView'];
 
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
   selector: 'vb-get-set-up',
-  imports: [FreshProofDialog, KeepsSecret, MintForm, Refusal, Snippet, TokenRow],
+  imports: [FreshProofDialog, KeepsSecret, MintForm, PackageClients, Refusal, Snippet, TokenRow],
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -52,6 +55,7 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="use" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             2 · Use it
           </h2>
+          <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
           <vb-snippet [text]="login()" names="the docker login command" i18n-names />
           <p class="text-muted-foreground text-sm" i18n>
             Paste the token when it asks for a password.
@@ -61,6 +65,26 @@ type TokenView = components['schemas']['TokenView'];
               The operator has not named where registry clients log in.
             </p>
           }
+          @if (npmRepositories().length > 0) {
+            <vb-package-clients
+              [ecosystem]="'npm'"
+              [repositories]="npmRepositories()"
+              [principal]="own.principal()"
+            />
+          }
+          @if (mavenRepositories().length > 0) {
+            <vb-package-clients
+              [ecosystem]="'maven'"
+              [repositories]="mavenRepositories()"
+              [principal]="own.principal()"
+            />
+          }
+          @if (npmRepositories().length > 0 || mavenRepositories().length > 0) {
+            <p class="text-sm" i18n>
+              These read the token from <code class="font-mono">VAUBAN_TOKEN</code>, so it never
+              sits in a file: set it to the token above in the shell or CI job that runs them.
+            </p>
+          }
         </section>
         <section aria-labelledby="reach" class="flex flex-col gap-3">
           <h2 id="reach" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
@@ -68,7 +92,7 @@ type TokenView = components['schemas']['TokenView'];
           </h2>
           <div aria-live="polite">
             <ul class="divide-y rounded-md border">
-              @for (reachable of own.reach() ?? tokens.reachable; track reachable.repository) {
+              @for (reachable of reached(); track reachable.repository) {
                 <li class="flex justify-between gap-3 p-3 text-sm">
                   <span>{{ reachable.repository }}</span>
                   <span class="text-muted-foreground">{{ reachable.actions.join(' ') }}</span>
@@ -129,9 +153,24 @@ export class GetSetUp implements OnInit, ShowsASecret {
     () => `docker login ${this.own.tokens()?.registry ?? '<registry>'} -u ${this.own.principal()}`,
   );
 
+  /** What the token being created would reach, as its scope is ticked. */
+  protected readonly reached = computed(
+    () => this.own.reach() ?? this.own.tokens()?.reachable ?? [],
+  );
+  protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
+  protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
+
   protected readonly revoke = (token: TokenView) => this.own.revoke(token);
 
   ngOnInit(): Promise<void> {
     return this.own.load();
+  }
+
+  /** The repositories of `ecosystem` the token may read and a client may be pointed at. */
+  private readableFrom(ecosystem: ClientEcosystem): ReachableView[] {
+    return this.reached().filter(
+      (reached) =>
+        reached.ecosystem === ecosystem && reached.actions.includes('read') && !!reached.clientUrl,
+    );
   }
 }
