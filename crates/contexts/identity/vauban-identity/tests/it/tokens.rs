@@ -199,6 +199,21 @@ impl Install {
         .unwrap();
         cookie
     }
+
+    /// A service account the administrator created; answers its name.
+    async fn service_account(&self, administrator: &str) -> String {
+        let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+        let created = self
+            .send(
+                Method::POST,
+                "/api/service-accounts",
+                administrator,
+                Some(json!({ "name": name })),
+            )
+            .await;
+        assert_eq!(created.status, StatusCode::CREATED);
+        name
+    }
 }
 
 /// A unique local IPv6 /64, which the sign-in throttle counts as one client.
@@ -760,4 +775,65 @@ async fn a_token_would_reach_nothing_its_owner_cannot_reach() {
         .await;
 
     assert_eq!(previewed.body["reachable"], json!([]));
+}
+
+#[tokio::test]
+async fn each_service_account_listed_leads_to_its_tokens() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = install.service_account(&administrator).await;
+
+    let listed = install
+        .send(Method::GET, "/api/service-accounts", &administrator, None)
+        .await;
+
+    let tokens = json!({ "method": "GET", "href": format!("/api/service-accounts/{name}/tokens") });
+    let accounts = listed.body["serviceAccounts"].as_array().unwrap();
+    assert!(
+        accounts
+            .iter()
+            .any(|account| account["name"] == name && account["affordances"]["tokens"] == tokens),
+        "{}",
+        listed.body
+    );
+}
+
+#[tokio::test]
+async fn a_service_account_s_tokens_list_the_repositories_it_may_read_and_write() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = install.service_account(&administrator).await;
+    install.grant(&name, &[Action::Read, Action::Write]).await;
+
+    let listed = install
+        .send(
+            Method::GET,
+            &format!("/api/service-accounts/{name}/tokens"),
+            &administrator,
+            None,
+        )
+        .await;
+
+    assert_eq!(
+        listed.body["reachable"],
+        json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
+    );
+}
+
+#[tokio::test]
+async fn a_service_account_granted_nothing_reaches_nothing_whatever_its_administrator_reaches() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = install.service_account(&administrator).await;
+
+    let listed = install
+        .send(
+            Method::GET,
+            &format!("/api/service-accounts/{name}/tokens"),
+            &administrator,
+            None,
+        )
+        .await;
+
+    assert_eq!(listed.body["reachable"], json!([]));
 }

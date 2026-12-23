@@ -28,6 +28,12 @@ pub struct Reachable {
     pub actions: Vec<Action>,
 }
 
+/// A service account's tokens, and the declared repositories it may reach.
+pub struct ServiceTokens {
+    pub held: Vec<HeldToken>,
+    pub reachable: Vec<Reachable>,
+}
+
 /// What a token is asked to be.
 pub struct TokenRequest {
     pub name: TokenName,
@@ -124,16 +130,20 @@ pub async fn revoke_token(
     tokens.revoke(owner, token).await
 }
 
-/// A service account's tokens; only an install administrator may see them.
+/// A service account's tokens and what it reaches; only an install administrator may see them.
 pub async fn service_tokens(
     principals: &impl Principals,
     tokens: &impl Tokens,
-    authorisation: &impl Authorisation,
+    directory: &impl RepositoryDirectory,
+    authorisation: &(impl Authorisation + Reach),
     caller: PrincipalId,
     account: &PrincipalName,
-) -> Result<Vec<HeldToken>, TokenError> {
+) -> Result<ServiceTokens, TokenError> {
     let owner = service_account(principals, authorisation, caller, account).await?;
-    Ok(tokens.owned_by(owner).await?)
+    Ok(ServiceTokens {
+        held: tokens.owned_by(owner).await?,
+        reachable: reachable_repositories(directory, authorisation, owner).await?,
+    })
 }
 
 /// Revokes a service account's live token; only an install administrator may.

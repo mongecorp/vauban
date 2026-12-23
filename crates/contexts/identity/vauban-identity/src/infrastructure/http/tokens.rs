@@ -122,6 +122,8 @@ pub struct MintedTokenView {
 #[derive(Serialize, ToSchema)]
 pub struct TokensView {
     pub tokens: Vec<TokenView>,
+    /// The declared repositories the account may read or write.
+    pub reachable: Vec<ReachableView>,
     pub affordances: TokensAffordances,
 }
 
@@ -189,6 +191,7 @@ pub struct ServiceAccountView {
 #[serde(rename_all = "camelCase")]
 pub struct ServiceAccountAffordances {
     pub mint_token: Affordance,
+    pub tokens: Affordance,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -588,13 +591,15 @@ pub async fn list_service_accounts<
         Ok(names) => Json(ServiceAccountsView {
             service_accounts: names
                 .into_iter()
-                .map(|name| ServiceAccountView {
-                    affordances: ServiceAccountAffordances {
-                        mint_token: Affordance::post(
-                            SERVICE_TOKENS.replace("{name}", &name.to_string()),
-                        ),
-                    },
-                    name: name.to_string(),
+                .map(|name| {
+                    let tokens = SERVICE_TOKENS.replace("{name}", &name.to_string());
+                    ServiceAccountView {
+                        name: name.to_string(),
+                        affordances: ServiceAccountAffordances {
+                            mint_token: Affordance::post(tokens.clone()),
+                            tokens: Affordance::get(tokens),
+                        },
+                    }
                 })
                 .collect(),
             affordances: ServiceAccountsAffordances {
@@ -751,7 +756,7 @@ pub async fn list_service_tokens<
     S: Sessions,
     P: Principals,
     K: Tokens,
-    Z: Authorisation,
+    Z: Authorisation + Reach,
     A,
     D: RepositoryDirectory,
 >(
@@ -766,20 +771,21 @@ pub async fn list_service_tokens<
     let Some(account) = service_account(&account) else {
         return no_such_service_account();
     };
-    let held = application::service_tokens(
+    let owned = application::service_tokens(
         &api.principals,
         &api.tokens,
+        &api.directory,
         &api.authorisation,
         caller,
         &account,
     )
     .await;
-    let held = match held {
-        Ok(held) => held,
+    let owned = match owned {
+        Ok(owned) => owned,
         Err(error) => return refused(error).into_response(),
     };
     let mut tokens = Vec::new();
-    for token in held {
+    for token in owned.held {
         let href = service_token_href(&account, token.id);
         match api.view(token, Some(href)).await {
             Ok(view) => tokens.push(view),
@@ -788,6 +794,11 @@ pub async fn list_service_tokens<
     }
     Json(TokensView {
         tokens,
+        reachable: owned
+            .reachable
+            .into_iter()
+            .map(ReachableView::from)
+            .collect(),
         affordances: TokensAffordances {
             mint: Affordance::post(SERVICE_TOKENS.replace("{name}", &account.to_string())),
             preview_reach: None,
