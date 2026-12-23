@@ -348,20 +348,30 @@ fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> St
             required_source,
             ..
         } => {
-            let required: Vec<String> = [required_builder, required_source]
-                .into_iter()
-                .flatten()
-                .map(|required| printable(required))
-                .collect();
+            let required = requirement(required_builder.as_deref(), required_source.as_deref());
             format!(
                 "Its provenance names the builder {} and the source {}, where {refusing} requires \
                  {}. {not_a_vulnerability} Building it where {refusing} requires, and attaching \
                  that provenance, clears it.",
                 printable(builder),
                 printable(source),
-                required.join(" and ")
+                required
             )
         }
+    }
+}
+
+/// The builder and the source a rule requires, whichever it names.
+fn requirement(builder: Option<&str>, source: Option<&str>) -> String {
+    match (builder, source) {
+        (Some(builder), Some(source)) => format!(
+            "the builder {} and the source {}",
+            printable(builder),
+            printable(source)
+        ),
+        (Some(builder), None) => format!("the builder {}", printable(builder)),
+        (None, Some(source)) => format!("the source {}", printable(source)),
+        (None, None) => String::new(),
     }
 }
 
@@ -651,11 +661,32 @@ mod tests {
             refused_for_provenance(shortfall).explanation().as_deref(),
             Some(
                 "Its provenance names the builder https://ci.example/runner and the source \
-                 git+https://git.example/fork@refs/heads/main, where acme/releases requires \
-                 https://ci.example/runner and git+https://git.example/app@refs/heads/main. That \
-                 is not a known vulnerability. Building it where acme/releases requires, and \
+                 git+https://git.example/fork@refs/heads/main, where acme/releases requires the \
+                 builder https://ci.example/runner and the source \
+                 git+https://git.example/app@refs/heads/main. That is not a known vulnerability. Building it where acme/releases requires, and \
                  attaching that provenance, clears it."
             )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_requiring_a_source_alone_by_that_source() {
+        let shortfall = ProvenanceShortfall::BuiltElsewhere {
+            attestation: ATTESTATION.to_owned(),
+            builder: "https://ci.example/runner".to_owned(),
+            source: "git+https://git.example/fork".to_owned(),
+            required_builder: None,
+            required_source: Some("git+https://git.example/app".to_owned()),
+        };
+
+        let explanation = refused_for_provenance(shortfall)
+            .explanation()
+            .unwrap_or_default();
+
+        assert!(
+            explanation
+                .contains("where acme/releases requires the source git+https://git.example/app."),
+            "{explanation}"
         );
     }
 
