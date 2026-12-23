@@ -1,8 +1,6 @@
 //! An image refused for its age, then deleted and pushed again, starts its age anew in the
 //! repository it was pushed to, and there alone.
 
-use std::time::{Duration, Instant};
-
 use serde_json::json;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -15,7 +13,6 @@ use crate::served_registry::{Answer, ServedRegistry};
 const PUSHED_AGAIN: &str = "team/pushed-again";
 const LEFT_ALONE: &str = "team/left-alone";
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
-const DELIVERED_WITHIN: Duration = Duration::from_secs(60);
 
 /// Puts in force one rule, refusing what was pushed more than 30 days ago.
 async fn older_than_30_days_is_refused(pool: &PgPool) {
@@ -70,23 +67,6 @@ fn push(registry: &ServedRegistry, repository: &str) -> String {
     registry.pushes(repository, IMAGE, &manifest.to_string())
 }
 
-/// Completes once `work` has nothing left to deliver.
-async fn all_delivered(pool: &PgPool) {
-    let started = Instant::now();
-    loop {
-        let is_work_left: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM outbox WHERE available_at <= now())")
-                .fetch_one(pool)
-                .await
-                .expect("the outbox is readable");
-        if !is_work_left {
-            return;
-        }
-        assert!(started.elapsed() < DELIVERED_WITHIN, "never all delivered");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
 fn pulled(registry: &ServedRegistry, repository: &str, digest: &str) -> Answer {
     let path = format!("/v2/{repository}/manifests/{digest}");
     registry.asks("GET", &path, IMAGE, b"")
@@ -104,7 +84,7 @@ async fn an_image_refused_for_its_age_is_served_again_where_it_is_deleted_and_pu
     older_than_30_days_is_refused(&pool).await;
     let digest = push(&registry, PUSHED_AGAIN);
     push(&registry, LEFT_ALONE);
-    all_delivered(&pool).await;
+    registry.database.all_delivered().await;
     let a_month_later = "UPDATE vauban.repository SET is_enforcement_enabled = true;
          UPDATE vauban.manifest SET pushed_at = pushed_at - interval '31 days';";
     registry.database.as_superuser(a_month_later).await;
@@ -115,7 +95,7 @@ async fn an_image_refused_for_its_age_is_served_again_where_it_is_deleted_and_pu
     let deleted = registry.asks("DELETE", &path, IMAGE, b"");
     assert_eq!(deleted.status, 202, "{}", deleted.body);
     push(&registry, PUSHED_AGAIN);
-    all_delivered(&pool).await;
+    registry.database.all_delivered().await;
 
     let [again, alone] = [PUSHED_AGAIN, LEFT_ALONE].map(|held| pulled(&registry, held, &digest));
     assert_eq!((again.status, alone.status), (200, 403));
