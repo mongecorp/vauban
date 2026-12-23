@@ -9,7 +9,7 @@ use crate::npm_remote::Unenforced;
 use crate::oci::Registry;
 use time::macros::datetime;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind,
 };
 use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
 use vauban_registry::domain::MavenCoordinates;
@@ -298,7 +298,7 @@ impl Enforcement for Refusing {
         repository: &str,
         _: uuid::Uuid,
         _: &Digest,
-        _: &impl PushTime,
+        _: &impl PulledArtefact,
     ) -> PullDecision {
         self.asked_in
             .lock()

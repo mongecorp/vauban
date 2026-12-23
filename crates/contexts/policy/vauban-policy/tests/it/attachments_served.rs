@@ -8,7 +8,7 @@ use uuid::Uuid;
 use vauban_policy::application::port::{Attachment, Attachments, AttachmentsUnavailable};
 use vauban_policy::application::{AttachmentsBeside, UnavailablePulls};
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind,
 };
 use vauban_storage::contract::Digest;
 
@@ -50,7 +50,7 @@ impl Attachments for Standing {
 struct Deciding(PullDecision);
 
 impl Enforcement for Deciding {
-    async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
+    async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PulledArtefact) -> PullDecision {
         self.0.clone()
     }
 }

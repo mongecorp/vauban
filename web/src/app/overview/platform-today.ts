@@ -229,8 +229,8 @@ export class PlatformToday {
           health.unevaluatedPulls.count > 0
             ? {
                 route: '/supply/artefacts',
-                query: { verdict: 'pending' },
-                label: $localize`See pending`,
+                query: { verdict: 'unevaluable' },
+                label: $localize`See not evaluated`,
               }
             : undefined,
       },

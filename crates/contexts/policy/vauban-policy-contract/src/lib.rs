@@ -18,7 +18,7 @@ pub use artefacts_unjudged::{ARTEFACTS_UNJUDGED, ArtefactsUnjudged};
 pub use enforced_repository_judging::{ENFORCED_REPOSITORY_JUDGING, EnforcedRepositoryJudging};
 pub use enforcement::{
     DenialReference, Enforcement, EvaluationStep, PromotionDecision, PromotionGate,
-    PromotionPreview, PullDecision, PushTime, Refusal, RefusalKind, Undecided, Unevaluable,
+    PromotionPreview, PullDecision, PulledArtefact, Refusal, RefusalKind, Undecided, Unevaluable,
 };
 pub use impact::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
 pub use policy_preview_page::{POLICY_PREVIEW_PAGE, PolicyPreviewPage};

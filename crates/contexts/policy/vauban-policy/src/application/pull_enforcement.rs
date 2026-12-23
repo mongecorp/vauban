@@ -15,7 +15,8 @@ use super::port::{
 use super::{HourlyPulls, UnavailablePulls};
 use crate::domain::{Decision, Denial, UnevaluableReason, Verdict};
 use vauban_policy_contract::{
-    DenialReference, Enforcement, EvaluationStep, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, EvaluationStep, PullDecision, PulledArtefact, Refusal,
+    RefusalKind,
 };
 
 /// How many pulls without a verdict are judged there and then at once, unless told otherwise.
@@ -72,7 +73,7 @@ struct Pull<'a, P> {
     repository: &'a str,
     authority: Uuid,
     digest: &'a Digest,
-    pushed: &'a P,
+    pulled: &'a P,
 }
 
 impl<K, C, J, E> PullEnforcement<K, C, J, E> {
@@ -191,7 +192,7 @@ where
     E: EvaluationProgress,
 {
     /// The verdict on an artefact, held for while the artefact is still being evaluated.
-    async fn verdict(&self, pull: &Pull<'_, impl PushTime>) -> Result<Verdict, Undecided> {
+    async fn verdict(&self, pull: &Pull<'_, impl PulledArtefact>) -> Result<Verdict, Undecided> {
         let verdict = self.verdict_now(pull, None).await?;
         if !verdict.is_awaiting_evaluation() {
             return Ok(verdict);
@@ -222,7 +223,7 @@ where
     /// judged until then; any other is judged at once or not at all.
     async fn verdict_now(
         &self,
-        pull: &Pull<'_, impl PushTime>,
+        pull: &Pull<'_, impl PulledArtefact>,
         held_until: Option<Instant>,
     ) -> Result<Verdict, Undecided> {
         let key = self
@@ -242,7 +243,7 @@ where
             return Ok(Verdict::Unevaluable { key, reason });
         }
         let pushed_at = pull
-            .pushed
+            .pulled
             .pushed_at()
             .await
             .ok_or_else(|| unavailable("when it was pushed cannot be read"))?;
@@ -268,7 +269,7 @@ where
     /// outlasts `deadline`.
     async fn judged(
         &self,
-        pull: &Pull<'_, impl PushTime>,
+        pull: &Pull<'_, impl PulledArtefact>,
         pushed_at: OffsetDateTime,
         room: OwnedSemaphorePermit,
         deadline: Instant,
@@ -310,15 +311,18 @@ where
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed: &impl PushTime,
+        pulled: &impl PulledArtefact,
     ) -> PullDecision {
         let pull = Pull {
             repository,
             authority,
             digest,
-            pushed,
+            pulled,
         };
         let decision = match self.verdict(&pull).await {
+            Ok(verdict) if is_uncomposed(&verdict) && pulled.is_an_index().await => {
+                PullDecision::Serve
+            }
             Ok(verdict) => pull_decision(verdict.decision()),
             Err(Undecided::Unjudged) => PullDecision::RefuseUnjudged,
             Err(Undecided::Unavailable(cause)) => {
@@ -342,6 +346,18 @@ where
         }
         decision
     }
+}
+
+/// Whether nothing composes the artefact, which is how an index stands: each image it lists is
+/// composed and judged on its own.
+fn is_uncomposed(verdict: &Verdict) -> bool {
+    matches!(
+        verdict,
+        Verdict::Unevaluable {
+            reason: UnevaluableReason::CompositionUnknown,
+            ..
+        }
+    )
 }
 
 /// What a pull does with an artefact decided so.

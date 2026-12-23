@@ -354,6 +354,7 @@ async fn judged_as_a_manifest<R, M, S, T, G, E>(
 ) -> Result<(), OciError>
 where
     M: Manifests,
+    S: BlobStore,
     E: Enforcement,
 {
     let is_a_manifest = oci

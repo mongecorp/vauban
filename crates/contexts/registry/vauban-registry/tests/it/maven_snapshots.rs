@@ -8,7 +8,7 @@ use crate::oci::Registry;
 use sha2::{Digest as _, Sha256};
 use time::macros::datetime;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind,
 };
 use vauban_registry::application::MavenDownloaded;
 use vauban_registry::domain::{MavenChecksum, MavenCoordinates, SnapshotBuild};
@@ -51,7 +51,7 @@ impl Enforcement for RefusingOnly {
         _: &str,
         _: uuid::Uuid,
         digest: &Digest,
-        _: &impl PushTime,
+        _: &impl PulledArtefact,
     ) -> PullDecision {
         self.asked
             .lock()
