@@ -62,16 +62,16 @@ pub use password_resets::{
     reset_password, withdraw_reset_link,
 };
 pub use port::{
-    AuditNames, AuditRecords, BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential,
-    HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
-    HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal,
-    LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
-    PasswordResets, Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingReset,
-    PendingSessions, PrincipalDirectory, Principals, ProviderCreation, ProviderError,
-    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace,
-    RecordTarget, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
-    SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
-    TotpFactors,
+    AuditNames, AuditRecords, BreachedPasswords, DeclaredMember, DeclaredRepository, EnrolledTotp,
+    Filing, Grants, HeldCredential, HeldPasskey, HeldPasskeyCeremony, HeldPendingSession,
+    HeldProviderSignIn, HeldSession, HeldToken, IdentityProvider, IdentityStoreError, Invitations,
+    KeptRecord, ListedPrincipal, LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies,
+    PasskeyCeremonyKind, Passkeys, PasswordResets, Passwords, PasswordsBusy, PendingInvitation,
+    PendingRequest, PendingReset, PendingSessions, PrincipalDirectory, Principals,
+    ProviderCreation, ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns,
+    ReEnrolment, RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use principal_listing::{
     PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,
