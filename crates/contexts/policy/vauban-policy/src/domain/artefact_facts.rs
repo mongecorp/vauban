@@ -80,6 +80,8 @@ pub struct Finding {
     pub component: String,
     pub path: String,
     pub severity: Severity,
+    /// Whether its source states a severity; one it does not is counted as critical.
+    pub is_severity_stated: bool,
     pub score: Option<f64>,
     pub fixed_version: Option<String>,
 }

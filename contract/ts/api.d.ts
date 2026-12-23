@@ -2005,6 +2005,11 @@ export interface components {
             /** @description The version that fixes the finding, as known when it was judged. */
             fixedVersion?: string | null;
             /**
+             * @description Whether the source of the finding states its severity; one it does not is counted as
+             *     critical. Absent for a refusal naming no finding, or one kept before it was recorded.
+             */
+            isSeverityStated?: boolean | null;
+            /**
              * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
              *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
              *     was recorded whose kind nothing it holds tells.

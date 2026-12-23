@@ -382,6 +382,7 @@ fn high_finding(waived_by: Option<Uuid>) -> JudgedFinding {
             component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
             path: "/var/lib/dpkg/status".to_owned(),
             severity: Severity::High,
+            is_severity_stated: true,
             score: None,
             fixed_version: Some("3.0.9-2".to_owned()),
         },

@@ -63,6 +63,7 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             component: Some(finding.component.clone()),
             path: Some(finding.path.clone()),
             severity: Some(finding.severity),
+            is_severity_stated: Some(finding.is_severity_stated),
             fixed_version: finding.fixed_version.clone(),
             ..denial
         },

@@ -9390,6 +9390,13 @@
             ],
             "description": "The version that fixes the finding, as known when it was judged."
           },
+          "isSeverityStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the source of the finding states its severity; one it does not is counted as\ncritical. Absent for a refusal naming no finding, or one kept before it was recorded."
+          },
           "kind": {
             "type": "string",
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",

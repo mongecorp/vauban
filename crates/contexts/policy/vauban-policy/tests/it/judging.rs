@@ -107,6 +107,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         component: component.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
+        is_severity_stated: true,
         score: Some(7.5),
         fixed_version: None,
     }
