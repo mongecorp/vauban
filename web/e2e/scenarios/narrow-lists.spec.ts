@@ -6,13 +6,22 @@ import { applyDeclaration, expect, test } from './scenario';
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const LONG = 'scenarios/averyveryverylongrepositorysegmentwithnowheretobreak';
 
+/** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
+const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
+
+/** Pushes an image under the long name, and records turning its enforcement on and off. */
 test.beforeAll(async ({ browser }) => {
-  applyDeclaration(`${LONG};read=${OPERATOR};write=${OPERATOR}`);
+  applyDeclaration(`${LONG};read=${OPERATOR};write=${OPERATOR};set-policy=${OPERATOR}`);
   const page = await browser.newPage();
   await page.goto('/login');
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   await pushedImage(page.request, OPERATOR, LONG, 'latest', []);
+  const switched = `/api/repository-enforcement/${LONG}`;
+  expect((await page.request.put(switched, { headers: SAME_ORIGIN })).status()).toBeLessThan(300);
+  expect((await page.request.delete(switched, { headers: SAME_ORIGIN })).status()).toBeLessThan(
+    300,
+  );
   await page.close();
 });
 
@@ -52,7 +61,7 @@ async function opened(page: Page, path: string, width: number, colorScheme: 'lig
   await signInAsOperator(page);
   await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
   await page.goto(path);
-  await expect(page.getByRole('table').first()).toBeVisible();
+  await expect(page.locator('main table tbody tr').first()).toBeVisible();
 }
 
 for (const width of [320, 420]) {
