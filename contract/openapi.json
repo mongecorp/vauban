@@ -847,6 +847,67 @@
         }
       }
     },
+    "/api/artefacts/{digest}/provenance": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_provenance",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SLSA provenances attached to the artefact, and whether they verify",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactProvenanceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provenance cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/verdicts": {
       "get": {
         "tags": [
@@ -8200,6 +8261,17 @@
               }
             ]
           },
+          "provenance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The SLSA provenances attached to it, and whether they verify."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -8288,6 +8360,25 @@
           }
         }
       },
+      "ArtefactProvenanceView": {
+        "type": "object",
+        "required": [
+          "reading",
+          "attestations"
+        ],
+        "properties": {
+          "attestations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttestationView"
+            },
+            "description": "Those attached in a repository the caller may read; none unless `reading` is `read`."
+          },
+          "reading": {
+            "$ref": "#/components/schemas/ProvenanceReading"
+          }
+        }
+      },
       "ArtefactVerdictsView": {
         "type": "object",
         "required": [
@@ -8368,6 +8459,50 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "AttestationView": {
+        "type": "object",
+        "description": "A SLSA provenance attached to the artefact: what it claims, and whether its signature\nverifies against the trusted root.",
+        "required": [
+          "digest",
+          "builder",
+          "source",
+          "verifies"
+        ],
+        "properties": {
+          "builder": {
+            "$ref": "#/components/schemas/ClaimedNameView"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+          },
+          "notVerifiedBecause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when it does not verify: a sentence.",
+            "example": "It is about another artefact."
+          },
+          "signedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignerView",
+                "description": "Who signed it; present when it verifies."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ClaimedNameView"
+          },
+          "verifies": {
+            "type": "boolean"
           }
         }
       },
@@ -8660,6 +8795,27 @@
         "properties": {
           "isRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "ClaimedNameView": {
+        "type": "object",
+        "description": "A builder or source as the provenance names it, in full. Verifying says who signed the\nprovenance, not that anyone trusts what it names.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name as a link; present when the provenance verifies and the name is an `https`\naddress.",
+            "example": "https://github.com/acme/app"
+          },
+          "name": {
+            "type": "string",
+            "example": "https://github.com/acme/app"
           }
         }
       },
@@ -11570,6 +11726,15 @@
           }
         }
       },
+      "ProvenanceReading": {
+        "type": "string",
+        "description": "How far the artefact's provenance is read.",
+        "enum": [
+          "read",
+          "not-read-yet",
+          "never-read-for-this-kind"
+        ]
+      },
       "ReEnrolmentView": {
         "type": "object",
         "description": "The session began with a recovery code: how many are left, and where to enrol a factor again.",
@@ -12877,6 +13042,24 @@
           "type": {
             "type": "string",
             "example": "urn:vauban:problem:session-required"
+          }
+        }
+      },
+      "SignerView": {
+        "type": "object",
+        "description": "The identity a keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
           }
         }
       },
