@@ -357,6 +357,9 @@ pub trait LapseWaivers: Send + Sync {
 
 /// The verdicts past their end that no other has replaced.
 pub trait ExpiredVerdicts: Send + Sync {
+    /// Whether what was last left to be judged again still waits.
+    fn are_awaited(&self) -> impl Future<Output = Result<bool, RejudgingError>> + Send;
+
     /// Ends now the verdicts an earlier release kept without knowing when time could change them,
     /// and answers how many.
     fn end_those_of_unknown_end(&self) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
@@ -367,6 +370,15 @@ pub trait ExpiredVerdicts: Send + Sync {
         &self,
         left_alone: &[String],
     ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
+}
+
+/// The refusals kept of what repositories hold.
+pub trait KeptRefusals: Send + Sync {
+    /// Ends each refusal of a holding recorded before it was pushed, and answers how many.
+    fn end_those_before_the_push(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
 }
 
 /// Where the artefacts a re-judging could not judge are left, to be judged later.

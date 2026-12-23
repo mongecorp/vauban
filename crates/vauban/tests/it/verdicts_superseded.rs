@@ -108,5 +108,5 @@ async fn maintain_judges_again_an_ended_verdict_an_older_one_no_longer_hides() {
         .await
         .expect("the verdicts are readable");
     assert_eq!(kept, [2]);
-    assert_eq!(left_to_judge(&pool).await, [digest.as_str(), &digest]);
+    assert_eq!(left_to_judge(&pool).await, [digest]);
 }

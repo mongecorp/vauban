@@ -351,22 +351,63 @@ fn advised_against_acme_app(database: &OwnDatabase) {
 
 /// Puts in force one rule, refusing what has a critical finding.
 async fn critical_is_refused(pool: &PgPool) {
+    let minimum = Severity::Critical;
+    in_force(pool, "no-critical", Rule::SeverityThreshold { minimum }).await;
+}
+
+/// Puts `rule` alone in force.
+async fn in_force(pool: &PgPool, id: &str, rule: Rule) {
     let policies = PostgresPolicies::new(pool.clone());
     let (version, _) = policies.current().await.expect("a policy is in force");
     let refusing = Policy::new(vec![AuthoredRule {
-        id: "no-critical".to_owned(),
+        id: id.to_owned(),
         author: "alice".to_owned(),
         modified_at: OffsetDateTime::now_utc(),
         disabled_for: vec![],
-        rule: Rule::SeverityThreshold {
-            minimum: Severity::Critical,
-        },
+        rule,
     }])
     .expect("one rule");
     policies
         .supersede(version, &refusing)
         .await
         .expect("the policy is in force");
+}
+
+#[tokio::test]
+async fn a_release_refused_for_its_age_is_served_once_withdrawn_and_deployed_again() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let within_30_days = Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    };
+    in_force(&pool, "recent", within_30_days).await;
+    let bytes = identified_jar();
+    let (_serve, address, jar, bearer) = deployed(&database, &bytes).await;
+    let _work = working(&database);
+    database.all_delivered().await;
+    let a_month_passes =
+        "UPDATE vauban.maven_file SET deployed_at = deployed_at - interval '31 days';
+         UPDATE vauban.verdict SET valid_until = valid_until - interval '31 days';";
+    database.as_superuser(a_month_passes).await;
+    let sent = |method, path: &str, body: &[u8]| exchange(&address, method, path, &bearer, body);
+    let refused = sent("GET", &jar, b"");
+    assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+    assert!(refused.contains("rule `recent`"), "{refused}");
+
+    let deployed_just_now = "UPDATE vauban.maven_file SET deployed_at = now()";
+    database.as_superuser(deployed_just_now).await;
+    let withdrawn = sent("PUT", &format!("{jar}.sha1"), &[b'0'; 40]);
+    assert!(withdrawn.starts_with("HTTP/1.1 4"), "{withdrawn}");
+    assert!(sent("GET", &jar, b"").starts_with("HTTP/1.1 404"));
+    let deployed_again = sent("PUT", &jar, &bytes);
+    assert!(
+        deployed_again.starts_with("HTTP/1.1 201"),
+        "{deployed_again}"
+    );
+    database.all_delivered().await;
+
+    let download = judged(&address, &jar, &bearer).await;
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
 }
 
 /// A jar of this spec's own holding `entries` by their path.
