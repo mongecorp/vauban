@@ -50,7 +50,7 @@ pub use indexed_images::{IndexedImage, IndexedImages, Lacking, Listing};
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
 pub use ingest_uncomposed_maven_files::{MavenBackfillError, ingest_uncomposed_maven_files};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
-pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
+pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews, Reach};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use promoted_images::ListedImages;
 pub use publish_package_version::{PackagePublication, PublishRefused};

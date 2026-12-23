@@ -1827,6 +1827,8 @@ export interface components {
             /** @example https://github.com/acme/app */
             name: string;
         };
+        /** @enum {string} */
+        ClientEcosystemView: "oci" | "npm" | "maven";
         /** @description A component at one path of the artefact; one per path, never merged. */
         ComponentView: {
             /** @description The layer that wrote it, by digest. */
@@ -2845,6 +2847,11 @@ export interface components {
             repository: string;
         };
         PromotionTargetsView: {
+            /**
+             * @description Why none is a target, when the caller may promote only into repositories that cannot be.
+             * @example Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.
+             */
+            explanation?: string | null;
             targets: components["schemas"]["PromotionTargetView"][];
         };
         ProofAffordances: {
@@ -2902,8 +2909,20 @@ export interface components {
         };
         ReachableView: {
             actions: components["schemas"]["ScopeAction"][];
+            /**
+             * @description Where this ecosystem's client is pointed at for the repository, from the install's public
+             *     URL; null for OCI, whose clients log in to `registry`, or when the install names none.
+             * @example https://vauban.example/npm/team-a/
+             */
+            clientUrl?: string | null;
+            ecosystem: components["schemas"]["ClientEcosystemView"];
+            kind: components["schemas"]["RepositoryKindView"];
             /** @example team-a/api */
             repository: string;
+            /** @description A virtual repository's members its owner may read and the token would not. */
+            unreachedMembers?: string[] | null;
+            /** @description How many of a virtual repository's members its owner may not read, and so are not named. */
+            withheldMembers?: number | null;
         };
         RegisteredAdvisoryLinks: {
             affected?: components["schemas"]["Affordance"] | null;
@@ -2953,6 +2972,8 @@ export interface components {
         RepositoriesView: {
             repositories: components["schemas"]["RepositorySummaryView"][];
         };
+        /** @enum {string} */
+        RepositoryKindView: "local" | "remote" | "virtual";
         RepositoryLinks: {
             adjustPolicy?: components["schemas"]["Affordance"] | null;
             disableEnforcement?: components["schemas"]["Affordance"] | null;

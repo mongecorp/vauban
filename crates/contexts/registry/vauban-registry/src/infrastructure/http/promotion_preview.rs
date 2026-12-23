@@ -20,9 +20,8 @@ use super::listed_image::{ListedImageView, reason_said};
 use super::promotions::PROMOTIONS;
 use super::repositories::{Affordance, Problem, caller, problem};
 use crate::application::port::{PromotedImages, Promoting, Repositories};
-use crate::application::{Foreseen, PromotionPreviewError, PromotionPreviews};
+use crate::application::{Foreseen, PromotionPreviewError, PromotionPreviews, Reach};
 use crate::contract::ArtefactPlacements;
-use crate::domain::Repository;
 
 pub use crate::contract::PROMOTION_TARGETS;
 pub const PROMOTION_PREVIEW: &str = "/api/artefacts/{digest}/promotion-preview";
@@ -78,6 +77,12 @@ pub struct PreviewQuery {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PromotionTargetsView {
     targets: Vec<PromotionTargetView>,
+    /// Why none is a target, when the caller may promote only into repositories that cannot be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(
+        example = "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable."
+    )]
+    explanation: Option<&'static str>,
 }
 
 /// A released repository the caller may promote the artefact into.
@@ -223,9 +228,14 @@ fn preview_view(from: String, to: String, foreseen: Foreseen) -> PromotionPrevie
     }
 }
 
-fn targets_view(digest: &Digest, from: &str, targets: Vec<Repository>) -> PromotionTargetsView {
+fn targets_view(digest: &Digest, from: &str, reach: Reach) -> PromotionTargetsView {
+    let explanation = (reach.targets.is_empty() && reach.has_unreleased).then_some(
+        "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.",
+    );
     PromotionTargetsView {
-        targets: targets
+        explanation,
+        targets: reach
+            .targets
             .into_iter()
             .map(|target| {
                 let repository = target.name().to_string();
