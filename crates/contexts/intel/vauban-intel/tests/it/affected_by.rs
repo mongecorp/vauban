@@ -18,7 +18,7 @@ use vauban_intel::application::{
 };
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{
-    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder, Holding, HoldingsError,
+    ArtefactHoldings, HeldArtefactsUnavailable, HeldUnder, Holding, HoldingsError,
     ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
@@ -52,7 +52,6 @@ pub struct Install {
     holdings: Vec<(String, &'static str, bool)>,
     complete: Vec<String>,
     found: Vec<String>,
-    unheld: Vec<String>,
     incomplete: Vec<IncompleteComposition>,
 }
 
@@ -65,7 +64,6 @@ impl Install {
             holdings: Vec::new(),
             complete: Vec::new(),
             found: Vec::new(),
-            unheld: Vec::new(),
             incomplete: Vec::new(),
         }
     }
@@ -131,7 +129,6 @@ impl Install {
 
     /// Received once, of complete composition, found affected, and held by no repository now.
     pub fn no_longer_held(mut self, name: &str) -> Self {
-        self.unheld.push(digest(name));
         self.complete.push(digest(name));
         self.found.push(digest(name));
         self
@@ -164,12 +161,15 @@ impl ReadableAuthorities for &Install {
 impl HeldUnder for &Install {
     async fn held_under(
         &self,
-        authorities: &[Uuid],
+        authorities: Option<&[Uuid]>,
     ) -> Result<Vec<String>, HeldArtefactsUnavailable> {
         let mut held: Vec<String> = self
             .holdings
             .iter()
-            .filter(|(_, repository, _)| authorities.contains(&authority_of(repository)))
+            .filter(|(_, repository, _)| {
+                authorities
+                    .is_none_or(|authorities| authorities.contains(&authority_of(repository)))
+            })
             .map(|(digest, ..)| digest.clone())
             .collect();
         held.sort();
@@ -222,19 +222,6 @@ impl CompleteCompositions for &Install {
 
     async fn incomplete(&self) -> Result<Vec<IncompleteComposition>, ReadModelError> {
         Ok(self.incomplete.clone())
-    }
-}
-
-impl HeldArtefacts for &Install {
-    async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
-        let mut held: Vec<&String> = self.holdings.iter().map(|(digest, ..)| digest).collect();
-        held.sort();
-        held.dedup();
-        Ok(held.len() as u64)
-    }
-
-    async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
-        Ok(self.unheld.clone())
     }
 }
 

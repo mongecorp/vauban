@@ -10,8 +10,8 @@ use std::future::Future;
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_identity_contract::Caller;
 use vauban_registry::contract::{
-    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder, HoldingsError,
-    ReadableAuthorities, ReadableAuthoritiesUnavailable,
+    ArtefactHoldings, HeldArtefactsUnavailable, HeldUnder, HoldingsError, ReadableAuthorities,
+    ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
@@ -109,7 +109,7 @@ impl<A, R, V, F, C, H> AffectedBy<A, R, V, F, C, H>
 where
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldArtefacts + ArtefactHoldings + HeldUnder,
+    H: ArtefactHoldings + HeldUnder,
 {
     /// Who in `scope` holds each of `digests`; a digest none of them holds is left out.
     async fn holders_of(
@@ -205,22 +205,13 @@ where
         scope: &Scope,
     ) -> Result<(u64, u64), AffectedByError> {
         let affected: Vec<String> = affected.iter().map(|a| a.digest.clone()).collect();
-        let (held, complete_and_held) = match scope {
-            Scope::Install => {
-                let unheld = self.held.unheld().await?;
-                let complete = self
-                    .compositions
-                    .complete()
-                    .await?
-                    .saturating_sub(self.compositions.complete_among(&unheld).await?);
-                (self.held.held_artefacts().await?, complete)
-            }
-            Scope::Authorities(readable) => {
-                let held = self.held.held_under(readable).await?;
-                let complete = self.compositions.complete_among(&held).await?;
-                (held.len() as u64, complete)
-            }
+        let readable = match scope {
+            Scope::Install => None,
+            Scope::Authorities(readable) => Some(readable.as_slice()),
         };
+        let held = self.held.held_under(readable).await?;
+        let complete_and_held = self.compositions.complete_among(&held).await?;
+        let held = held.len() as u64;
         let complete_and_affected = self.compositions.complete_among(&affected).await?;
         Ok((
             held,
@@ -236,7 +227,7 @@ where
     V: AdvisoryResolution,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldArtefacts + ArtefactHoldings + HeldUnder,
+    H: ArtefactHoldings + HeldUnder,
 {
     async fn answer(
         &self,

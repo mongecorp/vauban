@@ -30,7 +30,7 @@ pub use artefact_placements::{
 pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use attached_manifests::{AttachedManifest, AttachedManifests, AttachedPage, ManifestCursor};
-pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable, HeldUnder};
+pub use held_artefacts::{HeldArtefactsUnavailable, HeldUnder};
 pub use image_manifest::{Descriptor, ImageManifest, UnreadableManifest};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use promotion_targets::{PROMOTION_TARGETS, PromotionTargets, PromotionTargetsError};
