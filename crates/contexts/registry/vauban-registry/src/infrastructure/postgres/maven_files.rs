@@ -372,9 +372,6 @@ async fn announce_supplied_sbom(
     let ([subject], [sbom]) = (archives.as_slice(), sboms.as_slice()) else {
         return Ok(());
     };
-    if sbom.deployed_by == PrincipalId::SYSTEM.as_uuid() {
-        return Ok(());
-    }
     let supplied = MavenSbomSupplied {
         repository: repository.to_owned(),
         subject: subject.digest.clone(),
