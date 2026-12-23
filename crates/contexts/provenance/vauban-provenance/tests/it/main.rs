@@ -1,6 +1,7 @@
 mod attestation_verification;
 mod attestations_pushed;
 mod claimed_levels;
+mod key_signature_verification;
 mod provenance_claims;
 mod repository_trust_api;
 mod signature_standings;

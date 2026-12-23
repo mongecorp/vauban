@@ -15,6 +15,7 @@ use sigstore::crypto::{CosignVerificationKey, Signature};
 use sigstore::rekor::models::InclusionProof;
 use sigstore::rekor::models::checkpoint::SignedCheckpoint;
 use sigstore_protobuf_specs::dev::sigstore::bundle::v1::bundle::Content;
+use sigstore_protobuf_specs::dev::sigstore::bundle::v1::verification_material::Content as Material;
 use sigstore_protobuf_specs::dev::sigstore::rekor::v1::TransparencyLogEntry;
 use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
@@ -25,7 +26,7 @@ use super::trust_root::{TrustRoot, milliseconds};
 use crate::application::port::{SignatureCheck, SignatureChecks, TagSignature};
 use crate::domain::{
     Assurance, Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal,
-    SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature,
+    SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature, is_signed_with,
     names_each_field_once_in_either_spelling,
 };
 
@@ -120,7 +121,52 @@ async fn verified_signature(
     if let Some(statement) = statement_of(&parsed) {
         about(&statement, artefact)?;
     }
+    if is_signed_with_a_key(&parsed) {
+        return Err(SignatureRefusal::SignedWithAKey);
+    }
     verified_signer(parsed, artefact, root, Assurance::InclusionProof).await
+}
+
+/// Whether `bundle`'s envelope signs `subject` with the PEM public `key`; no log entry is read.
+pub fn bundle_is_signed_with(bundle: &[u8], subject: &Digest, key: &str) -> bool {
+    let Ok(parsed) = parsed(bundle) else {
+        return false;
+    };
+    let Some(Content::DsseEnvelope(envelope)) = &parsed.content else {
+        return false;
+    };
+    let is_about_subject = statement_of(&parsed).is_some_and(|statement| {
+        statement.is_about(subject)
+            && is_cosign_signature(&envelope.payload_type, &envelope.payload)
+    });
+    let signed = pre_authentication_encoding(&envelope.payload_type, &envelope.payload);
+    is_about_subject
+        && envelope
+            .signatures
+            .iter()
+            .any(|signature| is_signed_with(key, &signature.sig, &signed))
+}
+
+fn is_signed_with_a_key(bundle: &Bundle) -> bool {
+    matches!(
+        bundle
+            .verification_material
+            .as_ref()
+            .and_then(|material| material.content.as_ref()),
+        Some(Material::PublicKey(_))
+    )
+}
+
+/// What a DSSE signature signs: the payload, bound to its type.
+fn pre_authentication_encoding(payload_type: &str, payload: &[u8]) -> Vec<u8> {
+    let mut encoded = format!(
+        "DSSEv1 {} {payload_type} {} ",
+        payload_type.len(),
+        payload.len()
+    )
+    .into_bytes();
+    encoded.extend_from_slice(payload);
+    encoded
 }
 
 async fn attested(
