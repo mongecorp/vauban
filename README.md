@@ -604,6 +604,12 @@ Where a rule requires a signature or provenance, an image is first judged once t
 attestations held with it have been read, and a pull waits for that as for the rest of its evaluation. One
 attached to an image already judged has it judged again, and the image keeps its verdict until then.
 
+A remote repository fetches with an image what its upstream has attached to it, as referrers or under
+the tags cosign 2 uses, and holds it before the image: 64 referrers at most, the signatures first. What
+it cannot have within ten seconds is left out, and the image is held all the same. A rule requiring a
+signature or provenance then refuses the image saying that its upstream could not be asked, not that it
+is unsigned.
+
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
