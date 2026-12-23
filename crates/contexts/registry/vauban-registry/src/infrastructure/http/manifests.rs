@@ -15,6 +15,7 @@ use super::{Oci, Use, Who, in_service};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
+use crate::contract::{OCI_INDEX_TYPES, OCI_MANIFEST_TYPES};
 use crate::domain::{
     LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
@@ -466,6 +467,12 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
         .ok_or(OciError::ManifestInvalid)
 }
 
+/// Whether `media_type` is one of an image's manifest, which names its config, rather than an
+/// index's.
+fn is_an_image_manifest(media_type: &str) -> bool {
+    OCI_MANIFEST_TYPES.contains(&media_type) && !OCI_INDEX_TYPES.contains(&media_type)
+}
+
 /// How a manifest comes into a repository.
 #[derive(Clone, Copy)]
 pub(super) enum Arrival {
@@ -491,6 +498,9 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
     let document: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|_| OciError::ManifestInvalid)?;
     let media_type = media_type_of(declared_type, &document)?;
+    if is_an_image_manifest(&media_type) && !document["config"]["digest"].is_string() {
+        return Err(OciError::ManifestInvalid);
+    }
     let blobs = digests_of(&document, &["layers"], true)?;
     let lists = digests_of(&document, &["manifests"], false)?;
     let (pushed_by, counted) = match arrival {

@@ -304,6 +304,24 @@ async fn refuses_a_body_that_is_not_a_manifest() {
 }
 
 #[tokio::test]
+async fn refuses_an_image_manifest_that_names_no_config() {
+    let registry = Registry::start().await;
+    let uri = format!("/v2/{}/manifests/latest", registry.name);
+    let manifest =
+        serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "layers": [] });
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest.to_string().into_bytes(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+}
+
+#[tokio::test]
 async fn records_a_pushed_artefact_for_analysis() {
     let registry = Registry::start().await;
     let (manifest, digest) = registry.image_manifest().await;
