@@ -170,6 +170,10 @@ where
     }
 }
 
+/// How many of what refers to one manifest a promotion takes, the first by digest: an image
+/// with thousands of attestations does not make one promotion record them all.
+pub const MOST_REFERRERS_PROMOTED: usize = 64;
+
 /// The tags cosign 2 stores what it attaches to a manifest under, after the manifest's digest.
 const ATTACHED_UNDER: [&str; 3] = ["sig", "att", "sbom"];
 
@@ -220,13 +224,24 @@ impl<M: Manifests> Copies<'_, M> {
         }
     }
 
-    /// What refers to `subject` in the source, as referring to it in the target.
+    /// What refers to `subject` in the source, as referring to it in the target; the first
+    /// [`MOST_REFERRERS_PROMOTED`] by digest.
     async fn referrers(
         &self,
         subject: &Digest,
         into: &mut Vec<PushedManifest>,
     ) -> Result<(), ManifestsError> {
-        for referrer in self.manifests.referrers(self.source, subject, None).await? {
+        let referrers = self.manifests.referrers(self.source, subject, None).await?;
+        if let Some(left_behind) = referrers.len().checked_sub(MOST_REFERRERS_PROMOTED)
+            && left_behind > 0
+        {
+            tracing::warn!(
+                %subject,
+                left_behind,
+                "a promotion takes the first {MOST_REFERRERS_PROMOTED} of what refers to a manifest, by digest, and leaves the rest behind"
+            );
+        }
+        for referrer in referrers.into_iter().take(MOST_REFERRERS_PROMOTED) {
             if let Some(kept) = self.manifests.kept(self.source, &referrer.digest).await? {
                 let digest = referrer.digest.clone();
                 into.push(self.pushed(&digest, kept, None, Some((subject.clone(), referrer))));

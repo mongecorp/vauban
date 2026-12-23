@@ -565,7 +565,8 @@ What is attached to a promoted image comes with it, for an index and for each im
 refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.att` and `.sbom`), with
 no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
 when the target is immutable, or when what it points at carries something the source's does not.
-Signatures are kept by digest, so the target judges them under its own trust policy.
+Signatures are kept by digest, so the target judges them under its own trust policy. Of what refers
+to one manifest, a promotion takes the first 64 by digest; `serve` logs how many it left behind.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

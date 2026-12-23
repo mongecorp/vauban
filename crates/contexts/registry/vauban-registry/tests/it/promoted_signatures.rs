@@ -1,6 +1,7 @@
 //! A promotion takes what is attached to the image with it: the signatures cosign 2 stores under
 //! the image's tag, and what refers to it, for an index and for each image it lists. No byte is
-//! copied, and a target's own signatures are never replaced by fewer.
+//! copied, a target's own signatures are never replaced by fewer, and no more than 64 of what
+//! refers to one image are taken.
 
 use crate::oci;
 
@@ -211,4 +212,20 @@ async fn copies_no_byte_of_what_it_takes() {
     registry.promote(&target, &digest, "1.0", None).await;
 
     assert_eq!(registry.stored_objects(), stored);
+}
+
+#[tokio::test]
+async fn takes_only_the_first_64_by_digest_of_what_refers_to_one_image() {
+    let (registry, target) = promoting("").await;
+    let (image, digest) = registry.pushed_manifest("1.0").await;
+    let mut referrers = Vec::new();
+    for _ in 0..65 {
+        referrers.push(signed_by_a_referrer(&registry, &image, &digest).await);
+    }
+    referrers.sort();
+    referrers.truncate(64);
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    assert_eq!(referrers_in(&registry, &target, &digest).await, referrers);
 }
