@@ -4,6 +4,7 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_policy_contract::DenialReference;
 use vauban_storage::contract::{Blob, Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
@@ -274,6 +275,15 @@ pub trait AuditTrail: Send + Sync {
         target: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
+    /// Policy refused `reader` the pull of `digest` from `repository` by `refusal`; answers whether
+    /// that was recorded.
+    fn pull_refused(
+        &self,
+        reader: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        refusal: &DenialReference,
+    ) -> impl Future<Output = bool> + Send;
     /// `actor` made `repository` enforce policy.
     fn enforcement_enabled(
         &self,
@@ -1074,3 +1084,24 @@ pub enum MavenFilesError {
     #[error("the Maven files are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// The refusals each reader met, so that a refused pull reaches the audit trail once per reader.
+pub trait RefusalsMet: Send + Sync {
+    /// Marks `refusal` met by `reader`, answering whether this was the first time.
+    fn first_met(
+        &self,
+        reader: PrincipalId,
+        refusal: &DenialReference,
+    ) -> impl Future<Output = Result<bool, RefusalsMetUnavailable>> + Send;
+
+    /// Forgets that `reader` met `refusal`, so that meeting it again counts as the first time.
+    fn forget(
+        &self,
+        reader: PrincipalId,
+        refusal: &DenialReference,
+    ) -> impl Future<Output = Result<(), RefusalsMetUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the refusals met cannot be read: {0}")]
+pub struct RefusalsMetUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
