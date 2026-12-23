@@ -8459,6 +8459,15 @@
                 "type": "null"
               }
             ]
+          },
+          "pendingLeftOut": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many artefacts a page narrowed by verdict passed over as not judged yet, whose verdicts\nare asked for; absent when none.",
+            "example": 3,
+            "minimum": 0
           }
         }
       },

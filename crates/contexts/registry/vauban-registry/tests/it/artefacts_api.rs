@@ -1194,3 +1194,39 @@ async fn refuses_a_composition_it_does_not_narrow_by() {
 
     assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
 }
+
+#[tokio::test]
+async fn says_how_many_it_passed_over_as_not_judged_yet_on_a_page_narrowed_by_verdict() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(1)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(
+        pushed_one_a_minute(3),
+        judging,
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+
+    assert_eq!(listed["pendingLeftOut"], json!(2));
+}
+
+#[tokio::test]
+async fn passes_over_nothing_as_not_judged_yet_when_pending_is_the_verdict_asked() {
+    let listed = list_judged(
+        pushed_one_a_minute(3),
+        Judging::default(),
+        "/api/artefacts?verdict=pending",
+    )
+    .await;
+
+    assert_eq!(listed.get("pendingLeftOut"), None);
+}
+
+#[tokio::test]
+async fn passes_over_nothing_as_not_judged_yet_on_a_page_not_narrowed() {
+    let listed = list_judged(pushed_one_a_minute(3), Judging::default(), "/api/artefacts").await;
+
+    assert_eq!(listed.get("pendingLeftOut"), None);
+}
