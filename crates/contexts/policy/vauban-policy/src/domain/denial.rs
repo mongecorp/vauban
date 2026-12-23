@@ -81,17 +81,13 @@ impl Denial {
         self.advisory.is_some() && self.component.is_some()
     }
 
-    /// What a client is told of a refusal for its signature, and what clears it; none for another
-    /// refusal.
+    /// What a client is told of a refusal for its signature, and what clears it, naming the
+    /// repository it asked; none for another refusal.
     pub fn explanation(&self) -> Option<String> {
         let trusting = self
-            .trusted_by
-            .as_deref()
-            .or(self
-                .judged
-                .as_ref()
-                .map(|judged| judged.repository.as_str()))
-            .unwrap_or("the repository");
+            .judged
+            .as_ref()
+            .map_or("the repository", |judged| judged.repository.as_str());
         let not_a_vulnerability = "That is not a known vulnerability.";
         Some(match self.signature.as_ref()? {
             SignatureShortfall::Unsigned => format!(
@@ -160,15 +156,15 @@ mod tests {
     }
 
     #[test]
-    fn explains_an_unsigned_refusal_and_what_clears_it_under_the_trusting_repository() {
+    fn explains_an_unsigned_refusal_and_what_clears_it() {
         assert_eq!(
             refused_for(SignatureShortfall::Unsigned)
                 .explanation()
                 .as_deref(),
             Some(
-                "It is unsigned. acme/releases serves only what a signer it trusts has signed. \
+                "It is unsigned. acme/releases-mirror serves only what a signer it trusts has signed. \
                  That is not a known vulnerability. Signing this digest with an identity \
-                 acme/releases trusts, and pushing the signature, clears it."
+                 acme/releases-mirror trusts, and pushing the signature, clears it."
             )
         );
     }
@@ -181,9 +177,9 @@ mod tests {
                 .as_deref(),
             Some(
                 "It is signed only by ci@example.com, identity issued by \
-                 https://accounts.google.com, a signer acme/releases does not trust. That is not \
-                 a known vulnerability. Signing this digest with an identity acme/releases \
-                 trusts clears it, as does acme/releases's trust policy naming this signer."
+                 https://accounts.google.com, a signer acme/releases-mirror does not trust. That is not \
+                 a known vulnerability. Signing this digest with an identity acme/releases-mirror \
+                 trusts clears it, as does acme/releases-mirror's trust policy naming this signer."
             )
         );
     }
@@ -195,24 +191,23 @@ mod tests {
                 .explanation()
                 .as_deref(),
             Some(
-                "acme/releases trusts public keys alone, and Vauban does not verify a signature \
-                 made with a key yet. That is not a known vulnerability. Only acme/releases's \
+                "acme/releases-mirror trusts public keys alone, and Vauban does not verify a signature \
+                 made with a key yet. That is not a known vulnerability. Only acme/releases-mirror's \
                  trust policy naming a signer clears it."
             )
         );
     }
 
     #[test]
-    fn names_the_repository_judged_where_the_trusting_one_is_not_known() {
-        let denial = Denial {
-            trusted_by: None,
-            ..refused_for(SignatureShortfall::Unsigned)
-        };
+    fn names_the_repository_asked_never_the_one_above_whose_trust_judged_it() {
+        let explanation = refused_for(SignatureShortfall::Unsigned)
+            .explanation()
+            .unwrap_or_default();
 
         assert!(
-            denial
-                .explanation()
-                .is_some_and(|explanation| explanation.contains("acme/releases-mirror serves"))
+            explanation.contains("acme/releases-mirror serves")
+                && !explanation.contains("acme/releases "),
+            "{explanation}"
         );
     }
 
