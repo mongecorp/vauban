@@ -67,7 +67,7 @@ pub struct ServedRegistry {
     serve: Running,
     _work: Running,
     bearer: String,
-    database: OwnDatabase,
+    pub database: OwnDatabase,
 }
 
 impl ServedRegistry {
@@ -87,11 +87,6 @@ impl ServedRegistry {
         }
     }
 
-    /// The database `serve` and `work` keep the registry in.
-    pub async fn pool(&self) -> sqlx::PgPool {
-        self.database.pool().await
-    }
-
     pub fn asks(&self, method: &str, path: &str, media_type: &str, body: &[u8]) -> Answer {
         let mut stream = TcpStream::connect(&self.serve.address).expect("serve accepts");
         write!(
@@ -103,8 +98,9 @@ impl ServedRegistry {
         )
         .and_then(|()| stream.write_all(body))
         .expect("the request is sent");
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).expect("serve answers");
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).expect("serve answers");
+        let answer = String::from_utf8_lossy(&answer);
         let (head, body) = answer.split_once("\r\n\r\n").expect("a head and a body");
         let status = head.split(' ').nth(1).expect("a status line");
         Answer {

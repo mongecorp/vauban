@@ -56,7 +56,7 @@ fn pushed(registry: &ServedRegistry, tag: &str, files: &[(&str, &str)]) {
 /// The member enforces policy; `all`, over it alone, does not, and the holder may read it.
 async fn grouped() -> ServedRegistry {
     let registry = ServedRegistry::holding(&[MEMBER]).await;
-    let pool = registry.pool().await;
+    let pool = registry.database.pool().await;
     sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
         .bind(MEMBER)
         .execute(&pool)

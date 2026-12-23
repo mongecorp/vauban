@@ -36,7 +36,10 @@ type FindingView = components['schemas']['FindingView'];
       @if (asOf(); as advisorySet) {
         <p class="text-sm" i18n>
           No known advisory affects it, as of
-          <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
+          <a
+            class="underline"
+            [routerLink]="['/supply/advisories', advisorySet]"
+            [attr.aria-label]="readAgainst(advisorySet)"
             >advisory set {{ advisorySet }}</a
           >.
         </p>
@@ -52,4 +55,8 @@ export class ArtefactFindings {
   public readonly asOf = input<number>();
 
   protected readonly severitySaid = severitySaid;
+
+  protected readAgainst(advisorySet: number): string {
+    return $localize`advisory set ${advisorySet}:advisorySet:, which the findings were read against`;
+  }
 }
