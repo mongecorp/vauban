@@ -3,7 +3,7 @@ use std::io;
 
 use vauban_identity_contract::Caller;
 use vauban_registry::contract::PlacementsError;
-use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError};
+use vauban_registry::contract::{ArtefactHeldAs, ArtefactIngested, AttachError, MavenSbomSupplied};
 use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{CompositionRecorded, Limit, ReadModelError};
@@ -20,6 +20,12 @@ pub trait ComposeArtefact: Send + Sync {
     fn hold_as(
         &self,
         held: &ArtefactHeldAs,
+    ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
+
+    /// Records what an SBOM deployed beside a release's main archive claims of it.
+    fn supply(
+        &self,
+        supplied: &MavenSbomSupplied,
     ) -> impl Future<Output = Result<(), CompositionFailure>> + Send;
 }
 
@@ -96,6 +102,12 @@ pub trait ImageManifests: Send + Sync {
         digest: &Digest,
         media_type: &str,
     ) -> impl Future<Output = Result<Option<SuppliedDocument>, ManifestError>> + Send;
+
+    /// The bytes of an SBOM deployed on its own; none past the largest one read.
+    fn supplied_document(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<u8>, ManifestError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

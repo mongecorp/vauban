@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.classifier, f.extension, a.digest, f.deployed_by\n           FROM maven_file f\n           JOIN repository r ON r.id = f.repository_id\n           JOIN artefact a ON a.id = f.artefact_id\n          WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "classifier",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "classifier"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "extension",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "extension"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "deployed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "deployed_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3afe90d9d5fbcedcbaf987829e68ea351668f1e291a59f4f625caeb18f1fdaf1"
+}

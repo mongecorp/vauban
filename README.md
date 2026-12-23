@@ -552,6 +552,12 @@ them. A release with no main archive that holds anything besides its pom and the
 (a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
 nothing to judge and is served.
 
+A CycloneDX SBOM deployed beside a release's main archive as `<artifact>-<version>-cyclonedx.json`
+is recorded as supplied for that archive by whoever deployed it, and compared with what Vauban read
+of the archive; it never adds to it. A `-cyclonedx.xml` or an SPDX document beside a release is
+held and served, not recorded as supplied, and neither is an SBOM beside a release of several main
+archives.
+
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
 the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,

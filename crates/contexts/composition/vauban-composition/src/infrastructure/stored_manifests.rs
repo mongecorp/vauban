@@ -120,6 +120,10 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
             content: self.supplied_content(&document).await?,
         }))
     }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.supplied_content(digest).await
+    }
 }
 
 impl<S: BlobStore> StoredImageManifests<S> {
