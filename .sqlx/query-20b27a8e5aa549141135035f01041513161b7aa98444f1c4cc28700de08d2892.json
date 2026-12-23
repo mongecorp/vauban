@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO key_signature_fact\n                    (artefact_digest, signature_digest, key_fingerprint, is_verified, key_algorithm)\n             SELECT $1, $2, checked.fingerprint, checked.is_verified, checked.algorithm\n               FROM unnest($3::text[], $4::bool[], $5::text[])\n                    AS checked(fingerprint, is_verified, algorithm)\n             ON CONFLICT (artefact_digest, signature_digest, key_fingerprint)\n             DO UPDATE SET is_verified = true\n              WHERE NOT key_signature_fact.is_verified AND EXCLUDED.is_verified",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray",
+        "BoolArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "20b27a8e5aa549141135035f01041513161b7aa98444f1c4cc28700de08d2892"
+}

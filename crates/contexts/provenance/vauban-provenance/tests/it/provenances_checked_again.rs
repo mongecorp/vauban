@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use serde_json::json;
 use sqlx::PgPool;
 use vauban_provenance::application::check_provenances_again;
 use vauban_provenance::contract::{AttestationStanding, ProvenanceRead};
@@ -13,8 +14,8 @@ use vauban_storage::contract::Digest;
 
 use crate::own_sigstore::{OwnSigstore, slsa_provenance};
 use crate::provenance_standings::{
-    BUILDER, SOURCE, WHILE_CERTIFIED, an_image, attached, pool, provenance, pushed, read,
-    signed_by_the_specs, trusting,
+    BUILDER, SOURCE, WHILE_CERTIFIED, algorithms, an_image, attached, pool, provenance, pushed,
+    read, revision, signed_by_the_specs, trusting,
 };
 use crate::support::{Held, MemoryStore, Untagged};
 
@@ -88,13 +89,24 @@ async fn checking_a_provenance_anew_moves_its_image_s_revision() {
     assert!(revision(&pool, &image).await > before);
 }
 
-async fn revision(pool: &PgPool, image: &Digest) -> i64 {
-    vauban_provenance::contract::ProvenanceClaims::revision(
-        &PostgresProvenance::new(pool.clone()),
-        &image.to_string(),
-    )
-    .await
-    .expect("the revision is readable")
+#[tokio::test]
+async fn a_provenance_verified_once_the_root_knows_its_log_takes_its_algorithms() {
+    let (pool, theirs, ours) = (
+        pool().await,
+        OwnSigstore::logging_on_p384(),
+        OwnSigstore::new(),
+    );
+    let (store, image) = an_image();
+    let bundle = theirs.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+    pushed(&pool, &store, &attestation, &ours).await;
+
+    check_again_under(&theirs, &store, &pool).await;
+
+    assert_eq!(
+        algorithms(&pool, &image, &attestation).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" })
+    );
 }
 
 #[tokio::test]

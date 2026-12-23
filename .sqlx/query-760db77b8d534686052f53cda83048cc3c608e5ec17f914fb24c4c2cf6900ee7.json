@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE provenance_claim SET key_algorithm = $3, log_algorithm = $4\n                  WHERE artefact_digest = $1 AND attestation_digest = $2\n                    AND refusal IS NULL AND key_algorithm IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "760db77b8d534686052f53cda83048cc3c608e5ec17f914fb24c4c2cf6900ee7"
+}

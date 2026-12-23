@@ -28,7 +28,7 @@ use super::trust_root::{TrustRoot, milliseconds};
 use crate::application::port::{KeySigned, SignatureCheck, SignatureChecks, TagSignature};
 use crate::domain::{
     Assurance, Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal,
-    SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature, is_signed_with,
+    SignatureVerdict, Signer, VerifiedSignature, algorithm_of, is_cosign_signature, is_signed_with,
     names_each_field_once_in_either_spelling,
 };
 
@@ -265,7 +265,7 @@ pub(super) async fn verified_signer(
     assurance: Assurance,
 ) -> Result<VerifiedSignature, SignatureRefusal> {
     let entry = only_log_entry(&parsed)?;
-    let log_id = logged(root, entry, assurance)?;
+    let (log_id, log_key) = logged(root, entry, assurance)?;
     let integrated_time = entry.integrated_time;
     let in_force = root
         .verifier_at(recorded_at(entry))
@@ -290,7 +290,15 @@ pub(super) async fn verified_signer(
         log_id,
         integrated_time,
         assurance,
+        key_algorithm: algorithm_certified(&certificate)?,
+        log_algorithm: algorithm_of(log_key),
     })
+}
+
+fn algorithm_certified(certificate: &Certificate) -> Result<&'static str, SignatureRefusal> {
+    CosignVerificationKey::try_from(certificate.tbs_certificate().subject_public_key_info())
+        .map(|key| algorithm_of(&key))
+        .map_err(|error| SignatureRefusal::Invalid(error.to_string()))
 }
 
 fn trusted_signer(signer: Signer, trusted: &[Signer]) -> Result<Signer, SignatureRefusal> {
@@ -389,15 +397,15 @@ fn sha256(artefact: &Digest) -> ArtifactDigest {
     ArtifactDigest::Sha256(bytes)
 }
 
-/// The id of the log the entry names, once that log, in force when it recorded the entry, vouches
-/// for it: its signed entry timestamp, over the entry's body, time and index, and, unless only its
-/// signed promise is asked, its inclusion proof, from the checkpoint the log signed down to the
-/// entry's leaf.
-fn logged(
-    root: &TrustRoot,
+/// The id and key of the log the entry names, once that log, in force when it recorded the entry,
+/// vouches for it: its signed entry timestamp, over the entry's body, time and index, and, unless
+/// only its signed promise is asked, its inclusion proof, from the checkpoint the log signed down to
+/// the entry's leaf.
+fn logged<'a>(
+    root: &'a TrustRoot,
     entry: &TransparencyLogEntry,
     assurance: Assurance,
-) -> Result<String, SignatureRefusal> {
+) -> Result<(String, &'a CosignVerificationKey), SignatureRefusal> {
     let log_id = entry.log_id.as_ref().ok_or(SignatureRefusal::NotInTheLog)?;
     if !root.knows_log(&log_id.key_id) {
         return Err(SignatureRefusal::UnknownLog);
@@ -415,7 +423,9 @@ fn logged(
     };
     let is_logged = has_signed_timestamp(entry, &id, key)
         && (assurance == Assurance::SignedPromise || is_proven());
-    is_logged.then_some(id).ok_or(SignatureRefusal::NotInTheLog)
+    is_logged
+        .then_some((id, key))
+        .ok_or(SignatureRefusal::NotInTheLog)
 }
 
 /// When the log says it recorded the entry, in milliseconds since the epoch.
