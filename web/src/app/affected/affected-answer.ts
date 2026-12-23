@@ -29,6 +29,7 @@ const causes = (): Readonly<Record<string, string>> => ({
   'limit-crossed': $localize`:@@cause.limit-crossed:Extraction limit crossed`,
   'escapes-root': $localize`:@@cause.escapes-root:A path escapes the image root`,
   'unreadable-layer': $localize`:@@cause.unreadable-layer:A layer is unreadable`,
+  'unreadable-manifest': $localize`:@@cause.unreadable-manifest:Its manifest is unreadable`,
 });
 
 /** Why an artefact is undetermined, in words. */

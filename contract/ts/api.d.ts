@@ -3381,7 +3381,7 @@ export interface components {
             explanation: string;
             /**
              * @description `no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,
-             *     `escapes-root` or `unreadable-layer`.
+             *     `escapes-root`, `unreadable-layer` or `unreadable-manifest`.
              * @example limit-crossed
              */
             reason: string;

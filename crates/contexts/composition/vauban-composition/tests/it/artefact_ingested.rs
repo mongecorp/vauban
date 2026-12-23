@@ -260,6 +260,24 @@ async fn an_image_without_a_package_database_is_recorded_unknown_with_that_reaso
 }
 
 #[tokio::test]
+async fn an_image_whose_manifest_cannot_be_read_is_recorded_unknown_with_that_reason() {
+    let pool = pool().await;
+    let (store, _) = MemoryStore::of(&[]);
+    let digest = store.hold_manifest(br#"{"schemaVersion":2,"config":{}}"#.to_vec());
+    let pushed = ingested(store, digest.to_string(), IMAGE_MANIFEST);
+    deliver(&pushed, &pool).await;
+    assert!(matches!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Unknown {
+            reason: UnknownReason::UnreadableManifest { .. }
+        })
+    ));
+}
+
+#[tokio::test]
 async fn recording_a_composition_bumps_the_artefact_facts_version() {
     let pool = pool().await;
     let pushed = pushed_image(&[layer(&[Entry::File(DPKG_STATUS, ONE_PACKAGE)])]);

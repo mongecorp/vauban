@@ -42,7 +42,7 @@ pub struct ArtefactCompositionView {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct UnknownCompositionView {
     /// `no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,
-    /// `escapes-root` or `unreadable-layer`.
+    /// `escapes-root`, `unreadable-layer` or `unreadable-manifest`.
     #[schema(example = "limit-crossed")]
     reason: &'static str,
     #[schema(example = "Reading layer sha256:9b0a… crossed the entry count limit.")]
@@ -158,6 +158,10 @@ fn unknown(reason: UnknownReason) -> UnknownCompositionView {
         UnknownReason::UnreadableLayer { layer, detail } => (
             "unreadable-layer",
             format!("Layer {layer} could not be read: {detail}."),
+        ),
+        UnknownReason::UnreadableManifest { detail } => (
+            "unreadable-manifest",
+            format!("Its manifest could not be read: {detail}."),
         ),
     };
     UnknownCompositionView {

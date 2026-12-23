@@ -4,7 +4,7 @@
 use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL};
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{GivenUpCompositions, ImageManifests};
+use crate::application::port::{GivenUpCompositions, ImageManifests, ManifestError};
 use crate::contract::{AwaitedCompositions, ReadModelError, Uncomposed};
 
 pub struct StoredAwaitedCompositions<H, M, G> {
@@ -56,8 +56,11 @@ impl<H: HeldMediaTypes, M: ImageManifests, G> StoredAwaitedCompositions<H, M, G>
         if supplied.map_err(unread)?.is_some() {
             return Ok(false);
         }
-        let layers = self.manifests.layers(digest, media_type).await;
-        Ok(layers.map_err(unread)?.is_some())
+        match self.manifests.layers(digest, media_type).await {
+            Ok(layers) => Ok(layers.is_some()),
+            Err(ManifestError::Unreadable { .. }) => Ok(true),
+            Err(error) => Err(unread(error)),
+        }
     }
 }
 

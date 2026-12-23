@@ -322,6 +322,18 @@ pub async fn upstream_serving_a_manifest_of(size: usize) -> Served {
     .await
 }
 
+/// An upstream answering every reference with an image manifest that names no config.
+pub async fn upstream_serving_an_image_manifest_naming_no_config() -> Served {
+    let manifest =
+        serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "layers": [] })
+            .to_string();
+    serve(Router::new().fallback(move || {
+        let manifest = manifest.clone();
+        async move { ([("content-type", OCI_MANIFEST)], manifest) }
+    }))
+    .await
+}
+
 /// An upstream whose tag `deep` names an index of an index, `depth` indexes deep.
 pub async fn upstream_serving_indexes_nested(depth: usize) -> Served {
     let mut by_reference = HashMap::new();
@@ -899,6 +911,11 @@ impl Response {
     pub fn error_code(&self) -> Option<String> {
         let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
         errors["errors"][0]["code"].as_str().map(str::to_owned)
+    }
+
+    pub fn error_message(&self) -> Option<String> {
+        let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
+        errors["errors"][0]["message"].as_str().map(str::to_owned)
     }
 }
 
