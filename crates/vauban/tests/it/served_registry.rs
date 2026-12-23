@@ -1,6 +1,6 @@
 //! `serve` and `work` on a database of the spec's own, and a client of the registry they answer.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
@@ -35,19 +35,8 @@ fn running(mut command: Command) -> Running {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        let read = stdout.read_line(&mut line).expect("stdout reads");
-        assert!(read > 0, "the process exited");
-    }
-    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
-    let address = line.trim().rsplit(' ').next().expect("an address");
-    Running {
-        address: address.to_owned(),
-        process,
-    }
+    let address = crate::announced::listening(&mut process);
+    Running { address, process }
 }
 
 /// What an answer says: its status and its body.

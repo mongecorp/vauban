@@ -54,6 +54,7 @@ fn refused() -> PullDecision {
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:npm/left-pad@1.0.0".to_owned()),
         path: None,
+        explanation: None,
     })
 }
 

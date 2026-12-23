@@ -416,15 +416,22 @@ fn answered(
             Body::from_stream(ReaderStream::new(content)),
         )
             .into_response(),
-        Ok(NpmTarball::Refused { rule, denial }) => {
+        Ok(NpmTarball::Refused {
+            rule,
+            denial,
+            explanation,
+        }) => {
             let denial = match origin.public_url() {
                 Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
                 None => denial,
             };
-            error(
-                StatusCode::FORBIDDEN,
-                &format!("the download is refused by policy: rule `{rule}`, denial {denial}"),
-            )
+            let refused =
+                format!("the download is refused by policy: rule `{rule}`, denial {denial}");
+            let message = match explanation {
+                Some(explanation) => format!("{refused}. {explanation}"),
+                None => refused,
+            };
+            error(StatusCode::FORBIDDEN, &message)
         }
         Ok(NpmTarball::BeingEvaluated { retry_after }) => undecided(
             "the version is being evaluated by policy; retry shortly",

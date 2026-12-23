@@ -301,6 +301,7 @@ fn npm_tarball(downloaded: Downloaded) -> NpmTarball {
         Downloaded::Refused(refusal) => NpmTarball::Refused {
             rule: refusal.rule,
             denial: refusal.reference.as_str().to_owned(),
+            explanation: refusal.explanation.map(String::from),
         },
         Downloaded::NotKept => NpmTarball::NotKept,
         Downloaded::Undecided(undecided) => undecided_tarball(undecided),

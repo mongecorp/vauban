@@ -1,6 +1,6 @@
 //! `serve` closes a connection that makes no progress, and keeps one that keeps moving.
 
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -19,17 +19,7 @@ fn started_serve() -> (Child, String) {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let stdout = process.stdout.take().expect("stdout is piped");
-    let mut announcement = String::new();
-    BufReader::new(stdout)
-        .read_line(&mut announcement)
-        .expect("serve announces where it listens");
-    let address = announcement
-        .trim()
-        .rsplit(' ')
-        .next()
-        .expect("the announcement ends with the address")
-        .to_owned();
+    let address = crate::announced::listening(&mut process);
     (process, address)
 }
 
