@@ -316,8 +316,8 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
             let algorithm = algorithm_said(algorithm);
             format!(
                 "The log that recorded its signature signs with {algorithm}, which {trusting} does \
-                 not accept. {not_a_vulnerability} {trusting}'s trust policy accepting {algorithm} \
-                 clears it."
+                 not accept. {not_a_vulnerability} Signing this digest with a key {trusting} trusts \
+                 clears it, as does {trusting}'s trust policy accepting {algorithm}."
             )
         }
         SignatureShortfall::AlgorithmNotKnown => format!(
@@ -627,7 +627,7 @@ mod tests {
     }
 
     #[test]
-    fn explains_a_log_s_algorithm_not_accepted_without_offering_to_sign_again() {
+    fn explains_a_log_s_algorithm_not_accepted_offering_a_trusted_key() {
         let shortfall = SignatureShortfall::LogAlgorithmNotAccepted {
             algorithm: "ecdsa-p256".to_owned(),
         };
@@ -637,7 +637,8 @@ mod tests {
             Some(
                 "The log that recorded its signature signs with ECDSA P-256, which \
                  acme/releases-mirror does not accept. That is not a known vulnerability. \
-                 acme/releases-mirror's trust policy accepting ECDSA P-256 clears it."
+                 Signing this digest with a key acme/releases-mirror trusts clears it, as does \
+                 acme/releases-mirror's trust policy accepting ECDSA P-256."
             )
         );
     }
