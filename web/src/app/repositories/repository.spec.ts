@@ -241,6 +241,17 @@ describe('Repository', () => {
     );
   });
 
+  it('says which members of a virtual Maven repository answer for an artifact', async () => {
+    const { fixture } = await opened(
+      'released/app',
+      settings({ kind: 'virtual', ecosystem: 'maven', resolutionOrder: ['team', 'central'] }),
+    );
+
+    expect(text(fixture)).toContain(
+      'Once a local member holds an artifact, only local members answer for it; a remote member is asked only when no local member holds it, so a public artifact cannot stand in for an internal one. Its maven-metadata.xml lists the versions of every member that answers.',
+    );
+  });
+
   it('says nothing of packages on a virtual repository of another ecosystem', async () => {
     const { fixture } = await opened(
       'released/app',

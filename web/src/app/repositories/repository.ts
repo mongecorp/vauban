@@ -206,6 +206,14 @@ const QUOTA_WARNING_SHARE = 0.9;
                 them.
               </p>
             }
+            @if (repository.ecosystem === 'maven') {
+              <p class="text-muted-foreground text-sm" i18n>
+                Once a local member holds an artifact, only local members answer for it; a remote
+                member is asked only when no local member holds it, so a public artifact cannot
+                stand in for an internal one. Its maven-metadata.xml lists the versions of every
+                member that answers.
+              </p>
+            }
           </section>
         }
         <vb-enforcement-dialog

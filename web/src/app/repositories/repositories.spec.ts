@@ -302,7 +302,7 @@ describe('Repositories', () => {
     await settled(fixture);
 
     expect(text(fixture).replace(/\s+/g, ' ')).toContain(
-      'Showing repositories whose name starts with “released/”, Local, enforced.',
+      'Showing repositories whose name starts with “released/”, of kind local, enforced.',
     );
   });
 
@@ -356,7 +356,7 @@ describe('Repositories', () => {
     expect(narrowed.request.params.get('ecosystem')).toBe('npm');
     narrowed.flush({ repositories: [NPM_RELEASED] }, OK);
     await settled(fixture);
-    expect(text(fixture)).toContain('Showing repositories npm.');
+    expect(text(fixture)).toContain('Showing repositories for npm.');
   });
 
   it('says the address asks for filters the list does not have, names them, and clears one alone', async () => {

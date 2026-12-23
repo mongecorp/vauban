@@ -27,11 +27,11 @@ test('a person narrows the list to npm repositories, and finds it so when they c
 }) => {
   await page.goto('/supply/repositories');
   await page.getByLabel('Ecosystem').selectOption('npm');
-  await expect(page.getByText('Showing repositories npm.')).toBeVisible();
+  await expect(page.getByText('Showing repositories for npm.')).toBeVisible();
   await expect(page).toHaveURL(/\/supply\/repositories\?ecosystem=npm$/);
   await page.reload();
 
-  await expect(page.getByText('Showing repositories npm.')).toBeVisible();
+  await expect(page.getByText('Showing repositories for npm.')).toBeVisible();
   await expect(page.getByLabel('Ecosystem')).toHaveValue('npm');
   await expect(page.getByRole('row', { name: 'journeys/npm' })).toContainText('npm');
   await expect(page.getByRole('link', { name: 'journeys/waivers' })).toHaveCount(0);
