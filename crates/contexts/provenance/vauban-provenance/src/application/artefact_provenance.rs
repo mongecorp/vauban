@@ -4,8 +4,8 @@ use vauban_identity_contract::Caller;
 use vauban_registry::contract::{ArtefactPlacements, MAVEN_JAR, NPM_TARBALL, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
-use super::port::{IngestionSettlements, KeptProvenance, KeptProvenances, ProvenanceSignature};
-use crate::contract::ReadModelError;
+use super::port::{KeptProvenance, KeptProvenances, ProvenanceSignature};
+use crate::contract::{AttachmentsReading, ReadModelError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArtefactProvenance {
@@ -30,7 +30,7 @@ pub enum ArtefactProvenanceError {
 /// None alike when the caller may read the artefact nowhere and when no repository holds it.
 pub async fn artefact_provenance(
     placements: &impl ArtefactPlacements,
-    kept: &(impl KeptProvenances + IngestionSettlements),
+    kept: &(impl KeptProvenances + AttachmentsReading),
     caller: &Caller,
     digest: &Digest,
 ) -> Result<Option<ArtefactProvenance>, ArtefactProvenanceError> {
@@ -45,7 +45,7 @@ pub async fn artefact_provenance(
         return Ok(Some(ArtefactProvenance::NeverReadForThisKind));
     }
     let artefact = digest.to_string();
-    if !kept.is_settled(&artefact).await? {
+    if kept.is_any_unread(std::slice::from_ref(digest)).await? {
         return Ok(Some(ArtefactProvenance::NotReadYet));
     }
     let provenances = kept.kept(&artefact).await?;
