@@ -25,13 +25,13 @@ pub use artefact_holdings::{
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
 pub use artefact_placements::{
-    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError, Pulled,
-    PulledPlacements,
+    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsAmong, PlacementsError,
+    Pulled, PulledPlacements,
 };
 pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use attached_manifests::{AttachedManifest, AttachedManifests, AttachedPage, ManifestCursor};
-pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable, HeldUnder};
+pub use held_artefacts::{HeldArtefact, HeldArtefacts, HeldArtefactsUnavailable};
 pub use image_manifest::{Descriptor, ImageManifest, UnreadableManifest};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use listing_indexes::ListingIndexes;

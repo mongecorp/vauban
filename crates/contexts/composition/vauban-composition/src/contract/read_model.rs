@@ -161,9 +161,6 @@ pub trait CompositionActivity: Send + Sync {
 /// Which artefacts have a complete composition: every package database read. One of partial or
 /// unknown composition, or not yet analysed, is not among them.
 pub trait CompleteCompositions: Send + Sync {
-    /// How many artefacts have one.
-    fn complete(&self) -> impl Future<Output = Result<u64, ReadModelError>> + Send;
-
     /// How many of `digests` have one.
     fn complete_among(
         &self,

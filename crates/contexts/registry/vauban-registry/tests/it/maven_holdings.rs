@@ -142,16 +142,16 @@ async fn a_deployed_release_is_read_where_its_repository_enforces_policy() {
 }
 
 #[tokio::test]
-async fn a_deployed_release_s_main_jar_is_not_unheld() {
+async fn a_deployed_release_s_main_jar_is_held() {
     let (registry, [jar, _, _]) = holding_a_release().await;
 
-    let unheld = registry
+    let held = registry
         .holdings()
-        .unheld()
+        .held_artefacts(None)
         .await
-        .expect("the unheld artefacts are readable");
+        .expect("the held artefacts are readable");
 
-    assert!(!unheld.contains(&jar));
+    assert!(held.iter().any(|artefact| artefact.digest == jar));
 }
 
 /// The digests of `repository`'s holdings, read `limit` at a time from the first page to the last.

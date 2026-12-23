@@ -158,17 +158,20 @@ async fn the_npm_versions_declared_repositories_hold_are_read_a_page_at_a_time_e
 }
 
 #[tokio::test]
-async fn a_tarball_held_as_an_npm_version_is_not_unheld() {
+async fn a_tarball_held_as_an_npm_version_is_held() {
     let registry = an_npm_registry().await;
     let tarball = published(&registry, "1.0.0").await;
 
-    let unheld = registry
+    let held = registry
         .holdings()
-        .unheld()
+        .held_artefacts(None)
         .await
-        .expect("the unheld artefacts are readable");
+        .expect("the held artefacts are readable");
 
-    assert!(!unheld.contains(&tarball.to_string()));
+    assert!(
+        held.iter()
+            .any(|artefact| artefact.digest == tarball.to_string())
+    );
 }
 
 #[tokio::test]
