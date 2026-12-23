@@ -45,21 +45,24 @@ fn billing_core_at(version: &str) -> Option<HeldPackage> {
     })
 }
 
+async fn authority(registry: &Registry) -> uuid::Uuid {
+    registry
+        .kept(&registry.name)
+        .await
+        .expect("the registry declares its repository")
+        .authority()
+        .as_uuid()
+}
+
 async fn listed(
     registry: &Registry,
     query: &ArtefactQuery,
     after: Option<&ListCursor>,
     limit: u32,
 ) -> Vec<ListedPlacement> {
-    let authority = registry
-        .kept(&registry.name)
-        .await
-        .expect("the registry declares its repository")
-        .authority()
-        .as_uuid();
     registry
         .placements()
-        .listed(&[authority], query, after, limit)
+        .listed(&[authority(registry).await], query, after, limit)
         .await
         .expect("the placements read")
 }
@@ -151,6 +154,26 @@ async fn places_and_lists_a_release_whose_main_archive_is_a_war() {
         ),
         (vec![billing_core_at("2.4.0")], vec![war])
     );
+}
+
+#[tokio::test]
+async fn lists_no_release_to_a_reader_of_another_maven_repository_alone() {
+    let registry = maven_registry().await;
+    deployed(&registry, file("2.4.0", None, "jar")).await;
+    let another = maven_registry().await;
+
+    let page = registry
+        .placements()
+        .listed(
+            &[authority(&another).await],
+            &ArtefactQuery::default(),
+            None,
+            50,
+        )
+        .await
+        .expect("the placements read");
+
+    assert_eq!(digests(page), []);
 }
 
 #[tokio::test]

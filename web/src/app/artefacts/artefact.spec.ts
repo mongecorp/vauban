@@ -306,7 +306,7 @@ describe('Artefact', () => {
     expect(heading(fixture)).toBe('com.acme:billing-core:2.4.0');
   });
 
-  it('says in words that a Maven release is a jar', async () => {
+  it('says in words that a Maven release is a Maven archive', async () => {
     const fixture = await opened(mainJar());
 
     expect([
