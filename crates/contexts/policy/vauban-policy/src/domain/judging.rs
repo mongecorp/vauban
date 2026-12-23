@@ -102,7 +102,7 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .find(|occurrence| readable(&occurrence.component.licence).is_none())
             .map(Cause::Occurrence),
         Rule::SignatureRequired => match &facts.signature {
-            SignatureStanding::Trusted { .. } => None,
+            SignatureStanding::Trusted { .. } | SignatureStanding::TrustedKey { .. } => None,
             SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(
                 shortfall.clone(),
                 facts.trusted_by.clone(),

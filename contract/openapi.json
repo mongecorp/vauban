@@ -9123,7 +9123,7 @@
               "string",
               "null"
             ],
-            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\nor `keys-not-verified` where the repository trusts keys alone.",
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\n`signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
             "example": "signed-by-untrusted"
           },
           "signedBy": {
@@ -10502,6 +10502,17 @@
             "format": "int64",
             "minimum": 0
           },
+          "newAdvisories": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OverviewNewAdvisories",
+                "description": "Absent when the advisory set in force was committed before yesterday."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "promotionsRefused": {
             "type": "integer",
             "format": "int64",
@@ -10590,6 +10601,27 @@
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
             "description": "Pulls served without a verdict since yesterday, which bypassed enforcement."
+          }
+        }
+      },
+      "OverviewNewAdvisories": {
+        "type": "object",
+        "description": "The advisories the findings register marks as new in the advisory set in force.",
+        "required": [
+          "count",
+          "advisorySet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "example": 42
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3,
+            "minimum": 0
           }
         }
       },
@@ -11606,6 +11638,15 @@
             "type": "string",
             "example": "GHSA"
           },
+          "firstFoundIn": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The advisory set in force when it first reached a holding the caller may read; absent when\nthat was before Vauban kept it.",
+            "example": 12
+          },
           "isFixAvailable": {
             "type": "boolean",
             "description": "A version that fixes it is published for a component the caller may read of."
@@ -11886,7 +11927,7 @@
         "properties": {
           "areKeysVerified": {
             "type": "boolean",
-            "description": "Whether a signature made with a declared key is verified: not yet, so a repository trusting\nkeys alone has every artefact it holds refused where a signature is required."
+            "description": "Whether a signature made with a declared key is verified against it: it is."
           },
           "keys": {
             "type": "array",
@@ -13360,7 +13401,7 @@
       },
       "VerdictSignatureView": {
         "type": "object",
-        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or\n`keys-not-verified`.",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or\n`keys-not-verified` as an earlier version kept it.",
         "required": [
           "standing"
         ],
@@ -13383,6 +13424,14 @@
               "string",
               "null"
             ]
+          },
+          "keyFingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present for a signature made with a key the repository trusts: that key's fingerprint.",
+            "example": "sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577"
           },
           "standing": {
             "type": "string",

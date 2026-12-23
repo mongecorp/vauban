@@ -233,6 +233,74 @@ async fn passes_on_the_upstreams_rate_limit_without_retrying() {
 }
 
 #[tokio::test]
+async fn answers_too_many_requests_when_the_upstream_says_not_found_and_when_to_ask_again() {
+    let upstream = Registry::start().await;
+    let served = upstream
+        .serve_answering(StatusCode::NOT_FOUND, Some("30"))
+        .await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    let response = mirror.manifest("v1").await;
+
+    assert_eq!(
+        (response.status, response.header("retry-after")),
+        (StatusCode::TOO_MANY_REQUESTS, Some("30"))
+    );
+}
+
+#[tokio::test]
+async fn answers_too_many_requests_when_the_upstream_is_unavailable() {
+    let upstream = Registry::start().await;
+    let served = upstream
+        .serve_answering(StatusCode::SERVICE_UNAVAILABLE, None)
+        .await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    let response = mirror.manifest("v1").await;
+
+    assert_eq!(
+        (response.status, response.header("retry-after")),
+        (StatusCode::TOO_MANY_REQUESTS, None)
+    );
+}
+
+#[tokio::test]
+async fn answers_manifest_unknown_when_the_upstream_says_only_not_found() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve_answering(StatusCode::NOT_FOUND, None).await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+
+    let response = mirror.manifest("v1").await;
+
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::NOT_FOUND, Some("MANIFEST_UNKNOWN".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn answers_blob_unknown_when_the_upstream_says_only_not_found() {
+    let upstream = Registry::start().await;
+    let served = upstream.serve_answering(StatusCode::NOT_FOUND, None).await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let digest = format!("sha256:{}", "ab".repeat(32));
+
+    let response = mirror
+        .send(
+            axum::http::Method::GET,
+            &format!("/v2/{}/blobs/{digest}", mirror.name),
+            &[],
+            Vec::new(),
+        )
+        .await;
+
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::NOT_FOUND, Some("BLOB_UNKNOWN".to_owned()))
+    );
+}
+
+#[tokio::test]
 async fn a_repository_kept_below_a_remote_answers_to_the_remote_declared() {
     let upstream = Registry::start().await;
     upstream.pushed_manifest("v1").await;

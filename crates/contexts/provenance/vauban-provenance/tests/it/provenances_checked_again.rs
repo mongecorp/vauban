@@ -96,3 +96,35 @@ async fn revision(pool: &PgPool, image: &Digest) -> i64 {
     .await
     .expect("the revision is readable")
 }
+
+#[tokio::test]
+async fn a_provenance_kept_before_its_bundle_was_named_is_passed_over_until_it_is_read_again() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::new());
+    let (store, image) = an_image();
+    let attestation = format!("sha256:{}", "cd".repeat(32));
+    sqlx::query(
+        "INSERT INTO provenance_claim
+                (artefact_digest, attestation_digest, builder, source, trusted_root, refusal)
+         VALUES ($1, $2, $3, $4, 'an earlier root', 'unknown-log')",
+    )
+    .bind(image.to_string())
+    .bind(&attestation)
+    .bind(BUILDER)
+    .bind(SOURCE)
+    .execute(&pool)
+    .await
+    .expect("a claim is kept as a release before this one kept it");
+
+    check_again_under(&sigstore, &store, &pool).await;
+
+    let attestation: Digest = attestation.parse().expect("a digest");
+    assert_eq!(
+        standing(&pool, &image).await,
+        provenance(
+            &attestation,
+            AttestationStanding::Unverified(
+                "its signature was logged by a log the trusted root does not name".to_owned()
+            )
+        )
+    );
+}

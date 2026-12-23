@@ -15,6 +15,7 @@ mod judge_among;
 mod judged_later;
 mod judging;
 mod judging_after_matching;
+mod kept_refusals;
 mod live_waivers;
 mod named_refusals;
 mod nothing_verified;
