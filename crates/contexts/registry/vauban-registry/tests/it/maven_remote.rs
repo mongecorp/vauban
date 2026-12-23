@@ -14,6 +14,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::npm_remote::Unenforced;
 use crate::oci::Registry;
+use vauban_registry::application::port::{ArtefactQuery, Placements};
 use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
 use vauban_registry::domain::MavenCoordinates;
 
@@ -440,4 +441,35 @@ async fn asks_its_upstream_for_a_snapshot_build_in_its_snapshot_s_directory() {
         .await;
 
     assert!(matches!(downloaded, Ok(MavenDownloaded::Served(_))));
+}
+
+#[tokio::test]
+async fn lists_no_release_by_a_pom_pulled_through_alone_whose_jar_its_upstream_may_hold() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    let pom = jar().pom();
+    upstream.serve("/maven2/com/acme/app/1.0/app-1.0.pom", ok(bytes.clone()));
+    upstream.serve(
+        "/maven2/com/acme/app/1.0/app-1.0.pom.sha1",
+        ok(sha1_of(&bytes)),
+    );
+    let registry = mirroring(&upstream).await;
+    registry.maven_downloaded(None, &pom, Unenforced).await;
+    let authority = registry
+        .kept(&registry.name)
+        .await
+        .expect("the registry declares its repository")
+        .authority()
+        .as_uuid();
+
+    let listed = registry
+        .placements()
+        .listed(&[authority], &ArtefactQuery::default(), None, 50)
+        .await
+        .expect("the placements read");
+
+    assert_eq!(
+        (registry.deployed_at(&pom).await.is_some(), listed.len()),
+        (true, 0)
+    );
 }

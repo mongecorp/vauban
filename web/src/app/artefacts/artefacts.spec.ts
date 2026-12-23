@@ -169,6 +169,13 @@ describe('Artefacts', () => {
     expect(rows()[0]).not.toContain('Compliant');
   });
 
+  it('says there is nothing to judge in a Maven release that holds only a pom, never that it is compliant', async () => {
+    await opened(page({ artefacts: [{ ...MAVEN, verdict: 'nothing-to-judge' }] }));
+
+    expect(rows()[0]).toContain('Nothing to judge — it holds only a pom');
+    expect(rows()[0]).not.toContain('Compliant');
+  });
+
   function links() {
     return Array.from(document.querySelectorAll<HTMLAnchorElement>('tbody a'));
   }

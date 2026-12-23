@@ -136,9 +136,10 @@ async fn a_crowded_maven_repository() {
          SELECT gen_random_uuid(), format('sha256:b1d8%s', lpad(to_hex(n), 60, '0'))
          FROM generate_series(1, $2) AS n",
         "INSERT INTO maven_file (repository_id, group_id, artifact_id, version, extension,
-                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at)
+                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at,
+                                 may_stand_for_release)
          SELECT $1, 'com.acme', 'app', format('1.0.%s', n), extension, id, 1, '', '', '', $1,
-                now() - n * interval '1 second' - interval '250 milliseconds'
+                now() - n * interval '1 second' - interval '250 milliseconds', false
          FROM (SELECT id, row_number() OVER (ORDER BY digest) AS n
                  FROM artefact WHERE digest LIKE 'sha256:b1d8%') a,
               unnest(ARRAY['jar', 'pom']) AS extension",

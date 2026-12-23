@@ -6,6 +6,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCircleCheck,
   lucideCircleHelp,
+  lucideCircleMinus,
   lucideCircleX,
   lucideClock,
   lucidePaperclip,
@@ -25,6 +26,7 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
     provideIcons({
       lucideCircleCheck,
       lucideCircleHelp,
+      lucideCircleMinus,
       lucideCircleX,
       lucideClock,
       lucidePaperclip,

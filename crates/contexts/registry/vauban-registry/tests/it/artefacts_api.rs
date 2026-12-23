@@ -21,7 +21,7 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::{ListFacts, ReadablePlacements};
 use vauban_registry::contract::{
-    HeldPackage, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
+    HeldPackage, MAVEN_POM, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
 };
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
@@ -60,6 +60,18 @@ fn left_pad(n: u128, repository: &str) -> Placement {
             version: "1.0.0".to_owned(),
         }),
         ..placement(n, repository, &["latest"])
+    }
+}
+
+/// A Maven release that holds only its pom.
+fn billing_parent(n: u128, repository: &str) -> Placement {
+    Placement {
+        media_type: MAVEN_POM.to_owned(),
+        package: Some(HeldPackage {
+            name: "com.acme:billing-parent".to_owned(),
+            version: "3".to_owned(),
+        }),
+        ..placement(n, repository, &[])
     }
 }
 
@@ -136,9 +148,22 @@ impl VerdictStates for Judging {
 /// Where each digest is held, whoever asks.
 struct Held(HashMap<String, Vec<Placement>>);
 
+impl Held {
+    fn held_as_pom(&self, digest: &Digest, is_pom: bool) -> Vec<Placement> {
+        let held = self.0.get(&digest.to_string()).cloned().unwrap_or_default();
+        held.into_iter()
+            .filter(|placement| (placement.media_type == MAVEN_POM) == is_pom)
+            .collect()
+    }
+}
+
 impl Placements for Held {
     async fn of(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
-        Ok(self.0.get(&digest.to_string()).cloned().unwrap_or_default())
+        Ok(self.held_as_pom(digest, false))
+    }
+
+    async fn placed_by_pom(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(self.held_as_pom(digest, true))
     }
 
     async fn tagged(
@@ -575,6 +600,30 @@ async fn reads_an_npm_tarball_as_the_package_version_it_is_held_as_offering_no_p
             "links": {},
         }])
     );
+}
+
+#[tokio::test]
+async fn reads_a_release_that_holds_only_a_pom_offering_nothing_but_itself() {
+    let held = vec![billing_parent(1, "maven/releases")];
+
+    let (_, _, artefact) = get(held, &[1], &artefact_address()).await;
+
+    assert_eq!(
+        (&artefact["mediaType"], &artefact["links"]),
+        (
+            &json!(MAVEN_POM),
+            &json!({ "self": { "method": "GET", "href": artefact_address() } })
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_pom_the_caller_may_not_read_as_an_unknown_digest() {
+    let held = vec![billing_parent(2, "maven/releases")];
+
+    let (status, _, _) = get(held, &[1], &artefact_address()).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -1137,6 +1186,52 @@ async fn list_judged(held: HashMap<String, Vec<Placement>>, judging: Judging, ur
 }
 
 #[tokio::test]
+async fn lists_a_release_that_holds_only_a_pom_as_nothing_to_judge_and_asks_no_verdict_of_it() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")])]);
+    let judging = Judging::default();
+
+    let listed = list_judged(held, judging.clone(), ARTEFACTS_ADDRESS).await;
+
+    assert_eq!(
+        (
+            &listed["artefacts"][0]["verdict"],
+            judging.asked.lock().expect("a record").iter().sum()
+        ),
+        (&json!("nothing-to-judge"), 0)
+    );
+}
+
+#[tokio::test]
+async fn gives_each_artefact_its_own_verdict_beside_a_release_that_holds_only_a_pom() {
+    let mut held = pushed_one_a_minute(3);
+    held.insert(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")]);
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(2)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(held, judging, ARTEFACTS_ADDRESS).await;
+
+    let refused: Vec<&Value> = listed["artefacts"]
+        .as_array()
+        .expect("artefacts")
+        .iter()
+        .filter(|artefact| artefact["verdict"] == "non-compliant")
+        .map(|artefact| &artefact["digest"])
+        .collect();
+    assert_eq!(refused, [&json!(digest_pushed(2))]);
+}
+
+#[tokio::test]
+async fn lists_no_release_that_holds_only_a_pom_among_the_pending() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")])]);
+
+    let listed = list(held, &[1], "/api/artefacts?verdict=pending").await;
+
+    assert_eq!(listed["artefacts"], json!([]));
+}
+
+#[tokio::test]
 async fn lists_only_the_artefacts_whose_verdict_is_the_one_asked() {
     let judging = Judging {
         non_compliant: vec![digest_pushed(1)],
@@ -1298,6 +1393,18 @@ async fn passes_over_nothing_as_not_judged_yet_when_pending_is_the_verdict_asked
     .await;
 
     assert_eq!(listed.get("pendingLeftOut"), None);
+}
+
+#[tokio::test]
+async fn passes_over_no_release_that_holds_only_a_pom_as_not_judged_yet() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")])]);
+
+    let listed = list(held, &[1], "/api/artefacts?verdict=compliant").await;
+
+    assert_eq!(
+        (&listed["artefacts"], listed.get("pendingLeftOut")),
+        (&json!([]), None)
+    );
 }
 
 #[tokio::test]
