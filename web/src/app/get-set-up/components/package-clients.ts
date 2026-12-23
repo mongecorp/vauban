@@ -53,9 +53,8 @@ type ReachableView = components['schemas']['ReachableView'];
     @if (ecosystem() === 'npm') {
       <h3 class="text-sm font-semibold" i18n>npm, pnpm and Yarn 1: .npmrc</h3>
       <vb-snippet [text]="npmrcLines(url())" names="the .npmrc lines" i18n-names />
-      <p class="text-muted-foreground text-sm" i18n>
-        Yarn 1 needs one more: <code class="font-mono">always-auth=true</code>
-      </p>
+      <p class="text-sm" i18n>Yarn 1 also needs this line:</p>
+      <vb-snippet [text]="'always-auth=true'" names="the Yarn 1 line" i18n-names />
       <h3 class="text-sm font-semibold" i18n>Yarn 2 and later: .yarnrc.yml</h3>
       <vb-snippet [text]="yarnrcLines(url())" names="the .yarnrc.yml lines" i18n-names />
     } @else {

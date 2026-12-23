@@ -386,10 +386,11 @@ describe('GetSetUp', () => {
     );
   });
 
-  it('says the line Yarn 1 needs besides', async () => {
+  it('gives the line Yarn 1 needs besides, to copy by itself', async () => {
     const fixture = await opened(tokens({ reachable: [reached('npm', 'npm', 'virtual')] }));
 
-    expect(text(fixture).replace(/\s+/g, ' ')).toContain('Yarn 1 needs one more: always-auth=true');
+    expect(text(fixture)).toContain('Yarn 1 also needs this line:');
+    expect(snippet('the Yarn 1 line')).toBe('always-auth=true');
   });
 
   it('offers each npm repository a token reaches, with its kind, where several are virtual', async () => {
