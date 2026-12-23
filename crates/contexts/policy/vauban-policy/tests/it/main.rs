@@ -37,7 +37,7 @@ mod rejudging_pages;
 mod released_judging;
 mod released_reevaluation;
 mod repository_policy;
-mod standing_signatures;
+mod standing_evidence;
 mod superseded_verdicts;
 mod verdict_by_reference_api;
 mod verdict_cache;
