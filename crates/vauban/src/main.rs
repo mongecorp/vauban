@@ -966,6 +966,7 @@ async fn serve(
     let pulled = Arc::new(PulledManifests::default());
     let unevaluated = Arc::new(HourlyPulls::default());
     let unavailable = Arc::new(HourlyPulls::default());
+    let answers = Arc::new(vauban_api::Answers::default());
     let mut pull_log = None;
     let announcements = Arc::new(Announcements::default());
     let announcing_database = registry
@@ -999,6 +1000,7 @@ async fn serve(
                 (pulled.clone(), unevaluated.clone(), unavailable.clone()),
                 announcements.clone(),
                 lifetime,
+                answers.clone(),
             )
             .await?;
             app = app.merge(oci);
@@ -1068,7 +1070,8 @@ async fn serve(
             })
         },
     );
-    serve_until(listener, vauban_api::assembled(app), stall_limit, stopping).await;
+    let app = vauban_api::counting_answers(vauban_api::assembled(app), answers);
+    serve_until(listener, app, stall_limit, stopping).await;
     let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {
         let _ = flusher.await;
@@ -1454,6 +1457,7 @@ async fn oci_registry(
     (pulled, unevaluated, unavailable): (Arc<PulledManifests>, Arc<HourlyPulls>, Arc<HourlyPulls>),
     announcements: Arc<Announcements>,
     lifetime: SessionLifetime,
+    answers: Arc<vauban_api::Answers>,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
@@ -1690,7 +1694,12 @@ async fn oci_registry(
     .merge(token_endpoint)
     .merge(promotions)
     .merge(vauban_api::metrics(move || {
-        [observed.statistics().samples(), counted.samples()].concat()
+        [
+            observed.statistics().samples(),
+            counted.samples(),
+            answers.samples(),
+        ]
+        .concat()
     }));
     Ok((router, signals))
 }

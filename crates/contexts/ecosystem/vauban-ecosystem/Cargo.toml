@@ -26,6 +26,7 @@ tracing.workspace = true
 vauban-identity-contract.workspace = true
 vauban-intel-contract.workspace = true
 vauban-public-origin.workspace = true
+vauban-telemetry.workspace = true
 
 [dev-dependencies]
 flate2 = "1"
