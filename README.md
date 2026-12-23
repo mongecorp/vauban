@@ -539,8 +539,8 @@ outbound:
 ```
 
 Create the ConfigMap before installing or upgrading: the migrate hook mounts it first. The proxy is
-used for everything outside the cluster but the exceptions: a host, a domain with all below it, or a
-CIDR block, which matches only an address written as one in a setting. Never through it, whatever
+used for everything outside the cluster but the exceptions, each without a port: a host, a domain with
+all below it, or a CIDR block, which matches only an address written as one in a setting. Never through it, whatever
 the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
 address is kept in clear in the pods, so it holds no password.
 
