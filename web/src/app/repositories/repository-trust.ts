@@ -18,7 +18,11 @@ export class RepositoryTrust {
   readonly trust = signal<RepositoryTrustView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
 
+  /** The repository whose trust was asked for last: only its answer is kept. */
+  private open = '';
+
   async load(name: string): Promise<void> {
+    this.open = name;
     this.trust.set(undefined);
     this.refusal.set(undefined);
     const template = this.home.affordances().repositoryTrust;
@@ -27,9 +31,14 @@ export class RepositoryTrust {
     }
     try {
       const href = expanded(template.href, { name });
-      this.trust.set(await firstValueFrom(this.server.trust(template.method, href)));
+      const trust = await firstValueFrom(this.server.trust(template.method, href));
+      if (this.open === name) {
+        this.trust.set(trust);
+      }
     } catch (refusal) {
-      this.refusal.set(problemOf(refusal));
+      if (this.open === name) {
+        this.refusal.set(problemOf(refusal));
+      }
     }
   }
 }
