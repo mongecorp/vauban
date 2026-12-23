@@ -231,3 +231,56 @@ tests:
       - alertname: VaubanMaintainOverdue
         eval_time: 23h
         exp_alerts: []
+
+  - name: pulls refused for five minutes because policy cannot be asked page, until half an hour after the last
+    interval: 30s
+    input_series:
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-1"}
+        values: 0x20 1+1x39 40x100
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-2"}
+        values: 0x160
+    alert_rule_test:
+      - alertname: VaubanPullsUnavailable
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 17m
+        exp_alerts: [&unavailable { exp_labels: { severity: page }, exp_annotations: { summary: "Pulls that policy guards are refused, because serve cannot ask policy.", runbook_url: *runbook } }]
+      - alertname: VaubanPullsUnavailable
+        eval_time: 62m
+        exp_alerts: []
+
+  - name: a few pulls refused within a minute page nobody
+    interval: 30s
+    input_series:
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-1"}
+        values: 0x20 3 7 7x100
+    alert_rule_test:
+      - alertname: VaubanPullsUnavailable
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 15m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 25m
+        exp_alerts: []
+
+  - name: pulls all refused but eight minutes apart page, without a break between them
+    interval: 30s
+    input_series:
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-1"}
+        values: 0x20 1x15 2x15 3x15 4x15 5x15
+    alert_rule_test:
+      - alertname: VaubanPullsUnavailable
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 22m
+        exp_alerts: [*unavailable]
+      - alertname: VaubanPullsUnavailable
+        eval_time: 25m
+        exp_alerts: [*unavailable]
+      - alertname: VaubanPullsUnavailable
+        eval_time: 33m
+        exp_alerts: [*unavailable]

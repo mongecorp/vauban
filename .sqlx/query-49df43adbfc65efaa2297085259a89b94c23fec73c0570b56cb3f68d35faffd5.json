@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attestation_digest, builder, source, identity, issuer, refusal, detail\n               FROM provenance_claim\n              WHERE artefact_digest = $1\n              ORDER BY attestation_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attestation_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "attestation_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "builder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "builder"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "identity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "identity"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "issuer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "issuer"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "refusal",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "refusal"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "detail"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "49df43adbfc65efaa2297085259a89b94c23fec73c0570b56cb3f68d35faffd5"
+}
