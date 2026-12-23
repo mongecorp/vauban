@@ -97,10 +97,29 @@
     - button "Create token"
   - region "<n> · Use it":
     - heading "<n> · Use it" [level=2]
+    - heading "Docker and other OCI clients" [level=3]
     - code: docker login localhost:<n> -u operator
     - button "Copy the docker login command"
     - status
     - paragraph: Paste the token when it asks for a password.
+    - text: npm repository
+    - combobox "npm repository":
+      - option "journeys/npm — local" [selected]
+    - 'heading "npm, pnpm and Yarn <n>: .npmrc" [level=3]'
+    - code: "registry=http://localhost:<n>/npm/journeys/npm/ //localhost:<n>/npm/journeys/npm/:_authToken=${VAUBAN_TOKEN}"
+    - button "Copy the .npmrc lines"
+    - status
+    - paragraph:
+      - text: "Yarn <n> needs one more:"
+      - code: always-auth=true
+    - 'heading "Yarn <n> and later: .yarnrc.yml" [level=3]'
+    - code: "npmRegistryServer: \"http://localhost:<n>/npm/journeys/npm/\" npmAlwaysAuth: true npmAuthToken: \"${VAUBAN_TOKEN}\""
+    - button "Copy the .yarnrc.yml lines"
+    - status
+    - paragraph:
+      - text: These read the token from
+      - code: VAUBAN_TOKEN
+      - text: ", so it never sits in a file: set it to the token above in the shell or CI job that runs them."
   - region "<n> · What this token will reach":
     - heading "<n> · What this token will reach" [level=2]
     - list:
