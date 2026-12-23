@@ -9,7 +9,8 @@ use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
 };
 use crate::contract::{
-    HeldMediaTypes, HeldPackage, MAVEN_JAR, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+    AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes, HeldPackage, MAVEN_JAR,
+    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
 };
 
 pub struct PostgresPlacements {
@@ -77,6 +78,64 @@ impl ManifestTags for PostgresPlacements {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)
+    }
+}
+
+impl AttachedManifests for PostgresPlacements {
+    async fn attached_among(
+        &self,
+        after: Option<&ManifestCursor>,
+        limit: usize,
+    ) -> Result<AttachedPage, PlacementsError> {
+        let rows = sqlx::query!(
+            r#"WITH looked_at AS (
+                   SELECT repository_id, artefact_id, media_type FROM manifest
+                    WHERE $1::uuid IS NULL OR (repository_id, artefact_id) > ($1, $2::uuid)
+                    ORDER BY repository_id, artefact_id
+                    LIMIT $3),
+               attached AS (
+                   SELECT repository_id, artefact_id FROM referrer
+                    WHERE (repository_id, artefact_id)
+                          IN (SELECT repository_id, artefact_id FROM looked_at)
+                   UNION
+                   SELECT repository_id, artefact_id FROM tag_move
+                    WHERE (repository_id, artefact_id)
+                          IN (SELECT repository_id, artefact_id FROM looked_at)
+                      AND tag LIKE 'sha256-%')
+               SELECT looked_at.repository_id, looked_at.artefact_id, looked_at.media_type,
+                      repository.name AS repository, artefact.digest,
+                      (looked_at.repository_id, looked_at.artefact_id) IN (SELECT * FROM attached)
+                          AS "is_attached!"
+                 FROM looked_at
+                 JOIN repository ON repository.id = looked_at.repository_id
+                 JOIN artefact ON artefact.id = looked_at.artefact_id
+                ORDER BY looked_at.repository_id, looked_at.artefact_id"#,
+            after.map(|after| after.repository),
+            after.map(|after| after.artefact),
+            i64::try_from(limit).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let looked_up_to = rows.last().map(|row| ManifestCursor {
+            repository: row.repository_id,
+            artefact: row.artefact_id,
+        });
+        let attached = rows
+            .into_iter()
+            .filter(|row| row.is_attached)
+            .map(|row| {
+                Ok(AttachedManifest {
+                    repository: row.repository,
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    media_type: row.media_type,
+                })
+            })
+            .collect::<Result<_, PlacementsError>>()?;
+        Ok(AttachedPage {
+            attached,
+            looked_up_to,
+        })
     }
 }
 

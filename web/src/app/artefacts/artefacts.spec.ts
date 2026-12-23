@@ -266,7 +266,7 @@ describe('Artefacts', () => {
     expect(asked.request.params.get('ecosystem')).toBe('npm');
     asked.flush(page({ artefacts: [NPM] }), OK);
     await settled(fixture);
-    expect(text(fixture)).toContain('Showing artefacts npm, newest push first.');
+    expect(text(fixture)).toContain('Showing artefacts from npm, newest push first.');
   });
 
   it('names npm on the button that clears it', async () => {

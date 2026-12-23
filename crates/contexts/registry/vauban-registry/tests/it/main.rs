@@ -16,6 +16,7 @@ mod maven_download;
 mod maven_holdings;
 mod maven_placements;
 mod maven_remote;
+mod maven_remote_offline;
 mod maven_snapshots;
 mod maven_supplied_sbom;
 mod newer_schema;

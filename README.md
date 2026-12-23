@@ -97,11 +97,11 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do; `ci` runs `ci-system` on a `just up` database made afresh, as a runner's is |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
 | `api-spec` · `api-check` | regenerate `contract/`, then fail on drift or a breaking diff |
-| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, and nothing passed that the binary does not read |
+| `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
 | `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
-| `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
+| `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it cannot be judged, then served once waived. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
@@ -276,6 +276,23 @@ metrics API must serve.
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
 
+### How much disk PostgreSQL needs
+
+A full rebuild of the findings holds two `finding` tables side by side until the new one takes the
+place of the old. Each takes about 0.4 GB per million findings, so count the findings to expect:
+artefacts times findings each.
+
+| Artefacts, at 300 findings each | One `finding` table | Whole database | During a rebuild |
+| --- | --- | --- | --- |
+| 50,000, measured | 6.2 GB | 12 GB | 18 GB |
+| 500,000, ten times that and not measured | 62 GB | 120 GB | 180 GB |
+
+Leave room beyond that for the write-ahead log, and give `migrate.databaseStorageBytes` the size of
+the volume so that `migrate` checks it. If a rebuild fills the disk all the same, the findings in use are
+kept, but the unfinished table keeps the disk full: other writes fail, every `maintain` run stops at
+the rebuild, and PostgreSQL itself stops if its write-ahead log is on that volume. Grow the volume;
+the next `maintain` run starts the rebuild again and completes it.
+
 ### Signals and alerts
 
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`; no sample
@@ -288,7 +305,8 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxFallingBehind` | page | The oldest undelivered outbox event has waited over 15 minutes | Check that `work` runs and reaches PostgreSQL; scale it out, or let `work.autoscaling` do so |
 | `VaubanOutboxUnreachable` | page | `work` has failed to reach PostgreSQL for ten minutes, backing off between tries; the backlog gauges show their last reading meanwhile | Check PostgreSQL and the network between it and `work`: `work` resumes delivering on its own once it reaches the database |
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
-| `VaubanMaintainFailed` | page | A `maintain` run failed: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: garbage collection, retention, sessions or the audit partitions | Read the failed Job's log; the next scheduled run retries, and stops the page if it succeeds. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
+| `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
@@ -469,7 +487,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
 | `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
-| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first; zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
+| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first ([how much](#how-much-disk-postgresql-needs)); zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
 | `VAUBAN_MIGRATION_PATIENCE_SECONDS` | `migrate` | How long `migrate` waits in all for transactions open on the tables it alters, a database backup for instance, 40 by default: it tries for 2 s at a time and leaves reads 5 s in between, then fails naming the migration. An index built beside pushes waits to the end instead |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
@@ -538,6 +556,11 @@ Verdicts kept by a release that did not record when they end are ended by the fi
 an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
 `vauban maintain` once after the upgrade.
 
+Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
+day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
+for as long as nothing supersedes it, as does the last one from before its latest advisory set, which
+tells whether it has become non-compliant. A recorded refusal is never removed.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
@@ -550,9 +573,10 @@ platform at hand, pull each once.
 In a Maven repository, `enforce` judges every file of a release by the release's main archive: its
 jar, war, ear or aar without a classifier, read with the jars it holds. A release that holds more
 than one is judged by the one its pom's packaging names, and refused when its pom names none of
-them. A release with no main archive that holds anything besides its pom and the pom's signature
-(a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
-nothing to judge and is served.
+them. A release with no main archive that holds anything besides its pom, its Gradle module
+metadata (`<artifact>-<version>.module`) and their signatures (a zip, a classified jar on its own)
+is refused, every file of it; a release of a pom alone, or of a pom and its module metadata such as
+a Gradle platform, holds nothing to judge and is served.
 
 A CycloneDX SBOM deployed beside a release's main archive as `<artifact>-<version>-cyclonedx.json`
 is recorded as supplied for that archive by whoever deployed it, and compared with what Vauban read
@@ -567,8 +591,11 @@ and held only once it matches the strongest checksum its upstream offers beside 
 answers 502 and nothing is held. A redirect within the upstream is followed with its sign-in; one to
 another origin, as a repository that serves its downloads from object storage sends, is followed
 without it, to a public address only, and any other is refused, the upstream and the place it
-redirected to logged. Its `maven-metadata.xml` is not read from the upstream yet: a pinned version
-resolves through a remote, a version range, `LATEST` or `RELEASE` does not.
+redirected to logged. Its `maven-metadata.xml` lists the versions its upstream lists, read at most
+once every 10 minutes, and the versions it holds; while its upstream is down, or slower than 3
+seconds, it answers with the versions it read last, however old, or with those it holds when it never
+read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
+after a while. A file it holds is served whether its upstream answers or not.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
