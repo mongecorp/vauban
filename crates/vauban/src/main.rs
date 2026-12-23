@@ -97,7 +97,7 @@ use vauban_policy::application::{
     LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
     PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
     UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers, judge_expired_again,
-    keep_flushing_unevaluated_pulls, lapse_waivers,
+    keep_flushing_unevaluated_pulls, lapse_waivers, remove_superseded_verdicts,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -107,8 +107,8 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
     PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresReleasedJudgingPages, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
-    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresReleasedJudgingPages, PostgresSupersededVerdicts, PostgresUnevaluatedPulls,
+    PostgresUnjudgedArtefacts, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
@@ -127,7 +127,9 @@ use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
-use vauban_provenance::application::{ProvenancesUnderTrust, StandingsUnderTrust};
+use vauban_provenance::application::{
+    ProvenanceRecording, ProvenancesUnderTrust, StandingsUnderTrust, read_attached_before,
+};
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -157,7 +159,7 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations}
 
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
-    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
     ingest_uncomposed_maven_files,
 };
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
@@ -895,6 +897,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_unevaluated_pulls(&durable).await?;
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
+            remove_verdicts_superseded(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
@@ -904,8 +907,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
+            let read = read_what_was_attached_before(&durable, signatures).await;
             let judged = judge_expired_verdicts_again(&durable).await;
-            collected.and(synced).and(judged)
+            collected.and(synced).and(read).and(judged)
         }
         Cmd::Migrate {
             database_url,
@@ -1469,7 +1473,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
-    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
+    let downloads = UpstreamDownloads::new(upstream.clone(), settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
@@ -1516,6 +1520,7 @@ async fn oci_registry(
                 files: PostgresMavenFiles::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
+                pull_through: MavenPullThrough::new(upstream),
             }),
         )
         .behind(proxies),
@@ -2510,6 +2515,37 @@ impl BlobReferences for RegistryReferences {
     }
 }
 
+/// How many held manifests are looked at a time for what is attached to images.
+const ATTACHED_PER_BATCH: usize = 500;
+
+/// Reads the signatures and attestations held before Vauban read them on their push, against
+/// the trusted root `maintain` checks signatures against.
+async fn read_what_was_attached_before(
+    durable: &DurableSettings,
+    signatures: SigstoreSignatures,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let recording = ProvenanceRecording::new(
+        StoredAttestations::new(
+            Arc::new(durable.store.clone().store()?),
+            PostgresPlacements::new(pool.clone()),
+        ),
+        PostgresProvenance::new(pool.clone()),
+        signatures,
+        PostgresPlacements::new(pool.clone()),
+    );
+    let read = read_attached_before(
+        &PostgresPlacements::new(pool.clone()),
+        &recording,
+        &PostgresProvenance::new(pool),
+        ATTACHED_PER_BATCH,
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!("vauban maintain: read {read} manifests attached to images before");
+    Ok(())
+}
+
 /// Raises the blob counts lower than what references them, before collection goes by them.
 async fn raise_low_blob_counts(
     durable: &DurableSettings,
@@ -2739,6 +2775,16 @@ async fn lapse_expired_waivers(
             waiver.id, waiver.advisory, waiver.expires_at
         );
     }
+    Ok(())
+}
+
+/// Removes the verdicts that can no longer be current.
+async fn remove_verdicts_superseded(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let verdicts = PostgresSupersededVerdicts::new(durable.pool().await?);
+    let removed = remove_superseded_verdicts(&verdicts, OffsetDateTime::now_utc()).await?;
+    println!("vauban maintain: removed {removed} superseded verdicts");
     Ok(())
 }
 

@@ -3,9 +3,13 @@ use std::sync::Arc;
 use tokio::io::AsyncReadExt;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
-use vauban_storage::contract::{Blob, BlobStore};
+use vauban_storage::contract::{Blob, BlobStore, BlobUploads};
 
-use super::port::{MavenFiles, Repositories, RepositoryAccess};
+use super::deploy_maven_file::LARGEST_MAVEN_FILE;
+use super::port::{MavenFiles, MavenUpstream, Repositories, RepositoryAccess};
+use super::pull_through_maven_file::{
+    MavenPullThrough, MavenPullThroughFailed, PulledFile, pull_through,
+};
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
 use crate::domain::{
     ArtifactVersions, HeldSnapshotFile, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository,
@@ -18,12 +22,14 @@ const LARGEST_POM_READ: u64 = 1 << 20;
 
 /// Downloads the Maven files the repositories hold, as far as a caller may read them and policy
 /// lets their release pass.
-pub struct MavenDownload<R, G, F, S, E> {
+pub struct MavenDownload<R, G, F, S, E, U> {
     pub repositories: R,
     pub access: G,
     pub files: F,
     pub store: Arc<S>,
     pub enforcement: E,
+    /// What a remote repository pulls a file it does not hold yet through.
+    pub pull_through: MavenPullThrough<U>,
 }
 
 /// What a download of a Maven file comes to.
@@ -40,13 +46,14 @@ pub enum MavenDownloaded {
     NotKept,
 }
 
-impl<R, G, F, S, E> MavenDownload<R, G, F, S, E>
+impl<R, G, F, S, E, U> MavenDownload<R, G, F, S, E, U>
 where
     R: Repositories,
     G: RepositoryAccess,
     F: MavenFiles,
-    S: BlobStore,
+    S: BlobStore + BlobUploads,
     E: Enforcement,
+    U: MavenUpstream,
 {
     /// The file `coordinates` names in `repository`, served as far as policy lets its release
     /// pass where the repository enforces it.
@@ -63,7 +70,7 @@ where
         let Some(coordinates) = self.resolved(repository, coordinates).await? else {
             return Ok(MavenDownloaded::NotKept);
         };
-        let Some(file) = self.kept(repository, &coordinates).await? else {
+        let Some(file) = self.held(&kept, &coordinates).await? else {
             return Ok(MavenDownloaded::NotKept);
         };
         if let Some(stopped) = self.judged(&kept, &coordinates).await? {
@@ -80,16 +87,14 @@ where
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
     ) -> Result<Option<KeptMavenFile>, PackageReadingUnavailable> {
-        if readable(&self.repositories, &self.access, caller, repository)
-            .await?
-            .is_none()
-        {
+        let Some(kept) = readable(&self.repositories, &self.access, caller, repository).await?
+        else {
             return Ok(None);
-        }
+        };
         let Some(coordinates) = self.resolved(repository, coordinates).await? else {
             return Ok(None);
         };
-        self.kept(repository, &coordinates).await
+        self.held(&kept, &coordinates).await
     }
 
     /// The checksum by `algorithm` of the file `coordinates` names in `repository`, served
@@ -179,6 +184,42 @@ where
             .map_err(unavailable)
     }
 
+    /// The file `coordinates` names as `repository` holds it; a remote's pulled through when it
+    /// holds none yet.
+    async fn held(
+        &self,
+        repository: &Repository,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<KeptMavenFile>, PackageReadingUnavailable> {
+        let name = repository.name();
+        let held = self.kept(name, coordinates).await?;
+        if held.is_some() || repository.upstream().is_none() {
+            return Ok(held);
+        }
+        let _turn = self.pull_through.turn(name, &coordinates.path()).await;
+        let held = self.kept(name, coordinates).await?;
+        if held.is_some() {
+            return Ok(held);
+        }
+        let pulled = pull_through(
+            &self.pull_through.upstream,
+            self.store.as_ref(),
+            &self.files,
+            repository,
+            coordinates,
+            LARGEST_MAVEN_FILE,
+        )
+        .await
+        .map_err(|failed| match failed {
+            MavenPullThroughFailed::Kept(error) => PackageReadingUnavailable::Unavailable(error),
+            upstream => PackageReadingUnavailable::UpstreamFailed(Box::new(upstream)),
+        })?;
+        if pulled == PulledFile::NotUpstream {
+            return Ok(None);
+        }
+        self.kept(name, coordinates).await
+    }
+
     async fn kept(
         &self,
         repository: &RepositoryName,
@@ -192,7 +233,7 @@ where
 
     /// The main archive a download of `coordinates` is judged by: the file itself when it is one,
     /// else its release's one classifier-less archive, or of several the one its pom packages; why
-    /// it has none where its pom is not all its release holds.
+    /// it has none where its pom and module metadata are not all its release holds.
     async fn main_archive(
         &self,
         repository: &RepositoryName,
@@ -211,7 +252,7 @@ where
         let archives: Vec<&MavenCoordinates> =
             files.iter().filter(|file| file.is_main_archive()).collect();
         let main = match archives.as_slice() {
-            [] if files.iter().all(MavenCoordinates::is_pom_or_its_signature) => {
+            [] if files.iter().all(MavenCoordinates::holds_no_code) => {
                 return Ok(Err(None));
             }
             [] => return Ok(Err(Some(UnjudgedRelease::NoMainArchive))),
