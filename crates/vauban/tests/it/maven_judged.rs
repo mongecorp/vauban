@@ -353,6 +353,13 @@ fn jar_naming(artifact: &str) -> Vec<u8> {
 /// The judged download of the main jar of `com.acme:artifact:1.0`, deployed as `bytes` into an
 /// enforcing repository, under a policy refusing what is advised against `com.acme:app`.
 async fn deployed_as(artifact: &str, bytes: Vec<u8>) -> String {
+    deployed_as_its(artifact, "jar", bytes).await
+}
+
+/// The judged download of the main `extension` archive of `com.acme:artifact:1.0`, deployed as
+/// `bytes` into an enforcing repository, under a policy refusing what is advised against
+/// `com.acme:app`.
+async fn deployed_as_its(artifact: &str, extension: &str, bytes: Vec<u8>) -> String {
     let database = OwnDatabase::migrated().await;
     let pool = database.pool().await;
     advised_against_acme_app(&database);
@@ -361,7 +368,7 @@ async fn deployed_as(artifact: &str, bytes: Vec<u8>) -> String {
     let repository = enforcing_repository(&pool, &deployer).await;
     let (_serve, address) = serving(&database);
     let _work = working(&database);
-    let jar = format!("/maven/{repository}/com/acme/{artifact}/1.0/{artifact}-1.0.jar");
+    let jar = format!("/maven/{repository}/com/acme/{artifact}/1.0/{artifact}-1.0.{extension}");
     let deploy = exchange(&address, "PUT", &jar, &bearer, &bytes);
     assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
 
@@ -399,6 +406,26 @@ async fn a_jar_deployed_at_clean_coordinates_is_refused_when_it_names_advised_on
 #[tokio::test]
 async fn a_jar_deployed_at_clean_coordinates_naming_them_too_is_served() {
     let download = deployed_as("clean", jar_naming("clean")).await;
+
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
+}
+
+#[tokio::test]
+async fn a_war_deployed_at_advised_coordinates_is_refused_by_the_rule_that_finds_it() {
+    let download = deployed_as_its(
+        "app",
+        "war",
+        jar_holding(&[("WEB-INF/web.xml", "<web-app/>")]),
+    )
+    .await;
+
+    assert!(download.starts_with("HTTP/1.1 403"), "{download}");
+    assert!(download.contains("rule `no-critical`"), "{download}");
+}
+
+#[tokio::test]
+async fn a_war_deployed_at_clean_coordinates_naming_them_too_is_served() {
+    let download = deployed_as_its("clean", "war", jar_naming("clean")).await;
 
     assert!(download.starts_with("HTTP/1.1 200"), "{download}");
 }

@@ -279,6 +279,26 @@ async fn ingests_a_release_s_main_jar_as_a_java_archive() {
 }
 
 #[tokio::test]
+async fn ingests_a_release_s_main_war_ear_or_aar_as_a_java_archive() {
+    let registry = maven_registry().await;
+    let mut media_types = Vec::new();
+    for extension in ["war", "ear", "aar"] {
+        let bytes = format!("a {extension} {}", uuid::Uuid::now_v7()).into_bytes();
+        let release = MavenCoordinates {
+            version: format!("1.0-{extension}"),
+            ..file(None, extension)
+        };
+        registry.deployed(None, release, &bytes).await.unwrap();
+        let ingested = registry
+            .ingested(&format!("sha256:{}", checksums_of(&bytes).sha256))
+            .await;
+        media_types.extend(ingested.iter().map(|event| event["media_type"].clone()));
+    }
+
+    assert_eq!(media_types, vec![serde_json::json!(MAVEN_JAR); 3]);
+}
+
+#[tokio::test]
 async fn ingests_nothing_for_a_pom_or_a_classified_jar() {
     let registry = maven_registry().await;
     let (pom, sources) = (b"a pom".as_slice(), b"its sources".as_slice());

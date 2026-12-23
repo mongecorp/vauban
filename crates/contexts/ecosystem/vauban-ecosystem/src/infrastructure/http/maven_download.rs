@@ -119,9 +119,13 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
             };
             plain(StatusCode::FORBIDDEN, &message)
         }
-        MavenFileDownload::Unjudgeable => plain(
+        MavenFileDownload::WithoutMainArchive => plain(
             StatusCode::FORBIDDEN,
-            "This release's packaging is not judged yet; an enforced repository refuses it",
+            "This release holds no main archive for policy to judge; an enforced repository refuses it",
+        ),
+        MavenFileDownload::WithSeveralMainArchives => plain(
+            StatusCode::FORBIDDEN,
+            "This release holds more than one main archive and its pom packages none of them; an enforced repository refuses it",
         ),
         MavenFileDownload::BeingEvaluated { retry_after } => undecided(
             "The release is being evaluated by policy; retry shortly",

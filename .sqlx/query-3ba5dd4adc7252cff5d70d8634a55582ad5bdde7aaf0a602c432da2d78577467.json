@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.name, a.digest, f.deployed_by, f.group_id, f.artifact_id, f.version\n               FROM maven_file f\n               JOIN repository r ON r.id = f.repository_id\n               JOIN artefact a ON a.id = f.held_artefact_id\n              WHERE f.ingested_again_at IS NULL AND f.deployed_at < $3\n              ORDER BY f.deployed_at, f.repository_id, f.group_id, f.artifact_id, f.version,\n                       f.extension\n             OFFSET $1 LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "deployed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "deployed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "group_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "artifact_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "artifact_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3ba5dd4adc7252cff5d70d8634a55582ad5bdde7aaf0a602c432da2d78577467"
+}

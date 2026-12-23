@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE maven_file SET ingested_again_at = now()\n               FROM repository, artefact\n              WHERE repository.id = maven_file.repository_id AND repository.name = $1\n                AND artefact.id = maven_file.held_artefact_id AND artefact.digest = $2\n                AND maven_file.ingested_again_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0cf36d608fd04559bc9822b1c0b416c01d675d18108a53bb41739254eb018d9"
+}

@@ -1,5 +1,6 @@
 mod kept_manifest;
 mod maven_file;
+mod maven_packaging;
 mod package_version;
 mod promoted_image;
 mod pushed_manifest;
@@ -21,7 +22,9 @@ mod upstream_packument;
 pub use kept_manifest::KeptManifest;
 pub use maven_file::{
     ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
+    UnjudgedRelease,
 };
+pub use maven_packaging::{archive_extension, packaging_of};
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
 pub use promoted_image::{
     DEEPEST_INDEX, LARGEST_ATTESTATION, ListedManifest, MOST_ATTESTATION_READ,
