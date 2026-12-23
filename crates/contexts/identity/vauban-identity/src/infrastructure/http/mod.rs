@@ -4,6 +4,7 @@ mod audit;
 mod cookie;
 mod enrolment;
 mod invitations;
+mod never_stored;
 mod passkey_sign_in;
 mod password_resets;
 mod principals;

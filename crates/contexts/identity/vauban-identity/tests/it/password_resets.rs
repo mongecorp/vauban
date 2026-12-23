@@ -94,6 +94,7 @@ struct Answer {
     body: Value,
     text: String,
     cookie: Option<String>,
+    cache_control: Option<String>,
 }
 
 /// A unique local IPv6 /64, which the throttle counts as one client.
@@ -150,12 +151,17 @@ impl Install {
                 .unwrap()
                 .to_owned()
         });
+        let cache_control = response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .map(|value| value.to_str().unwrap().to_owned());
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         Answer {
             status,
             body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
             text: String::from_utf8_lossy(&bytes).into_owned(),
             cookie,
+            cache_control,
         }
     }
 
@@ -746,4 +752,15 @@ async fn a_reset_link_says_when_it_expires_as_the_database_keeps_it() {
     .await
     .unwrap();
     assert_eq!(issued.body["expiresAt"], json!(kept as u64));
+}
+
+#[tokio::test]
+async fn an_issued_password_reset_is_answered_never_to_be_stored() {
+    let install = install().await;
+    let (_, administrator) = install.administrator().await;
+    let (name, _) = install.signed_in().await;
+
+    let issued = install.issue(&administrator, &name).await;
+
+    assert_eq!(issued.cache_control.as_deref(), Some("no-store"));
 }

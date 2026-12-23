@@ -14,6 +14,7 @@ use serde::Serialize;
 use vauban_identity_contract::PrincipalId;
 
 use super::RegistryTokenApi;
+use super::never_stored::never_stored;
 use crate::application::{self, ExchangeAttempt, ExchangeError, SignInThrottle, Tokens};
 use crate::infrastructure::registry_token::BEARER_LIFETIME;
 
@@ -28,12 +29,11 @@ struct Issued {
 }
 
 fn issued(token: String) -> Response {
-    Json(Issued {
+    never_stored(Json(Issued {
         access_token: token.clone(),
         token,
         expires_in: BEARER_LIFETIME.as_secs(),
-    })
-    .into_response()
+    }))
 }
 
 /// The distribution specification's error envelope.

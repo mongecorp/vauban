@@ -157,6 +157,7 @@ struct Answer {
     status: StatusCode,
     body: Value,
     text: String,
+    cache_control: Option<String>,
 }
 
 impl Install {
@@ -191,11 +192,16 @@ impl Install {
             .insert(ConnectInfo(a_client_of_its_own()));
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
+        let cache_control = response
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .map(|value| value.to_str().unwrap().to_owned());
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         Answer {
             status,
             body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
             text: String::from_utf8_lossy(&bytes).into_owned(),
+            cache_control,
         }
     }
 
@@ -1134,4 +1140,42 @@ async fn a_service_account_granted_nothing_reaches_nothing_whatever_its_administ
         .await;
 
     assert_eq!(listed.body["reachable"], json!([]));
+}
+
+#[tokio::test]
+async fn a_minted_token_is_answered_never_to_be_stored() {
+    let install = install().await;
+    let (_, cookie) = install.signed_in().await;
+
+    let minted = install
+        .send(Method::POST, "/api/tokens", &cookie, Some(token("laptop")))
+        .await;
+
+    assert_eq!(minted.cache_control.as_deref(), Some("no-store"));
+}
+
+#[tokio::test]
+async fn a_service_account_s_minted_token_is_answered_never_to_be_stored() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+
+    let minted = install
+        .send(
+            Method::POST,
+            &format!("/api/service-accounts/{name}/tokens"),
+            &administrator,
+            Some(token("releases")),
+        )
+        .await;
+
+    assert_eq!(minted.cache_control.as_deref(), Some("no-store"));
 }
