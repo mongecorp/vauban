@@ -1,8 +1,7 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
-import { OwnTokens } from '../own-tokens.service';
 
 type Problem = components['schemas']['Problem'];
 type TokenView = components['schemas']['TokenView'];
@@ -10,7 +9,7 @@ type TokenView = components['schemas']['TokenView'];
 /** How soon before its expiry a live token is marked as about to expire. */
 const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** One of the caller's tokens: live with its revocation, or revoked and kept for audit. */
+/** A token: live with its revocation, or revoked and kept for audit. */
 @Component({
   selector: 'vb-token-row',
   imports: [HlmButtonImports, Refusal],
@@ -54,9 +53,11 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
   `,
 })
 export class TokenRow {
-  private readonly own = inject(OwnTokens);
-
   public readonly token = input.required<TokenView>();
+  /** What it reaches when nothing narrows it, in words. */
+  public readonly unnarrowed = input.required<string>();
+  /** Revokes it, answering why when that is refused. */
+  public readonly revoking = input.required<(token: TokenView) => Promise<Problem | undefined>>();
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
 
@@ -84,7 +85,7 @@ export class TokenRow {
   protected reach(): string {
     const scope = this.token().scope;
     if (!scope) {
-      return $localize`everything you may do`;
+      return this.unnarrowed();
     }
     return scope
       .map((entry) => $localize`${entry.action}:action: on ${entry.repository}:repository:`)
@@ -92,6 +93,6 @@ export class TokenRow {
   }
 
   protected async revoke() {
-    this.refusal.set(await this.own.revoke(this.token()));
+    this.refusal.set(await this.revoking()(this.token()));
   }
 }
