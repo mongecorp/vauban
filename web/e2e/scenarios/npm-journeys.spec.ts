@@ -682,3 +682,19 @@ test('a person narrows the artefacts to npm, and finds them so when they come ba
   await expect(page.getByText('Showing artefacts from npm, newest push first.')).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: `${name}@1.0.0` })).toBeVisible();
 });
+
+test('a published version says Vauban does not read provenance for its kind', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+  await page.getByRole('link', { name: `${name}@1.0.0` }).click();
+
+  await page.getByRole('tab', { name: 'Provenance' }).click();
+
+  await expect(
+    page.getByText('Vauban does not read provenance for this kind of artefact.'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Artefact, an npm version, its provenance');
+});

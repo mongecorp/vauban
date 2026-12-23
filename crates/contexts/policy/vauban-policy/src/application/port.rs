@@ -620,6 +620,31 @@ pub trait ForeseeJudgement: Send + Sync {
     ) -> impl Future<Output = Result<Judgement, JudgingError>> + Send;
 }
 
+/// The verdict an artefact stands under now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StandingVerdict {
+    pub verdict: Verdict,
+    /// Whether it is kept: only then does the refusal it may carry have an address.
+    pub is_kept: bool,
+}
+
+/// Where the verdict an artefact stands under now is read, judged there and then when none is kept.
+pub trait StandingVerdicts: Send + Sync {
+    /// None when none is kept and the artefact is no longer held in `repository`, is still being
+    /// evaluated or cannot be judged.
+    fn standing_verdict(
+        &self,
+        caller: &Caller,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<StandingVerdict>, StandingVerdictsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the verdict an artefact stands under cannot be told: {0}")]
+pub struct StandingVerdictsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// A verdict as judging would give it now, kept nowhere: what a preview asks.
 pub trait ForeseeVerdict: Send + Sync {
     fn foresee(
