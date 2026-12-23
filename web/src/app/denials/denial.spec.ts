@@ -34,6 +34,7 @@ function denial(overrides: object = {}) {
     ruleModifiedAt: '2026-12-01T09:00:00Z',
     advisory: 'CVE-2026-1234',
     severity: 'critical',
+    isSeverityStated: true,
     component: OPENSSL,
     path: '/var/lib/dpkg/status',
     fixedVersion: '3.0.13-1',
@@ -121,6 +122,28 @@ describe('Denial', () => {
     expect(fact(fixture, 'Artefact')).toBe('sha256:4f2a9c0e7b1d');
     expect(fact(fixture, 'Repository')).toBe('team-a/api');
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
+  });
+
+  it('says a finding whose source states no severity is counted as critical', async () => {
+    const fixture = await opened(denial({ isSeverityStated: false }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no severity stated; counted as critical)',
+    );
+  });
+
+  it('says the CVSS base score after a severity counted as critical', async () => {
+    const fixture = await opened(denial({ isSeverityStated: false, score: 9.8 }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no severity stated; counted as critical; CVSS base score 9.8)',
+    );
+  });
+
+  it('claims neither for a finding kept before it said whether its severity was stated', async () => {
+    const fixture = await opened(denial({ isSeverityStated: undefined }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical)');
   });
 
   it('says the CVSS base score of the advisory beside its severity', async () => {

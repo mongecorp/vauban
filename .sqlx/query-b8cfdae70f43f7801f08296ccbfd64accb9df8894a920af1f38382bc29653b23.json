@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\"\n           FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\", severity_stated\n           FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -244,6 +244,17 @@
             "name": "licence"
           }
         }
+      },
+      {
+        "ordinal": 22,
+        "name": "severity_stated",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "severity_stated"
+          }
+        }
       }
     ],
     "parameters": {
@@ -273,8 +284,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "09e0f9f735303c4e8bf9b28711a0c57da6122284c22f62208bde972bd348c8a6"
+  "hash": "b8cfdae70f43f7801f08296ccbfd64accb9df8894a920af1f38382bc29653b23"
 }

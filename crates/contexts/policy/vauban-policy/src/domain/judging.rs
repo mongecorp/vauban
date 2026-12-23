@@ -66,6 +66,14 @@ enum Cause<'a> {
     Artefact,
 }
 
+/// Whether the rule weighs a finding by its severity, which is counted as critical where unstated.
+fn compares_severity(rule: &Rule) -> bool {
+    matches!(
+        rule,
+        Rule::SeverityThreshold { .. } | Rule::FixAvailable { .. }
+    )
+}
+
 fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
     let denial = Denial {
         kind: Some(RefusalKind::of(&fired.rule)),
@@ -77,6 +85,8 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             component: Some(finding.component.clone()),
             path: Some(finding.path.clone()),
             severity: Some(finding.severity),
+            is_severity_stated: compares_severity(&fired.rule)
+                .then_some(finding.is_severity_stated),
             score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial

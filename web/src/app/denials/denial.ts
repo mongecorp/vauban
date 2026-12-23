@@ -405,7 +405,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.advisory) {
               <dt class="text-muted-foreground" i18n>Finding</dt>
               <dd>
-                {{ findingSaid(denial.advisory, denial.severity, denial.score) }}
+                {{ findingSaid(denial) }}
               </dd>
             }
             @if (denial.component) {
@@ -520,12 +520,17 @@ export class Denial {
   private readonly locale = inject(LOCALE_ID);
 
   /** The advisory, with its severity and CVSS base score where it states them. */
-  protected findingSaid(
-    advisory: string,
-    severity: string | null | undefined,
-    score: number | null | undefined,
-  ): string {
-    const scored = score == null ? undefined : formatNumber(score, this.locale, '1.1-1');
+  protected findingSaid(denial: DenialView): string {
+    const advisory = denial.advisory ?? '';
+    const severity = denial.severity;
+    const scored =
+      denial.score == null ? undefined : formatNumber(denial.score, this.locale, '1.1-1');
+    if (denial.isSeverityStated === false && scored) {
+      return $localize`${advisory}:advisory: (no severity stated; counted as critical; CVSS base score ${scored}:score:)`;
+    }
+    if (denial.isSeverityStated === false) {
+      return $localize`${advisory}:advisory: (no severity stated; counted as critical)`;
+    }
     if (severity && scored) {
       return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:, CVSS base score ${scored}:score:)`;
     }
@@ -537,6 +542,7 @@ export class Denial {
     }
     return advisory;
   }
+
   protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
