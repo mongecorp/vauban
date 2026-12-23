@@ -112,6 +112,15 @@ impl Denial {
                      trusts clears it, as does {trusting}'s trust policy naming this signer."
                 )
             }
+            SignatureShortfall::SignedWithUntrustedKey => format!(
+                "It is signed only with a key {trusting} does not trust. {not_a_vulnerability} \
+                 Signing this digest with a key or identity {trusting} trusts clears it, as does \
+                 {trusting}'s trust policy naming this key."
+            ),
+            SignatureShortfall::CheckUnderWay => format!(
+                "{trusting} has just declared a key, and checking this digest's signatures \
+                 against it is still under way. {not_a_vulnerability} Retry shortly."
+            ),
             SignatureShortfall::KeysNotVerified => format!(
                 "{trusting} trusts public keys alone, and Vauban does not verify a signature \
                  made with a key yet. {not_a_vulnerability} Only {trusting}'s trust policy naming \
@@ -226,6 +235,35 @@ mod tests {
                 "acme/releases-mirror trusts public keys alone, and Vauban does not verify a signature \
                  made with a key yet. That is not a known vulnerability. Only acme/releases-mirror's \
                  trust policy naming a signer clears it."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_signed_only_with_an_untrusted_key_and_what_clears_it() {
+        assert_eq!(
+            refused_for(SignatureShortfall::SignedWithUntrustedKey)
+                .explanation()
+                .as_deref(),
+            Some(
+                "It is signed only with a key acme/releases-mirror does not trust. That is not a \
+                 known vulnerability. Signing this digest with a key or identity \
+                 acme/releases-mirror trusts clears it, as does acme/releases-mirror's trust \
+                 policy naming this key."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_while_a_declared_key_is_still_being_checked_as_a_retry() {
+        assert_eq!(
+            refused_for(SignatureShortfall::CheckUnderWay)
+                .explanation()
+                .as_deref(),
+            Some(
+                "acme/releases-mirror has just declared a key, and checking this digest's \
+                 signatures against it is still under way. That is not a known vulnerability. \
+                 Retry shortly."
             )
         );
     }

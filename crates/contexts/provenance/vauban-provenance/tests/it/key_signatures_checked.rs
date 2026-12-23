@@ -13,8 +13,12 @@ use rcgen::PublicKeyData as _;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_provenance::application::check_with_keys;
-use vauban_provenance::application::port::{KeyCheckPages, RecordsError, TrustPolicies};
-use vauban_provenance::contract::{KeyCheckedUpTo, ProvenanceClaims};
+use vauban_provenance::application::port::{
+    KeptSignatureStandings, KeyCheckPages, RecordsError, TrustPolicies,
+};
+use vauban_provenance::contract::{
+    HeldUnder, KeyCheckedUpTo, ProvenanceClaims, SignatureShortfall, SignatureStanding,
+};
 use vauban_provenance::domain::{TrustPolicy, described};
 use vauban_provenance::infrastructure::{
     PostgresProvenance, PostgresTrustPolicies, SigstoreSignatures, StoredAttestations, TrustRoot,
@@ -43,9 +47,10 @@ fn fingerprint(key: &str) -> String {
 }
 
 /// A repository of its own declares it trusts `keys`.
-async fn trusting(pool: &PgPool, keys: &[&str]) {
+async fn trusting(pool: &PgPool, keys: &[&str]) -> Uuid {
+    let repository = Uuid::now_v7();
     let policy = TrustPolicy {
-        repository: Uuid::now_v7(),
+        repository,
         version: 1,
         signers: Vec::new(),
         keys: keys.iter().map(|key| (*key).to_owned()).collect(),
@@ -54,6 +59,17 @@ async fn trusting(pool: &PgPool, keys: &[&str]) {
         .keep(&policy, "team/keyed")
         .await
         .expect("the trust is kept");
+    repository
+}
+
+async fn standing(pool: &PgPool, artefact: &str, authority: Uuid) -> SignatureStanding {
+    PostgresProvenance::new(pool.clone())
+        .kept_standing(&HeldUnder {
+            artefact: artefact.to_owned(),
+            authority,
+        })
+        .await
+        .expect("the standing is readable")
 }
 
 /// Whether the signature `signature` over `subject` was verified with `key`; none while it was
@@ -88,7 +104,12 @@ impl KeyCheckPages for AskedPages {
     }
 }
 
+/// Held by each spec that checks every signature, and by the one that reads a check under way: a
+/// pass from another spec would check its signature, whose document it does not hold, meanwhile.
+static CHECKING_EVERY_SIGNATURE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn check_every_signature(pool: &PgPool, store: Arc<MemoryStore>) {
+    let _checking = CHECKING_EVERY_SIGNATURE.lock().await;
     check_with_keys(
         &PostgresProvenance::new(pool.clone()),
         &StoredAttestations::new(store, Untagged),
@@ -199,4 +220,62 @@ async fn the_last_page_asks_for_none() {
     .expect("the signatures are checked");
 
     assert!(asked.0.lock().expect("unpoisoned").is_empty());
+}
+
+#[tokio::test]
+async fn an_image_signed_with_a_key_its_repository_trusts_stands_trusted_by_that_key() {
+    let pool = pool().await;
+    let repository = trusting(&pool, &[BUNDLE_KEY]).await;
+
+    deliver_bundle(&pool, BUNDLED_IMAGE).await;
+
+    assert_eq!(
+        standing(&pool, BUNDLED_IMAGE, repository).await,
+        SignatureStanding::TrustedKey {
+            fingerprint: fingerprint(BUNDLE_KEY),
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_image_signed_only_with_keys_its_repository_does_not_trust_stands_so() {
+    let (pool, stranger) = (pool().await, a_key_of_its_own());
+    let repository = trusting(&pool, &[&stranger]).await;
+    let (store, _) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
+
+    check_every_signature(&pool, store).await;
+
+    assert_eq!(
+        standing(&pool, BUNDLED_IMAGE, repository).await,
+        SignatureStanding::Untrusted(SignatureShortfall::SignedWithUntrustedKey)
+    );
+}
+
+#[tokio::test]
+async fn an_image_whose_signature_is_not_yet_checked_against_a_key_just_declared_stands_under_way()
+{
+    let (pool, key) = (pool().await, a_key_of_its_own());
+    let _checking = CHECKING_EVERY_SIGNATURE.lock().await;
+    deliver_bundle(&pool, BUNDLED_IMAGE).await;
+
+    let repository = trusting(&pool, &[&key]).await;
+
+    assert_eq!(
+        standing(&pool, BUNDLED_IMAGE, repository).await,
+        SignatureStanding::Untrusted(SignatureShortfall::CheckUnderWay)
+    );
+}
+
+#[tokio::test]
+async fn a_signature_whose_document_is_gone_is_checked_as_not_made_with_a_key_declared_since() {
+    let (pool, key) = (pool().await, a_key_of_its_own());
+    let (_, signature) = deliver_bundle(&pool, BUNDLED_IMAGE).await;
+    trusting(&pool, &[&key]).await;
+
+    check_every_signature(&pool, Arc::new(MemoryStore::default())).await;
+
+    assert_eq!(
+        verified_with(&pool, BUNDLED_IMAGE, &signature.to_string(), &key).await,
+        Some(false)
+    );
 }

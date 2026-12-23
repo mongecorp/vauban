@@ -1911,7 +1911,8 @@ export interface components {
             severity?: string | null;
             /**
              * @description Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-             *     or `keys-not-verified` where the repository trusts keys alone.
+             *     `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+             *     `keys-not-verified` as an earlier version kept it.
              * @example signed-by-untrusted
              */
             signature?: string | null;
@@ -3353,8 +3354,9 @@ export interface components {
         };
         /**
          * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
-         *     promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
-         *     `keys-not-verified`.
+         *     promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
+         *     `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
+         *     `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
             identity?: string | null;
@@ -3364,6 +3366,11 @@ export interface components {
              */
             isPromisedOnly?: boolean | null;
             issuer?: string | null;
+            /**
+             * @description Present for a signature made with a key the repository trusts: that key's fingerprint.
+             * @example sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577
+             */
+            keyFingerprint?: string | null;
             /** @example trusted */
             standing: string;
         };

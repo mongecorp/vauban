@@ -28,15 +28,14 @@ pub async fn check_with_keys(
         if unchecked.is_empty() {
             continue;
         }
-        match checked_with(documents, checks, signature, &unchecked).await {
-            Ok(Some(found)) => {
-                records
-                    .keep_key_checks(&signature.subject, &signature.signature, &found)
-                    .await?;
-            }
-            Ok(None) | Err(AttestationError::Missing(_)) => {}
+        let found = match checked_with(documents, checks, signature, &unchecked).await {
+            Ok(Some(found)) => found,
+            Ok(None) | Err(AttestationError::Missing(_)) => not_made_with(&unchecked),
             Err(error) => return Err(error.into()),
-        }
+        };
+        records
+            .keep_key_checks(&signature.subject, &signature.signature, &found)
+            .await?;
     }
     match page.last() {
         Some((last, _)) if page.len() == batch => {
@@ -60,6 +59,17 @@ pub(super) fn key_checks(
         .map(|(key, fingerprint)| KeyCheck {
             key_fingerprint: fingerprint.clone(),
             is_verified: checks.is_signed_with(signed, key),
+        })
+        .collect()
+}
+
+/// What a signature whose document is gone, or no longer carries it, comes to against `keys`: made
+/// with none of them, so that it is never left under way.
+fn not_made_with(keys: &[&(String, String)]) -> Vec<KeyCheck> {
+    keys.iter()
+        .map(|(_, fingerprint)| KeyCheck {
+            key_fingerprint: fingerprint.clone(),
+            is_verified: false,
         })
         .collect()
 }

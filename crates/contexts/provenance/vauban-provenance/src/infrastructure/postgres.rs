@@ -15,7 +15,7 @@ use crate::contract::{
     PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions, ReadModelError,
     SignatureStanding,
 };
-use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
+use crate::domain::{Assurance, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -452,10 +452,30 @@ impl KeptSignatureStandings for PostgresProvenance {
             }
         })
         .collect();
+        let keyed: Vec<KeyChecks> = sqlx::query!(
+            r#"SELECT array(SELECT k.key_fingerprint FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest
+                             ORDER BY 1) AS "fingerprints!",
+                      array(SELECT k.is_verified FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest
+                             ORDER BY k.key_fingerprint) AS "verified!"
+                 FROM signature_fact s
+                WHERE s.artefact_digest = $1 AND s.refusal = 'signed-with-a-key'
+                ORDER BY s.signature_digest"#,
+            held.artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| KeyChecks(row.fingerprints.into_iter().zip(row.verified).collect()))
+        .collect();
         let trust = PostgresTrustPolicies::new(self.pool.clone())
             .current(held.authority)
             .await
             .map_err(unreadable)?;
-        Ok(trust.standing(&signed_by))
+        Ok(trust.standing(&signed_by, &keyed))
     }
 }
