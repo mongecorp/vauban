@@ -6,6 +6,7 @@ mod download_places;
 pub mod http;
 mod joined;
 pub mod npm_upstream;
+pub mod outbound_proxy;
 mod paced;
 pub mod postgres;
 mod public_address;
