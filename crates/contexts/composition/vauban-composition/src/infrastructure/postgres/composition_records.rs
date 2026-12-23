@@ -633,7 +633,9 @@ impl PackageKinds for PostgresCompositionRecords {
     ) -> Result<HashMap<String, Vec<PackageKind>>, ReadModelError> {
         let rows = sqlx::query!(
             r#"SELECT ac.artefact_digest, c.purl_type,
-                      nullif(split_part(split_part(c.purl, 'distro=', 2), '&', 1), '') AS distro,
+                      nullif(split_part(split_part(
+                        replace(split_part(c.purl, '#', 1), '?', '&'),
+                        '&distro=', 2), '&', 1), '') AS distro,
                       count(*) AS "components!"
                FROM artefact_component ac JOIN component c ON c.id = ac.component_id
                WHERE ac.artefact_digest = ANY($1)

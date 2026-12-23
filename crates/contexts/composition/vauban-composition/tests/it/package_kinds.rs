@@ -12,12 +12,15 @@ use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
-async fn records() -> PostgresCompositionRecords {
+async fn pool() -> PgPool {
     let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    let pool = PgPool::connect(&url)
+    PgPool::connect(&url)
         .await
-        .expect("the migrated database `just up` starts");
-    PostgresCompositionRecords::new(pool)
+        .expect("the migrated database `just up` starts")
+}
+
+async fn records() -> PostgresCompositionRecords {
+    PostgresCompositionRecords::new(pool().await)
 }
 
 fn digest() -> Digest {
@@ -103,5 +106,57 @@ async fn an_artefact_s_packages_are_counted_by_type_and_release_and_one_never_co
                 kind("golang", None, 2)
             ]
         )])
+    );
+}
+
+/// The distribution counted for an artefact holding one package, whose package URL ends in
+/// `qualifiers`.
+async fn distro_of(qualifiers: &str) -> Option<String> {
+    let artefact = digest().to_string();
+    let pool = pool().await;
+    sqlx::query(
+        r#"WITH kept AS (
+             INSERT INTO component (purl, purl_type, name, version, licence)
+             VALUES ($2, 'deb', 'tar', '1.0', '{"state": "undetermined"}') RETURNING id)
+           INSERT INTO artefact_component (artefact_digest, component_id, path, layer_digest)
+           SELECT $1, id, '/var/lib/dpkg/status', $1 FROM kept"#,
+    )
+    .bind(&artefact)
+    .bind(format!(
+        "pkg:deb/debian/{}@1.0{qualifiers}",
+        Uuid::now_v7().simple()
+    ))
+    .execute(&pool)
+    .await
+    .expect("the package is kept");
+    let mut kinds = PostgresCompositionRecords::new(pool)
+        .kinds_among(std::slice::from_ref(&artefact))
+        .await
+        .expect("the kinds are readable");
+    let kind = kinds.remove(&artefact).and_then(|mut kinds| kinds.pop());
+    kind.expect("the package is counted").distro
+}
+
+#[tokio::test]
+async fn a_package_s_distribution_ends_where_its_subpath_starts() {
+    assert_eq!(
+        distro_of("?arch=amd64&distro=debian-12#usr/bin").await,
+        Some("debian-12".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_package_s_distribution_is_not_read_from_a_qualifier_whose_name_ends_alike() {
+    assert_eq!(
+        distro_of("?x_distro=ubuntu-22.04&distro=debian-12").await,
+        Some("debian-12".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_package_s_distribution_is_read_where_it_is_the_first_qualifier() {
+    assert_eq!(
+        distro_of("?distro=debian-12&epoch=1").await,
+        Some("debian-12".to_owned())
     );
 }
