@@ -21,7 +21,7 @@ use vauban_policy::application::port::Policies;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::PostgresPolicies;
 use vauban_provenance::application::port::TrustPolicies;
-use vauban_provenance::domain::{Signer, TrustDeclaration};
+use vauban_provenance::domain::{Signer, TrustDeclaration, described};
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 
 use crate::own_database::OwnDatabase;
@@ -645,6 +645,16 @@ async fn signature_is_required(pool: &PgPool) {
 
 /// `repository` declares that it trusts `signers` alone.
 async fn trusting(pool: &PgPool, repository: &str, signers: Vec<Signer>) {
+    declaring(pool, repository, signers, Vec::new()).await;
+}
+
+/// `repository` declares that it trusts `keys` alone.
+async fn trusting_keys(pool: &PgPool, repository: &str, keys: &[&str]) {
+    let keys = keys.iter().map(|key| (*key).to_owned()).collect();
+    declaring(pool, repository, Vec::new(), keys).await;
+}
+
+async fn declaring(pool: &PgPool, repository: &str, signers: Vec<Signer>, keys: Vec<String>) {
     let authority: Uuid = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
         .bind(repository)
         .fetch_one(pool)
@@ -655,10 +665,7 @@ async fn trusting(pool: &PgPool, repository: &str, signers: Vec<Signer>) {
         .current(authority)
         .await
         .expect("the trust is readable")
-        .declared(TrustDeclaration {
-            signers,
-            keys: Vec::new(),
-        })
+        .declared(TrustDeclaration { signers, keys })
         .expect("a trustworthy declaration");
     policies
         .keep(&declared, repository)
@@ -688,6 +695,43 @@ async fn signed_by_release(pool: &PgPool, bytes: &[u8]) {
     .execute(pool)
     .await
     .expect("a verified signature is kept");
+}
+
+const RELEASE_KEY: &str = include_str!(
+    "../../../contexts/provenance/vauban-provenance/tests/signatures/cosign-release.pub"
+);
+const ANOTHER_KEY: &str = include_str!(
+    "../../../contexts/provenance/vauban-provenance/tests/signatures/cosign3-keyed.pub"
+);
+
+/// The tarball `bytes` carries a signature made with a key, verified with `RELEASE_KEY` and checked
+/// against `ANOTHER_KEY`, which did not make it.
+async fn signed_with_the_release_key(pool: &PgPool, bytes: &[u8]) {
+    let (artefact, signature) = (digest_of(bytes), digest_of(Uuid::now_v7().as_bytes()));
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, refusal, assurance)
+         VALUES ($1, $2, $2, 'sha256:root', 'signed-with-a-key', 'inclusion-proof')",
+    )
+    .bind(&artefact)
+    .bind(&signature)
+    .execute(pool)
+    .await
+    .expect("a signature made with a key is kept");
+    for (key, is_verified) in [(RELEASE_KEY, true), (ANOTHER_KEY, false)] {
+        sqlx::query(
+            "INSERT INTO key_signature_fact
+                    (artefact_digest, signature_digest, key_fingerprint, is_verified)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&artefact)
+        .bind(&signature)
+        .bind(described(key).expect("a usable key").fingerprint)
+        .bind(is_verified)
+        .execute(pool)
+        .await
+        .expect("the check against a key is kept");
+    }
 }
 
 fn digest_of(content: &[u8]) -> String {
@@ -737,6 +781,39 @@ async fn a_version_signed_by_whom_its_repository_trusts_is_served_until_that_tru
         after.contains(&format!(
             "It is signed only by {RELEASE}, identity issued by {GITHUB}, a signer {repository} does \
              not trust."
+        )),
+        "{after}"
+    );
+}
+
+#[tokio::test]
+async fn a_version_signed_with_a_key_its_repository_trusts_is_served_until_another_key_replaces_it()
+{
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    signature_is_required(&pool).await;
+    let (publisher, bearer) = token_holder(&pool).await;
+    let repository = enforcing(&pool, "local", None, &publisher).await;
+    trusting_keys(&pool, &repository, &[RELEASE_KEY]).await;
+    let bytes = naming_another_package();
+    signed_with_the_release_key(&pool, &bytes).await;
+    let (_serve, address) = serving(&database);
+    let _work = working(&database);
+    let tarball = publish(&address, &repository, &bearer, "right-pad", &bytes);
+    let before = judged(&address, &tarball, &bearer).await;
+
+    trusting_keys(&pool, &repository, &[ANOTHER_KEY]).await;
+
+    let after = refused(&address, &tarball, &bearer).await;
+    assert!(before.starts_with("HTTP/1.1 200"), "{before}");
+    assert!(after.starts_with("HTTP/1.1 403"), "{after}");
+    assert_eq!(
+        signature_shortfall(&pool, &bytes).await.as_deref(),
+        Some("signed-with-untrusted-key")
+    );
+    assert!(
+        after.contains(&format!(
+            "It is signed only with a key {repository} does not trust."
         )),
         "{after}"
     );
