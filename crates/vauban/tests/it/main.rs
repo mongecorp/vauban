@@ -68,6 +68,7 @@ mod signed_upstream;
 mod stalled_connections;
 mod telemetry;
 mod termination;
+mod trivy_claims_found;
 mod trusted_keys_rewritten;
 mod unaccounted;
 mod unavailable_pulls;
