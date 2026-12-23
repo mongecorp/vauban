@@ -2844,7 +2844,7 @@ async fn tell_apart_key_bundles_kept_before(
     let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
     let records = PostgresProvenance::new(pool);
     let now = OffsetDateTime::now_utc();
-    let told_apart = tell_apart_key_bundles(
+    let run = tell_apart_key_bundles(
         &records,
         &documents,
         signatures,
@@ -2852,7 +2852,10 @@ async fn tell_apart_key_bundles_kept_before(
         now,
     )
     .await?;
-    println!("vauban maintain: told apart {told_apart} bundles made with a key kept before");
+    println!(
+        "vauban maintain: told apart {} bundles made with a key kept before; {} the store could not serve left to the next run",
+        run.told_apart, run.left
+    );
     Ok(())
 }
 

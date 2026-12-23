@@ -23,4 +23,4 @@ pub use repository_trust::{
 };
 pub use rewrite_kept_keys::rewrite_kept_keys;
 pub use standings_under_trust::StandingsUnderTrust;
-pub use tell_apart_key_bundles::tell_apart_key_bundles;
+pub use tell_apart_key_bundles::{KeyBundlesToldApart, tell_apart_key_bundles};
