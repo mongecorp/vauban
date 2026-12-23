@@ -23,16 +23,17 @@ use vauban_registry::application::port::{
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
-    MavenDeployment, MavenDownload, MavenDownloaded, PackageDeprecation, PackageDownload,
-    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
-    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, WITHDRAWAL_WINDOW,
-    apply_retention, declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
+    MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough, PackageDeprecation,
+    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
+    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, expire_idle_uploads, flush_pulls,
+    keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
     MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, Upstream,
+    RepositoryName, SnapshotVersions, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -859,6 +860,8 @@ pub struct Registry {
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
     pulled: std::sync::Arc<PulledManifests>,
+    /// What a remote Maven repository pulls its files through, one pull of a file at a time.
+    pull_through: MavenPullThrough<HttpUpstream>,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -1004,6 +1007,16 @@ impl Registry {
         let client =
             HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    /// A registry declaring `declaration`, its Maven files pulled through signed in with a Docker
+    /// config's credentials.
+    pub async fn declaring_with_docker_config(declaration: &str, docker_config: &str) -> Self {
+        let mut registry = Self::declaring_all(&[declaration.to_owned()]).await;
+        registry.pull_through = MavenPullThrough::new(
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config"),
+        );
+        registry
     }
 
     async fn declaring(name: String, declaration: &str) -> Self {
@@ -1362,6 +1375,7 @@ impl Registry {
             store,
             pool,
             pulled,
+            pull_through: MavenPullThrough::new(HttpUpstream::new()),
         }
     }
 
@@ -1790,14 +1804,21 @@ impl Registry {
     fn maven_download_by<E: Enforcement>(
         &self,
         enforcement: E,
-    ) -> MavenDownload<PostgresRepositories, DecidedAccess, PostgresMavenFiles, MemoryStore, E>
-    {
+    ) -> MavenDownload<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresMavenFiles,
+        MemoryStore,
+        E,
+        HttpUpstream,
+    > {
         MavenDownload {
             repositories: PostgresRepositories::new(self.pool.clone()),
             access: self.access.clone(),
             files: PostgresMavenFiles::new(self.pool.clone()),
             store: self.store.clone(),
             enforcement,
+            pull_through: self.pull_through.clone(),
         }
     }
 
@@ -1868,6 +1889,27 @@ impl Registry {
         let caller = self.deployer(bearer).await;
         self.maven_download_by(enforcement)
             .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// What the metadata of the snapshot `coordinates` names states of its builds in this
+    /// registry's repository.
+    pub async fn maven_snapshot_versions(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<SnapshotVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .snapshot_versions(
+                &caller,
+                &self.repository(),
+                &coordinates.group,
+                &coordinates.artifact,
+                &coordinates.version,
+            )
             .await
             .expect("the Maven files answer")
     }

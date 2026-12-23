@@ -247,11 +247,11 @@ where
 }
 
 /// A body read up to `limit` bytes, digested by each algorithm Maven checksums with.
-struct Digesting<B> {
+pub(super) struct Digesting<B> {
     body: B,
     limit: u64,
     read: u64,
-    is_crossed: bool,
+    pub(super) is_crossed: bool,
     sha1: Sha1,
     md5: Md5,
     sha256: Sha256,
@@ -259,7 +259,7 @@ struct Digesting<B> {
 }
 
 impl<B> Digesting<B> {
-    fn new(body: B, limit: u64) -> Self {
+    pub(super) fn new(body: B, limit: u64) -> Self {
         Self {
             body,
             limit,
@@ -273,7 +273,7 @@ impl<B> Digesting<B> {
     }
 
     /// The bytes read, and their digests.
-    fn digested(self) -> (u64, FileChecksums) {
+    pub(super) fn digested(self) -> (u64, FileChecksums) {
         let checksums = FileChecksums {
             sha1: hex(&self.sha1.finalize()),
             md5: hex(&self.md5.finalize()),
