@@ -18,7 +18,8 @@ use vauban_ecosystem::application::port::{
     NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{
-    ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
+    ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, SnapshotFile,
+    SnapshotVersions, TagName,
 };
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{
@@ -499,6 +500,21 @@ pub const HELD_VERSIONS: [&str; 2] = ["1.0", "1.1"];
 /// When [`Downloads`] last had a file of any artifact deployed.
 pub const LAST_UPDATED: OffsetDateTime = datetime!(2026-12-22 09:05:07 UTC);
 
+/// What [`Downloads`] states of any snapshot it holds the file of.
+pub fn held_snapshot() -> SnapshotVersions {
+    SnapshotVersions {
+        timestamp: "20261222.090507".to_owned(),
+        build_number: 3,
+        files: vec![SnapshotFile {
+            classifier: None,
+            extension: "jar".to_owned(),
+            version: "1.0-20261222.090507-3".to_owned(),
+            updated: LAST_UPDATED,
+        }],
+        last_updated: LAST_UPDATED,
+    }
+}
+
 /// What [`Downloads`] answers for the one file it holds, whatever its path.
 #[derive(Clone, Copy, Default)]
 pub enum Holding {
@@ -611,6 +627,17 @@ impl MavenDownloads for Downloads {
             last_updated: LAST_UPDATED,
         }))
     }
+
+    async fn snapshot_versions(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<Option<SnapshotVersions>, MavenDownloadsUnavailable> {
+        Ok(self.is_kept()?.then(held_snapshot))
+    }
 }
 
 pub fn declared() -> Declared {
@@ -625,6 +652,8 @@ pub struct Answer {
     pub headers: axum::http::HeaderMap,
     pub authenticate: Option<String>,
     pub body: Value,
+    /// The body as text, for an answer in plain words.
+    pub text: String,
 }
 
 /// The protocol over `repositories` and `packages`, answering `request`.
@@ -667,5 +696,6 @@ pub async fn answered(router: axum::Router, request: Request<Body>) -> Answer {
         headers,
         authenticate,
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        text: String::from_utf8_lossy(&body).into_owned(),
     }
 }

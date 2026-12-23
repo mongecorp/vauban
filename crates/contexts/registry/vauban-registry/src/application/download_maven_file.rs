@@ -12,8 +12,9 @@ use super::pull_through_maven_file::{
 };
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
 use crate::domain::{
-    ArtifactVersions, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
-    UnjudgedRelease, archive_extension, packaging_of,
+    ArtifactVersions, HeldSnapshotFile, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository,
+    RepositoryName, SnapshotVersions, UnjudgedRelease, archive_extension, newest_holding,
+    packaging_of,
 };
 
 /// The most of a pom read for its packaging.
@@ -66,10 +67,13 @@ where
         else {
             return Ok(MavenDownloaded::NotKept);
         };
-        let Some(file) = self.held(&kept, coordinates).await? else {
+        let Some(coordinates) = self.resolved(repository, coordinates).await? else {
             return Ok(MavenDownloaded::NotKept);
         };
-        if let Some(stopped) = self.judged(&kept, coordinates).await? {
+        let Some(file) = self.held(&kept, &coordinates).await? else {
+            return Ok(MavenDownloaded::NotKept);
+        };
+        if let Some(stopped) = self.judged(&kept, &coordinates).await? {
             return Ok(stopped);
         }
         let blob = self.store.get(&file.digest).await.map_err(unavailable)?;
@@ -87,7 +91,10 @@ where
         else {
             return Ok(None);
         };
-        self.held(&kept, coordinates).await
+        let Some(coordinates) = self.resolved(repository, coordinates).await? else {
+            return Ok(None);
+        };
+        self.held(&kept, &coordinates).await
     }
 
     /// The checksum by `algorithm` of the file `coordinates` names in `repository`, served
@@ -118,8 +125,61 @@ where
         {
             return Ok(None);
         }
+        let held = self.files.versions(repository, group, artifact).await;
+        Ok(held.map_err(unavailable)?.map(ArtifactVersions::listed))
+    }
+
+    /// What the metadata of the snapshot `version` of `group`'s `artifact` states of its builds in
+    /// `repository`: policy is not asked, as no file's bytes are served.
+    pub async fn snapshot_versions(
+        &self,
+        caller: &Caller,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> Result<Option<SnapshotVersions>, PackageReadingUnavailable> {
+        if readable(&self.repositories, &self.access, caller, repository)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let builds = self.builds_of(repository, group, artifact, version).await?;
+        Ok(SnapshotVersions::of(&builds))
+    }
+
+    /// The file `coordinates` names: under a snapshot's base version, the newest build's that
+    /// holds it, as the snapshot's metadata states it; none when no build holds it.
+    async fn resolved(
+        &self,
+        repository: &RepositoryName,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<MavenCoordinates>, PackageReadingUnavailable> {
+        if !coordinates.names_a_snapshot() {
+            return Ok(Some(coordinates.clone()));
+        }
+        let MavenCoordinates {
+            group,
+            artifact,
+            version,
+            ..
+        } = coordinates;
+        let builds = self.builds_of(repository, group, artifact, version).await?;
+        let classifier = coordinates.classifier.as_deref();
+        let newest = newest_holding(&builds, classifier, &coordinates.extension);
+        Ok(newest.map(|file| file.coordinates.clone()))
+    }
+
+    async fn builds_of(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> Result<Vec<HeldSnapshotFile>, PackageReadingUnavailable> {
         self.files
-            .versions(repository, group, artifact)
+            .snapshot_files(repository, group, artifact, version)
             .await
             .map_err(unavailable)
     }

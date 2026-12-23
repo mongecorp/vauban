@@ -9,6 +9,7 @@ mod signature_standings;
 mod signature_verification;
 mod signatures_checked_again;
 mod signatures_pushed;
+mod standings_under_trust;
 mod support;
 mod tag_signature_verification;
 mod tag_signatures_pushed;

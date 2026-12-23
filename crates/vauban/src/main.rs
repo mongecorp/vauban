@@ -123,8 +123,11 @@ use vauban_policy_contract::{
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::application::StandingsUnderTrust;
 use vauban_provenance::application::check_signatures_again;
-use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
+use vauban_provenance::application::port::{
+    RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
+};
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -1652,7 +1655,7 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    StandingSignatures<PostgresProvenance>,
+    StandingSignatures<StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>>,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1763,7 +1766,10 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
+        provenance: StandingSignatures(StandingsUnderTrust {
+            kept: PostgresProvenance::new(pool.clone()),
+            names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+        }),
     }
 }
 
@@ -2424,6 +2430,20 @@ impl RepositoryDirectory for DeclaredRepositories {
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
             .collect())
+    }
+}
+
+impl TrustingRepositoryNames for DeclaredRepositories {
+    async fn name_of(
+        &self,
+        authority: uuid::Uuid,
+    ) -> Result<Option<String>, RepositoriesUnavailable> {
+        let name = self
+            .0
+            .name_of(RepositoryId::from_uuid(authority))
+            .await
+            .map_err(|error| RepositoriesUnavailable(Box::new(error)))?;
+        Ok(name.map(|name| name.to_string()))
     }
 }
 
