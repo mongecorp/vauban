@@ -46,6 +46,8 @@ fn declared(repository: Uuid, version: i64, identity: &str) -> TrustPolicy {
         }],
         workflows: Vec::new(),
         keys: vec!["a key as declared".to_owned()],
+
+        algorithms: None,
     }
 }
 
@@ -106,6 +108,7 @@ async fn as_the_release_before_reads_it(repository: Uuid) -> TrustPolicy {
         signers: signers.0,
         workflows: Vec::new(),
         keys,
+        algorithms: None,
     }
 }
 
@@ -126,6 +129,7 @@ async fn what_a_trusted_workflow_signed_stands_signed_by_untrusted_in_the_releas
         signers: Vec::new(),
         workflows: vec![trusted],
         keys: Vec::new(),
+        algorithms: None,
     };
     let policies = trust_policies().await;
     policies
@@ -160,6 +164,21 @@ async fn reads_back_the_workflows_a_policy_trusts() {
     let current = policies.current(repository).await;
 
     assert_eq!(current.unwrap(), trusting_a_workflow);
+}
+
+#[tokio::test]
+async fn reads_back_the_algorithms_a_policy_accepts() {
+    let repository = Uuid::now_v7();
+    let accepting_p384_alone = TrustPolicy {
+        algorithms: Some(vec!["ecdsa-p384".to_owned()]),
+        ..declared(repository, 1, "first")
+    };
+    let policies = trust_policies().await;
+    policies.keep(&accepting_p384_alone, NAME).await.unwrap();
+
+    let current = policies.current(repository).await;
+
+    assert_eq!(current.unwrap(), accepting_p384_alone);
 }
 
 #[tokio::test]

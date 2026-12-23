@@ -1903,9 +1903,15 @@ export interface components {
         };
         /**
          * @description Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,
-         *     each with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.
+         *     each with its issuer, and PEM public keys; and the algorithms it accepts signatures of. Any may be
+         *     left out, and nothing else may be named.
          */
         DeclareTrust: {
+            /**
+             * @description The only algorithms accepted, of a signature's key and of the log that vouched for it, among
+             *     `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and `rsa`. Left out, all of them are.
+             */
+            algorithms?: string[] | null;
             keys?: string[];
             signers?: components["schemas"]["DeclaredSigner"][];
         };
@@ -3051,6 +3057,11 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
+            /**
+             * @description The only algorithms accepted, where the repository narrowed them; absent, every one Vauban
+             *     verifies is.
+             */
+            algorithms?: string[] | null;
             /** @description Whether a signature made with a declared key is verified against it: it is. */
             areKeysVerified: boolean;
             /** @description The public keys trusted, each as declared, with its algorithm and fingerprint. */

@@ -30,7 +30,7 @@ impl TrustPolicies for PostgresTrustPolicies {
     async fn current(&self, repository: Uuid) -> Result<TrustPolicy, TrustPoliciesError> {
         let in_force = sqlx::query!(
             r#"SELECT version, signers AS "signers: Json<Vec<Signer>>",
-                      workflows AS "workflows: Json<Vec<TrustedWorkflow>>", keys
+                      workflows AS "workflows: Json<Vec<TrustedWorkflow>>", keys, algorithms
                FROM trust_policy WHERE repository = $1
                ORDER BY version DESC LIMIT 1"#,
             repository,
@@ -46,6 +46,7 @@ impl TrustPolicies for PostgresTrustPolicies {
                 signers: row.signers.0,
                 workflows: row.workflows.0,
                 keys: row.keys,
+                algorithms: row.algorithms,
             },
         ))
     }
@@ -53,8 +54,8 @@ impl TrustPolicies for PostgresTrustPolicies {
     async fn keep(&self, policy: &TrustPolicy, repository: &str) -> Result<(), TrustPoliciesError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let kept = sqlx::query!(
-            "INSERT INTO trust_policy (repository, version, signers, workflows, keys)
-             SELECT $1, $2, $3, $4, $5
+            "INSERT INTO trust_policy (repository, version, signers, workflows, keys, algorithms)
+             SELECT $1, $2, $3, $4, $5, $6
              WHERE $2 = 1 + (SELECT coalesce(max(version), 0)
                              FROM trust_policy WHERE repository = $1)",
             policy.repository,
@@ -62,6 +63,7 @@ impl TrustPolicies for PostgresTrustPolicies {
             Json(&policy.signers) as _,
             Json(&policy.workflows) as _,
             &policy.keys,
+            policy.algorithms.as_deref(),
         )
         .execute(&mut *transaction)
         .await;

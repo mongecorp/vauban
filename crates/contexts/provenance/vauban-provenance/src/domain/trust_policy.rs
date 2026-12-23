@@ -1,9 +1,11 @@
 //! Whom a repository trusts to sign what it holds: signers named by identity and issuer, workflows
-//! on any version tag, and keys.
+//! on any version tag, and keys; and the signature algorithms it accepts.
 
 use uuid::Uuid;
 
-use super::{Assurance, KeyChecks, Signer, TrustedWorkflow, declared_key, described};
+use super::{
+    Assurance, KeyChecks, Signer, TrustedWorkflow, VERIFIED_ALGORITHMS, declared_key, described,
+};
 use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
@@ -14,6 +16,8 @@ pub struct TrustPolicy {
     pub signers: Vec<Signer>,
     pub workflows: Vec<TrustedWorkflow>,
     pub keys: Vec<String>,
+    /// The only algorithms accepted; every one Vauban verifies where none is declared.
+    pub algorithms: Option<Vec<String>>,
 }
 
 /// The most keys one trust declares: each signature made with a key is checked against every key
@@ -26,6 +30,7 @@ pub struct TrustDeclaration {
     pub signers: Vec<Signer>,
     pub workflows: Vec<TrustedWorkflow>,
     pub keys: Vec<String>,
+    pub algorithms: Option<Vec<String>>,
 }
 
 impl TrustDeclaration {
@@ -58,6 +63,13 @@ pub enum UntrustworthyDeclaration {
     UnusableKey(usize),
     #[error("a trust declares at most {MOST_KEYS_TRUSTED} keys")]
     TooManyKeys,
+    #[error(
+        "`{0}` is not an algorithm Vauban verifies: it verifies {verified}",
+        verified = VERIFIED_ALGORITHMS.join(", ")
+    )]
+    UnverifiedAlgorithm(String),
+    #[error("`algorithms` names none; leave it out to accept every one Vauban verifies")]
+    NoAlgorithm,
 }
 
 impl TrustPolicy {
@@ -69,6 +81,7 @@ impl TrustPolicy {
             signers: Vec::new(),
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         }
     }
 
@@ -115,13 +128,19 @@ impl TrustPolicy {
             signers: declaration.signers,
             workflows: declaration.workflows,
             keys,
+            algorithms: declaration.algorithms.map(only_verified).transpose()?,
         })
     }
 
-    /// Whether this policy trusts exactly whom `other` does.
+    /// Whether this policy trusts exactly whom `other` does, by the same algorithms.
     pub fn trusts_alike(&self, other: &Self) -> bool {
-        (&self.signers, &self.workflows, &self.keys)
-            == (&other.signers, &other.workflows, &other.keys)
+        (&self.signers, &self.workflows, &self.keys, &self.algorithms)
+            == (
+                &other.signers,
+                &other.workflows,
+                &other.keys,
+                &other.algorithms,
+            )
     }
 
     /// Whether `signer` is trusted here: named by both identity and issuer, or a trusted workflow
@@ -193,6 +212,26 @@ impl TrustPolicy {
     }
 }
 
+/// `declared`, each once and in a fixed order, once every one is an algorithm Vauban verifies.
+fn only_verified(declared: Vec<String>) -> Result<Vec<String>, UntrustworthyDeclaration> {
+    if declared.is_empty() {
+        return Err(UntrustworthyDeclaration::NoAlgorithm);
+    }
+    if let Some(unknown) = declared
+        .iter()
+        .find(|name| !VERIFIED_ALGORITHMS.contains(&name.as_str()))
+    {
+        return Err(UntrustworthyDeclaration::UnverifiedAlgorithm(
+            unknown.clone(),
+        ));
+    }
+    Ok(VERIFIED_ALGORITHMS
+        .into_iter()
+        .filter(|verified| declared.iter().any(|name| name == verified))
+        .map(str::to_owned)
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,6 +276,7 @@ mod tests {
                 .collect(),
             workflows: Vec::new(),
             keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            algorithms: None,
         };
         TrustPolicy::none(repository()).declared(declaration)
     }
@@ -268,6 +308,7 @@ mod tests {
                 issuer: GITHUB.to_owned(),
             }],
             keys: Vec::new(),
+            algorithms: None,
         })
     }
 
@@ -342,6 +383,50 @@ mod tests {
         );
     }
 
+    fn accepting(algorithms: &[&str]) -> Result<TrustPolicy, UntrustworthyDeclaration> {
+        TrustPolicy::none(repository()).declared(TrustDeclaration {
+            signers: vec![release()],
+            workflows: Vec::new(),
+            keys: Vec::new(),
+            algorithms: Some(algorithms.iter().map(|name| (*name).to_owned()).collect()),
+        })
+    }
+
+    #[test]
+    fn accepts_only_the_algorithms_it_declares_each_once_whatever_their_order() {
+        let policy =
+            accepting(&["ed25519", "ecdsa-p384", "ed25519"]).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.algorithms,
+            Some(vec!["ecdsa-p384".to_owned(), "ed25519".to_owned()])
+        );
+    }
+
+    #[test]
+    fn withdrawing_an_algorithm_is_not_trusting_alike() {
+        let all = accepting(&VERIFIED_ALGORITHMS).expect("a trustworthy declaration");
+        let withdrawn = accepting(&VERIFIED_ALGORITHMS[1..]).expect("a trustworthy declaration");
+
+        assert!(!withdrawn.trusts_alike(&all));
+    }
+
+    #[test]
+    fn refuses_an_algorithm_vauban_does_not_verify_naming_it_and_those_it_does() {
+        let refused = accepting(&["ed25519", "ml-dsa-65"]).expect_err("an unknown algorithm");
+
+        assert_eq!(
+            refused.to_string(),
+            "`ml-dsa-65` is not an algorithm Vauban verifies: it verifies ecdsa-p256, ecdsa-p384, \
+             ecdsa-p521, ed25519, rsa"
+        );
+    }
+
+    #[test]
+    fn refuses_to_accept_no_algorithm_at_all() {
+        assert_eq!(accepting(&[]), Err(UntrustworthyDeclaration::NoAlgorithm));
+    }
+
     #[test]
     fn trusts_nobody_by_a_declared_key_alone() {
         let policy = declared(&[], &[KEY]).expect("a usable key");
@@ -356,6 +441,7 @@ mod tests {
             signers: Vec::new(),
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         };
 
         let withdrawn = trusting

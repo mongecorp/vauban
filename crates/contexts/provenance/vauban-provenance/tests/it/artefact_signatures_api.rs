@@ -142,6 +142,7 @@ impl TrustPolicies for Trusting {
             signers: Vec::new(),
             workflows: Vec::new(),
             keys: self.0.iter().map(|key| (*key).to_owned()).collect(),
+            algorithms: None,
         })
     }
 

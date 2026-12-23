@@ -120,6 +120,7 @@ pub(crate) async fn trusting(pool: &PgPool, signers: Vec<Signer>) -> Uuid {
             signers,
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         })
         .expect("a trustworthy declaration");
     policies

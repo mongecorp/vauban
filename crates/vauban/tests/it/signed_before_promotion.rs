@@ -62,6 +62,7 @@ async fn requiring_a_signature_in_released() -> RequiringASignature {
         signers: vec![OwnSigstore::signer()],
         workflows: Vec::new(),
         keys: vec![],
+        algorithms: None,
     };
     PostgresTrustPolicies::new(pool.clone())
         .keep(&trust, RELEASED)

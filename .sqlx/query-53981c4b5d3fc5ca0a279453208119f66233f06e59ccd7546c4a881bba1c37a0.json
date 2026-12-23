@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT version, signers AS \"signers: Json<Vec<Signer>>\",\n                      workflows AS \"workflows: Json<Vec<TrustedWorkflow>>\", keys, algorithms\n               FROM trust_policy WHERE repository = $1\n               ORDER BY version DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "trust_policy",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "signers: Json<Vec<Signer>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "trust_policy",
+            "name": "signers"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "workflows: Json<Vec<TrustedWorkflow>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "trust_policy",
+            "name": "workflows"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "keys",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "trust_policy",
+            "name": "keys"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "algorithms",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "trust_policy",
+            "name": "algorithms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "53981c4b5d3fc5ca0a279453208119f66233f06e59ccd7546c4a881bba1c37a0"
+}
