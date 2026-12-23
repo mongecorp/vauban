@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO verdict\n           (repository, artefact_digest, artefact_facts_version, matched_facts_version,\n            provenance_revision, policy_version, waiver_set_version, advisory_set_version,\n            state, denial_ref, reason, valid_until, is_end_known)\n         SELECT *, true FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],\n                       $6::bigint[], $7::bigint[], $8::bigint[], $9::text[], $10::text[],\n                       $11::text[], $12::timestamptz[])\n          ORDER BY 1, 2, 3, 4, 5, 6, 7\n         ON CONFLICT (repository, artefact_digest, artefact_facts_version, matched_facts_version,\n                      provenance_revision, policy_version, waiver_set_version)\n         DO UPDATE SET advisory_set_version = excluded.advisory_set_version,\n                       state = excluded.state, denial_ref = excluded.denial_ref,\n                       reason = excluded.reason, valid_until = excluded.valid_until,\n                       is_end_known = excluded.is_end_known\n          WHERE verdict.valid_until <= now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7795d0a8560a5ad5f56ebdb97f0059f7e5d4ce98169e4a83daca2a8f6abb473d"
+}

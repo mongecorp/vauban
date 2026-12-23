@@ -10,6 +10,7 @@ mod decided_once_matched;
 mod declaration;
 mod denial_access;
 mod draft_preview;
+mod expired_verdicts;
 mod feeds_access;
 mod findings_rebuild;
 mod garbage_collection_is_safe;

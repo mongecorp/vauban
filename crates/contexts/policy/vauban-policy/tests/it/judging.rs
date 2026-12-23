@@ -964,3 +964,17 @@ fn a_maximum_age_past_the_last_date_there_is_never_ends_a_verdict() {
 
     assert_eq!(held_until(&policy, &pushed_ten_days_ago()), None);
 }
+
+#[test]
+fn a_rule_refuses_for_old_advisory_data_only_past_its_maximum_age() {
+    let within = |maximum_age_hours| Rule::AdvisoryDataStaleness { maximum_age_hours };
+    let policy = policy_of(vec![
+        authored("within-a-day", within(24)),
+        authored("within-two-days", within(48)),
+        authored("signed", Rule::SignatureRequired),
+    ]);
+
+    let refusing = policy.refusing_for_old_advisory_data(NOW - Duration::hours(25), NOW);
+
+    assert_eq!(refusing, ["within-a-day"]);
+}
