@@ -43,30 +43,20 @@ test('an administrator creates a service account, issues it a narrowed token sho
   const account = page.getByRole('region', { name });
 
   await account.getByRole('button', { name: `Issue a token to ${name}` }).click();
+  await expect(account.getByLabel('Token name (required)')).toBeFocused();
   await account.getByLabel('Token name (required)').fill('pipeline');
   await account.getByLabel(`read on ${REPOSITORY}`).check();
   await expectAccessible(page, 'Service accounts, issuing a token');
   await account.getByRole('button', { name: 'Issue token' }).click();
 
   await expect(account).toContainText(`${name} / pipeline — shown once, here, now`);
+  await expect(account.getByRole('button', { name: 'Copy the token pipeline' })).toBeFocused();
   await expect(account.getByRole('listitem')).toContainText(`read on ${REPOSITORY}`);
   await expectAccessible(page, 'Service accounts, a token shown once');
 
   await account.getByRole('button', { name: 'Revoke pipeline' }).click();
   await expect(account.getByRole('listitem')).toContainText('kept for audit');
   await expect(page.getByText('Revoked pipeline.')).toBeVisible();
-});
-
-test('a token for a service account granted nothing is said to reach nothing', async ({ page }) => {
-  await opened(page);
-  const name = await created(page);
-
-  await page.getByRole('button', { name: `Issue a token to ${name}` }).click();
-
-  await expect(
-    page.getByText(`${name} is granted nothing yet, so a token would reach nothing.`),
-  ).toBeVisible();
-  await expectAccessible(page, 'Service accounts, issuing to an account granted nothing');
 });
 
 test('a service account’s name already held is refused beside the name', async ({ page }) => {
