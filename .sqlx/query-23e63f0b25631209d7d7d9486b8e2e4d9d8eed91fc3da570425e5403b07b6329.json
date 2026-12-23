@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO advisory_first_found (feed, advisory_id, authority, first_found_in)\n         SELECT reached.feed, reached.advisory_id, reached.authority,\n                (SELECT coalesce(max(version), 0) FROM advisory_set\n                  WHERE committed_at IS NOT NULL)\n           FROM unnest($1::text[], $2::text[], $3::uuid[]) AS reached (feed, advisory_id, authority)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "23e63f0b25631209d7d7d9486b8e2e4d9d8eed91fc3da570425e5403b07b6329"
+}

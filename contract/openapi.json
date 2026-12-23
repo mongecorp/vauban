@@ -10502,6 +10502,17 @@
             "format": "int64",
             "minimum": 0
           },
+          "newAdvisories": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OverviewNewAdvisories",
+                "description": "Absent when the advisory set in force was committed before yesterday."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "promotionsRefused": {
             "type": "integer",
             "format": "int64",
@@ -10590,6 +10601,27 @@
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
             "description": "Pulls served without a verdict since yesterday, which bypassed enforcement."
+          }
+        }
+      },
+      "OverviewNewAdvisories": {
+        "type": "object",
+        "description": "The advisories the findings register marks as new in the advisory set in force.",
+        "required": [
+          "count",
+          "advisorySet"
+        ],
+        "properties": {
+          "advisorySet": {
+            "type": "integer",
+            "format": "int64",
+            "example": 42
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3,
+            "minimum": 0
           }
         }
       },
@@ -11605,6 +11637,15 @@
           "feed": {
             "type": "string",
             "example": "GHSA"
+          },
+          "firstFoundIn": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The advisory set in force when it first reached a holding the caller may read; absent when\nthat was before Vauban kept it.",
+            "example": 12
           },
           "isFixAvailable": {
             "type": "boolean",

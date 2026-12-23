@@ -9,9 +9,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_intel::application::ExposureRefresh;
 use vauban_intel::application::port::{
-    AffectedComponent, Findings, FindingsRegister, FoundAdvisory, RefreshExposure, RegisterCursor,
-    RegisterFilter, RegisterScope, RegisterTotal,
+    AffectedComponent, Exposures, Findings, FindingsRegister, FoundAdvisory, RefreshExposure,
+    RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
+use vauban_intel::contract::FindingsCount;
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
@@ -120,6 +121,7 @@ async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether
         holding(&app, "team/app", authority, false),
         holding(&app, "released/app", authority, true),
     ];
+    let set = next_advisory_set(&pool).await;
     held_with(
         &pool,
         &app,
@@ -142,6 +144,7 @@ async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether
             is_fix_available: true,
             affected: 2,
             released: 1,
+            first_found_in: Some(set),
         }]
     );
 }
@@ -722,4 +725,172 @@ async fn counts_by_the_fixes_of_what_the_reader_s_repositories_hold() {
     let total = counted_under(&pool, reader, &with_a_fix_published(true)).await;
 
     assert_eq!(total, RegisterTotal::default());
+}
+
+/// Commits an advisory set after every other, as a sync does, and returns its version.
+async fn next_advisory_set(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO advisory_set (version, committed_at, rematched_at)
+         SELECT coalesce(max(version), 0) + 1, now(), now() FROM advisory_set RETURNING version",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the set is committed")
+}
+
+/// An artefact `advisory` is found in, held once under `authority`.
+async fn reaching(pool: &PgPool, feed: &str, advisory: &str, authority: Uuid) -> String {
+    let digest = unique_digest();
+    held_with(
+        pool,
+        &digest,
+        &[finding(&digest, feed, advisory, "left-pad")],
+        vec![holding(&digest, "team/app", authority, false)],
+    )
+    .await;
+    digest
+}
+
+async fn first_found_under(pool: &PgPool, authorities: Vec<Uuid>) -> Option<i64> {
+    PostgresFindings::new(pool.clone())
+        .page(
+            &RegisterScope::Authorities(authorities),
+            &RegisterFilter::default(),
+            None,
+            50,
+        )
+        .await
+        .expect("the register is read")[0]
+        .first_found_in
+}
+
+#[tokio::test]
+async fn says_the_advisory_set_in_force_when_an_advisory_first_reached_the_reader() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let first = next_advisory_set(&pool).await;
+    reaching(&pool, &feed, &advisory, reader).await;
+    next_advisory_set(&pool).await;
+
+    reaching(&pool, &feed, &advisory, reader).await;
+
+    assert_eq!(first_found_under(&pool, vec![reader]).await, Some(first));
+}
+
+#[tokio::test]
+async fn says_when_an_advisory_reached_the_reader_not_that_it_had_reached_others_before() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, other, reader) = (pool().await, Uuid::now_v7(), Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let earlier = next_advisory_set(&pool).await;
+    reaching(&pool, &feed, &advisory, other).await;
+    let later = next_advisory_set(&pool).await;
+
+    reaching(&pool, &feed, &advisory, reader).await;
+
+    assert_eq!(
+        (
+            first_found_under(&pool, vec![reader]).await,
+            first_found_under(&pool, vec![reader, other]).await
+        ),
+        (Some(later), Some(earlier))
+    );
+}
+
+#[tokio::test]
+async fn an_advisory_that_goes_away_and_comes_back_keeps_the_set_it_was_first_found_in() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let first = next_advisory_set(&pool).await;
+    let digest = reaching(&pool, &feed, &advisory, reader).await;
+    held_with(&pool, &digest, &[], vec![]).await;
+    next_advisory_set(&pool).await;
+
+    reaching(&pool, &feed, &advisory, reader).await;
+
+    assert_eq!(first_found_under(&pool, vec![reader]).await, Some(first));
+}
+
+#[tokio::test]
+async fn an_artefact_moved_under_the_same_authority_keeps_the_set_even_when_its_removal_comes_first()
+ {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let first = next_advisory_set(&pool).await;
+    let digest = reaching(&pool, &feed, &advisory, reader).await;
+    next_advisory_set(&pool).await;
+    let findings = [finding(&digest, &feed, &advisory, "left-pad")];
+
+    held_with(&pool, &digest, &findings, vec![]).await;
+    let moved = holding(&digest, "team/moved", reader, false);
+    held_with(&pool, &digest, &findings, vec![moved]).await;
+
+    assert_eq!(first_found_under(&pool, vec![reader]).await, Some(first));
+}
+
+#[tokio::test]
+async fn counting_again_keeps_the_set_an_advisory_was_first_found_in() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, reader) = (pool().await, Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    let first = next_advisory_set(&pool).await;
+    reaching(&pool, &feed, &advisory, reader).await;
+    next_advisory_set(&pool).await;
+
+    PostgresExposures::new(pool.clone())
+        .recount()
+        .await
+        .unwrap();
+
+    assert_eq!(first_found_under(&pool, vec![reader]).await, Some(first));
+}
+
+#[tokio::test]
+async fn an_advisory_found_before_this_was_kept_says_no_set_wherever_it_spreads() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, before, since) = (pool().await, Uuid::now_v7(), Uuid::now_v7());
+    let (feed, advisory) = (unique("feed"), unique("GHSA"));
+    sqlx::query("INSERT INTO advisory_first_found VALUES ($1, $2, $3, 0)")
+        .bind(&feed)
+        .bind(&advisory)
+        .bind(before)
+        .execute(&pool)
+        .await
+        .expect("the row is as the migration leaves it");
+    let set = next_advisory_set(&pool).await;
+    reaching(&pool, &feed, &advisory, before).await;
+    reaching(&pool, &feed, &advisory, since).await;
+
+    let found = [
+        first_found_under(&pool, vec![since]).await,
+        first_found_under(&pool, vec![since, before]).await,
+    ];
+
+    assert_eq!(found, [Some(set), None]);
+}
+
+#[tokio::test]
+async fn counts_the_advisories_that_reached_no_one_before_the_advisory_set() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (pool, one, two) = (pool().await, Uuid::now_v7(), Uuid::now_v7());
+    let (feed, known) = (unique("feed"), unique("GHSA"));
+    next_advisory_set(&pool).await;
+    reaching(&pool, &feed, &known, one).await;
+    let set = next_advisory_set(&pool).await;
+    let (new, withdrawn) = (unique("GHSA"), unique("GHSA"));
+    reaching(&pool, &feed, &known, two).await;
+    reaching(&pool, &feed, &new, one).await;
+    reaching(&pool, &feed, &new, two).await;
+    let digest = reaching(&pool, &feed, &withdrawn, one).await;
+    held_with(&pool, &digest, &[], vec![]).await;
+
+    let count = PostgresFindings::new(pool.clone())
+        .advisories_first_found_in(set)
+        .await
+        .unwrap();
+
+    assert_eq!(count, 1);
 }

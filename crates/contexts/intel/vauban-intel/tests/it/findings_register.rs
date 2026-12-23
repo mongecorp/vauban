@@ -37,6 +37,7 @@ fn found(advisory: &str, released: u64) -> FoundAdvisory {
         is_fix_available: true,
         affected: released + 1,
         released,
+        first_found_in: None,
     }
 }
 

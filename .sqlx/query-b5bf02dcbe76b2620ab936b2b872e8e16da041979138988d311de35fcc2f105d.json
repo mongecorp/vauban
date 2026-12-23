@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT nullif(min(first_found_in), 0) FROM advisory_first_found AS found\n                    WHERE found.feed = reached.feed AND found.advisory_id = reached.advisory_id\n                      AND ($3::uuid[] IS NULL OR found.authority = ANY($3)))\n             FROM unnest($1::text[], $2::text[]) WITH ORDINALITY\n                  AS reached (feed, advisory_id, position)\n            ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nullif",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b5bf02dcbe76b2620ab936b2b872e8e16da041979138988d311de35fcc2f105d"
+}
