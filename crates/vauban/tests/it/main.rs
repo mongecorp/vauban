@@ -52,6 +52,7 @@ mod stalled_connections;
 mod telemetry;
 mod termination;
 mod unaccounted;
+mod unavailable_pulls;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
 mod unlisted_advisories;

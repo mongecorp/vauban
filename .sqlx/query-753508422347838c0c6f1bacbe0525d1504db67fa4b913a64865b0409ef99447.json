@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(pulls), 0)::bigint AS \"pulls!\" FROM unavailable_pull\n                WHERE hour >= date_trunc('hour', $1::timestamptz)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pulls!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "753508422347838c0c6f1bacbe0525d1504db67fa4b913a64865b0409ef99447"
+}

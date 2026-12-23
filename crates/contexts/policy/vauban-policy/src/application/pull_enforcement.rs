@@ -9,7 +9,7 @@ use uuid::Uuid;
 use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
 
-use super::UnevaluatedPulls;
+use super::HourlyPulls;
 use super::port::{
     ArtefactEvaluation, EvaluationProgress, JudgeArtefact, VerdictCache, VerdictKeys,
 };
@@ -45,10 +45,11 @@ pub struct PullEnforcement<K, C, J, E> {
     waiting_room: Semaphore,
     waiting_places: usize,
     unevaluated: AtomicU64,
-    unevaluated_by_hour: Arc<UnevaluatedPulls>,
+    unevaluated_by_hour: Arc<HourlyPulls>,
     judged_inline: AtomicU64,
     refused_unjudged: AtomicU64,
     refused_unavailable: AtomicU64,
+    unavailable_by_hour: Arc<HourlyPulls>,
 }
 
 /// Why no verdict decided a pull.
@@ -81,6 +82,7 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
             judged_inline: AtomicU64::new(0),
             refused_unjudged: AtomicU64::new(0),
             refused_unavailable: AtomicU64::new(0),
+            unavailable_by_hour: Arc::default(),
         }
     }
 
@@ -103,18 +105,28 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
         }
     }
 
-    /// Counts the pulls served without a verdict, by the hour, where `pulls` holds them until
-    /// they are written down.
-    pub fn counting_hours_in(self, pulls: Arc<UnevaluatedPulls>) -> Self {
+    /// Counts by the hour the pulls served without a verdict, and those refused because policy could
+    /// not be asked, where each is held until written down.
+    pub fn counting_hours_in(
+        self,
+        unevaluated: Arc<HourlyPulls>,
+        unavailable: Arc<HourlyPulls>,
+    ) -> Self {
         Self {
-            unevaluated_by_hour: pulls,
+            unevaluated_by_hour: unevaluated,
+            unavailable_by_hour: unavailable,
             ..self
         }
     }
 
     /// The pulls served without a verdict, by the hour, until written down.
-    pub fn unevaluated_by_hour(&self) -> &UnevaluatedPulls {
+    pub fn unevaluated_by_hour(&self) -> &HourlyPulls {
         &self.unevaluated_by_hour
+    }
+
+    /// The pulls refused because policy could not be asked, by the hour, until written down.
+    pub fn unavailable_by_hour(&self) -> &HourlyPulls {
+        &self.unavailable_by_hour
     }
 
     pub fn samples(&self) -> Vec<Sample> {
@@ -308,9 +320,13 @@ where
         if let Some(counter) = counter {
             counter.fetch_add(1, Ordering::Relaxed);
         }
-        if decision == PullDecision::ServeUnevaluated {
-            self.unevaluated_by_hour
-                .record_at(OffsetDateTime::now_utc());
+        let by_hour = match decision {
+            PullDecision::ServeUnevaluated => Some(&self.unevaluated_by_hour),
+            PullDecision::RefuseUnavailable => Some(&self.unavailable_by_hour),
+            _ => None,
+        };
+        if let Some(by_hour) = by_hour {
+            by_hour.record_at(OffsetDateTime::now_utc());
         }
         decision
     }

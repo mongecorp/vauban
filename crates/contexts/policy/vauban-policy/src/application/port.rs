@@ -761,25 +761,25 @@ pub trait RepositoryNames: Send + Sync {
 #[error("the repositories' names are unavailable: {0}")]
 pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-/// Where each replica writes how many pulls it served without a verdict, by the hour.
-pub trait UnevaluatedPullLog: Send + Sync {
+/// Where each replica writes how many pulls met one same end, by the hour.
+pub trait HourlyPullLog: Send + Sync {
     /// Each hour's count as this replica holds it now: writing an hour again replaces it.
     fn keep(
         &self,
         replica: Uuid,
         hours: &[(OffsetDateTime, u64)],
-    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+    ) -> impl Future<Output = Result<(), HourlyPullLogError>> + Send;
 
     /// Drops every hour that began before `moment`, whichever replica wrote it.
     fn forget_before(
         &self,
         moment: OffsetDateTime,
-    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+    ) -> impl Future<Output = Result<(), HourlyPullLogError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the unevaluated pulls cannot be written: {0}")]
-pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+#[error("the hourly counts of pulls cannot be written: {0}")]
+pub struct HourlyPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// The verdicts kept, of which those that can no longer be current go.
 pub trait SupersededVerdicts: Send + Sync {

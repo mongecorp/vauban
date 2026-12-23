@@ -2421,6 +2421,11 @@ export interface components {
              *     out.
              */
             parkedDeliveries: components["schemas"]["OverviewCount"];
+            /**
+             * @description Pulls refused since yesterday because policy could not be asked, each time a client asked. A
+             *     replica that dies loses those of its last minute, or since the database went away.
+             */
+            unavailablePulls: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
         };
