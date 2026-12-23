@@ -198,7 +198,7 @@ struct KeptPushTime<'a, M> {
 impl<M: Manifests> PushTime for KeptPushTime<'_, M> {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         match self.manifests.kept(self.holder, self.digest).await {
-            Ok(kept) => kept.map(|kept| kept.pushed_at),
+            Ok(kept) => kept.map(|kept| kept.aged_from),
             Err(error) => {
                 tracing::error!(%error, "the manifests failed a request");
                 None

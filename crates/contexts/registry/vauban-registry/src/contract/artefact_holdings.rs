@@ -101,8 +101,9 @@ pub struct Holding {
     pub authority: uuid::Uuid,
     /// Held by a repository declared `immutable`.
     pub is_released: bool,
-    /// When that repository received it.
-    pub pushed_at: time::OffsetDateTime,
+    /// When its age is counted from there: when it was pushed or published, or when a remote
+    /// repository first fetched it, for an image.
+    pub aged_from: time::OffsetDateTime,
 }
 
 #[derive(Debug, thiserror::Error)]
