@@ -52,6 +52,9 @@ impl Mirrored {
     }
 }
 
+/// What refers to a manifest, and each of the three tags cosign 2 may have stored more under.
+const ASKED_ABOUT_ATTACHMENTS: usize = 4;
+
 #[tokio::test]
 async fn is_answered_without_downloading_any_platform() {
     let mirrored = Mirrored::start().await;
@@ -60,7 +63,7 @@ async fn is_answered_without_downloading_any_platform() {
 
     assert_eq!(
         (response.status, mirrored.upstream.requests()),
-        (StatusCode::OK, 1)
+        (StatusCode::OK, 1 + ASKED_ABOUT_ATTACHMENTS)
     );
     assert!(mirrored.holds(&mirrored.index).await);
     assert!(!mirrored.holds(&mirrored.amd64).await);
