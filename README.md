@@ -994,10 +994,12 @@ An advisory affects a component when the component's version falls in the adviso
 ecosystem orders versions. A version its ecosystem's rules do not define cannot be ordered: one that
 is not SemVer 2.0.0 for npm, does not follow Debian Policy for Debian, fails apk's own validation for
 Alpine, holds a character RPM packaging refuses for Red Hat, or holds an expression or a character
-Maven's model validator refuses. Neither can a version longer than 256 characters. Such a component
-is found by every advisory on its package, and so is every component of a package whose advisory
-states a bound that cannot be ordered. The finding says its version was not compared
-(`isVersionCompared` is `false`), and policy judges it as any other finding. The first `maintain`
+Maven's model validator refuses. Neither can a version longer than 256 characters. An npm advisory
+bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
+`1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
+a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
+finding is found once per advisory, names no fixed version, and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. The first `maintain`
 run after the upgrade rebuilds the findings, which needs the room
 [above](#how-much-disk-postgresql-needs), so that a component no comparison spared before is found.
 
