@@ -172,7 +172,7 @@ mod tests {
     use crate::contract::KeyCheckedUpTo;
     use crate::domain::{Assurance, described};
 
-    const KEY: &str = include_str!("../../tests/signatures/cosign-release.pub");
+    const KEY: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhyQCx0E9wQWSFI9ULGwy3BuRklnt\nIqozONbbdbqz11hlRJy9c7SG+hdcFl9jE9uE/dwtuwU2MqU9T/cN0YkWww==\n-----END PUBLIC KEY-----\n";
     const SUBJECT: &str = "sha256:7fa555fb8a3a271fef40686959029690d3d41b6a48c2d23106d69784d4aeb48c";
     const SIGNATURE: &str =
         "sha256:ab2873adfff56169b011a76d196a1391ee963bc9ebfab6b5e4cc0aa5a2432efe";
