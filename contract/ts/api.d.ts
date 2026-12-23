@@ -2168,6 +2168,11 @@ export interface components {
              * @example 7.8.2
              */
             fixedVersion?: string | null;
+            /**
+             * @description False where the component's version or the advisory's bounds could not be ordered: the
+             *     advisory may affect it.
+             */
+            isVersionCompared: boolean;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
             /**

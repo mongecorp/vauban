@@ -132,6 +132,7 @@ fn finding(component: &str, path: &str) -> PublishedFinding {
         severity: Some("HIGH".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 
