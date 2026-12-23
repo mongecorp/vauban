@@ -47,6 +47,8 @@ struct DenialRow {
     fixed_version: Option<String>,
     signature: Option<String>,
     signature_signer: Option<String>,
+    signature_signer_issuer: Option<String>,
+    signature_trusted_by: Option<String>,
 }
 
 impl CachedVerdictStates for PostgresVerdictCache {
@@ -302,10 +304,10 @@ async fn keep_denials(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
             repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
-            signature_signer)
+            signature_signer, signature_signer_issuer, signature_trusted_by)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
-                signature, signature_signer
+                signature, signature_signer, signature_signer_issuer, signature_trusted_by
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -406,6 +408,10 @@ impl KeyColumns {
 }
 
 fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
+    let signer = denial
+        .signature
+        .as_ref()
+        .and_then(SignatureShortfall::signer);
     let judged = denial.judged.as_ref();
     let mut row = serde_json::to_value(DenialRow {
         rule: denial.rule.clone(),
@@ -424,10 +430,9 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
             .signature
             .as_ref()
             .map(|shortfall| shortfall.as_str().to_owned()),
-        signature_signer: denial
-            .signature
-            .as_ref()
-            .and_then(|shortfall| shortfall.signer().map(str::to_owned)),
+        signature_signer: signer.map(|(identity, _)| identity.to_owned()),
+        signature_signer_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
+        signature_trusted_by: denial.trusted_by.clone(),
     })?;
     row["ref"] = Value::from(denial.reference.as_str());
     Ok(row)
@@ -515,7 +520,7 @@ pub(super) async fn denial_under(
         DenialRow,
         "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
-                signature, signature_signer
+                signature, signature_signer, signature_signer_issuer, signature_trusted_by
          FROM denial WHERE ref = $1",
         reference,
     )
@@ -545,10 +550,14 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             .as_deref()
             .map(|stated| Severity::as_stated(Some(stated))),
         fixed_version: row.fixed_version,
-        signature: row
-            .signature
-            .as_deref()
-            .and_then(|stated| SignatureShortfall::from_stated(stated, row.signature_signer)),
+        signature: row.signature.as_deref().and_then(|stated| {
+            SignatureShortfall::from_stated(
+                stated,
+                row.signature_signer.clone(),
+                row.signature_signer_issuer.clone(),
+            )
+        }),
+        trusted_by: row.signature_trusted_by,
     }
 }
 
