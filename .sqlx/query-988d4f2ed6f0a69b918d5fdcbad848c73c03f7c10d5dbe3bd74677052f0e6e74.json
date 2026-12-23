@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT asked.n AS \"n!\", a.digest AS \"index!\"\n                 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS asked(repository, digest, n)\n                 JOIN repository r ON r.name = asked.repository\n                 JOIN listed_manifest l ON l.repository_id = r.id AND l.digest = asked.digest\n                 JOIN artefact a ON a.id = l.artefact_id\n                ORDER BY asked.n, a.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "index!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "988d4f2ed6f0a69b918d5fdcbad848c73c03f7c10d5dbe3bd74677052f0e6e74"
+}

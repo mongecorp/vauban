@@ -26,6 +26,7 @@ struct Reached {
     valid_until: Option<OffsetDateTime>,
     findings: Vec<JudgedFinding>,
     signature: Option<SignatureStanding>,
+    signed_index: Option<String>,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -60,7 +61,8 @@ where
     /// The verdict cached under the current key, or the one judged now and kept there. The key is
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
     /// is already unreachable; but for the policy and the waiver set, whose versions it is judged
-    /// by.
+    /// by, and the indexes listing it, which can come back: a verdict whose indexes moved while it
+    /// was judged, or trusted through an index its key reads none of, is answered and not kept.
     pub async fn judge(
         &self,
         repository: &str,
@@ -80,16 +82,72 @@ where
         let Reached {
             verdict,
             valid_until,
+            signed_index,
             ..
         } = self
-            .judged(key, repository, authority, digest, pushed_at, now)
+            .judged(key, repository, authority, digest, pushed_at, now, None)
             .await?;
         if verdict.is_provisional() {
+            return Ok(verdict);
+        }
+        let listed = &verdict.key().signing_indexes;
+        if signed_index.is_some() && listed.is_empty() {
+            return Ok(verdict);
+        }
+        if (signed_index.is_some() || !listed.is_empty())
+            && self
+                .listing_moved(listed, repository, authority, digest)
+                .await?
+        {
             return Ok(verdict);
         }
         self.cache.keep(&verdict, valid_until).await.map_err(failed)
     }
 
+    /// Whether the indexes listing the artefact are no longer those `listed` says.
+    async fn listing_moved(
+        &self,
+        listed: &str,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+    ) -> Result<bool, JudgingError> {
+        let now = self.keys.signing_indexes(repository, authority, digest);
+        Ok(now.await.map_err(failed)? != listed)
+    }
+
+    /// The verdict `digest` reaches once `index`, arriving with it, is held in `repository`:
+    /// judged now and kept nowhere, since no key reads that index yet.
+    async fn judged_arriving(
+        &self,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+        pushed_at: OffsetDateTime,
+        index: &Digest,
+    ) -> Result<Verdict, JudgingError> {
+        let now = OffsetDateTime::now_utc();
+        let key = self
+            .keys
+            .current(repository, authority, digest)
+            .await
+            .map_err(failed)?;
+        let judged = self.judged(
+            key,
+            repository,
+            authority,
+            digest,
+            pushed_at,
+            now,
+            Some(index),
+        );
+        Ok(judged.await?.verdict)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is one input of the judgement"
+    )]
     async fn judged(
         &self,
         key: VerdictKey,
@@ -98,6 +156,7 @@ where
         digest: &Digest,
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> Result<Reached, JudgingError> {
         let composition = match self.evaluated(digest).await? {
             Ok(composition) => composition,
@@ -107,6 +166,7 @@ where
                     valid_until: None,
                     findings: Vec::new(),
                     signature: None,
+                    signed_index: None,
                 });
             }
         };
@@ -130,6 +190,7 @@ where
                 valid_until: None,
                 findings: Vec::new(),
                 signature: None,
+                signed_index: None,
             });
         }
         let facts = self
@@ -141,6 +202,7 @@ where
                 authority,
                 digest,
                 pushed_at,
+                arriving_with,
             )
             .await?;
         let verdict = inherited.judge(key, &facts, now);
@@ -148,7 +210,8 @@ where
             valid_until: inherited.holds_until(&verdict, &facts, now),
             verdict,
             findings: facts.judged_findings(now),
-            signature: Some(facts.signature),
+            signature: Some(facts.signature.clone()),
+            signed_index: facts.signed_index.clone(),
         })
     }
 
@@ -187,10 +250,10 @@ where
             .zip(ever_judged)
             .filter(|(_, ever_judged)| !ever_judged)
         {
-            let (_, _, digest) = artefacts[position];
+            let (_, key, digest) = artefacts[position];
             waiting[position] = self
                 .provenance
-                .has_unread_attachments(digest)
+                .has_unread_attachments(digest, &key.repository)
                 .await
                 .map_err(failed)?;
         }
@@ -223,6 +286,7 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> Result<ArtefactFacts, JudgingError> {
         let artefact = digest.to_string();
         let occurrences = if inherited.judges_licences() {
@@ -233,11 +297,16 @@ where
         } else {
             Vec::new()
         };
-        let evidence = self
-            .provenance
-            .of(digest, authority)
-            .await
-            .map_err(failed)?;
+        let evidence = match arriving_with {
+            Some(index) => {
+                let evidence = self
+                    .provenance
+                    .of_arriving(digest, repository, authority, index);
+                evidence.await
+            }
+            None => self.provenance.of(digest, repository, authority).await,
+        };
+        let evidence = evidence.map_err(failed)?;
         Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
@@ -254,6 +323,7 @@ where
             occurrences,
             signature: evidence.signature,
             trusted_by: evidence.trusted_by,
+            signed_index: evidence.signed_index,
             provenance: evidence.provenance,
             aged_from: pushed_at,
             advisories_refreshed_at: self
@@ -355,7 +425,7 @@ where
             return Ok(cached);
         }
         Ok(self
-            .judged(key, repository, authority, digest, pushed_at, now)
+            .judged(key, repository, authority, digest, pushed_at, now, None)
             .await?
             .verdict)
     }
@@ -391,9 +461,10 @@ where
             verdict,
             findings,
             signature,
+            signed_index,
             ..
         } = self
-            .judged(key, repository, authority, digest, pushed_at, now)
+            .judged(key, repository, authority, digest, pushed_at, now, None)
             .await?;
         Ok(match kept {
             Some(kept) => Judgement {
@@ -401,12 +472,14 @@ where
                 findings,
                 is_kept: true,
                 signature,
+                signed_index,
             },
             None => Judgement {
                 verdict,
                 findings,
                 is_kept: false,
                 signature,
+                signed_index,
             },
         })
     }
@@ -474,7 +547,7 @@ where
             };
             let evidence = self
                 .provenance
-                .of(&holding.digest, holding.authority)
+                .of(&holding.digest, &holding.repository, holding.authority)
                 .await
                 .map_err(failed)?;
             let facts = read.of(holding, composition.clone(), evidence);
@@ -511,12 +584,19 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(
-            self.judge(repository, authority, digest, pushed_at, now)
-                .await,
-        )
+        promotion_decision(match arriving_with {
+            Some(index) => {
+                self.judged_arriving(repository, authority, digest, pushed_at, index)
+                    .await
+            }
+            None => {
+                self.judge(repository, authority, digest, pushed_at, now)
+                    .await
+            }
+        })
     }
 }
 
@@ -538,12 +618,19 @@ where
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(
-            self.foresee(repository, authority, digest, pushed_at, now)
-                .await,
-        )
+        promotion_decision(match arriving_with {
+            Some(index) => {
+                self.judged_arriving(repository, authority, digest, pushed_at, index)
+                    .await
+            }
+            None => {
+                self.foresee(repository, authority, digest, pushed_at, now)
+                    .await
+            }
+        })
     }
 }
 

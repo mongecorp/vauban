@@ -1,0 +1,139 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH page AS MATERIALIZED (\n                 SELECT v.ctid AS at, v.* FROM verdict v\n                  WHERE (v.repository, v.artefact_digest, v.artefact_facts_version,\n                         v.matched_facts_version, v.provenance_revision, v.policy_version,\n                         v.waiver_set_version) > ($1, $2, $3, $4, $5, $6, $7)\n                  ORDER BY v.repository, v.artefact_digest, v.artefact_facts_version,\n                           v.matched_facts_version, v.provenance_revision, v.policy_version,\n                           v.waiver_set_version\n                  LIMIT $8),\n               spared AS (\n                 SELECT latest.at\n                   FROM (SELECT DISTINCT repository, artefact_digest FROM page) judged\n                  CROSS JOIN LATERAL (\n                    (SELECT v.ctid AS at FROM verdict v\n                      WHERE v.repository = judged.repository\n                        AND v.artefact_digest = judged.artefact_digest\n                      ORDER BY v.advisory_set_version DESC, v.policy_version DESC,\n                               v.waiver_set_version DESC, v.artefact_facts_version DESC,\n                               v.matched_facts_version DESC, v.provenance_revision DESC\n                      LIMIT 1)\n                    UNION ALL\n                    (SELECT v.ctid FROM verdict v\n                      WHERE v.repository = judged.repository\n                        AND v.artefact_digest = judged.artefact_digest\n                        AND v.advisory_set_version <\n                            (SELECT max(kept.advisory_set_version) FROM verdict kept\n                              WHERE kept.repository = judged.repository\n                                AND kept.artefact_digest = judged.artefact_digest)\n                      ORDER BY v.advisory_set_version DESC, v.policy_version DESC,\n                               v.waiver_set_version DESC, v.artefact_facts_version DESC,\n                               v.matched_facts_version DESC, v.provenance_revision DESC\n                      LIMIT 1)) latest),\n               superseded AS (\n                 SELECT v.ctid AS at\n                   FROM page p\n                   JOIN verdict v ON v.ctid = p.at\n                  WHERE EXISTS (\n                          SELECT FROM verdict newer\n                           WHERE newer.repository = p.repository\n                             AND newer.artefact_digest = p.artefact_digest\n                             AND (newer.artefact_facts_version, newer.matched_facts_version,\n                                  newer.provenance_revision, newer.policy_version,\n                                  newer.waiver_set_version)\n                               > (p.artefact_facts_version, p.matched_facts_version,\n                                  p.provenance_revision, p.policy_version, p.waiver_set_version)\n                             AND newer.matched_facts_version >= p.matched_facts_version\n                             AND newer.provenance_revision >= p.provenance_revision\n                             AND newer.policy_version >= p.policy_version\n                             AND newer.waiver_set_version >= p.waiver_set_version\n                             AND newer.kept_at >= p.kept_at AND newer.kept_at < $9)\n                    AND p.at NOT IN (SELECT at FROM spared)\n                    FOR UPDATE OF v SKIP LOCKED),\n               removed AS (\n                 DELETE FROM verdict WHERE ctid = ANY (ARRAY(SELECT at FROM superseded))\n                 RETURNING 1)\n               SELECT (SELECT count(*) FROM removed) AS \"removed!\", repository, artefact_digest,\n                      artefact_facts_version, matched_facts_version, provenance_revision,\n                      signing_indexes, policy_version, advisory_set_version, waiver_set_version\n                 FROM page\n                ORDER BY repository DESC, artefact_digest DESC, artefact_facts_version DESC,\n                         matched_facts_version DESC, provenance_revision DESC,\n                         policy_version DESC, waiver_set_version DESC\n                LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "removed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "artefact_facts_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "artefact_facts_version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "matched_facts_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "matched_facts_version"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "provenance_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "provenance_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "signing_indexes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "signing_indexes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "policy_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "policy_version"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "advisory_set_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "advisory_set_version"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "waiver_set_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "waiver_set_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3d5c495d42029e6c606ebdcae0e1192eba3466216c04945125054d96ad8a4155"
+}

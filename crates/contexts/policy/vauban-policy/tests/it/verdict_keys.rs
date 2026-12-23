@@ -12,6 +12,8 @@ use vauban_provenance::contract::ProvenanceRevisions;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
+use crate::no_indexes::NoIndexes;
+
 const NEVER: &str = "the verdict key reads versions only";
 
 fn digest() -> Digest {
@@ -89,6 +91,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
         Compositions,
         Matched,
         Provenance,
+        NoIndexes,
         AdvisorySet { is_available: true },
         Versions,
     );
@@ -105,6 +108,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
             policy_version: 7,
             advisory_set_version: 5,
             waiver_set_version: 11,
+            signing_indexes: String::new(),
         }
     );
 }
@@ -115,6 +119,7 @@ async fn the_key_cannot_be_read_while_an_input_is_unavailable() {
         Compositions,
         Matched,
         Provenance,
+        NoIndexes,
         AdvisorySet {
             is_available: false,
         },
@@ -133,6 +138,7 @@ async fn a_page_of_holdings_has_the_key_of_each_in_its_order() {
         Compositions,
         Matched,
         Provenance,
+        NoIndexes,
         AdvisorySet { is_available: true },
         Versions,
     );

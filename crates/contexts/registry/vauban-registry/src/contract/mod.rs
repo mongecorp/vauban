@@ -8,6 +8,7 @@ mod attached_manifests;
 mod held_artefacts;
 mod image_manifest;
 mod ingest_activity;
+mod listing_indexes;
 mod promotion_targets;
 mod readable_authorities;
 mod referenced_blobs;
@@ -33,6 +34,7 @@ pub use attached_manifests::{AttachedManifest, AttachedManifests, AttachedPage, 
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use image_manifest::{Descriptor, ImageManifest, UnreadableManifest};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
+pub use listing_indexes::ListingIndexes;
 pub use promotion_targets::{PROMOTION_TARGETS, PromotionTargets, PromotionTargetsError};
 pub use readable_authorities::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 pub use referenced_blobs::{ReferencedBlobs, ReferencedBlobsError};

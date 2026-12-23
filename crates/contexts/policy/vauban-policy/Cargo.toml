@@ -30,6 +30,7 @@ vauban-provenance.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true
+sha2 = "0.11"
 spdx = "0.13"
 
 [dev-dependencies]

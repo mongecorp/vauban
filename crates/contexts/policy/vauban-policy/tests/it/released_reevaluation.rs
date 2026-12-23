@@ -44,6 +44,7 @@ fn key(artefact: &Holding) -> VerdictKey {
         policy_version: 1,
         advisory_set_version: ADVISORY_SET,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 

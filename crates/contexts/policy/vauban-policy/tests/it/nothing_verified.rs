@@ -11,13 +11,14 @@ async fn nothing_is_verified_about_an_artefact_before_provenance_is_built() {
         .expect("a well-formed digest");
     assert_eq!(
         NothingVerified
-            .of(&digest, uuid::Uuid::nil())
+            .of(&digest, "team/app", uuid::Uuid::nil())
             .await
             .unwrap(),
         Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            signed_index: None,
         }
     );
 }

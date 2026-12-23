@@ -36,6 +36,7 @@ async fn refused_now(pool: &PgPool) -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     };
     let now = OffsetDateTime::now_utc();
     let refusal = Verdict::NonCompliant {

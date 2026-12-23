@@ -168,6 +168,7 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
                 PostgresCompositionRecords::new(pool.clone()),
                 PostgresFindings::new(pool.clone()),
                 PostgresProvenance::new(pool.clone()),
+                PostgresPlacements::new(pool.clone()),
                 PostgresAdvisorySets::new(pool.clone()),
                 PostgresVersionsInForce::new(pool.clone()),
             ),

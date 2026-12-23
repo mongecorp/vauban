@@ -88,6 +88,7 @@ fn artefacts(screens: &Screens) -> Router {
                         PostgresCompositionRecords::new(pool.clone()),
                         PostgresFindings::new(pool.clone()),
                         PostgresProvenance::new(pool.clone()),
+                        PostgresPlacements::new(pool.clone()),
                         PostgresAdvisorySets::new(pool.clone()),
                         PostgresPolicies::new(pool.clone()),
                         PostgresWaivers::new(pool.clone()),

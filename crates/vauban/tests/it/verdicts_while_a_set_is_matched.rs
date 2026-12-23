@@ -27,6 +27,7 @@ use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 /// The authority these specs judge under: none of them declares a trust policy.
 const NO_TRUST_DECLARED: uuid::Uuid = uuid::Uuid::nil();
@@ -37,6 +38,7 @@ type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 >;
@@ -46,6 +48,7 @@ fn keys(pool: &PgPool) -> Keys {
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )

@@ -3668,6 +3668,11 @@ export interface components {
             algorithm?: string | null;
             identity?: string | null;
             /**
+             * @description Present when the standing is that of an index listing the artefact, not its own: that
+             *     index's digest.
+             */
+            index?: string | null;
+            /**
              * @description Present for a trusted signature: true when no proof of its inclusion in the log was kept,
              *     only the log's signed promise.
              */

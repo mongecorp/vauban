@@ -88,7 +88,7 @@ impl SupersededVerdicts for PostgresSupersededVerdicts {
                  RETURNING 1)
                SELECT (SELECT count(*) FROM removed) AS "removed!", repository, artefact_digest,
                       artefact_facts_version, matched_facts_version, provenance_revision,
-                      policy_version, advisory_set_version, waiver_set_version
+                      signing_indexes, policy_version, advisory_set_version, waiver_set_version
                  FROM page
                 ORDER BY repository DESC, artefact_digest DESC, artefact_facts_version DESC,
                          matched_facts_version DESC, provenance_revision DESC,
@@ -121,6 +121,7 @@ impl SupersededVerdicts for PostgresSupersededVerdicts {
                     artefact_facts_version: last.artefact_facts_version,
                     matched_facts_version: last.matched_facts_version,
                     provenance_revision: last.provenance_revision,
+                    signing_indexes: last.signing_indexes,
                     policy_version: last.policy_version,
                     advisory_set_version: last.advisory_set_version,
                     waiver_set_version: last.waiver_set_version,

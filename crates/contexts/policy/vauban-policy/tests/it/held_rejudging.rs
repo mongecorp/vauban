@@ -114,6 +114,7 @@ impl JudgeArtefact for Judge {
                 policy_version: 1,
                 advisory_set_version: 1,
                 waiver_set_version: 4,
+                signing_indexes: String::new(),
             },
             reason: UnevaluableReason::CompositionUnknown,
         })

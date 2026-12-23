@@ -109,14 +109,20 @@ where
             .parse()
             .expect("a placement names a repository kept");
         let (repository, authority) = (target.name().to_string(), target.authority().as_uuid());
-        let decided = decided(&self.images, &from, digest, |image, pushed_at| {
-            let repository = &repository;
-            async move {
-                self.preview
-                    .foresee_promotion(repository, authority, &image, pushed_at)
-                    .await
-            }
-        })
+        let decided = decided(
+            &self.images,
+            &from,
+            digest,
+            |image, pushed_at, arriving_with| {
+                let repository = &repository;
+                async move {
+                    let arriving_with = arriving_with.as_ref();
+                    self.preview
+                        .foresee_promotion(repository, authority, &image, pushed_at, arriving_with)
+                        .await
+                }
+            },
+        )
         .await?;
         match decided {
             Decided::Promotable => Ok(Some(Foreseen::Promotable)),

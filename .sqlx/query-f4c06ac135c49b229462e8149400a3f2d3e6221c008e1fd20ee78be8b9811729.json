@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT v.state, v.reason, v.denial_ref,\n                      (SELECT to_jsonb(d) FROM denial d WHERE d.ref = v.denial_ref)\n                          AS \"denial: Json<DenialRow>\"\n                 FROM verdict v\n                WHERE v.repository = $1 AND v.artefact_digest = $2\n                  AND v.artefact_facts_version = $3 AND v.matched_facts_version = $4\n                  AND v.provenance_revision = $5\n                  AND v.policy_version = $6 AND v.waiver_set_version = $7\n                  AND (v.valid_until IS NULL OR v.valid_until > now())",
+  "query": "SELECT v.state, v.reason, v.denial_ref,\n                      (SELECT to_jsonb(d) FROM denial d WHERE d.ref = v.denial_ref)\n                          AS \"denial: Json<DenialRow>\"\n                 FROM verdict v\n                WHERE v.repository = $1 AND v.artefact_digest = $2\n                  AND v.artefact_facts_version = $3 AND v.matched_facts_version = $4\n                  AND v.provenance_revision = $5 AND v.signing_indexes = $8\n                  AND v.policy_version = $6 AND v.waiver_set_version = $7\n                  AND (v.valid_until IS NULL OR v.valid_until > now())",
   "describe": {
     "columns": [
       {
@@ -51,7 +51,8 @@
         "Int8",
         "Int8",
         "Int8",
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
@@ -61,5 +62,5 @@
       null
     ]
   },
-  "hash": "d2f9ee0b59bb0529417cbfb11aec501c8d07c3cad061df7b8f8f7d3b1d481eba"
+  "hash": "f4c06ac135c49b229462e8149400a3f2d3e6221c008e1fd20ee78be8b9811729"
 }

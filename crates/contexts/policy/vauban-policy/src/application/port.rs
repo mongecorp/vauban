@@ -217,6 +217,31 @@ pub trait VerdictKeys: Send + Sync {
             Ok(keys)
         }
     }
+
+    /// The `signing_indexes` of `current`'s key, read again. An adapter overrides it to read only
+    /// those.
+    fn signing_indexes(
+        &self,
+        repository: &str,
+        authority: uuid::Uuid,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<String, VerdictKeysError>> + Send {
+        async move {
+            let key = self.current(repository, authority, digest).await?;
+            Ok(key.signing_indexes)
+        }
+    }
+
+    /// `signing_indexes` for each of a page of holdings, in the order asked.
+    fn signing_indexes_among(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<Vec<String>, VerdictKeysError>> + Send {
+        async move {
+            let keys = self.current_among(holdings).await?;
+            Ok(keys.into_iter().map(|key| key.signing_indexes).collect())
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -312,6 +337,8 @@ pub struct Evidence {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged the signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// The index whose signature the artefact stands by, where its own does not count.
+    pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
 }
 
@@ -320,13 +347,29 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        repository: &str,
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 
-    /// Whether something attached to the artefact is held, and is yet to be read.
+    /// `of`, with `arriving_with` counted among the indexes `repository` holds listing `digest`.
+    /// An adapter that reads those indexes overrides it.
+    fn of_arriving(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        arriving_with: &Digest,
+    ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send {
+        let _ = arriving_with;
+        self.of(digest, repository, authority)
+    }
+
+    /// Whether something attached to the artefact, or to an index `repository` holds listing it, is
+    /// held and yet to be read.
     fn has_unread_attachments(
         &self,
         digest: &Digest,
+        repository: &str,
     ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
 }
 
@@ -605,6 +648,8 @@ pub struct Judgement {
     pub is_kept: bool,
     /// How its signatures stood when judged; none when nothing was judged of it.
     pub signature: Option<SignatureStanding>,
+    /// The index whose signature it stood by, where its own did not count.
+    pub signed_index: Option<String>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

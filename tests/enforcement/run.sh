@@ -58,12 +58,26 @@ UPDATE repository SET is_enforcement_enabled = true WHERE name = :'repository';
 INSERT INTO denial (ref, rule, rule_author, rule_modified_at)
 VALUES ('dn_' || :'digest', 'enforcement-run', 'enforcement', now());
 INSERT INTO verdict (repository, artefact_digest, artefact_facts_version, policy_version,
-                     advisory_set_version, waiver_set_version, state, denial_ref)
+                     advisory_set_version, waiver_set_version, signing_indexes, state,
+                     denial_ref)
 SELECT :'repository', :'digest',
        coalesce((SELECT facts_version FROM artefact_facts WHERE digest = :'digest'), 0),
        coalesce((SELECT max(version) FROM policy), 0),
        coalesce((SELECT max(version) FROM advisory_set WHERE committed_at IS NOT NULL), 0),
        coalesce((SELECT max(version) FROM waiver_set), 0),
+       -- The indexes listing it here, each `digest@revision`, sorted, joined and hashed.
+       coalesce((SELECT encode(sha256(convert_to(
+                          string_agg(listing, E'\n' ORDER BY listing COLLATE "C"), 'UTF8')), 'hex')
+                   FROM (SELECT a.digest || '@' || (
+                                coalesce((SELECT p.revision FROM provenance_recorded p
+                                           WHERE p.artefact_digest = a.digest), 0)
+                              + coalesce((SELECT max(t.version) FROM trust_policy t
+                                           WHERE t.repository = coalesce(r.declared_by, r.id)), 0)
+                            ) AS listing
+                           FROM listed_manifest l
+                           JOIN repository r ON r.id = l.repository_id
+                           JOIN artefact a ON a.id = l.artefact_id
+                          WHERE r.name = :'repository' AND l.digest = :'digest') AS listed), ''),
        'non_compliant', 'dn_' || :'digest';
 SQL
 

@@ -42,6 +42,7 @@ async fn first_key(pool: &PgPool) -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 

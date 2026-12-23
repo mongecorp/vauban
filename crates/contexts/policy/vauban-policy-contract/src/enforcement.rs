@@ -32,13 +32,16 @@ impl PushTime for OffsetDateTime {
 
 /// Policy as the registry asks it before an artefact enters a repository, failing closed.
 pub trait PromotionGate: Send + Sync {
-    /// Whether `digest`, pushed at `pushed_at`, may enter `repository`, governed by `authority`.
+    /// Whether `digest`, pushed at `pushed_at`, may enter `repository`, governed by `authority`;
+    /// `arriving_with` is the index the promotion brings into `repository` listing it, judged as
+    /// held there.
     fn on_promotion(
         &self,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> impl Future<Output = PromotionDecision> + Send;
 }
 
@@ -50,6 +53,7 @@ pub trait PromotionPreview: Send + Sync {
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> impl Future<Output = PromotionDecision> + Send;
 }
 

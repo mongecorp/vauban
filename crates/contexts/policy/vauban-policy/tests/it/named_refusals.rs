@@ -49,6 +49,7 @@ impl PromotionGate for Deciding {
         _: Uuid,
         _: &Digest,
         _: OffsetDateTime,
+        _: Option<&Digest>,
     ) -> PromotionDecision {
         self.0.clone()
     }
@@ -61,6 +62,7 @@ impl PromotionPreview for Deciding {
         _: Uuid,
         _: &Digest,
         _: OffsetDateTime,
+        _: Option<&Digest>,
     ) -> PromotionDecision {
         self.0.clone()
     }
@@ -102,6 +104,7 @@ async fn promoting<N: PrincipalNames>(decision: PromotionDecision, names: N) -> 
             Uuid::nil(),
             &digest,
             OffsetDateTime::now_utc(),
+            None,
         )
         .await
 }
@@ -154,6 +157,7 @@ async fn names_who_set_the_rule_a_promotion_would_be_refused_by() {
         Uuid::nil(),
         &digest,
         OffsetDateTime::now_utc(),
+        None,
     )
     .await;
 

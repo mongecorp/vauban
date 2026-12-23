@@ -52,6 +52,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 
@@ -290,15 +291,20 @@ struct Unsigned {
 const ALL_READ: Unsigned = Unsigned { has_unread: false };
 
 impl ProvenanceEvidence for Unsigned {
-    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
         Ok(self.has_unread)
     }
 
-    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            signed_index: None,
         })
     }
 }
@@ -785,7 +791,7 @@ async fn a_refusal_is_made_under_the_authority_of_the_repository_judged() {
 
 async fn promotion(judging: &Judging<'_>) -> PromotionDecision {
     judging
-        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await
 }
 
@@ -985,6 +991,7 @@ async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_w
             }],
             is_kept: true,
             signature: Some(SignatureStanding::Untrusted(SignatureShortfall::Unsigned)),
+            signed_index: None,
         }
     );
 }
@@ -1139,7 +1146,7 @@ async fn foreseeing_a_promotion_refuses_a_non_compliant_artefact_as_promoting_wo
     let judging = judging(&cache, above_high(), vec![critical_finding()]);
 
     let PromotionDecision::Refuse(refusal) = judging
-        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await
     else {
         panic!("a critical finding is above high");
@@ -1156,7 +1163,7 @@ async fn foreseeing_a_promotion_keeps_no_verdict() {
     let cache = Cache::default();
 
     judging(&cache, above_high(), vec![critical_finding()])
-        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT)
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
         .await;
 
     assert!(
@@ -1276,5 +1283,246 @@ async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by(
     assert_eq!(
         verdict.key().waiver_set_version,
         key().waiver_set_version + 1
+    );
+}
+
+/// The key as read before an index listing the artefact landed: read again, its indexes differ.
+struct IndexLandedMeanwhile;
+
+const LANDED: &str = "the indexes once an index landed";
+
+impl VerdictKeys for IndexLandedMeanwhile {
+    async fn current(&self, _: &str, _: Uuid, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+        Ok(key())
+    }
+
+    async fn signing_indexes(
+        &self,
+        _: &str,
+        _: Uuid,
+        _: &Digest,
+    ) -> Result<String, VerdictKeysError> {
+        Ok(LANDED.to_owned())
+    }
+
+    async fn signing_indexes_among(
+        &self,
+        holdings: &[Holding],
+    ) -> Result<Vec<String>, VerdictKeysError> {
+        Ok(holdings.iter().map(|_| LANDED.to_owned()).collect())
+    }
+}
+
+/// Trusted through the signature of an index the repository holds that lists the artefact.
+struct SignedOnItsIndex;
+
+impl ProvenanceEvidence for SignedOnItsIndex {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
+    async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
+        Ok(Evidence {
+            signature: SignatureStanding::TrustedKey {
+                fingerprint: "SHA256:index".to_owned(),
+            },
+            trusted_by: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
+            signed_index: Some(format!("sha256:{}", "cd".repeat(32))),
+        })
+    }
+}
+
+fn judged_on_an_index_that_landed_meanwhile(
+    cache: &Cache,
+) -> ArtefactJudging<
+    IndexLandedMeanwhile,
+    &Cache,
+    Compositions,
+    Awaited,
+    Findings,
+    AdvisorySet,
+    Install,
+    Register,
+    SignedOnItsIndex,
+> {
+    ArtefactJudging {
+        keys: IndexLandedMeanwhile,
+        cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(only(Rule::SignatureRequired)),
+        waivers: Register(vec![]),
+        provenance: SignedOnItsIndex,
+    }
+}
+
+#[tokio::test]
+async fn a_verdict_judged_on_an_index_that_landed_after_its_key_was_read_is_not_kept() {
+    let cache = Cache::default();
+
+    judged_on_an_index_that_landed_meanwhile(&cache)
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        *cache.kept.lock().expect("the cache is not poisoned"),
+        vec![]
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_judged_in_a_page_on_an_index_that_landed_after_its_key_was_read_is_not_kept() {
+    let cache = Cache::default();
+    let held = Holding {
+        digest: digest(),
+        repository: REPOSITORY.to_owned(),
+        authority: AUTHORITY,
+        is_released: false,
+        aged_from: PUSHED_AT,
+    };
+
+    judged_on_an_index_that_landed_meanwhile(&cache)
+        .judge_among(&[held], NOW)
+        .await
+        .remove(0)
+        .expect("every input is readable");
+
+    assert_eq!(
+        *cache.kept.lock().expect("the cache is not poisoned"),
+        vec![]
+    );
+}
+
+/// Unsigned, but signed by whom the repository trusts once the index arriving with it counts.
+struct SignedOnTheIndexArriving;
+
+impl ProvenanceEvidence for SignedOnTheIndexArriving {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
+    async fn of(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        ALL_READ.of(digest, repository, authority).await
+    }
+
+    async fn of_arriving(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        _: &Digest,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        SignedOnItsIndex.of(digest, repository, authority).await
+    }
+}
+
+fn promoting_with_its_index(
+    cache: &Cache,
+) -> ArtefactJudging<
+    Keys,
+    &Cache,
+    Compositions,
+    Awaited,
+    Findings,
+    AdvisorySet,
+    Install,
+    Register,
+    SignedOnTheIndexArriving,
+> {
+    ArtefactJudging {
+        keys: Keys,
+        cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(only(Rule::SignatureRequired)),
+        waivers: Register(vec![]),
+        provenance: SignedOnTheIndexArriving,
+    }
+}
+
+fn index() -> Digest {
+    format!("sha256:{}", "cd".repeat(32))
+        .parse()
+        .expect("a well-formed digest")
+}
+
+#[tokio::test]
+async fn an_image_arriving_with_an_index_signed_by_whom_the_target_trusts_is_promoted() {
+    let cache = Cache::default();
+
+    let decision = promoting_with_its_index(&cache)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, Some(&index()))
+        .await;
+
+    assert_eq!(decision, PromotionDecision::Promote);
+}
+
+#[tokio::test]
+async fn judging_an_image_arriving_with_its_index_keeps_no_verdict() {
+    let cache = Cache::default();
+
+    promoting_with_its_index(&cache)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, Some(&index()))
+        .await;
+
+    assert_eq!(
+        *cache.kept.lock().expect("the cache is not poisoned"),
+        vec![]
+    );
+}
+
+#[tokio::test]
+async fn an_image_promoted_alone_counts_no_index_arriving() {
+    let cache = Cache::default();
+
+    let decision = promoting_with_its_index(&cache)
+        .on_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
+        .await;
+
+    assert!(matches!(decision, PromotionDecision::Refuse(_)));
+}
+
+#[tokio::test]
+async fn a_verdict_trusted_through_an_index_its_key_does_not_read_is_not_kept() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(only(Rule::SignatureRequired)),
+        waivers: Register(vec![]),
+        provenance: SignedOnItsIndex,
+    };
+
+    judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        *cache.kept.lock().expect("the cache is not poisoned"),
+        vec![]
     );
 }

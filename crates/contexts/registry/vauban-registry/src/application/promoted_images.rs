@@ -32,13 +32,13 @@ pub(super) enum Decided {
     Unavailable,
 }
 
-/// Asks policy about every image `digest` is decided by: all must be promotable, and one refused
-/// settles it before one not judged yet.
+/// Asks policy about every image `digest` is decided by, each listed one as arriving with
+/// `digest`: all must be promotable, and one refused settles it before one not judged yet.
 pub(super) async fn decided<Asked>(
     images: &impl PromotedImages,
     source: &RepositoryName,
     digest: &Digest,
-    ask: impl Fn(Digest, OffsetDateTime) -> Asked,
+    ask: impl Fn(Digest, OffsetDateTime, Option<Digest>) -> Asked,
 ) -> Result<Decided, PromotedImagesError>
 where
     Asked: Future<Output = PromotionDecision>,
@@ -49,7 +49,8 @@ where
     };
     let mut decided = Decided::Promotable;
     for image in images {
-        match ask(image.digest, image.aged_from).await {
+        let arriving_with = image.listed.is_some().then(|| digest.clone());
+        match ask(image.digest, image.aged_from, arriving_with).await {
             PromotionDecision::Promote => {}
             PromotionDecision::Refuse(refusal) => {
                 return Ok(Decided::Refused(refusal, image.listed));

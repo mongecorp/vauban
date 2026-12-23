@@ -346,33 +346,42 @@ impl Manifests for PostgresManifests {
         interval: std::time::Duration,
     ) -> Result<bool, ManifestsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let is_asked = sqlx::query!(
-            "INSERT INTO attachments_asked_again AS asked (repository_id, artefact_id)
-             SELECT manifest.repository_id, manifest.artefact_id
-               FROM manifest
-               JOIN repository ON repository.id = manifest.repository_id
-               JOIN artefact ON artefact.id = manifest.artefact_id
-              WHERE repository.name = $1 AND repository.kind = 'remote' AND artefact.digest = $2
-             ON CONFLICT (artefact_id, repository_id) DO UPDATE SET asked_at = now()
-              WHERE asked.asked_at < now() - make_interval(secs => $3)",
+        let asked = sqlx::query_scalar!(
+            r#"WITH asked AS (
+                 INSERT INTO attachments_asked_again AS asked (repository_id, artefact_id)
+                 SELECT manifest.repository_id, manifest.artefact_id
+                   FROM manifest
+                   JOIN repository ON repository.id = manifest.repository_id
+                   JOIN artefact ON artefact.id = manifest.artefact_id
+                  WHERE repository.name = $1 AND repository.kind = 'remote'
+                    AND (artefact.digest = $2
+                         OR EXISTS (SELECT 1 FROM listed_manifest listed
+                                     WHERE listed.repository_id = manifest.repository_id
+                                       AND listed.artefact_id = manifest.artefact_id
+                                       AND listed.digest = $2))
+                 ON CONFLICT (artefact_id, repository_id) DO UPDATE SET asked_at = now()
+                  WHERE asked.asked_at < now() - make_interval(secs => $3)
+                 RETURNING asked.artefact_id)
+               SELECT artefact.digest AS "digest!"
+                 FROM asked JOIN artefact ON artefact.id = asked.artefact_id
+                ORDER BY artefact.digest <> $2, artefact.digest"#,
             repository.to_string(),
             digest.to_string(),
             interval.as_secs_f64(),
         )
-        .execute(&mut *transaction)
+        .fetch_all(&mut *transaction)
         .await
-        .map_err(unavailable)?
-        .rows_affected()
-            > 0;
-        if is_asked {
+        .map_err(unavailable)?;
+        for asked in &asked {
             let wanted = AttachmentsWanted {
                 repository: repository.to_string(),
-                digest: digest.to_string(),
+                digest: asked.clone(),
             };
             vauban_outbox::enqueue(&mut transaction, ATTACHMENTS_WANTED, &wanted)
                 .await
                 .map_err(unavailable)?;
         }
+        let is_asked = !asked.is_empty();
         transaction.commit().await.map_err(unavailable)?;
         Ok(is_asked)
     }

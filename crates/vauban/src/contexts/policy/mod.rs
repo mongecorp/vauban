@@ -26,6 +26,7 @@ pub type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 >;
@@ -35,6 +36,7 @@ pub fn verdict_keys(pool: &PgPool) -> VerdictKeys {
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )
@@ -52,6 +54,7 @@ pub type Judging = ArtefactJudging<
     StandingEvidence<
         StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
         ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+        PostgresPlacements,
         PostgresPlacements,
         PostgresProvenance,
     >,
@@ -81,6 +84,7 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
                 kept: PostgresProvenance::new(pool.clone()),
                 held: PostgresPlacements::new(pool.clone()),
             },
+            indexes: PostgresPlacements::new(pool.clone()),
             attachments: PostgresPlacements::new(pool.clone()),
             reading: PostgresProvenance::new(pool.clone()),
         },

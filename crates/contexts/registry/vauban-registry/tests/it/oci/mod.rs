@@ -773,6 +773,7 @@ impl PromotionGate for AskedGate {
         authority: uuid::Uuid,
         digest: &Digest,
         _: time::OffsetDateTime,
+        _: Option<&Digest>,
     ) -> PromotionDecision {
         self.asked.lock().expect("an unpoisoned gate").push((
             repository.to_owned(),

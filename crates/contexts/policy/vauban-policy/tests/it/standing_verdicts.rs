@@ -35,6 +35,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 7,
         waiver_set_version: 2,
+        signing_indexes: String::new(),
     }
 }
 
@@ -112,6 +113,7 @@ impl ForeseeJudgement for &Judging {
             findings: Vec::new(),
             is_kept: false,
             signature: None,
+            signed_index: None,
         })
     }
 }
