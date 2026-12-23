@@ -114,6 +114,16 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     signer clears it.
                   </p>
                 }
+                @case ('upstream-not-asked') {
+                  <p class="font-semibold" i18n>
+                    The registry it comes from could not be asked for its signatures.
+                  </p>
+                  <p i18n>
+                    {{ trusting }} serves only what a signer it trusts has signed. That is not a
+                    known vulnerability. A signature {{ trusting }} trusts, pulled through
+                    {{ trusting }}, clears it.
+                  </p>
+                }
                 @case ('unsigned') {
                   <p class="font-semibold" i18n>It is unsigned.</p>
                   <p i18n>

@@ -361,6 +361,17 @@ describe('Denial', () => {
     expect(isolated).toEqual(['release@acme.example', 'https://accounts.google.com']);
   });
 
+  it('says the registry it comes from could not be asked for its signatures, never that it is unsigned', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'upstream-not-asked' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('The registry it comes from could not be asked for its signatures.');
+    expect(remedy).toContain(
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. A signature released/api trusts, pulled through released/api, clears it.',
+    );
+    expect(remedy).not.toContain('unsigned');
+  });
+
   it('offers the pusher no remedy when the repository trusts keys alone', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 
