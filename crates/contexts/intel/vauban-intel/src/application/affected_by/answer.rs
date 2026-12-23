@@ -68,6 +68,7 @@ pub enum UndeterminedCause {
     LimitCrossed,
     EscapesRoot,
     UnreadableLayer,
+    UnreadableManifest,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,6 +151,7 @@ pub(super) fn cause_of(quality: &CompositionQuality) -> Option<UndeterminedCause
             UnknownReason::LimitCrossed { .. } => UndeterminedCause::LimitCrossed,
             UnknownReason::EscapesRoot { .. } => UndeterminedCause::EscapesRoot,
             UnknownReason::UnreadableLayer { .. } => UndeterminedCause::UnreadableLayer,
+            UnknownReason::UnreadableManifest { .. } => UndeterminedCause::UnreadableManifest,
         }),
     }
 }

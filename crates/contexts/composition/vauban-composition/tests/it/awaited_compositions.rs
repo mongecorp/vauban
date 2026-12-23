@@ -230,3 +230,10 @@ async fn an_image_manifest_that_names_no_config_is_awaited_as_an_image() {
     let image = awaited(Held::As(IMAGE_MANIFEST), configless).await;
     assert_eq!(image.expect("readable"), Uncomposed::Awaited);
 }
+
+#[tokio::test]
+async fn an_image_manifest_that_cannot_be_read_is_awaited_as_an_image() {
+    let unreadable = br#"{"schemaVersion":2,"config":{}}"#.to_vec();
+    let image = awaited(Held::As(IMAGE_MANIFEST), unreadable).await;
+    assert_eq!(image.expect("readable"), Uncomposed::Awaited);
+}

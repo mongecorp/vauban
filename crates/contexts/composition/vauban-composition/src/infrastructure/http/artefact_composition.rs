@@ -159,6 +159,10 @@ fn unknown(reason: UnknownReason) -> UnknownCompositionView {
             "unreadable-layer",
             format!("Layer {layer} could not be read: {detail}."),
         ),
+        UnknownReason::UnreadableManifest { detail } => (
+            "unreadable-manifest",
+            format!("Its manifest could not be read: {detail}."),
+        ),
     };
     UnknownCompositionView {
         reason,
