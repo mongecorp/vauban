@@ -24,4 +24,5 @@ mod source_packages;
 mod static_binaries;
 mod supplied_sboms;
 mod support;
+mod trivy_source_packages;
 mod undetermined_compositions;
