@@ -26,17 +26,21 @@ type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
                   <dt class="text-muted-foreground" i18n>Built by</dt>
                   <dd class="break-all">
                     @if (attestation.builder.href; as href) {
-                      <a class="underline" [href]="href">{{ attestation.builder.name }}</a>
+                      <a class="underline" [href]="href"
+                        ><bdi>{{ attestation.builder.name }}</bdi></a
+                      >
                     } @else {
-                      {{ attestation.builder.name }}
+                      <bdi>{{ attestation.builder.name }}</bdi>
                     }
                   </dd>
                   <dt class="text-muted-foreground" i18n>From</dt>
                   <dd class="break-all">
                     @if (attestation.source.href; as href) {
-                      <a class="underline" [href]="href">{{ attestation.source.name }}</a>
+                      <a class="underline" [href]="href"
+                        ><bdi>{{ attestation.source.name }}</bdi></a
+                      >
                     } @else {
-                      {{ attestation.source.name }}
+                      <bdi>{{ attestation.source.name }}</bdi>
                     }
                   </dd>
                   <dt class="text-muted-foreground" i18n>Attestation</dt>
@@ -51,9 +55,10 @@ type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
                   </p>
                 } @else {
                   <p i18n>
-                    <span class="font-medium">Not verified:</span>
-                    {{ attestation.notVerifiedBecause }} What it states is kept as stated until it
-                    verifies.
+                    <span class="font-medium">Not verified:</span>&ngsp;<bdi>{{
+                      attestation.notVerifiedBecause
+                    }}</bdi>
+                    What it states is kept as stated until it verifies.
                   </p>
                 }
               </li>

@@ -794,6 +794,26 @@ describe('Artefact', () => {
     expect(panel(fixture, 'Provenance')).not.toContain('trusted');
   });
 
+  it('keeps the builder, the source and the reason a provenance does not verify from turning the text around them', async () => {
+    const fixture = await provenanceOf({
+      reading: 'read',
+      attestations: [
+        attestation({
+          builder: { name: BUILDER },
+          verifies: false,
+          signedBy: null,
+          notVerifiedBecause: 'It is about another artefact.',
+        }),
+      ],
+    });
+
+    const isolated = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[role="tabpanel"] bdi'),
+      (element) => element.textContent?.trim(),
+    );
+    expect(isolated).toEqual([BUILDER, SOURCE, 'It is about another artefact.']);
+  });
+
   it('marks a provenance that does not verify in words, why, and keeps what it states as stated', async () => {
     const fixture = await provenanceOf({
       reading: 'read',
