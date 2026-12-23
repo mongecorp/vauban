@@ -20,8 +20,8 @@ use vauban_intel::application::{
 };
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{
-    HeldArtefact, HeldArtefacts, HeldArtefactsUnavailable, Placement, PlacementsAmong,
-    PlacementsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
+    HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
+    ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
@@ -168,8 +168,8 @@ impl ReadableAuthorities for &Install {
     }
 }
 
-impl HeldArtefacts for &Install {
-    async fn held_artefacts(
+impl HeldUnder for &Install {
+    async fn held_under(
         &self,
         authorities: Option<&[Uuid]>,
     ) -> Result<Vec<HeldArtefact>, HeldArtefactsUnavailable> {

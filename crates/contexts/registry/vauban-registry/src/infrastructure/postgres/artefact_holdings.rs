@@ -5,10 +5,9 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, EnforcedHoldings, HeldArtefact, HeldArtefacts, HeldArtefactsUnavailable,
-    Holding, HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity,
-    IngestActivityUnavailable, Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings,
-    RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Holding,
+    HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity, IngestActivityUnavailable,
+    Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -421,8 +420,8 @@ impl IngestActivity for PostgresArtefactHoldings {
     }
 }
 
-impl HeldArtefacts for PostgresArtefactHoldings {
-    async fn held_artefacts(
+impl HeldUnder for PostgresArtefactHoldings {
+    async fn held_under(
         &self,
         authorities: Option<&[uuid::Uuid]>,
     ) -> Result<Vec<HeldArtefact>, HeldArtefactsUnavailable> {

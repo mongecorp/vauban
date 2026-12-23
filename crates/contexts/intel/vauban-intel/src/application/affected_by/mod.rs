@@ -11,7 +11,7 @@ use std::future::Future;
 use vauban_composition::contract::{CompleteCompositions, ReadModelError};
 use vauban_identity_contract::Caller;
 use vauban_registry::contract::{
-    HeldArtefacts, HeldArtefactsUnavailable, Placement, PlacementsAmong, PlacementsError,
+    HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
     ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
@@ -108,7 +108,7 @@ where
     R: ReadableAuthorities,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldArtefacts,
+    H: HeldUnder,
     P: PlacementsAmong,
 {
     async fn counted_for(&self, caller: &Caller) -> Result<Counted, AffectedByError> {
@@ -117,7 +117,7 @@ where
         } else {
             Some(self.readable.readable(caller).await?)
         };
-        let held = self.held.held_artefacts(authorities.as_deref()).await?;
+        let held = self.held.held_under(authorities.as_deref()).await?;
         Ok(Counted {
             authorities,
             held: held
@@ -211,7 +211,7 @@ where
     V: AdvisoryResolution,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldArtefacts,
+    H: HeldUnder,
     P: PlacementsAmong,
 {
     async fn answer(

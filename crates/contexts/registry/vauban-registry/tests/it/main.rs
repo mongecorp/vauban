@@ -8,7 +8,7 @@ mod declaration_turns;
 mod declare_repositories;
 mod enforcement_api;
 mod fetched_again;
-mod held_artefacts;
+mod held_under;
 mod holdings_changes;
 mod idle_uploads;
 mod indexed_images_api;

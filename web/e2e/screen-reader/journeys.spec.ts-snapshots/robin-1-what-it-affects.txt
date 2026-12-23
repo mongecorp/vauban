@@ -30,12 +30,6 @@ end of paragraph
 paragraph
 <n>
 end of paragraph
-list, Why
-listitem, level 1, position 1, set size 1
-<n>
-Not yet analysed
-end of listitem, level 1, position 1, set size 1
-end of list, Why
 paragraph
 Unaffected
 end of paragraph
