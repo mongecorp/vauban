@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What a team meets, end to end with real clients: an image released through a promotion, then an
 # advisory published for a package it holds, which flips its verdict and refuses its next promotion
-# without one byte of it read again from storage.
+# without one byte of it read again from storage; and an enforcing repository that refuses, answers
+# 503 while it cannot judge, and serves once the finding is waived.
 
 set -euo pipefail
 
@@ -15,6 +16,9 @@ STAMP="$(date +%s)"
 STAGING="acceptance/staging-${STAMP}"
 RELEASED="acceptance/released-${STAMP}"
 NEXT="acceptance/next-${STAMP}"
+GUARDED="acceptance/guarded-${STAMP}"
+BENCH="acceptance/bench-${STAMP}"
+FLAWED="acceptance-flawed-${STAMP}"
 PACKAGE="acceptance-lib-${STAMP}"
 GARAGE_METRICS="${VAUBAN_ACCEPTANCE_STORAGE_METRICS:-http://127.0.0.1:3903/metrics}"
 WORK="$(mktemp -d)"
@@ -32,17 +36,20 @@ docker_as_principal() { DOCKER_CONFIG="${WORK}" docker "$@"; }
 # Puts back the policy found in force, so the database the next suite meets is as this one met it.
 policy_restored() {
   [[ -s "${WORK}/policy.json" ]] || return 0
-  local etag
+  local etag status
   etag="$(api -o /dev/null -D - "${BASE}/api/policy" | tr -d '\r' | sed -n 's/^etag: //Ip')"
-  jq -r .text "${WORK}/policy.json" \
-    | api -o /dev/null -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
-      --data-binary @- "${BASE}/api/policy" || true
+  status="$(jq -r .text "${WORK}/policy.json" \
+    | api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: text/plain' \
+      --data-binary @- "${BASE}/api/policy")" || true
+  [[ "${status}" == 204 ]] \
+    || echo "acceptance: the policy in force before the run was not put back (${status:-no answer})" >&2
 }
 
 restore() {
   policy_restored
   kill "${WORK_PID:-}" 2>/dev/null || true
   docker image rm -f "${RELEASED_IMAGE:-none}" "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null 2>&1 || true
+  docker image rm -f "127.0.0.1:${PORT}/${GUARDED}:refused" "127.0.0.1:${PORT}/${GUARDED}:waiting" >/dev/null 2>&1 || true
   stop_vauban
   rm -rf "${WORK}"
 }
@@ -63,7 +70,10 @@ until_composed() {
           WHERE topic = 'artefact.ingested' AND payload->>'digest' = :'digest'")" == 0 ]] && return
     sleep 0.5
   done
-  fail "work did not compose $1 within a minute"
+  fail "work did not compose $1 within a minute: $(psql_as "${DATABASE_URL}" -v digest="$1" <<< \
+    "SELECT string_agg(DISTINCT coalesce(d.subscriber || ': ' || d.failure, 'not delivered yet'), '; ')
+       FROM outbox o LEFT JOIN outbox_delivery d ON d.event_id = o.id
+       WHERE o.topic = 'artefact.ingested' AND o.payload->>'digest' = :'digest'")"
 }
 
 # What the flip of the image $1 waits on, for a wait that ran out: its findings and verdicts, the
@@ -98,12 +108,20 @@ objects_read() {
 }
 
 echo "→ serving on 127.0.0.1:${PORT}, with work beside it"
-serve_vauban "${PORT}" "$(printf '%s,%s,%s' \
+# A pull waits this long for a verdict before it is answered 503 with a retry.
+export VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS=2
+serve_vauban "${PORT}" "$(printf '%s,%s,%s,%s,%s' \
   "${STAGING};read=${PRINCIPAL};write=${PRINCIPAL};promote=${PRINCIPAL}" \
   "${RELEASED};read=${PRINCIPAL};promote=${PRINCIPAL};enforce" \
-  "${NEXT};read=${PRINCIPAL};promote=${PRINCIPAL};enforce")"
-./target/debug/vauban work --listen 127.0.0.1:0 > "${WORK}/work.log" 2>&1 &
-WORK_PID=$!
+  "${NEXT};read=${PRINCIPAL};promote=${PRINCIPAL};enforce" \
+  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};waive=${PRINCIPAL};enforce" \
+  "${BENCH};read=${PRINCIPAL};write=${PRINCIPAL}")"
+
+work_started() {
+  ./target/debug/vauban work --listen 127.0.0.1:0 >> "${WORK}/work.log" 2>&1 &
+  WORK_PID=$!
+}
+work_started
 
 session="$(curl -sf -i -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
   -d "{\"name\":\"${PRINCIPAL}\",\"password\":\"${PASSWORD}\"}" "${BASE}/api/session" \
@@ -121,14 +139,21 @@ status="$(api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'c
 echo "→ pushing an image that holds ${PACKAGE} 1.0, with crane"
 auth="$(printf '%s:%s' "${PRINCIPAL}" "$(mint_token)" | base64 -w0)"
 printf '{"auths":{"127.0.0.1:%s":{"auth":"%s"}}}' "${PORT}" "${auth}" > "${WORK}/config.json"
-mkdir -p "${WORK}/root/etc" "${WORK}/root/var/lib/dpkg"
-printf 'ID=debian\nVERSION_ID="12"\n' > "${WORK}/root/etc/os-release"
-printf 'Package: %s\nStatus: install ok installed\nVersion: 1.0\n' "${PACKAGE}" > "${WORK}/root/var/lib/dpkg/status"
-tar -C "${WORK}/root" -cf "${WORK}/layer.tar" etc var
-chmod -R a+rX "${WORK}"
-crane append -f /work/layer.tar -t "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null
-crane mutate --set-platform "linux/$(docker version -f '{{.Server.Arch}}')" "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null
-digest="$(crane digest "127.0.0.1:${PORT}/${STAGING}:v1")"
+# Pushes, with crane, an image holding the Debian package $3 1.0 as $1:$2; answers its digest. It is
+# made on a bench repository and copied, since setting its platform reads it back.
+pushed() {
+  rm -rf "${WORK}/root" && mkdir -p "${WORK}/root/etc" "${WORK}/root/var/lib/dpkg"
+  printf 'ID=debian\nVERSION_ID="12"\n' > "${WORK}/root/etc/os-release"
+  printf 'Package: %s\nStatus: install ok installed\nVersion: 1.0\n' "$3" > "${WORK}/root/var/lib/dpkg/status"
+  echo "$1:$2" > "${WORK}/root/etc/acceptance"
+  tar -C "${WORK}/root" -cf "${WORK}/layer.tar" etc var
+  chmod -R a+rX "${WORK}"
+  crane append -f /work/layer.tar -t "127.0.0.1:${PORT}/${BENCH}:$2" >/dev/null
+  crane mutate --set-platform "linux/$(docker version -f '{{.Server.Arch}}')" "127.0.0.1:${PORT}/${BENCH}:$2" >/dev/null
+  crane copy "127.0.0.1:${PORT}/${BENCH}:$2" "127.0.0.1:${PORT}/$1:$2" >/dev/null
+  crane digest "127.0.0.1:${PORT}/${BENCH}:$2"
+}
+digest="$(pushed "${STAGING}" v1 "${PACKAGE}")"
 
 # The status a promotion of the image into $1, tagged v1, answers; its body in ${WORK}/promoted.
 promoted() {
@@ -192,5 +217,67 @@ read_after="$(objects_read)"
 
 echo "→ while docker still pulls it from ${STAGING}, which does not enforce"
 docker_as_principal pull -q "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null || fail "docker did not pull from ${STAGING}"
+
+work_started
+
+echo "→ an advisory for ${FLAWED}, then an image holding it pushed into ${GUARDED}"
+printf '{"id":"ACCEPTANCE-FLAWED-%s","modified":"2026-12-22T00:00:00Z","summary":"A flaw in %s that no release has fixed yet.","affected":[{"package":{"ecosystem":"Debian:12","name":"%s"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}' \
+  "${STAMP}" "${FLAWED}" "${FLAWED}" > "${WORK}/mirror/acceptance/flawed.json"
+(cd "${WORK}/mirror/acceptance" && rm -f all.zip && zip -qj all.zip ./*.json)
+VAUBAN_ADVISORY_FEEDS=acceptance VAUBAN_ADVISORY_MIRROR="${WORK}/mirror" \
+  ./target/debug/vauban maintain >/dev/null
+pushed "${GUARDED}" refused "${FLAWED}" >/dev/null
+
+# Pulls $1 from the guarded repository with docker, its output in ${WORK}/docker.out.
+pulled_guarded() {
+  docker_as_principal image rm -f "127.0.0.1:${PORT}/${GUARDED}:$1" >/dev/null 2>&1 || true
+  docker_as_principal pull "127.0.0.1:${PORT}/${GUARDED}:$1" > "${WORK}/docker.out" 2>&1
+}
+
+# Waits until docker's pull of $1 is refused naming the rule; a pull served meanwhile fails the run.
+refused_by_rule() {
+  for _ in $(seq 60); do
+    if pulled_guarded "$1"; then fail "docker pulled $1 before the advisory it holds was waived"; fi
+    grep -q "refused by policy: rule \`acceptance-critical-${STAMP}\`" "${WORK}/docker.out" && return 0
+    sleep 1
+  done
+  cat "${WORK}/docker.out" >&2
+  return 1
+}
+
+echo "→ docker's pull is refused, naming the rule"
+refused_by_rule refused || fail "the flawed image was not refused"
+
+echo "→ with work stopped, a new image cannot be judged: docker meets a 503, not a refusal"
+kill "${WORK_PID}"; wait "${WORK_PID}" 2>/dev/null || true
+pushed "${GUARDED}" waiting "${FLAWED}" >/dev/null
+status="$(curl -s -o "${WORK}/manifest.out" -w '%{http_code}' -H "authorization: Bearer ${bearer}" \
+  -H 'accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+  "${BASE}/v2/${GUARDED}/manifests/waiting")"
+[[ "${status}" == 503 ]] && grep -q "its composition is not recorded yet" "${WORK}/manifest.out" \
+  || { cat "${WORK}/manifest.out" >&2; fail "an image not composed yet answered ${status}"; }
+if pulled_guarded waiting; then fail "docker pulled an image no verdict was given for"; fi
+grep -qE "its composition is not recorded yet|503 Service Unavailable" "${WORK}/docker.out" \
+  && ! grep -q "refused by policy" "${WORK}/docker.out" \
+  || { cat "${WORK}/docker.out" >&2; fail "docker did not meet the pull as unavailable"; }
+
+echo "→ once work is back, the same pull is refused for what it holds"
+work_started
+refused_by_rule waiting || fail "the image was not refused once judged"
+
+echo "→ a waiver of the advisory in ${GUARDED} lets docker pull both"
+expires="$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)"
+status="$(api -o "${WORK}/waiver.json" -w '%{http_code}' -H 'content-type: application/json' \
+  -d "{\"advisory\":\"ACCEPTANCE-FLAWED-${STAMP}\",\"scope\":{\"kind\":\"repository\",\"repository\":\"${GUARDED}\"},\"repository\":\"${GUARDED}\",\"justification\":\"Accepted until the upstream fix ships.\",\"expiresAt\":\"${expires}\"}" \
+  "${BASE}/api/waivers")"
+[[ "${status}" == 201 ]] || { cat "${WORK}/waiver.json" >&2; fail "the waiver was not granted: ${status}"; }
+for tag in refused waiting; do
+  served=""
+  for _ in $(seq 60); do
+    if pulled_guarded "${tag}"; then served=yes; break; fi
+    sleep 1
+  done
+  [[ "${served}" == yes ]] || { cat "${WORK}/docker.out" >&2; fail "the waived image ${tag} was not served"; }
+done
 
 echo "acceptance: pass in $(( $(date +%s) - started )) s"
