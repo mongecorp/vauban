@@ -40,6 +40,7 @@ fn finding(severity: Option<&str>, fixed_version: Option<&str>) -> PublishedFind
         severity: severity.map(str::to_owned),
         scoring: Scoring::NotScoredYet,
         fixed_version: fixed_version.map(str::to_owned),
+        is_version_compared: true,
     }
 }
 
@@ -144,6 +145,7 @@ async fn answers_each_advisory_affecting_a_component_at_its_path_with_what_fixes
                     "path": "app/node_modules/rxjs/package.json",
                     "severity": "HIGH",
                     "fixedVersion": "7.8.2",
+                    "isVersionCompared": true,
                 }],
             })
         )
@@ -166,6 +168,17 @@ async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_publishe
         ),
         (None, None)
     );
+}
+
+#[tokio::test]
+async fn says_a_finding_was_found_without_comparing_its_version() {
+    let uncompared = PublishedFinding {
+        is_version_compared: false,
+        ..finding(Some("HIGH"), Some("7.8.2"))
+    };
+    let (_, findings) = get(vec![placement("released/app")], vec![uncompared], DIGEST).await;
+
+    assert_eq!(findings["findings"][0]["isVersionCompared"], json!(false));
 }
 
 #[tokio::test]

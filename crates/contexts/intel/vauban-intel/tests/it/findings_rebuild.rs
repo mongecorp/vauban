@@ -181,6 +181,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
                 severity: None,
                 scoring: Scoring::NotScoredYet,
                 fixed_version: None,
+                is_version_compared: true,
             }],
         )
         .await
@@ -806,6 +807,26 @@ async fn two_versions_alike_in_what_is_ordered_are_found_apart_each_under_its_ow
     );
 }
 
+#[tokio::test]
+async fn a_rebuild_finds_a_version_that_cannot_be_ordered_without_comparing_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let artifact = unique("app");
+    kept_affecting_maven(&app, &unique("GHSA"), &artifact).await;
+    let holding = recorded_holding(&app, &too_long_to_order(&artifact, '1')).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    let compared: Vec<bool> =
+        sqlx::query_scalar("SELECT is_version_compared FROM finding WHERE artefact_digest = $1")
+            .bind(&holding)
+            .fetch_all(&app)
+            .await
+            .expect("findings are readable");
+    assert_eq!(compared, vec![false]);
+}
+
 const CRITICAL: &str =
     r#"[{ "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]"#;
 const NO_VECTOR: &str = "[]";
@@ -858,6 +879,7 @@ async fn carried_by_a_finding(app: &PgPool, feed: &str, package: &str, artefact:
                 severity: None,
                 scoring: Scoring::NotScoredYet,
                 fixed_version: Some("1.0.1".to_owned()),
+                is_version_compared: true,
             }],
         )
         .await

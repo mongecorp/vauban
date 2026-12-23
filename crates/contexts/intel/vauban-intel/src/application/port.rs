@@ -289,6 +289,7 @@ pub struct AffectedVersion {
     pub severity: Option<String>,
     pub scoring: Scoring,
     pub fixed_version: Option<String>,
+    pub is_version_compared: bool,
 }
 
 /// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes

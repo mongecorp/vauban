@@ -350,6 +350,64 @@ async fn an_artefact_whose_finding_is_scored_anew_is_judged_on_a_fresh_findings_
     assert_ne!(revision_of(&pool, &artefact).await, judged_on);
 }
 
+async fn compared(pool: &PgPool, artefact: &str) -> Vec<bool> {
+    ArtefactFindings::of(&PostgresFindings::new(pool.clone()), artefact)
+        .await
+        .expect("the findings are readable")
+        .iter()
+        .map(|finding| finding.is_version_compared)
+        .collect()
+}
+
+#[tokio::test]
+async fn an_advisory_whose_bound_cannot_be_ordered_finds_the_version_without_comparing_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let unordered = advisory("GHSA-1", &package, "1.0", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, &[unordered]).await;
+
+    rematched(&pool, &corpus).await;
+
+    assert_eq!(compared(&pool, &artefact).await, vec![false]);
+}
+
+#[tokio::test]
+async fn matching_the_artefact_finds_what_its_advisory_set_found_without_comparing() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("feed"), unique("pkg"));
+    let (artefact, corpus) = holding(&pool, &package).await;
+    let unordered = advisory("GHSA-1", &package, "1.0", "2026-12-01T00:00:00Z");
+    committed(&pool, &feed, &[unordered]).await;
+    rematched(&pool, &corpus).await;
+    let found_by_the_set = ArtefactFindings::of(&PostgresFindings::new(pool.clone()), &artefact)
+        .await
+        .expect("the findings are readable");
+
+    ArtefactMatching {
+        compositions: Recorded(
+            corpus
+                .held
+                .iter()
+                .map(|held| held.occurrence.clone())
+                .collect(),
+        ),
+        ranges: PostgresAdvisoryRanges::new(pool.clone()),
+        findings: PostgresFindings::new(pool.clone()),
+        turns: PostgresMatchingTurns::new(pool.clone()),
+    }
+    .match_artefact(&artefact, 1)
+    .await
+    .expect("matching reads its inputs");
+
+    let found_by_the_artefact = ArtefactFindings::of(&PostgresFindings::new(pool), &artefact)
+        .await
+        .expect("the findings are readable");
+    assert_eq!(found_by_the_artefact, found_by_the_set);
+}
+
 const WITHDRAWN_ADVISORIES_LOSE_THEIR_RANGES: &str = include_str!(
     "../../../../../../migrations/20270125110000_withdrawn_advisories_lose_their_ranges.sql"
 );
@@ -698,6 +756,7 @@ async fn leaves_the_findings_of_advisories_the_set_did_not_change_alone() {
         severity: None,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     };
     PostgresFindings::new(pool.clone())
         .replace(&artefact, 1, &[kept])

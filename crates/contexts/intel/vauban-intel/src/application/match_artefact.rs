@@ -22,7 +22,8 @@ pub async fn match_artefact(
         };
         for filed in ranges.filed_under(&ecosystem, &package).await? {
             if filed.range.affects(&candidate) {
-                matched.push(finding(digest, &occurrence, &filed));
+                let is_version_compared = filed.range.compares(&candidate);
+                matched.push(finding(digest, &occurrence, &filed, is_version_compared));
             }
         }
     }
@@ -32,7 +33,12 @@ pub async fn match_artefact(
 }
 
 /// What `filed` finds in the artefact at `occurrence`.
-fn finding(digest: &str, occurrence: &Occurrence, filed: &FiledRange) -> Finding {
+fn finding(
+    digest: &str,
+    occurrence: &Occurrence,
+    filed: &FiledRange,
+    is_version_compared: bool,
+) -> Finding {
     Finding {
         artefact_digest: digest.to_owned(),
         component_purl: occurrence.component.purl.clone(),
@@ -42,6 +48,7 @@ fn finding(digest: &str, occurrence: &Occurrence, filed: &FiledRange) -> Finding
         severity: filed.severity.clone(),
         scoring: filed.scoring,
         fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
+        is_version_compared,
     }
 }
 

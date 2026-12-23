@@ -771,12 +771,14 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               fixedVersion: '3.0.13-1',
+              isVersionCompared: true,
             },
             {
               advisory: 'CVE-2026-5678',
               component: 'pkg:deb/debian/zlib@1.2.13',
               path: 'var/lib/dpkg/status',
               feed: 'osv',
+              isVersionCompared: true,
             },
           ],
         },
@@ -785,6 +787,29 @@ describe('Artefact', () => {
 
     expect(panel(fixture, 'Findings')).toMatch(
       /CVE-2026-1234.*High.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
+    );
+  });
+
+  it('says a finding may affect it when its version could not be compared', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              component: 'pkg:deb/debian/openssl@3.0.9_1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              isVersionCompared: false,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(panel(fixture, 'Findings')).toContain(
+      'Its version could not be compared with the advisory, so it may be affected',
     );
   });
 

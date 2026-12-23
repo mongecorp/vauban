@@ -153,8 +153,37 @@ async fn a_finding_names_the_advisory_component_path_feed_severity_and_fix() {
             severity: Some("HIGH".to_owned()),
             scoring: Scoring::NotScoredYet,
             fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
+            is_version_compared: true,
         }]
     );
+}
+
+#[tokio::test]
+async fn a_finding_of_a_version_that_cannot_be_ordered_says_it_was_not_compared() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        vec![filed("DSA-5532-1", "3.0.11-1~deb12u1")],
+    )
+    .await;
+    let compared: Vec<bool> = findings
+        .iter()
+        .map(|finding| finding.is_version_compared)
+        .collect();
+    assert_eq!(compared, vec![false]);
+}
+
+#[tokio::test]
+async fn a_finding_under_a_bound_that_cannot_be_ordered_says_it_was_not_compared() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.12-1")],
+        vec![filed("DSA-5532-1", "3.0.11-")],
+    )
+    .await;
+    let compared: Vec<bool> = findings
+        .iter()
+        .map(|finding| finding.is_version_compared)
+        .collect();
+    assert_eq!(compared, vec![false]);
 }
 
 #[tokio::test]
