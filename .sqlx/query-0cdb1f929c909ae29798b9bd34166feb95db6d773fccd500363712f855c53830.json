@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                repository, artefact_digest, advisory_set_version, severity, fixed_version,\n                signature, signature_signer, signature_signer_issuer, signature_trusted_by,\n                age_counted_from\n         FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, fixed_version,\n                  signature, signature_signer, signature_signer_issuer, signature_trusted_by,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from\n           FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -181,6 +181,17 @@
       },
       {
         "ordinal": 16,
+        "name": "provenance: Json<ProvenanceShortfall>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "provenance"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
         "name": "age_counted_from",
         "type_info": "Timestamptz",
         "origin": {
@@ -213,8 +224,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "f17273fefce28acc41628711c904c92958f3aa15330a5a959783d55037277862"
+  "hash": "0cdb1f929c909ae29798b9bd34166feb95db6d773fccd500363712f855c53830"
 }

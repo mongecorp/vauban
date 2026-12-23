@@ -117,7 +117,7 @@ use vauban_policy::infrastructure::{
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
     PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReadAttachments,
-    ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingSignatures,
+    ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingEvidence,
     VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
@@ -125,14 +125,14 @@ use vauban_policy_contract::{
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
-use vauban_provenance::application::StandingsUnderTrust;
-use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
 use vauban_provenance::application::{
-    ProvenanceRecording, check_unchecked_with_keys, read_attached_before, tell_apart_key_bundles,
+    ProvenanceRecording, ProvenancesUnderTrust, StandingsUnderTrust, check_unchecked_with_keys,
+    read_attached_before, tell_apart_key_bundles,
 };
+use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -1715,7 +1715,10 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    StandingSignatures<StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>>,
+    StandingEvidence<
+        StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
+        ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+    >,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1845,10 +1848,16 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: StandingSignatures(StandingsUnderTrust {
-            kept: PostgresProvenance::new(pool.clone()),
-            names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
-        }),
+        provenance: StandingEvidence {
+            signatures: StandingsUnderTrust {
+                kept: PostgresProvenance::new(pool.clone()),
+                names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            },
+            provenances: ProvenancesUnderTrust {
+                kept: PostgresProvenance::new(pool.clone()),
+                held: PostgresPlacements::new(pool.clone()),
+            },
+        },
     }
 }
 
@@ -2779,7 +2788,7 @@ async fn publish_what_versions_are_held_as_once(
     Ok(())
 }
 
-/// How many refused signatures are read at a time to be checked again.
+/// How many refused signatures, or provenances, are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
 
 /// How many signatures made with a key are looked at a time.
@@ -2826,7 +2835,8 @@ async fn check_key_signatures_left(
     Ok(())
 }
 
-/// Checks again the signatures refused by a trusted root that did not know their log or authority.
+/// Checks again the signatures and provenances refused by a trusted root that did not know their
+/// log or authority.
 async fn check_unknown_signatures_again(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
@@ -2838,6 +2848,9 @@ async fn check_unknown_signatures_again(
     let changed =
         check_signatures_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
     println!("vauban maintain: judged {changed} signatures anew under this trusted root");
+    let changed =
+        check_provenances_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
+    println!("vauban maintain: judged {changed} provenances anew under this trusted root");
     Ok(())
 }
 

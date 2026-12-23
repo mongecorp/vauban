@@ -1,5 +1,5 @@
 use uuid::Uuid;
-use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
+use vauban_provenance::contract::{ProvenanceRead, SignatureShortfall, SignatureStanding};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceError};
@@ -12,7 +12,7 @@ impl ProvenanceEvidence for NothingVerified {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
-            provenance: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         })
     }
 }
