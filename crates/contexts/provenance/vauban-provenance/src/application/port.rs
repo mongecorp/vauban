@@ -3,6 +3,7 @@ use std::future::Future;
 use vauban_registry::contract::{ArtefactIngested, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
+use crate::contract::KeyCheckedUpTo;
 use crate::domain::{
     Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
 };
@@ -113,6 +114,57 @@ pub trait SignatureChecks: Send + Sync {
         &self,
         signed: &TagSignature,
     ) -> impl Future<Output = SignatureCheck> + Send;
+
+    /// Whether `signed` was made with the PEM public `key`.
+    fn is_signed_with(&self, signed: &KeySigned<'_>, key: &str) -> bool;
+}
+
+/// A signature made with a key, as the document it was read from carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySigned<'a> {
+    Bundle {
+        bundle: &'a [u8],
+        subject: &'a Digest,
+    },
+    UnderTag(&'a TagSignature),
+}
+
+/// What checking a signature made with a key against one declared key came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyCheck {
+    pub key_fingerprint: String,
+    pub is_verified: bool,
+}
+
+/// Where signatures made with a key are read, and what checking them against keys came to kept.
+pub trait KeySignatures: Send + Sync {
+    /// The PEM public keys the trust in force of any repository declares.
+    fn keys_in_force(&self) -> impl Future<Output = Result<Vec<String>, RecordsError>> + Send;
+
+    /// Up to `limit` signatures made with a key, those after `after`, each with the fingerprints
+    /// of the keys it was checked against.
+    fn signed_with_a_key(
+        &self,
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError>> + Send;
+
+    /// Keeps each check of the signature `signature` over `subject`, in one transaction, moving
+    /// the artefact's revision when one was not kept before.
+    fn keep_key_checks(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        checks: &[KeyCheck],
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// Asks for the next page of key checks, due once what was pushed meanwhile has gone first.
+pub trait KeyCheckPages: Send + Sync {
+    fn continue_after(
+        &self,
+        last: &KeyCheckedUpTo,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
 /// Where claims are kept, with the revision they move.

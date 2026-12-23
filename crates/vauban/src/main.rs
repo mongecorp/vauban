@@ -124,13 +124,14 @@ use vauban_policy_contract::{
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
-use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
+use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
-    PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, StoredAttestations, TrustRoot,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, KeyChecks, KeyChecksPageHandler,
+    PostgresProvenance, PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures,
+    StoredAttestations, TrustChangedKeyChecksHandler, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::ingest_uncomposed_images;
@@ -218,7 +219,14 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_HOLDINGS_CHANGED.to_owned(),
             ],
         ),
-        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
+        (
+            PROVENANCE,
+            vec![
+                ARTEFACT_INGESTED.to_owned(),
+                KEY_CHECKS_PAGE.to_owned(),
+                REPOSITORY_TRUST_CHANGED.to_owned(),
+            ],
+        ),
         (
             POLICY,
             vec![
@@ -1086,9 +1094,19 @@ async fn work(
             ProvenanceRecordingHandler::new(
                 StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
                 PostgresProvenance::new(pool.clone()),
-                signatures,
+                signatures.clone(),
                 PostgresPlacements::new(pool.clone()),
             ),
+        )
+        .subscribe(
+            REPOSITORY_TRUST_CHANGED,
+            PROVENANCE,
+            TrustChangedKeyChecksHandler(key_checks(&custody, &pool, signatures.clone())),
+        )
+        .subscribe(
+            KEY_CHECKS_PAGE,
+            PROVENANCE,
+            KeyChecksPageHandler(key_checks(&custody, &pool, signatures)),
         )
         .subscribe(
             COMPONENTS_EXTRACTED,
@@ -1681,6 +1699,25 @@ fn exposure_refresh(pool: PgPool) -> ExposureRefresh<PostgresArtefactHoldings, P
         holdings: PostgresArtefactHoldings::new(pool.clone()),
         exposures: PostgresExposures::new(pool),
     }
+}
+
+type KeyChecking = KeyChecks<
+    PostgresProvenance,
+    StoredAttestations<DurableStore, PostgresPlacements>,
+    SigstoreSignatures,
+>;
+
+/// What checks signatures made with a key against the keys in force, a page at a time.
+fn key_checks(
+    custody: &Arc<DurableStore>,
+    pool: &PgPool,
+    signatures: SigstoreSignatures,
+) -> KeyChecking {
+    KeyChecks::new(
+        PostgresProvenance::new(pool.clone()),
+        StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
+        signatures,
+    )
 }
 
 type Exposing = ExposurePages<

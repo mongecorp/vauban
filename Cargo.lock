@@ -6235,6 +6235,7 @@ dependencies = [
  "sigstore_protobuf_specs",
  "sqlx",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tower",
  "tracing",

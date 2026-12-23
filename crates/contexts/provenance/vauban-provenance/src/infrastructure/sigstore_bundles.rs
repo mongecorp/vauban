@@ -2,7 +2,7 @@
 //! alone: no transparency-log or certificate-authority call is ever made. Everything checked is
 //! read from the one parsed bundle the verifier is handed.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -20,10 +20,12 @@ use sigstore_protobuf_specs::dev::sigstore::rekor::v1::TransparencyLogEntry;
 use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
 
-use super::cosign_tag_signatures::{signed_layer, verify_tag_signature};
+use super::cosign_tag_signatures::{
+    signed_layer, tag_signature_is_signed_with, verify_tag_signature,
+};
 use super::signing_certificate::signer_named;
 use super::trust_root::{TrustRoot, milliseconds};
-use crate::application::port::{SignatureCheck, SignatureChecks, TagSignature};
+use crate::application::port::{KeySigned, SignatureCheck, SignatureChecks, TagSignature};
 use crate::domain::{
     Assurance, Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal,
     SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature, is_signed_with,
@@ -53,13 +55,16 @@ pub async fn verify_signature(
 
 /// Signatures checked against the trusted root alone: a signer verified there is kept, trusted or
 /// not, for policy to judge.
+#[derive(Clone)]
 pub struct SigstoreSignatures {
-    root: TrustRoot,
+    root: Arc<TrustRoot>,
 }
 
 impl SigstoreSignatures {
     pub fn new(root: TrustRoot) -> Self {
-        Self { root }
+        Self {
+            root: Arc::new(root),
+        }
     }
 }
 
@@ -92,6 +97,17 @@ impl SignatureChecks for SigstoreSignatures {
             trusted_root: self.root.digest.clone(),
             assurance: Assurance::SignedPromise,
             outcome,
+        }
+    }
+
+    fn is_signed_with(&self, signed: &KeySigned<'_>, key: &str) -> bool {
+        match signed {
+            KeySigned::Bundle { bundle, subject } => bundle_is_signed_with(bundle, subject, key),
+            KeySigned::UnderTag(signed) => {
+                signed_layer(&signed.manifest_content, &signed.signature).is_some_and(|layer| {
+                    tag_signature_is_signed_with(&layer, &signed.payload, &signed.image, key)
+                })
+            }
         }
     }
 }

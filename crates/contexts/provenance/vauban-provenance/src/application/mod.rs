@@ -1,9 +1,11 @@
 mod check_signatures_again;
+mod check_with_keys;
 pub mod port;
 mod record_provenance;
 mod repository_trust;
 
 pub use check_signatures_again::check_signatures_again;
+pub use check_with_keys::check_with_keys;
 pub use record_provenance::ProvenanceRecording;
 pub use repository_trust::{
     RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust,

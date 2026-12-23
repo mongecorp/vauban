@@ -6,12 +6,13 @@ use vauban_storage::contract::Digest;
 
 use super::PostgresTrustPolicies;
 use crate::application::port::{
-    ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck,
-    SignatureRecords, TrustPolicies,
+    KeyCheck, KeyCheckPages, KeySignatures, ProvenanceRecords, RecordsError, RefusedSignature,
+    RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
-    ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
-    ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding, SignatureStandings,
+    ClaimedLevels, ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
+    PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions, ReadModelError,
+    SignatureStanding, SignatureStandings,
 };
 use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
@@ -198,6 +199,107 @@ impl RefusedSignatures for PostgresProvenance {
         }
         transaction.commit().await.map_err(unavailable)?;
         Ok(is_changed)
+    }
+}
+
+/// How long after one page of key checks the next is due: longer than `work` takes over one, so
+/// what is pushed meanwhile goes between them.
+const BETWEEN_KEY_CHECK_PAGES: time::Duration = time::Duration::seconds(5);
+
+impl KeySignatures for PostgresProvenance {
+    async fn keys_in_force(&self) -> Result<Vec<String>, RecordsError> {
+        sqlx::query_scalar!(
+            r#"SELECT DISTINCT unnest(keys) AS "key!"
+                 FROM (SELECT DISTINCT ON (repository) keys FROM trust_policy
+                        ORDER BY repository, version DESC) AS in_force"#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn signed_with_a_key(
+        &self,
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError> {
+        let rows = sqlx::query!(
+            r#"SELECT s.artefact_digest, s.signature_digest, s.bundle_digest, s.assurance,
+                      array(SELECT k.key_fingerprint FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest) AS "checked!"
+                 FROM signature_fact s
+                WHERE s.refusal = 'signed-with-a-key'
+                  AND ($1::text IS NULL OR (s.artefact_digest, s.signature_digest) > ($1, $2))
+                ORDER BY s.artefact_digest, s.signature_digest
+                LIMIT $3"#,
+            after.map(|after| after.artefact.as_str()),
+            after.map(|after| after.signature.as_str()),
+            i64::try_from(limit).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let signature = RefusedSignature {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    signature: row.signature_digest.parse().map_err(unavailable)?,
+                    document: row.bundle_digest.parse().map_err(unavailable)?,
+                    assurance: assurance_kept(&row.assurance)?,
+                };
+                Ok((signature, row.checked))
+            })
+            .collect()
+    }
+
+    async fn keep_key_checks(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        checks: &[KeyCheck],
+    ) -> Result<(), RecordsError> {
+        if checks.is_empty() {
+            return Ok(());
+        }
+        let fingerprints: Vec<&str> = checks
+            .iter()
+            .map(|check| check.key_fingerprint.as_str())
+            .collect();
+        let verified: Vec<bool> = checks.iter().map(|check| check.is_verified).collect();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = subject.to_string();
+        let kept = sqlx::query!(
+            "INSERT INTO key_signature_fact
+                    (artefact_digest, signature_digest, key_fingerprint, is_verified)
+             SELECT $1, $2, checked.fingerprint, checked.is_verified
+               FROM unnest($3::text[], $4::bool[]) AS checked(fingerprint, is_verified)
+             ON CONFLICT DO NOTHING",
+            subject,
+            signature.to_string(),
+            &fingerprints as &[&str],
+            &verified,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if kept.rows_affected() > 0 {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+impl KeyCheckPages for PostgresProvenance {
+    async fn continue_after(&self, last: &KeyCheckedUpTo) -> Result<(), RecordsError> {
+        let next = KeyChecksPage {
+            after: Some(last.clone()),
+        };
+        let due = time::OffsetDateTime::now_utc() + BETWEEN_KEY_CHECK_PAGES;
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        vauban_outbox::enqueue_at(&mut connection, KEY_CHECKS_PAGE, &next, due)
+            .await
+            .map_err(unavailable)
     }
 }
 

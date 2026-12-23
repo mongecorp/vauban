@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.artefact_digest, s.signature_digest, s.bundle_digest, s.assurance,\n                      array(SELECT k.key_fingerprint FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest) AS \"checked!\"\n                 FROM signature_fact s\n                WHERE s.refusal = 'signed-with-a-key'\n                  AND ($1::text IS NULL OR (s.artefact_digest, s.signature_digest) > ($1, $2))\n                ORDER BY s.artefact_digest, s.signature_digest\n                LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "signature_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "signature_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bundle_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "bundle_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "assurance",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "assurance"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "checked!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "a909896736352a407db26e1e4237a4b428cc48795b521131a9410b453cbc1ee4"
+}
