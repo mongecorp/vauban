@@ -531,12 +531,16 @@ its age then starts anew. One refused for old advisory data is judged again by t
 minutes later, so pulls resume at most five minutes after the feeds do.
 
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
-for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+for a pull, once `work` is through with those of the run before; until then the artefact shows none. Refusals for old advisory data are left alone while the
 data is still too old, then judged again by the first run after the feeds are back.
 
 Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
 an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
 `vauban maintain` once after the upgrade.
+
+Until `work` is through with them, a pull of an artefact not judged again yet judges it there and then,
+in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
+One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
 
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states

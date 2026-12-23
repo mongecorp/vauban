@@ -2883,7 +2883,7 @@ async fn judge_expired_verdicts_again(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let expired = judge_expired_again(
-        &PostgresExpiredVerdicts::new(pool.clone()),
+        &PostgresExpiredVerdicts::new(pool.clone(), POLICY),
         &PostgresPolicies::new(pool.clone()),
         &PostgresAdvisorySets::new(pool.clone()),
         &PostgresUnjudgedArtefacts::new(pool),
