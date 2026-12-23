@@ -56,6 +56,8 @@ struct SourceFile {
     document_merges: Vec<usize>,
     /// The tables a query names after FROM, JOIN, INTO or UPDATE, by line.
     tables: Vec<(usize, String)>,
+    /// The lines that compile in a file from under a `tests/` directory.
+    test_inclusions: Vec<usize>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -224,6 +226,7 @@ fn sources() -> Vec<SourceFile> {
         let outer_joins = outer_joins(&parsed);
         let document_merges = document_merges(&parsed);
         let tables = tables_named(&text);
+        let test_inclusions = test_inclusions(&parsed);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -236,6 +239,7 @@ fn sources() -> Vec<SourceFile> {
             outer_joins,
             document_merges,
             tables,
+            test_inclusions,
         });
     }
 
@@ -885,6 +889,89 @@ fn latency_budgets_run_apart_from_the_default_test_run() {
 #[test]
 fn integration_tests_link_one_binary_per_crate() {
     report(integration_tests_outside_one_binary(&workspace_root()));
+}
+
+/// Where a file compiles in another from under a `tests/` directory: a module at such a path, or
+/// one of the `include` macros naming one.
+fn test_inclusions(parsed: &syn::File) -> Vec<usize> {
+    let mut inclusions = TestInclusions::default();
+    inclusions.visit_file(parsed);
+    inclusions.lines
+}
+
+#[derive(Default)]
+struct TestInclusions {
+    lines: Vec<usize>,
+}
+
+fn names_a_test_file(tokens: impl ToTokens) -> bool {
+    tokens.to_token_stream().to_string().contains("tests/")
+}
+
+impl<'ast> Visit<'ast> for TestInclusions {
+    fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        if let syn::Meta::NameValue(pair) = &attribute.meta
+            && pair.path.is_ident("path")
+            && names_a_test_file(&pair.value)
+        {
+            self.lines.push(attribute.span().start().line);
+        }
+        visit::visit_attribute(self, attribute);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        let is_an_inclusion = mac.path.segments.last().is_some_and(|last| {
+            ["include", "include_bytes", "include_str"].contains(&last.ident.to_string().as_str())
+        });
+        if is_an_inclusion && names_a_test_file(&mac.tokens) {
+            self.lines.push(mac.path.span().start().line);
+        }
+        visit::visit_macro(self, mac);
+    }
+}
+
+#[test]
+fn shipped_code_never_compiles_in_what_the_tests_hold() {
+    let mut violations = Vec::new();
+    for file in sources().iter().filter(|f| !f.is_a_test) {
+        for line in &file.test_inclusions {
+            violations.push(format!(
+                "{}:{} compiles in a file from under tests/ — what the tests hold never ships",
+                file.path.display(),
+                line
+            ));
+        }
+    }
+
+    report(violations);
+}
+
+fn included_from_tests(source: &str) -> Vec<usize> {
+    test_inclusions(&syn::parse_file(source).expect("parsable source"))
+}
+
+#[test]
+fn including_bytes_from_under_tests_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(r#"const ROOT: &[u8] = include_bytes!("../tests/it/root.json");"#),
+        vec![1]
+    );
+}
+
+#[test]
+fn a_module_at_a_path_under_tests_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(r#"#[path = "../tests/it/own_sigstore.rs"] mod own_sigstore;"#),
+        vec![1]
+    );
+}
+
+#[test]
+fn including_a_file_beside_the_source_compiles_in_nothing_the_tests_hold() {
+    assert_eq!(
+        included_from_tests(r#"const ROOT: &[u8] = include_bytes!("sigstore_trusted_root.json");"#),
+        Vec::<usize>::new()
+    );
 }
 
 /// Where a file merges an API document: `.merge(…openapi())`, as a router's `.merge(…)` never is.
