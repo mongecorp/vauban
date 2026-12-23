@@ -20,17 +20,20 @@ use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
 };
-use vauban_registry::application::port::{PackageVersions, PackageVersionsError};
+use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
-    Downloaded, FetchedImages, IdleSweep, ListedImages, PackageDeprecation, PackageDownload,
-    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
-    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, apply_retention,
-    declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
+    ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
+    MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough, PackageDeprecation,
+    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
+    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, expire_idle_uploads, flush_pulls,
+    keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
-    HeldVersion, KeptVersion, ListedVersion, PublishedVersion, Repository, RepositoryDeclaration,
-    RepositoryId, RepositoryName, Upstream,
+    ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
+    MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
+    RepositoryName, SnapshotVersions, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -38,8 +41,8 @@ use vauban_registry::infrastructure::http::{
 };
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresManifests, PostgresPackageVersions, PostgresPlacements,
-    PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresArtefactHoldings, PostgresManifests, PostgresMavenFiles, PostgresPackageVersions,
+    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{
@@ -857,6 +860,8 @@ pub struct Registry {
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
     pulled: std::sync::Arc<PulledManifests>,
+    /// What a remote Maven repository pulls its files through, one pull of a file at a time.
+    pull_through: MavenPullThrough<HttpUpstream>,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -1002,6 +1007,16 @@ impl Registry {
         let client =
             HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    /// A registry declaring `declaration`, its Maven files pulled through signed in with a Docker
+    /// config's credentials.
+    pub async fn declaring_with_docker_config(declaration: &str, docker_config: &str) -> Self {
+        let mut registry = Self::declaring_all(&[declaration.to_owned()]).await;
+        registry.pull_through = MavenPullThrough::new(
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config"),
+        );
+        registry
     }
 
     async fn declaring(name: String, declaration: &str) -> Self {
@@ -1360,6 +1375,7 @@ impl Registry {
             store,
             pool,
             pulled,
+            pull_through: MavenPullThrough::new(HttpUpstream::new()),
         }
     }
 
@@ -1542,6 +1558,11 @@ impl Registry {
         (manifest, digest)
     }
 
+    /// How many blobs the store holds.
+    pub fn stored_objects(&self) -> usize {
+        self.store.held()
+    }
+
     /// The `artefact.ingested` events recorded for a digest.
     pub async fn ingested(&self, digest: &str) -> Vec<serde_json::Value> {
         sqlx::query_scalar(
@@ -1704,6 +1725,225 @@ impl Registry {
         .await
     }
 
+    /// The Maven deployment into this registry's repository, taking files up to `largest` bytes.
+    fn maven(
+        &self,
+        largest: u64,
+        withdrawal_window: time::Duration,
+    ) -> MavenDeployment<PostgresRepositories, DecidedAccess, MemoryStore, PostgresMavenFiles> {
+        MavenDeployment {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            uploads: self.store.clone(),
+            files: PostgresMavenFiles::new(self.pool.clone()),
+            largest,
+            withdrawal_window,
+        }
+    }
+
+    async fn deployer(&self, bearer: Option<&str>) -> vauban_identity_contract::Caller {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        caller
+    }
+
+    /// Deploys `bytes` under `coordinates`, taking files up to `largest` bytes.
+    pub async fn deployed_at_most(
+        &self,
+        bearer: Option<&str>,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+        largest: u64,
+    ) -> Result<Deployed, DeployRefused> {
+        let caller = self.deployer(bearer).await;
+        self.maven(largest, WITHDRAWAL_WINDOW)
+            .deploy(&caller, &self.repository(), coordinates, bytes)
+            .await
+    }
+
+    /// Deploys `bytes` under `coordinates`.
+    pub async fn deployed(
+        &self,
+        bearer: Option<&str>,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+    ) -> Result<Deployed, DeployRefused> {
+        self.deployed_at_most(bearer, coordinates, bytes, u64::MAX)
+            .await
+    }
+
+    /// Checks `stated` as `coordinates`' checksum by `algorithm`.
+    pub async fn verified(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        stated: Option<&str>,
+    ) -> Result<(), ChecksumRefused> {
+        self.verified_within(bearer, coordinates, algorithm, stated, WITHDRAWAL_WINDOW)
+            .await
+    }
+
+    /// The same, a deploy's own checksum taken only within `window` of it.
+    pub async fn verified_within(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        stated: Option<&str>,
+        window: time::Duration,
+    ) -> Result<(), ChecksumRefused> {
+        let caller = self.deployer(bearer).await;
+        self.maven(u64::MAX, window)
+            .verify(&caller, &self.repository(), coordinates, algorithm, stated)
+            .await
+    }
+
+    /// The download of Maven files from this registry's repository, judged by `enforcement`.
+    fn maven_download_by<E: Enforcement>(
+        &self,
+        enforcement: E,
+    ) -> MavenDownload<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresMavenFiles,
+        MemoryStore,
+        E,
+        HttpUpstream,
+    > {
+        MavenDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            files: PostgresMavenFiles::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+            pull_through: self.pull_through.clone(),
+        }
+    }
+
+    /// The Maven file `coordinates` names, downloaded from this registry's repository.
+    pub async fn maven_downloaded(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> MavenDownloaded {
+        self.maven_download(bearer, coordinates, enforcement)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// As [`Registry::maven_downloaded`], however the download comes out.
+    pub async fn maven_download(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Result<MavenDownloaded, PackageReadingUnavailable> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .file(&caller, &self.repository(), coordinates)
+            .await
+    }
+
+    /// The size of the Maven file `coordinates` names, as a HEAD tells it.
+    pub async fn maven_size(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<u64> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .head(&caller, &self.repository(), coordinates)
+            .await
+            .expect("the Maven files answer")
+            .map(|kept| kept.size)
+    }
+
+    /// The checksum by `algorithm` of the Maven file `coordinates` names.
+    pub async fn maven_checksum(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        algorithm: MavenChecksum,
+        enforcement: impl Enforcement,
+    ) -> Option<String> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .checksum(&caller, &self.repository(), coordinates, algorithm)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// The versions of `group`'s `artifact` in this registry's repository, as its metadata lists
+    /// them.
+    pub async fn maven_versions(
+        &self,
+        bearer: Option<&str>,
+        group: &str,
+        artifact: &str,
+        enforcement: impl Enforcement,
+    ) -> Option<ArtifactVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// What the metadata of the snapshot `coordinates` names states of its builds in this
+    /// registry's repository.
+    pub async fn maven_snapshot_versions(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<SnapshotVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .snapshot_versions(
+                &caller,
+                &self.repository(),
+                &coordinates.group,
+                &coordinates.artifact,
+                &coordinates.version,
+            )
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// When the Maven file `coordinates` names was deployed into this registry's repository.
+    pub async fn deployed_at(
+        &self,
+        coordinates: &MavenCoordinates,
+    ) -> Option<time::OffsetDateTime> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
+            .map(|kept| kept.deployed_at)
+    }
+
+    /// Withdraws the Maven file `coordinates` names as holding the bytes digested as `digest`.
+    pub async fn withdrawn(&self, coordinates: &MavenCoordinates, digest: &str) {
+        let digest: Digest = digest.parse().expect("a digest");
+        PostgresMavenFiles::new(self.pool.clone())
+            .withdraw(&self.repository(), coordinates, &digest)
+            .await
+            .expect("the Maven files are writable");
+    }
+
+    /// The checksums of the Maven file `coordinates` names, held in this registry's repository.
+    pub async fn kept_file(&self, coordinates: &MavenCoordinates) -> Option<FileChecksums> {
+        PostgresMavenFiles::new(self.pool.clone())
+            .kept(&self.repository(), coordinates)
+            .await
+            .expect("the Maven files are readable")
+            .map(|kept| kept.checksums)
+    }
+
     /// The same, as if another publisher held the same version between this publication's first
     /// read and its own hold.
     pub async fn published_in_a_race(
@@ -1814,6 +2054,38 @@ impl Registry {
             .expect("the package versions answer")
     }
 
+    /// As [`Registry::downloaded`], anonymously and unenforced, and how many times every version
+    /// a repository holds of a package was read on the way.
+    pub async fn downloaded_counting_whole_reads(
+        &self,
+        package: &str,
+        version: &str,
+    ) -> (Downloaded, usize) {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, None).await else {
+            panic!("anonymous callers are asking");
+        };
+        let whole_reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let versions = CountedVersions {
+            kept: PostgresPackageVersions::new(self.pool.clone()),
+            whole_reads: whole_reads.clone(),
+        };
+        let downloaded = PackageDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions,
+            store: self.store.clone(),
+            enforcement: crate::npm_remote::Unenforced,
+            pull_through: self.pull_through(),
+        }
+        .tarball(&caller, &self.repository(), package, version)
+        .await
+        .expect("the package versions answer");
+        (
+            downloaded,
+            whole_reads.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    }
+
     /// As [`Registry::downloaded`], however the download comes out.
     pub async fn download(
         &self,
@@ -1835,6 +2107,31 @@ impl Registry {
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
+    }
+
+    /// The tarball of `package` at `version` as a HEAD of it tells it, asked by the holder of
+    /// `bearer`, with `enforcement` in place.
+    pub async fn headed(
+        &self,
+        bearer: Option<&str>,
+        package: &str,
+        version: &str,
+        enforcement: impl Enforcement,
+    ) -> Downloaded {
+        let Asking::As(caller) = RepositoryAccess::caller(&self.access, bearer).await else {
+            panic!("the bearer names a holder");
+        };
+        PackageDownload {
+            repositories: PostgresRepositories::new(self.pool.clone()),
+            access: self.access.clone(),
+            versions: PostgresPackageVersions::new(self.pool.clone()),
+            store: self.store.clone(),
+            enforcement,
+            pull_through: self.pull_through(),
+        }
+        .head(&caller, &self.repository(), package, version)
+        .await
+        .expect("the package versions answer")
     }
 
     /// The package tagging of this registry's repository, accounted to its trail.
@@ -2358,6 +2655,14 @@ struct OvertakenVersions {
 }
 
 impl PackageVersions for OvertakenVersions {
+    async fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> Result<bool, PackageVersionsError> {
+        self.kept.is_held_in_any(repositories, package).await
+    }
+
     async fn hold(&self, version: &HeldVersion) -> Result<(), PackageVersionsError> {
         self.kept.hold(version).await
     }
@@ -2435,8 +2740,113 @@ impl PackageVersions for OvertakenVersions {
             .await
     }
 
-    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
-        self.kept.publish_held_as(limit).await
+    async fn publish_held_as(
+        &self,
+        limit: u64,
+        due: time::OffsetDateTime,
+    ) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit, due).await
+    }
+
+    async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {
+        self.kept.ingest_again(ingested).await
+    }
+}
+
+/// Package versions that count how often every version a repository holds of a package is read.
+pub struct CountedVersions {
+    kept: PostgresPackageVersions,
+    whole_reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl PackageVersions for CountedVersions {
+    async fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> Result<bool, PackageVersionsError> {
+        self.kept.is_held_in_any(repositories, package).await
+    }
+
+    async fn hold(&self, version: &HeldVersion) -> Result<(), PackageVersionsError> {
+        self.kept.hold(version).await
+    }
+
+    async fn kept(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+    ) -> Result<Option<KeptVersion>, PackageVersionsError> {
+        self.kept.kept(repository, package, version).await
+    }
+
+    async fn of(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<Vec<KeptVersion>, PackageVersionsError> {
+        self.whole_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.kept.of(repository, package).await
+    }
+
+    async fn tags(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+    ) -> Result<std::collections::BTreeMap<String, String>, PackageVersionsError> {
+        self.kept.tags(repository, package).await
+    }
+
+    async fn set_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+        version: &str,
+    ) -> Result<(), PackageVersionsError> {
+        self.kept.set_tag(repository, package, tag, version).await
+    }
+
+    async fn deprecate(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        version: &str,
+        message: Option<&str>,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept
+            .deprecate(repository, package, version, message)
+            .await
+    }
+
+    async fn remove_tag(
+        &self,
+        repository: &RepositoryName,
+        package: &str,
+        tag: &str,
+    ) -> Result<Option<Digest>, PackageVersionsError> {
+        self.kept.remove_tag(repository, package, tag).await
+    }
+
+    async fn tarballs_never_ingested_again(
+        &self,
+        published_before: time::OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> Result<Vec<ArtefactIngested>, PackageVersionsError> {
+        self.kept
+            .tarballs_never_ingested_again(published_before, skipped, limit)
+            .await
+    }
+
+    async fn publish_held_as(
+        &self,
+        limit: u64,
+        due: time::OffsetDateTime,
+    ) -> Result<u64, PackageVersionsError> {
+        self.kept.publish_held_as(limit, due).await
     }
 
     async fn ingest_again(&self, ingested: &ArtefactIngested) -> Result<(), PackageVersionsError> {

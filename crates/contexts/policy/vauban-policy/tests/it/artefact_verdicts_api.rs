@@ -19,6 +19,7 @@ use vauban_policy::domain::{
     Denial, Finding, JudgedFinding, Severity, UnevaluableReason, Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 use vauban_registry::contract::{
     ArtefactPlacements, Placement, PlacementsError, PromotionTargets, PromotionTargetsError,
 };
@@ -71,7 +72,12 @@ impl ArtefactPlacements for Readable {
 
 /// Each repository's verdict as the test says, judged on the findings it says, and kept or not as
 /// it says.
-struct Foresee(HashMap<String, Verdict>, Vec<JudgedFinding>, bool);
+struct Foresee(
+    HashMap<String, Verdict>,
+    Vec<JudgedFinding>,
+    bool,
+    Option<SignatureStanding>,
+);
 
 impl ForeseeJudgement for Foresee {
     async fn foresee_judgement(
@@ -91,6 +97,7 @@ impl ForeseeJudgement for Foresee {
             verdict,
             findings: self.1.clone(),
             is_kept: self.2,
+            signature: self.3.clone(),
         })
     }
 }
@@ -177,6 +184,7 @@ async fn get_finding(
 
 async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCode, Value) {
     answered(
+        None,
         Vec::new(),
         false,
         (Some(may_waive), Some(false)),
@@ -190,6 +198,7 @@ async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCod
 /// The verdict `verdict` in `released/app`, as a caller who may promote it somewhere or not asks.
 async fn promotable_by(may_promote: bool, verdict: Verdict) -> Value {
     let (_, verdicts) = answered(
+        None,
         Vec::new(),
         false,
         (Some(false), Some(may_promote)),
@@ -209,6 +218,7 @@ async fn asked(
     digest: &str,
 ) -> (StatusCode, Value) {
     answered(
+        None,
         findings,
         is_kept,
         (Some(false), Some(false)),
@@ -220,6 +230,7 @@ async fn asked(
 }
 
 async fn answered(
+    signature: Option<SignatureStanding>,
     findings: Vec<JudgedFinding>,
     is_kept: bool,
     (may_waive, may_promote): (Option<bool>, Option<bool>),
@@ -236,6 +247,7 @@ async fn answered(
                 .collect(),
             findings,
             is_kept,
+            signature,
         ),
         Waiving(may_waive),
         Promotable(may_promote),
@@ -680,6 +692,7 @@ async fn offers_promoting_a_refused_artefact_since_its_target_judges_it_under_it
 /// A refused verdict, as asked while who may waive or promote can be told, or not.
 async fn told(may_waive: Option<bool>, may_promote: Option<bool>) -> (StatusCode, Value) {
     let (status, verdicts) = answered(
+        None,
         Vec::new(),
         false,
         (may_waive, may_promote),
@@ -709,4 +722,69 @@ async fn answers_the_verdict_offering_no_promotion_while_where_it_may_go_cannot_
         (answer.0, answer.1.get("promote").is_some()),
         (StatusCode::OK, false)
     );
+}
+
+/// The evidence of a compliant verdict in `released/app` judged on `signature`.
+async fn signature_judged_on(signature: Option<SignatureStanding>) -> Value {
+    let (_, verdicts) = answered(
+        signature,
+        Vec::new(),
+        false,
+        (Some(false), Some(false)),
+        vec![placement("released/app")],
+        vec![(
+            "released/app",
+            Verdict::Compliant {
+                key: key("released/app"),
+            },
+        )],
+        DIGEST,
+    )
+    .await;
+    verdicts["verdicts"][0]["signature"].clone()
+}
+
+#[tokio::test]
+async fn names_the_trusted_signer_and_that_the_log_only_promised_its_signature() {
+    let signature = signature_judged_on(Some(SignatureStanding::Trusted {
+        identity: "release".to_owned(),
+        issuer: "https://token.actions.githubusercontent.com".to_owned(),
+        is_promised_only: true,
+    }))
+    .await;
+
+    assert_eq!(
+        signature,
+        json!({
+            "standing": "trusted",
+            "identity": "release",
+            "issuer": "https://token.actions.githubusercontent.com",
+            "isPromisedOnly": true,
+        })
+    );
+}
+
+#[tokio::test]
+async fn says_why_no_signature_was_trusted() {
+    let signature = signature_judged_on(Some(SignatureStanding::Untrusted(
+        SignatureShortfall::SignedByUntrusted {
+            identity: "a stranger".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
+        },
+    )))
+    .await;
+
+    assert_eq!(
+        signature,
+        json!({
+            "standing": "signed-by-untrusted",
+            "identity": "a stranger",
+            "issuer": "https://accounts.google.com"
+        })
+    );
+}
+
+#[tokio::test]
+async fn names_no_signature_for_a_verdict_judged_on_none() {
+    assert_eq!(signature_judged_on(None).await, Value::Null);
 }

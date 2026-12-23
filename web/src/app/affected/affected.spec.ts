@@ -24,8 +24,8 @@ function artefact(digest: string, repository: string, isReleased: boolean) {
 function answer(overrides: object = {}) {
   return {
     advisories: [
-      { ...GHSA, isWithdrawn: false },
-      { feed: 'Debian', id: 'DSA-5000-1', isWithdrawn: true },
+      { ...GHSA, isWithdrawn: false, isNoLongerListed: false },
+      { feed: 'Debian', id: 'DSA-5000-1', isWithdrawn: true, isNoLongerListed: false },
     ],
     affected: {
       count: 2,
@@ -172,6 +172,30 @@ describe('Affected', () => {
       'GHSA-7fh5-64p2-3v2j GHSA',
       'DSA-5000-1 Debian withdrawn by its feed',
     ]);
+  });
+
+  it('says in words which record its feed no longer lists, beside one another feed still lists', async () => {
+    const fixture = await opened(
+      answer({
+        advisories: [
+          { ...GHSA, isWithdrawn: false, isNoLongerListed: true },
+          { feed: 'OSV', id: 'GHSA-7fh5-64p2-3v2j', isWithdrawn: false, isNoLongerListed: false },
+        ],
+      }),
+    );
+
+    expect(records(fixture)).toEqual([
+      'GHSA-7fh5-64p2-3v2j GHSA no longer listed by its feed',
+      'GHSA-7fh5-64p2-3v2j OSV',
+    ]);
+  });
+
+  it('says only that its feed withdrew a record its feed also no longer lists', async () => {
+    const fixture = await opened(
+      answer({ advisories: [{ ...GHSA, isWithdrawn: true, isNoLongerListed: true }] }),
+    );
+
+    expect(records(fixture)).toEqual(['GHSA-7fh5-64p2-3v2j GHSA withdrawn by its feed']);
   });
 
   it('keeps the question on the answer, holding the id asked', async () => {

@@ -12,7 +12,10 @@ use super::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, Repositories, RepositoriesError,
     RepositoryReading,
 };
-use crate::contract::{ArtefactPlacements, ArtefactTags, Placement, PlacementsError};
+use super::reached;
+use crate::contract::{
+    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, Pulled, PulledPlacements,
+};
 use crate::domain::{RepositoryKind, RepositoryName, ResolutionOrder};
 
 /// How many placements a page of the artefacts list holds.
@@ -81,6 +84,7 @@ fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
     read.iter()
         .map(|listed| HeldArtefact {
             repository: listed.placement.repository.clone(),
+            authority: listed.placement.authority,
             digest: listed.digest.to_string(),
         })
         .collect()
@@ -128,14 +132,23 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactTags
         repository: &str,
         tag: &str,
     ) -> Result<Option<Digest>, PlacementsError> {
-        let tagged = match self.placements.tagged(repository, tag).await? {
-            Some(tagged) => Some(tagged),
-            None => self.tagged_through_members(repository, tag).await?,
-        };
         let readable = self.readable_authorities(caller).await?;
-        Ok(tagged
-            .filter(|(authority, _)| readable.contains(authority))
-            .map(|(_, digest)| digest))
+        let pulled = self.pulled_under(&readable, repository, tag).await?;
+        Ok(pulled.map(|pulled| pulled.digest))
+    }
+}
+
+impl<P: Placements, R: Repositories, A: RepositoryReading> PulledPlacements
+    for ReadablePlacements<P, R, A>
+{
+    async fn pulled(
+        &self,
+        caller: &Caller,
+        repository: &str,
+        reference: &str,
+    ) -> Result<Option<Pulled>, PlacementsError> {
+        let readable = self.readable_authorities(caller).await?;
+        self.pulled_under(&readable, repository, reference).await
     }
 }
 
@@ -217,33 +230,129 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok((read, has_more))
     }
 
-    /// Under a virtual repository, what its members tag so, in the order a pull resolves
-    /// through them, read on the virtual repository's authority; none under any other name.
-    async fn tagged_through_members(
+    /// Whether `repository` has an upstream it downloads from.
+    pub(super) async fn is_remote(&self, repository: &str) -> Result<bool, PlacementsError> {
+        let Ok(name) = repository.parse::<RepositoryName>() else {
+            return Ok(false);
+        };
+        let found = self.repositories.find(&name).await.map_err(unreadable)?;
+        Ok(found.is_some_and(|repository| repository.upstream().is_some()))
+    }
+
+    /// What a pull of `reference` from `repository` reads, and where, under `readable`.
+    async fn pulled_under(
         &self,
+        readable: &HashSet<uuid::Uuid>,
         repository: &str,
-        tag: &str,
-    ) -> Result<Option<(uuid::Uuid, Digest)>, PlacementsError> {
+        reference: &str,
+    ) -> Result<Option<Pulled>, PlacementsError> {
+        if let Some((digest, placement)) = self.held_in(readable, repository, reference).await? {
+            let is_enforced = self.is_enforced(repository).await?;
+            return Ok(Some(Pulled {
+                digest,
+                enforced_in: if is_enforced {
+                    vec![placement.clone()]
+                } else {
+                    Vec::new()
+                },
+                named: placement,
+            }));
+        }
+        self.pulled_through_members(readable, repository, reference)
+            .await
+    }
+
+    /// Whether the repository `repository` names enforces policy on every pull.
+    async fn is_enforced(&self, repository: &str) -> Result<bool, PlacementsError> {
+        let Ok(name) = repository.parse::<RepositoryName>() else {
+            return Ok(false);
+        };
+        let reached = reached(&self.repositories, &name)
+            .await
+            .map_err(unreadable)?;
+        Ok(reached.is_some_and(|repository| repository.is_enforcement_enabled()))
+    }
+
+    /// What `reference` names in `repository` itself, where it holds it under `readable`.
+    async fn held_in(
+        &self,
+        readable: &HashSet<uuid::Uuid>,
+        repository: &str,
+        reference: &str,
+    ) -> Result<Option<(Digest, Placement)>, PlacementsError> {
+        let digest = match reference.parse::<Digest>() {
+            Ok(digest) => digest,
+            Err(_) => match self.placements.tagged(repository, reference).await? {
+                Some((_, digest)) => digest,
+                None => return Ok(None),
+            },
+        };
+        let placement = self
+            .placements
+            .of(&digest)
+            .await?
+            .into_iter()
+            .find(|placement| {
+                placement.repository == repository && readable.contains(&placement.authority)
+            });
+        Ok(placement.map(|placement| (digest, placement)))
+    }
+
+    /// Under a virtual repository under `readable`, what the first of its members under
+    /// `readable` holding `reference` holds, in the order a pull resolves through them, named
+    /// and authorised as the virtual repository; none under any other name.
+    async fn pulled_through_members(
+        &self,
+        readable: &HashSet<uuid::Uuid>,
+        repository: &str,
+        reference: &str,
+    ) -> Result<Option<Pulled>, PlacementsError> {
         let Ok(name) = repository.parse::<RepositoryName>() else {
             return Ok(None);
         };
-        let Some(group) = self.repositories.find(&name).await.map_err(unreadable)? else {
+        let Some(group) = reached(&self.repositories, &name)
+            .await
+            .map_err(unreadable)?
+        else {
             return Ok(None);
         };
-        if group.kind() != RepositoryKind::Virtual {
+        let authority = group.authority().as_uuid();
+        if group.kind() != RepositoryKind::Virtual || !readable.contains(&authority) {
             return Ok(None);
         }
         let mut members = Vec::new();
         for member in group.members() {
-            members.extend(self.repositories.find(member).await.map_err(unreadable)?);
+            members.extend(
+                reached(&self.repositories, member)
+                    .await
+                    .map_err(unreadable)?,
+            );
         }
         for member in ResolutionOrder::new(members).repositories() {
-            let tagged = self
-                .placements
-                .tagged(&member.name().to_string(), tag)
+            if !readable.contains(&member.authority().as_uuid()) {
+                continue;
+            }
+            let held = self
+                .held_in(readable, &member.name().to_string(), reference)
                 .await?;
-            if let Some((_, digest)) = tagged {
-                return Ok(Some((group.authority().as_uuid(), digest)));
+            if let Some((digest, placement)) = held {
+                let named = Placement {
+                    repository: repository.to_owned(),
+                    authority,
+                    ..placement.clone()
+                };
+                let enforced_in = [
+                    (group.is_enforcement_enabled(), named.clone()),
+                    (member.is_enforcement_enabled(), placement),
+                ]
+                .into_iter()
+                .filter_map(|(is_enforced, placement)| is_enforced.then_some(placement))
+                .collect();
+                return Ok(Some(Pulled {
+                    digest,
+                    named,
+                    enforced_in,
+                }));
             }
         }
         Ok(None)
@@ -251,7 +360,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
 
     /// The authorities the caller may read, asked once whatever is looked up, so what is unknown
     /// and what is unreadable are told apart by nothing.
-    async fn readable_authorities(
+    pub(super) async fn readable_authorities(
         &self,
         caller: &Caller,
     ) -> Result<HashSet<uuid::Uuid>, PlacementsError> {

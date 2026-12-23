@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
+use vauban_provenance::contract::SignatureStanding;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -29,13 +30,50 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
-    /// Keeps a verdict, found until `valid_until` when the waivers it leaned on bound it: keeping
-    /// one already kept changes nothing.
+    /// Keeps a verdict, found until `valid_until` when a waiver or a time rule bounds it, unless
+    /// one already kept under its key still holds; answers the one kept.
     fn keep(
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+    ) -> impl Future<Output = Result<Verdict, VerdictCacheError>> + Send;
+
+    /// What `find` answers for each of a page of keys, in the order asked. An adapter overrides it to
+    /// read the page at once.
+    fn find_among(
+        &self,
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<Option<Verdict>>, VerdictCacheError>> + Send {
+        async move {
+            let mut found = Vec::with_capacity(keys.len());
+            for key in keys {
+                found.push(self.find(key).await?);
+            }
+            Ok(found)
+        }
+    }
+
+    /// Keeps each of a page of verdicts as `keep` does. An adapter overrides it to keep the page at
+    /// once.
+    fn keep_among(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> impl Future<Output = Result<Vec<Verdict>, VerdictCacheError>> + Send {
+        async move {
+            let mut held = Vec::with_capacity(verdicts.len());
+            for kept in verdicts {
+                held.push(self.keep(&kept.verdict, kept.valid_until).await?);
+            }
+            Ok(held)
+        }
+    }
+}
+
+/// A verdict to keep, found until `valid_until` when a waiver or a time rule bounds it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeptVerdict {
+    pub verdict: Verdict,
+    pub valid_until: Option<OffsetDateTime>,
 }
 
 /// The states of the verdicts cached under many keys at once: none where none is cached.
@@ -86,18 +124,50 @@ impl<C: VerdictCache> VerdictCache for &C {
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         (**self).keep(verdict, valid_until).await
+    }
+
+    async fn find_among(
+        &self,
+        keys: &[VerdictKey],
+    ) -> Result<Vec<Option<Verdict>>, VerdictCacheError> {
+        (**self).find_among(keys).await
+    }
+
+    async fn keep_among(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Vec<Verdict>, VerdictCacheError> {
+        (**self).keep_among(verdicts).await
     }
 }
 
 /// Where the key of an artefact's current verdict is read: every input's version as it stands.
 pub trait VerdictKeys: Send + Sync {
+    /// The key of `digest`'s verdict in `repository`, judged under `authority`'s trust.
     fn current(
         &self,
         repository: &str,
+        authority: uuid::Uuid,
         digest: &Digest,
     ) -> impl Future<Output = Result<VerdictKey, VerdictKeysError>> + Send;
+
+    /// `current` for each of a page of holdings, in the order asked. An adapter overrides it to read
+    /// the page at once.
+    fn current_among(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<Vec<VerdictKey>, VerdictKeysError>> + Send {
+        async move {
+            let mut keys = Vec::with_capacity(holdings.len());
+            for holding in holdings {
+                let key = self.current(&holding.repository, holding.authority, &holding.digest);
+                keys.push(key.await?);
+            }
+            Ok(keys)
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -190,7 +260,9 @@ pub enum WaiversError {
 /// What is verified about where an artefact came from: its signature and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
-    pub is_signature_verified: bool,
+    pub signature: SignatureStanding,
+    /// The declared repository whose trust judged the signatures, by name, where it is known.
+    pub trusted_by: Option<String>,
     pub provenance: Option<Provenance>,
 }
 
@@ -199,6 +271,7 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 }
 
@@ -282,6 +355,28 @@ pub trait LapseWaivers: Send + Sync {
     ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
 }
 
+/// The verdicts past their end that no other has replaced.
+pub trait ExpiredVerdicts: Send + Sync {
+    /// Ends now the verdicts an earlier release kept without knowing when time could change them,
+    /// and answers how many.
+    fn end_those_of_unknown_end(&self) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
+
+    /// The artefacts they were judged of, each once; but for those refused by a rule of
+    /// `left_alone`.
+    fn expired(
+        &self,
+        left_alone: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
+}
+
+/// Where the artefacts a re-judging could not judge are left, to be judged later.
+pub trait UnjudgedArtefacts: Send + Sync {
+    fn judge_later(
+        &self,
+        artefacts: &[String],
+    ) -> impl Future<Output = Result<(), RejudgingError>> + Send;
+}
+
 /// Where the next page of a re-judging is asked for.
 pub trait RejudgingPages: Send + Sync {
     fn continue_after(
@@ -356,6 +451,38 @@ pub trait JudgeArtefact: Send + Sync {
         pushed_at: OffsetDateTime,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Verdict, JudgingError>> + Send;
+
+    /// `judge` for each of a page of holdings, in the order asked: one that cannot be judged keeps
+    /// no other from it. What judges overrides it to read the page at once.
+    fn judge_among(
+        &self,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Vec<Result<Verdict, JudgingError>>> + Send {
+        one_at_a_time(self, holdings, now)
+    }
+}
+
+/// Judges each of `holdings` alone.
+pub(super) async fn one_at_a_time(
+    judging: &(impl JudgeArtefact + ?Sized),
+    holdings: &[Holding],
+    now: OffsetDateTime,
+) -> Vec<Result<Verdict, JudgingError>> {
+    let mut judged = Vec::with_capacity(holdings.len());
+    for holding in holdings {
+        let verdict = judging
+            .judge(
+                &holding.repository,
+                holding.authority,
+                &holding.digest,
+                holding.pushed_at,
+                now,
+            )
+            .await;
+        judged.push(verdict);
+    }
+    judged
 }
 
 impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
@@ -370,6 +497,14 @@ impl<J: JudgeArtefact> JudgeArtefact for std::sync::Arc<J> {
         (**self)
             .judge(repository, authority, digest, pushed_at, now)
             .await
+    }
+
+    async fn judge_among(
+        &self,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> Vec<Result<Verdict, JudgingError>> {
+        (**self).judge_among(holdings, now).await
     }
 }
 
@@ -401,6 +536,8 @@ pub struct Judgement {
     pub verdict: Verdict,
     pub findings: Vec<JudgedFinding>,
     pub is_kept: bool,
+    /// How its signatures stood when judged; none when nothing was judged of it.
+    pub signature: Option<SignatureStanding>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a
@@ -527,19 +664,17 @@ pub trait PolicyPreviews: Send + Sync {
 /// What re-evaluation remembers: the verdicts before a set, and the released artefacts that
 /// became non-compliant under it.
 pub trait Reevaluations: Send + Sync {
-    /// Whether the latest verdict on `digest` in `repository` under a set before `advisory_set`
-    /// refused it; none when no earlier verdict is kept.
-    fn was_non_compliant_before(
+    /// For each of `keys`, whether the latest verdict on its artefact in its repository under a set
+    /// before its own refused it; none when no earlier verdict is kept.
+    fn were_non_compliant_before(
         &self,
-        repository: &str,
-        digest: &str,
-        advisory_set: i64,
-    ) -> impl Future<Output = Result<Option<bool>, ReevaluationsError>> + Send;
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<Option<bool>>, ReevaluationsError>> + Send;
 
     /// Keeping one already kept changes nothing.
     fn became_non_compliant(
         &self,
-        became: &BecameNonCompliant,
+        became: &[BecameNonCompliant],
     ) -> impl Future<Output = Result<(), ReevaluationsError>> + Send;
 
     fn became_under(

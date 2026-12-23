@@ -11,6 +11,8 @@ use vauban_policy::domain::{UnevaluableReason, Verdict, VerdictKey};
 use vauban_registry::contract::{EnforcedHoldings, Holding, HoldingCursor, HoldingsError};
 use vauban_storage::contract::Digest;
 
+use crate::judged_later::JudgedLater;
+
 fn digest(byte: &str) -> Digest {
     format!("sha256:{}", byte.repeat(32))
         .parse()
@@ -101,7 +103,7 @@ fn changed(digests: &[&Digest]) -> Vec<String> {
     digests.iter().map(ToString::to_string).collect()
 }
 
-fn asked(judging: &WhereEnforcedJudging<Enforced, Judge>) -> Vec<(String, Digest)> {
+fn asked(judging: &WhereEnforcedJudging<Enforced, Judge, JudgedLater>) -> Vec<(String, Digest)> {
     judging
         .judging
         .asked
@@ -120,6 +122,7 @@ async fn a_changed_artefact_is_judged_in_each_repository_that_enforces_policy_an
             held("team/app", other),
         ]),
         judging: Judge::default(),
+        unjudged: JudgedLater::default(),
     };
 
     judging
@@ -141,6 +144,7 @@ async fn an_artefact_no_repository_that_enforces_policy_holds_is_not_judged() {
     let judging = WhereEnforcedJudging {
         holdings: Enforced(vec![]),
         judging: Judge::default(),
+        unjudged: JudgedLater::default(),
     };
 
     let judged = judging
@@ -158,7 +162,7 @@ async fn an_artefact_no_repository_that_enforces_policy_holds_is_not_judged() {
 }
 
 #[tokio::test]
-async fn an_artefact_that_cannot_be_judged_leaves_the_others_judged() {
+async fn an_artefact_that_cannot_be_judged_is_left_for_later_and_the_others_judged() {
     let (unreadable, readable) = (digest("dd"), digest("ee"));
     let judging = WhereEnforcedJudging {
         holdings: Enforced(vec![
@@ -169,6 +173,7 @@ async fn an_artefact_that_cannot_be_judged_leaves_the_others_judged() {
             unreadable: Some(unreadable.clone()),
             ..Judge::default()
         },
+        unjudged: JudgedLater::default(),
     };
 
     let judged = judging
@@ -186,4 +191,5 @@ async fn an_artefact_that_cannot_be_judged_leaves_the_others_judged() {
             unjudged: 1
         }
     );
+    assert_eq!(judging.unjudged.artefacts(), [unreadable.to_string()]);
 }

@@ -1,17 +1,17 @@
-use std::collections::{HashMap, HashSet};
-
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
 };
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
+use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
+use super::page_judging::{JUDGED_AT_ONCE, digests_of};
 use super::port::{
     ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, JudgeArtefact,
-    Judgement, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    Judgement, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers, one_at_a_time,
 };
 use super::pull_enforcement::refusal;
 use crate::domain::{
@@ -25,6 +25,7 @@ struct Reached {
     verdict: Verdict,
     valid_until: Option<OffsetDateTime>,
     findings: Vec<JudgedFinding>,
+    signature: Option<SignatureStanding>,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -70,7 +71,7 @@ where
     ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
@@ -83,13 +84,10 @@ where
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        if !verdict.is_provisional() {
-            self.cache
-                .keep(&verdict, valid_until)
-                .await
-                .map_err(failed)?;
+        if verdict.is_provisional() {
+            return Ok(verdict);
         }
-        Ok(verdict)
+        self.cache.keep(&verdict, valid_until).await.map_err(failed)
     }
 
     async fn judged(
@@ -108,6 +106,7 @@ where
                     verdict: Verdict::Unevaluable { key, reason },
                     valid_until: None,
                     findings: Vec::new(),
+                    signature: None,
                 });
             }
         };
@@ -130,10 +129,12 @@ where
                 pushed_at,
             )
             .await?;
+        let verdict = inherited.judge(key, &facts, now);
         Ok(Reached {
-            verdict: inherited.judge(key, &facts, now),
-            valid_until: facts.waived_until(now),
+            valid_until: inherited.holds_until(&verdict, &facts, now),
+            verdict,
             findings: facts.judged_findings(now),
+            signature: Some(facts.signature),
         })
     }
 
@@ -144,20 +145,25 @@ where
     ) -> Result<Result<CompositionQuality, UnevaluableReason>, JudgingError> {
         let artefact = digest.to_string();
         let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
-            let uncomposed = self.awaited.why_uncomposed(digest).await.map_err(failed)?;
-            return Ok(Err(match uncomposed {
-                Uncomposed::Awaited => UnevaluableReason::CompositionNotRecorded,
-                Uncomposed::GivenUp => UnevaluableReason::CompositionGivenUp,
-                Uncomposed::Never => UnevaluableReason::CompositionUnknown,
-            }));
+            return Ok(Err(self.why_uncomposed(digest).await?));
         };
-        Ok(
-            match self.findings.matching_of(&artefact).await.map_err(failed)? {
-                Matching::Settled => Ok(composition),
-                Matching::Awaited => Err(UnevaluableReason::FindingsNotMatched),
-                Matching::GivenUp => Err(UnevaluableReason::MatchingGivenUp),
-            },
-        )
+        let matching = self.findings.matching_of(&artefact).await.map_err(failed)?;
+        Ok(match unmatched(matching) {
+            Some(reason) => Err(reason),
+            None => Ok(composition),
+        })
+    }
+
+    pub(super) async fn why_uncomposed(
+        &self,
+        digest: &Digest,
+    ) -> Result<UnevaluableReason, JudgingError> {
+        let uncomposed = self.awaited.why_uncomposed(digest).await.map_err(failed)?;
+        Ok(match uncomposed {
+            Uncomposed::Awaited => UnevaluableReason::CompositionNotRecorded,
+            Uncomposed::GivenUp => UnevaluableReason::CompositionGivenUp,
+            Uncomposed::Never => UnevaluableReason::CompositionUnknown,
+        })
     }
 
     /// What judging `inherited` reads of an artefact composed and matched.
@@ -184,7 +190,11 @@ where
         } else {
             Vec::new()
         };
-        let evidence = self.provenance.of(digest).await.map_err(failed)?;
+        let evidence = self
+            .provenance
+            .of(digest, authority)
+            .await
+            .map_err(failed)?;
         Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
@@ -199,7 +209,8 @@ where
                 .map(judged_finding)
                 .collect(),
             occurrences,
-            is_signature_verified: evidence.is_signature_verified,
+            signature: evidence.signature,
+            trusted_by: evidence.trusted_by,
             provenance: evidence.provenance,
             pushed_at,
             advisories_refreshed_at: self
@@ -234,6 +245,23 @@ where
         now: OffsetDateTime,
     ) -> Result<Verdict, JudgingError> {
         ArtefactJudging::judge(self, repository, authority, digest, pushed_at, now).await
+    }
+
+    /// Each input is read once for every [`JUDGED_AT_ONCE`]; where one cannot be, each of these is
+    /// judged alone.
+    async fn judge_among(
+        &self,
+        holdings: &[Holding],
+        now: OffsetDateTime,
+    ) -> Vec<Result<Verdict, JudgingError>> {
+        let mut judged = Vec::with_capacity(holdings.len());
+        for together in holdings.chunks(JUDGED_AT_ONCE) {
+            match self.judged_among(together, now).await {
+                Ok(verdicts) => judged.extend(verdicts.into_iter().map(Ok)),
+                Err(_) => judged.extend(one_at_a_time(self, together, now).await),
+            }
+        }
+        judged
     }
 }
 
@@ -277,7 +305,7 @@ where
     ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
@@ -312,12 +340,15 @@ where
     ) -> Result<Judgement, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         let kept = self.cache.find(&key).await.map_err(failed)?;
         let Reached {
-            verdict, findings, ..
+            verdict,
+            findings,
+            signature,
+            ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
@@ -326,11 +357,13 @@ where
                 verdict: kept,
                 findings,
                 is_kept: true,
+                signature,
             },
             None => Judgement {
                 verdict,
                 findings,
                 is_kept: false,
+                signature,
             },
         })
     }
@@ -380,34 +413,15 @@ where
         holdings: &[Holding],
         now: OffsetDateTime,
     ) -> Result<Vec<Decision>, JudgingError> {
-        let digests: Vec<String> = holdings
-            .iter()
-            .map(|holding| holding.digest.to_string())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
+        let digests = digests_of(holdings);
         let advisory_set = self.advisory_set.version().await.map_err(failed)?;
-        let advisories_refreshed_at = self
-            .advisory_set
-            .refreshed_at()
-            .await
-            .map_err(failed)?
-            .unwrap_or(OffsetDateTime::UNIX_EPOCH);
         let waivers = self.waivers.live(now).await.map_err(failed)?;
         let qualities = self
             .compositions
             .quality_among(&digests)
             .await
             .map_err(failed)?;
-        let occurrences = if draft.judges_licences() {
-            self.compositions
-                .occurrences_among(&digests)
-                .await
-                .map_err(failed)?
-        } else {
-            HashMap::new()
-        };
-        let findings = self.findings.of_among(&digests).await.map_err(failed)?;
+        let read = self.page_facts(draft, waivers, &digests).await?;
         let mut decided = Vec::with_capacity(holdings.len());
         for holding in holdings {
             let artefact = holding.digest.to_string();
@@ -415,26 +429,12 @@ where
                 decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
                 continue;
             };
-            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
-            let facts = ArtefactFacts {
-                repository: holding.repository.clone(),
-                authority: holding.authority,
-                waivers: waivers.clone(),
-                composition: composition.clone(),
-                findings: findings
-                    .get(&artefact)
-                    .into_iter()
-                    .flatten()
-                    .cloned()
-                    .map(judged_finding)
-                    .collect(),
-                occurrences: occurrences.get(&artefact).cloned().unwrap_or_default(),
-                is_signature_verified: evidence.is_signature_verified,
-                provenance: evidence.provenance,
-                pushed_at: holding.pushed_at,
-                advisories_refreshed_at,
-                artefact: artefact.clone(),
-            };
+            let evidence = self
+                .provenance
+                .of(&holding.digest, holding.authority)
+                .await
+                .map_err(failed)?;
+            let facts = read.of(holding, composition.clone(), evidence);
             let judged = Judged {
                 repository: holding.repository.clone(),
                 artefact,
@@ -529,6 +529,15 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     }
 }
 
+/// Why an artefact is not judged on its findings while matching it is as far as `matching` says.
+pub(super) fn unmatched(matching: Matching) -> Option<UnevaluableReason> {
+    match matching {
+        Matching::Settled => None,
+        Matching::Awaited => Some(UnevaluableReason::FindingsNotMatched),
+        Matching::GivenUp => Some(UnevaluableReason::MatchingGivenUp),
+    }
+}
+
 pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
     Finding {
         advisory: published.advisory,
@@ -540,6 +549,6 @@ pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
     }
 }
 
-fn failed(error: impl std::error::Error + Send + Sync + 'static) -> JudgingError {
+pub(super) fn failed(error: impl std::error::Error + Send + Sync + 'static) -> JudgingError {
     JudgingError(Box::new(error))
 }

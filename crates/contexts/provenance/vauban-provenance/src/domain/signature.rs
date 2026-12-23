@@ -14,6 +14,25 @@ pub struct Signer {
     pub issuer: String,
 }
 
+/// A signature that holds against a trusted root, whoever signed it, and the log entry that
+/// vouched for it there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedSignature {
+    pub signer: Signer,
+    pub log_id: String,
+    pub integrated_time: i64,
+    pub assurance: Assurance,
+}
+
+/// What vouched that the signature's log entry was logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assurance {
+    /// A proof of inclusion, from a checkpoint the log signed down to the entry.
+    InclusionProof,
+    /// Only the log's signed promise to include the entry, as cosign 2 keeps under a tag.
+    SignedPromise,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureVerdict {
     Verified(Signer),
@@ -26,9 +45,19 @@ pub enum SignatureRefusal {
     NotASignature,
     NotAnAttestation,
     NotInTheLog,
+    /// Logged without the log's signed timestamp, so nothing here can say when it was logged.
+    UntimedEntry,
+    /// Logged, or timestamped, by a log the trusted root holds no key for.
+    UnknownLog,
+    /// Certified by an authority the trusted root does not hold.
+    UnknownAuthority,
     /// Over another artefact: the subjects it claims, unverified and bounded.
     OverAnotherArtefact(Vec<String>),
+    /// Its certificate does not name exactly one identity and one issuer.
+    AmbiguousSigner,
     UntrustedSigner(Signer),
+    /// Signed with a key rather than a keyless certificate, so the trusted root cannot vouch.
+    SignedWithAKey,
     Invalid(String),
 }
 

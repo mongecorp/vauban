@@ -3,20 +3,24 @@ use vauban_policy_contract::{JudgedUpTo, ReleasedJudging};
 use vauban_registry::contract::{Holding, ReleasedHoldings};
 
 use super::held_rejudging::cursor_at;
-use super::port::{JudgeArtefact, JudgeReleased, Reevaluations, ReleasedJudgingPages};
-use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError, ReleasedArtefact, reevaluate_released};
+use super::port::{
+    JudgeArtefact, JudgeReleased, Reevaluations, ReleasedJudgingPages, UnjudgedArtefacts,
+};
+use super::{HOLDINGS_AT_A_TIME, Rejudged, RejudgingError, reevaluate_released};
 
-pub struct RebuiltReleasedJudging<H, J, R, P> {
+pub struct RebuiltReleasedJudging<H, J, U, R, P> {
     pub holdings: H,
     pub judging: J,
+    pub unjudged: U,
     pub reevaluations: R,
     pub pages: P,
 }
 
-impl<H, J, R, P> JudgeReleased for RebuiltReleasedJudging<H, J, R, P>
+impl<H, J, U, R, P> JudgeReleased for RebuiltReleasedJudging<H, J, U, R, P>
 where
     H: ReleasedHoldings,
     J: JudgeArtefact,
+    U: UnjudgedArtefacts,
     R: Reevaluations,
     P: ReleasedJudgingPages,
 {
@@ -45,29 +49,21 @@ where
             .released_after(after.as_ref(), HOLDINGS_AT_A_TIME)
             .await
             .map_err(|error| RejudgingError(Box::new(error)))?;
-        let released: Vec<ReleasedArtefact> = held.iter().map(released_artefact).collect();
-        let reevaluated = reevaluate_released(&self.judging, &self.reevaluations, &released, now)
-            .await
-            .map_err(|error| RejudgingError(Box::new(error)))?;
+        let rejudged = reevaluate_released(
+            &self.judging,
+            &self.reevaluations,
+            &self.unjudged,
+            &held,
+            now,
+        )
+        .await?;
         if let Some(last) = held.last() {
             let is_last = held.len() < HOLDINGS_AT_A_TIME;
             self.pages
                 .judged(page, &next_after(page.walk, last), is_last)
                 .await?;
         }
-        Ok(Rejudged {
-            judged: released.len() - reevaluated.unjudged.len(),
-            unjudged: reevaluated.unjudged.len(),
-        })
-    }
-}
-
-fn released_artefact(holding: &Holding) -> ReleasedArtefact {
-    ReleasedArtefact {
-        repository: holding.repository.clone(),
-        authority: holding.authority,
-        digest: holding.digest.clone(),
-        pushed_at: holding.pushed_at,
+        Ok(rejudged)
     }
 }
 

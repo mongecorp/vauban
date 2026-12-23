@@ -62,6 +62,9 @@ export interface Holding {
                   <a
                     class="underline"
                     [routerLink]="['/supply/advisories', verdict.asOf.advisorySet]"
+                    [attr.aria-label]="
+                      judgedAgainst(verdict.asOf.advisorySet, holding.placement.repository)
+                    "
                     >advisory set {{ verdict.asOf.advisorySet }}</a
                   >, policy version {{ verdict.asOf.policyVersion }}, waiver set
                   {{ verdict.asOf.waiverSet }}.
@@ -76,6 +79,10 @@ export interface Holding {
 })
 export class ArtefactRepositories {
   public readonly holdings = input.required<readonly Holding[]>();
+
+  protected judgedAgainst(advisorySet: number, repository: string): string {
+    return $localize`advisory set ${advisorySet}:advisorySet:, which the verdict in ${repository}:repository: was judged against`;
+  }
 
   protected said(verdict: RepositoryVerdictView) {
     return verdictSaid(verdict.verdict);

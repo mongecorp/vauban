@@ -853,3 +853,66 @@ async fn delivers_the_event_due_first_whatever_its_topic_or_subscriber() {
 
     assert_eq!((first.received().len(), second.received().len()), (1, 0));
 }
+
+/// Takes long enough over each event for a backlog of them to outlast [`PROMPTLY`].
+struct Taking;
+
+impl Handler for Taking {
+    fn handle<'a>(&'a self, _: &'a Value) -> Handling<'a> {
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(())
+        })
+    }
+}
+
+const PROMPTLY: Duration = Duration::from_secs(4);
+
+#[tokio::test]
+async fn an_event_due_before_the_rest_of_a_backlog_is_delivered_while_it_drains() {
+    let pool = pool().await;
+    let (backlog, pushed) = (unique_topic(), unique_topic());
+    let recording = Recording::default();
+    let worker = Worker::new(pool.clone(), LEASE)
+        .subscribe(&backlog, SUBSCRIBER, Taking)
+        .subscribe(&pushed, SUBSCRIBER, recording.clone());
+    for _ in 0..50 {
+        enqueue(&pool, &backlog, json!({})).await;
+    }
+
+    let draining = worker.run_until(tokio::time::sleep(PROMPTLY));
+    let pushing = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let sooner = time::OffsetDateTime::now_utc() - time::Duration::minutes(1);
+        enqueue_at(&pool, &pushed, sooner).await;
+    };
+    tokio::join!(draining, pushing);
+
+    assert_eq!(recording.received().len(), 1);
+    assert!(waiting(&pool, &backlog).await > 0);
+}
+
+#[tokio::test]
+async fn how_a_delivery_is_planned_stays_out_of_the_connection_it_was_made_on() {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(pool().await.connect_options().as_ref().clone())
+        .await
+        .expect("the migrated database `just up` starts");
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
+
+    worker
+        .deliver_next()
+        .await
+        .expect("the outbox is reachable");
+
+    let settings: Vec<String> = sqlx::query_scalar(
+        "SELECT current_setting(name)
+         FROM unnest(ARRAY['plan_cache_mode', 'enable_nestloop', 'enable_sort']) AS name",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the settings are readable");
+    assert_eq!(settings, ["auto", "on", "on"]);
+}

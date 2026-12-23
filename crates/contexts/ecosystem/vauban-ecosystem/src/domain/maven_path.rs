@@ -29,9 +29,10 @@ impl FromStr for MavenPath {
         let [group @ .., artifact, version, file] = segments.as_slice() else {
             return Err(malformed());
         };
-        let named = file
-            .strip_prefix(&format!("{artifact}-{version}"))
-            .ok_or_else(malformed)?;
+        let (version, named) = match file.strip_prefix(&format!("{artifact}-{version}")) {
+            Some(named) => ((*version).to_owned(), named),
+            None => built(artifact, version, file).ok_or_else(malformed)?,
+        };
         let (classifier, extension) = match named.strip_prefix('-') {
             Some(classified) => {
                 let (classifier, extension) = classified.split_once('.').ok_or_else(malformed)?;
@@ -45,15 +46,32 @@ impl FromStr for MavenPath {
         Ok(Self {
             group: group.join("."),
             artifact: (*artifact).to_owned(),
-            version: (*version).to_owned(),
+            version,
             classifier: classifier.map(str::to_owned),
             extension: extension.to_owned(),
         })
     }
 }
 
+/// The version of the snapshot build `file` is named for in `snapshot`'s directory, and what its
+/// name holds past it: `app-1.0-20261223.021500-1.jar` names the build `1.0-20261223.021500-1`.
+fn built<'a>(artifact: &str, snapshot: &str, file: &'a str) -> Option<(String, &'a str)> {
+    let base = snapshot.strip_suffix("SNAPSHOT")?;
+    let stamped = file.strip_prefix(&format!("{artifact}-{base}"))?;
+    let (timestamp, rest) = stamped.split_at_checked(15)?;
+    let (date, time) = timestamp.split_once('.')?;
+    let build_number_length = rest.strip_prefix('-')?.find(['-', '.'])?;
+    let (build_number, named) = rest[1..].split_at(build_number_length);
+    let is_build = date.len() == 8
+        && time.len() == 6
+        && [date, time, build_number]
+            .iter()
+            .all(|digits| !digits.is_empty() && digits.chars().all(|digit| digit.is_ascii_digit()));
+    is_build.then(|| (format!("{base}{timestamp}-{build_number}"), named))
+}
+
 /// A non-empty segment of Maven's coordinate characters, never `.` or `..`.
-fn is_coordinate(segment: &str) -> bool {
+pub(super) fn is_coordinate(segment: &str) -> bool {
     !segment.is_empty()
         && segment != "."
         && segment != ".."
@@ -147,6 +165,44 @@ mod tests {
             coordinates("com/acme/app/1.0-beta-1/app-1.0-beta-1.jar"),
             spelled("com.acme", "app", "1.0-beta-1", None, "jar")
         );
+    }
+
+    #[test]
+    fn reads_a_snapshot_build_s_file_under_the_build_s_version() {
+        assert_eq!(
+            coordinates("com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar"),
+            spelled("com.acme", "app", "1.0-20261223.021500-1", None, "jar")
+        );
+    }
+
+    #[test]
+    fn reads_a_snapshot_build_s_classifier() {
+        assert_eq!(
+            coordinates("com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-12-sources.jar"),
+            spelled(
+                "com.acme",
+                "app",
+                "1.0-20261223.021500-12",
+                Some("sources"),
+                "jar"
+            )
+        );
+    }
+
+    #[test]
+    fn reads_a_snapshot_s_file_named_for_its_base_version() {
+        assert_eq!(
+            coordinates("com/acme/app/1.0-SNAPSHOT/app-1.0-SNAPSHOT.jar"),
+            spelled("com.acme", "app", "1.0-SNAPSHOT", None, "jar")
+        );
+    }
+
+    #[test]
+    fn refuses_a_snapshot_s_file_named_for_no_build() {
+        assert!(is_refused("com/acme/app/1.0-SNAPSHOT/app-1.0-2026-1.jar"));
+        assert!(is_refused(
+            "com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-.jar"
+        ));
     }
 
     #[test]
