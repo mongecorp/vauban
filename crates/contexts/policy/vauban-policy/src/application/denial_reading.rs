@@ -2,8 +2,8 @@ use vauban_identity_contract::Caller;
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
-    VerdictKeys, VerdictKeysError,
+    DenialAccess, DenialAccessError, Denials, DenialsError, StandingVerdict, StandingVerdicts,
+    StandingVerdictsError,
 };
 use crate::domain::{Denial, DenialRef, Judged, Verdict};
 
@@ -14,9 +14,7 @@ pub enum ReadDenialError {
     #[error(transparent)]
     Access(#[from] DenialAccessError),
     #[error(transparent)]
-    Keys(#[from] VerdictKeysError),
-    #[error(transparent)]
-    Cache(#[from] VerdictCacheError),
+    Verdicts(#[from] StandingVerdictsError),
 }
 
 /// A denial as it reads now: the refusal, whether it still stands, and the waiver its reader may
@@ -44,7 +42,8 @@ pub enum Standing {
     /// Still refused by the same rule for the same finding, under the verdict it now stands on.
     Stands(CurrentVerdict),
     Superseded(CurrentVerdict),
-    /// No verdict is cached for the artefact now, and reading never judges one.
+    /// The artefact is no longer held where it was refused, is still being evaluated or cannot be
+    /// judged for now.
     Unknown,
 }
 
@@ -59,7 +58,8 @@ pub struct CurrentVerdict {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CurrentOutcome {
     Compliant,
-    NonCompliant(DenialRef),
+    /// With the refusal now in force, where it is kept.
+    NonCompliant(Option<DenialRef>),
     Unevaluable,
 }
 
@@ -68,8 +68,7 @@ pub enum CurrentOutcome {
 pub async fn read_denial(
     denials: &impl Denials,
     access: &impl DenialAccess,
-    keys: &impl VerdictKeys,
-    cache: &impl VerdictCache,
+    verdicts: &impl StandingVerdicts,
     caller: &Caller,
     reference: &str,
 ) -> Result<Option<ReadDenial>, ReadDenialError> {
@@ -80,7 +79,7 @@ pub async fn read_denial(
         return Ok(None);
     }
     let standing = match &denial.judged {
-        Some(judged) => standing(keys, cache, &denial, judged).await?,
+        Some(judged) => standing(verdicts, caller, &denial, judged).await?,
         None => None,
     };
     let waivable = waivable(access, caller, &denial).await?;
@@ -117,8 +116,8 @@ async fn waivable(
 }
 
 async fn standing(
-    keys: &impl VerdictKeys,
-    cache: &impl VerdictCache,
+    verdicts: &impl StandingVerdicts,
+    caller: &Caller,
     denied: &Denial,
     judged: &Judged,
 ) -> Result<Option<Standing>, ReadDenialError> {
@@ -126,15 +125,19 @@ async fn standing(
         return Ok(None);
     };
     let authority = denied.authority.unwrap_or_default();
-    let key = keys.current(&judged.repository, authority, &digest).await?;
-    let advisory_set = key.advisory_set_version;
-    let Some(current) = cache.find(&key).await? else {
+    let current = verdicts
+        .standing_verdict(caller, &judged.repository, authority, &digest)
+        .await?;
+    let Some(StandingVerdict { verdict, is_kept }) = current else {
         return Ok(Some(Standing::Unknown));
     };
-    let is_the_same_refusal = matches!(&current, Verdict::NonCompliant { denial, .. }
+    let advisory_set = verdict.key().advisory_set_version;
+    let is_the_same_refusal = matches!(&verdict, Verdict::NonCompliant { denial, .. }
         if is_refused_alike(denial, denied));
-    let outcome = match current {
-        Verdict::NonCompliant { denial, .. } => CurrentOutcome::NonCompliant(denial.reference),
+    let outcome = match verdict {
+        Verdict::NonCompliant { denial, .. } => {
+            CurrentOutcome::NonCompliant(is_kept.then_some(denial.reference))
+        }
         Verdict::Compliant { .. } => CurrentOutcome::Compliant,
         Verdict::Unevaluable { .. } => CurrentOutcome::Unevaluable,
     };
