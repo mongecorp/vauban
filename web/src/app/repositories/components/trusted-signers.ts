@@ -11,10 +11,17 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
   template: `
     @if (trust().signers.length > 0) {
       <ul class="flex flex-col gap-1">
-        @for (signer of trust().signers; track signer.identity + signer.issuer) {
+        @for (signer of trust().signers; track $index) {
           <li class="break-all">
-            <span class="font-medium">{{ signer.identity }}</span>
-            <span class="text-muted-foreground" i18n>identity issued by {{ signer.issuer }}</span>
+            @if (signer.workflow) {
+              <span class="font-medium">{{ signer.workflow }}</span>&ngsp;
+              <span class="text-muted-foreground" i18n
+                >workflow on any version tag, identity issued by {{ signer.issuer }}</span
+              >
+            } @else {
+              <span class="font-medium">{{ signer.identity }}</span>&ngsp;
+              <span class="text-muted-foreground" i18n>identity issued by {{ signer.issuer }}</span>
+            }
           </li>
         }
       </ul>

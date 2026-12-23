@@ -665,7 +665,11 @@ async fn declaring(pool: &PgPool, repository: &str, signers: Vec<Signer>, keys: 
         .current(authority)
         .await
         .expect("the trust is readable")
-        .declared(TrustDeclaration { signers, keys })
+        .declared(TrustDeclaration {
+            signers,
+            workflows: Vec::new(),
+            keys,
+        })
         .expect("a trustworthy declaration");
     policies
         .keep(&declared, repository)

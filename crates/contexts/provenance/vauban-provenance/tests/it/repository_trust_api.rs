@@ -39,6 +39,14 @@ fn releases() -> Value {
     })
 }
 
+/// The release workflow, trusted on any version tag.
+fn any_release() -> Value {
+    json!({
+        "workflow": "https://github.com/acme/app/.github/workflows/release.yml",
+        "issuer": "https://token.actions.githubusercontent.com",
+    })
+}
+
 /// The trust policies kept, by repository.
 #[derive(Clone, Default)]
 struct Kept(Arc<Mutex<HashMap<Uuid, TrustPolicy>>>);
@@ -216,6 +224,7 @@ fn declared_once() -> TrustPolicy {
         repository: acme_app(),
         version: 1,
         signers: vec![serde_json::from_value::<Signer>(releases()).expect("a signer")],
+        workflows: Vec::new(),
         keys: vec![KEY.to_owned()],
     }
 }
@@ -433,6 +442,71 @@ async fn refuses_a_declaration_with_a_key_nothing_can_be_verified_with_and_keeps
 }
 
 #[tokio::test]
+async fn reads_back_a_workflow_trusted_on_any_version_tag_apart_from_an_exact_identity() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+    install
+        .declare(
+            HERE,
+            Some("\"0\""),
+            json!({ "signers": [any_release(), releases()] }),
+        )
+        .await;
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(trust["signers"], json!([releases(), any_release()]));
+}
+
+/// What declaring the one signer `named` is answered, and whether it was kept.
+async fn declaring_one(named: Value) -> (StatusCode, String, bool) {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+    let (status, _, problem) = install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [named] }))
+        .await;
+    let detail = problem["detail"].as_str().unwrap_or_default().to_owned();
+    (status, detail, install.kept.of(acme_app()).is_some())
+}
+
+#[tokio::test]
+async fn refuses_a_workflow_naming_a_ref_saying_which_field_does() {
+    let mut pinned = any_release();
+    pinned["workflow"] = releases()["identity"].clone();
+
+    let (status, detail, is_kept) = declaring_one(pinned).await;
+
+    assert_eq!((status, is_kept), (StatusCode::UNPROCESSABLE_ENTITY, false));
+    assert!(
+        detail.contains("a `workflow` is not its https address without the `@`"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_signer_naming_both_an_identity_and_a_workflow() {
+    let mut both = any_release();
+    both["identity"] = releases()["identity"].clone();
+
+    let (status, detail, is_kept) = declaring_one(both).await;
+
+    assert_eq!((status, is_kept), (StatusCode::UNPROCESSABLE_ENTITY, false));
+    assert!(
+        detail.contains("names both an `identity` and a `workflow`"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_signer_naming_neither_an_identity_nor_a_workflow() {
+    let (status, detail, is_kept) = declaring_one(json!({ "issuer": releases()["issuer"] })).await;
+
+    assert_eq!((status, is_kept), (StatusCode::UNPROCESSABLE_ENTITY, false));
+    assert!(
+        detail.contains("names no `identity` and no `workflow`"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_signer_naming_a_field_it_does_not_know_and_keeps_nothing() {
     let install = Install::granting(&[Action::Read, Action::SetPolicy]);
     let narrowed = json!({
@@ -579,7 +653,7 @@ async fn refuses_keys_sent_as_one_text_without_repeating_what_was_sent() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             &json!(
-                "The declaration is not a trust policy Vauban can read: it names `signers`, each an `identity` and an `issuer`, and `keys`, a list of PEM public keys, and nothing else."
+                "The declaration is not a trust policy Vauban can read: it names `signers`, each an `issuer` with an `identity` or a `workflow`, and `keys`, a list of PEM public keys, and nothing else."
             )
         )
     );
@@ -598,15 +672,19 @@ fn readme_declaration() -> Value {
 }
 
 #[tokio::test]
-async fn keeps_the_signer_and_the_key_the_readme_declares() {
+async fn keeps_the_signers_and_the_key_the_readme_declares() {
     let install = Install::granting(&[Action::Read, Action::SetPolicy]);
 
     let (status, _, _) = install
         .declare(HERE, Some("\"0\""), readme_declaration())
         .await;
 
+    let declared = TrustPolicy {
+        workflows: vec![serde_json::from_value(any_release()).expect("a workflow")],
+        ..declared_once()
+    };
     assert_eq!(
         (status, install.kept.of(acme_app())),
-        (StatusCode::NO_CONTENT, Some(declared_once()))
+        (StatusCode::NO_CONTENT, Some(declared))
     );
 }

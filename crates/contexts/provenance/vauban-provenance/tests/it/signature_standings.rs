@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_provenance::application::port::{KeptSignatureStandings, TrustPolicies};
 use vauban_provenance::contract::{HeldUnder, SignatureShortfall, SignatureStanding};
-use vauban_provenance::domain::{Signer, TrustDeclaration};
+use vauban_provenance::domain::{Signer, TrustDeclaration, TrustPolicy, TrustedWorkflow};
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -84,6 +84,7 @@ async fn trusting(pool: &PgPool, repository: Uuid, signers: Vec<Signer>) {
     let declared = current
         .declared(TrustDeclaration {
             signers,
+            workflows: Vec::new(),
             keys: Vec::new(),
         })
         .expect("a trustworthy declaration");
@@ -115,6 +116,39 @@ async fn an_artefact_signed_by_whom_its_repository_trusts_stands_trusted_by_that
         SignatureStanding::Trusted {
             identity: RELEASE.to_owned(),
             issuer: GITHUB.to_owned(),
+            is_promised_only: false,
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_a_trusted_workflow_signed_for_a_version_stands_trusted_by_that_run() {
+    let pool = pool().await;
+    let (artefact, repository) = (an_artefact(), Uuid::now_v7());
+    let workflow = "https://github.com/acme/app/.github/workflows/release.yml";
+    let run = Signer {
+        identity: format!("{workflow}@refs/tags/v1.4.0"),
+        issuer: GITHUB.to_owned(),
+    };
+    signed_by(&pool, &artefact, &run).await;
+    let declared = TrustPolicy::none(repository).declared(TrustDeclaration {
+        signers: Vec::new(),
+        workflows: vec![TrustedWorkflow {
+            workflow: workflow.to_owned(),
+            issuer: GITHUB.to_owned(),
+        }],
+        keys: Vec::new(),
+    });
+    PostgresTrustPolicies::new(pool.clone())
+        .keep(&declared.expect("a trustworthy declaration"), "team/app")
+        .await
+        .expect("the policy is kept");
+
+    assert_eq!(
+        standing(&pool, &artefact, repository).await,
+        SignatureStanding::Trusted {
+            identity: run.identity,
+            issuer: run.issuer,
             is_promised_only: false,
         }
     );

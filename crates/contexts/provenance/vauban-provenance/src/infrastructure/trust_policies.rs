@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::application::port::{KeptKeys, KeptTrustKeys, TrustPolicies, TrustPoliciesError};
 use crate::contract::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
-use crate::domain::{Signer, TrustPolicy};
+use crate::domain::{Signer, TrustPolicy, TrustedWorkflow};
 
 /// The unique violation a version already taken raises.
 const VERSION_TAKEN: &str = "23505";
@@ -29,7 +29,8 @@ fn unavailable(error: sqlx::Error) -> TrustPoliciesError {
 impl TrustPolicies for PostgresTrustPolicies {
     async fn current(&self, repository: Uuid) -> Result<TrustPolicy, TrustPoliciesError> {
         let in_force = sqlx::query!(
-            r#"SELECT version, signers AS "signers: Json<Vec<Signer>>", keys
+            r#"SELECT version, signers AS "signers: Json<Vec<Signer>>",
+                      workflows AS "workflows: Json<Vec<TrustedWorkflow>>", keys
                FROM trust_policy WHERE repository = $1
                ORDER BY version DESC LIMIT 1"#,
             repository,
@@ -43,6 +44,7 @@ impl TrustPolicies for PostgresTrustPolicies {
                 repository,
                 version: row.version,
                 signers: row.signers.0,
+                workflows: row.workflows.0,
                 keys: row.keys,
             },
         ))
@@ -51,13 +53,14 @@ impl TrustPolicies for PostgresTrustPolicies {
     async fn keep(&self, policy: &TrustPolicy, repository: &str) -> Result<(), TrustPoliciesError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let kept = sqlx::query!(
-            "INSERT INTO trust_policy (repository, version, signers, keys)
-             SELECT $1, $2, $3, $4
+            "INSERT INTO trust_policy (repository, version, signers, workflows, keys)
+             SELECT $1, $2, $3, $4, $5
              WHERE $2 = 1 + (SELECT coalesce(max(version), 0)
                              FROM trust_policy WHERE repository = $1)",
             policy.repository,
             policy.version,
             Json(&policy.signers) as _,
+            Json(&policy.workflows) as _,
             &policy.keys,
         )
         .execute(&mut *transaction)

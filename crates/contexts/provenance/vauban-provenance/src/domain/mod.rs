@@ -7,6 +7,7 @@ mod provenance_claim;
 mod signature;
 mod statement;
 mod trust_policy;
+mod trusted_workflow;
 
 pub use attached_content::{AttachedContent, MOST_ATTACHED_LAYERS};
 pub use attestation::{
@@ -22,3 +23,4 @@ pub use signature::{
 };
 pub use statement::UnreadableProvenance;
 pub use trust_policy::{TrustDeclaration, TrustPolicy, UntrustworthyDeclaration};
+pub use trusted_workflow::TrustedWorkflow;

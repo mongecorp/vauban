@@ -1,8 +1,9 @@
-//! Whom a repository trusts to sign what it holds: signers named by identity and issuer, and keys.
+//! Whom a repository trusts to sign what it holds: signers named by identity and issuer, workflows
+//! on any version tag, and keys.
 
 use uuid::Uuid;
 
-use super::{Assurance, KeyChecks, Signer, declared_key, described};
+use super::{Assurance, KeyChecks, Signer, TrustedWorkflow, declared_key, described};
 use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
@@ -11,6 +12,7 @@ pub struct TrustPolicy {
     pub repository: Uuid,
     pub version: i64,
     pub signers: Vec<Signer>,
+    pub workflows: Vec<TrustedWorkflow>,
     pub keys: Vec<String>,
 }
 
@@ -22,13 +24,33 @@ pub const MOST_KEYS_TRUSTED: usize = 16;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustDeclaration {
     pub signers: Vec<Signer>,
+    pub workflows: Vec<TrustedWorkflow>,
     pub keys: Vec<String>,
+}
+
+impl TrustDeclaration {
+    /// Each identity and each workflow declared, with its issuer.
+    fn names(&self) -> impl Iterator<Item = (&str, &str)> {
+        let identities = self
+            .signers
+            .iter()
+            .map(|signer| (signer.identity.as_str(), signer.issuer.as_str()));
+        let workflows = self
+            .workflows
+            .iter()
+            .map(|trusted| (trusted.workflow.as_str(), trusted.issuer.as_str()));
+        identities.chain(workflows)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UntrustworthyDeclaration {
-    #[error("a signer names no identity or no issuer")]
+    #[error("a signer names no `identity` and no `workflow`, or no `issuer`")]
     UnnamedSigner,
+    #[error("a signer names both an `identity` and a `workflow`")]
+    TwiceNamedSigner,
+    #[error("a `workflow` is not its https address without the `@` and the ref that follow it")]
+    WorkflowWithARef,
     #[error("a signer's identity or issuer holds a null character")]
     NullInSigner,
     /// The key, by its place in the declaration counting from 1.
@@ -45,6 +67,7 @@ impl TrustPolicy {
             repository,
             version: 0,
             signers: Vec::new(),
+            workflows: Vec::new(),
             keys: Vec::new(),
         }
     }
@@ -55,18 +78,23 @@ impl TrustPolicy {
         declaration: TrustDeclaration,
     ) -> Result<Self, UntrustworthyDeclaration> {
         if declaration
-            .signers
-            .iter()
-            .any(|signer| signer.identity.is_empty() || signer.issuer.is_empty())
+            .names()
+            .any(|(name, issuer)| name.is_empty() || issuer.is_empty())
         {
             return Err(UntrustworthyDeclaration::UnnamedSigner);
         }
         if declaration
-            .signers
-            .iter()
-            .any(|signer| signer.identity.contains('\0') || signer.issuer.contains('\0'))
+            .names()
+            .any(|(name, issuer)| name.contains('\0') || issuer.contains('\0'))
         {
             return Err(UntrustworthyDeclaration::NullInSigner);
+        }
+        if !declaration
+            .workflows
+            .iter()
+            .all(TrustedWorkflow::is_an_address_without_a_ref)
+        {
+            return Err(UntrustworthyDeclaration::WorkflowWithARef);
         }
         if declaration.keys.len() > MOST_KEYS_TRUSTED {
             return Err(UntrustworthyDeclaration::TooManyKeys);
@@ -85,19 +113,25 @@ impl TrustPolicy {
             repository: self.repository,
             version: self.version + 1,
             signers: declaration.signers,
+            workflows: declaration.workflows,
             keys,
         })
     }
 
     /// Whether this policy trusts exactly whom `other` does.
     pub fn trusts_alike(&self, other: &Self) -> bool {
-        (&self.signers, &self.keys) == (&other.signers, &other.keys)
+        (&self.signers, &self.workflows, &self.keys)
+            == (&other.signers, &other.workflows, &other.keys)
     }
 
-    /// Whether `signer` is trusted here: named by both identity and issuer. A declared key trusts
-    /// what was signed with it, not a signer.
+    /// Whether `signer` is trusted here: named by both identity and issuer, or a trusted workflow
+    /// run for a version tag. A declared key trusts what was signed with it, not a signer.
     pub fn trusts(&self, signer: &Signer) -> bool {
         self.signers.contains(signer)
+            || self
+                .workflows
+                .iter()
+                .any(|trusted| trusted.is_signing_as(signer))
     }
 
     /// How an artefact stands here whose verified signatures were made by `signed_by`, each
@@ -201,6 +235,7 @@ mod tests {
                     issuer: (*issuer).to_owned(),
                 })
                 .collect(),
+            workflows: Vec::new(),
             keys: keys.iter().map(|key| (*key).to_owned()).collect(),
         };
         TrustPolicy::none(repository()).declared(declaration)
@@ -225,6 +260,88 @@ mod tests {
         assert!(!policy.trusts(&release()));
     }
 
+    fn trusting_the_workflow(workflow: &str) -> Result<TrustPolicy, UntrustworthyDeclaration> {
+        TrustPolicy::none(repository()).declared(TrustDeclaration {
+            signers: Vec::new(),
+            workflows: vec![TrustedWorkflow {
+                workflow: workflow.to_owned(),
+                issuer: GITHUB.to_owned(),
+            }],
+            keys: Vec::new(),
+        })
+    }
+
+    const ANY_RELEASE: &str = "https://github.com/example/app/.github/workflows/release.yml";
+
+    #[test]
+    fn stands_an_artefact_a_trusted_workflow_signed_for_a_version_as_trusted_by_that_run() {
+        let policy = trusting_the_workflow(ANY_RELEASE).expect("a trustworthy declaration");
+        let run = Signer {
+            identity: format!("{ANY_RELEASE}@refs/tags/v1.4.0"),
+            issuer: GITHUB.to_owned(),
+        };
+
+        assert_eq!(
+            policy.standing(&[proved(run.clone())], &[]),
+            SignatureStanding::Trusted {
+                identity: run.identity,
+                issuer: run.issuer,
+                is_promised_only: false,
+            }
+        );
+    }
+
+    #[test]
+    fn stands_an_artefact_a_trusted_workflow_signed_for_a_branch_as_signed_by_untrusted() {
+        let policy = trusting_the_workflow(ANY_RELEASE).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.standing(&[proved(release())], &[]),
+            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                identity: WORKFLOW.to_owned(),
+                issuer: Some(GITHUB.to_owned()),
+            })
+        );
+    }
+
+    #[test]
+    fn trusting_a_workflow_is_not_trusting_alike_a_policy_that_does_not() {
+        let policy = trusting_the_workflow(ANY_RELEASE).expect("a trustworthy declaration");
+
+        assert!(!policy.trusts_alike(&TrustPolicy::none(repository())));
+    }
+
+    #[test]
+    fn refuses_a_workflow_naming_a_ref_or_no_https_address() {
+        for workflow in [
+            WORKFLOW,
+            "https://github.com/example/app/.github/workflows/release.yml@",
+            "http://github.com/example/app/.github/workflows/release.yml",
+            "example/app/.github/workflows/release.yml",
+            "https://",
+        ] {
+            assert_eq!(
+                trusting_the_workflow(workflow),
+                Err(UntrustworthyDeclaration::WorkflowWithARef),
+                "{workflow}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_workflow_named_by_nothing_or_holding_a_null_character() {
+        assert_eq!(
+            (
+                trusting_the_workflow(""),
+                trusting_the_workflow("https://a\u{0}")
+            ),
+            (
+                Err(UntrustworthyDeclaration::UnnamedSigner),
+                Err(UntrustworthyDeclaration::NullInSigner)
+            )
+        );
+    }
+
     #[test]
     fn trusts_nobody_by_a_declared_key_alone() {
         let policy = declared(&[], &[KEY]).expect("a usable key");
@@ -237,6 +354,7 @@ mod tests {
         let trusting = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
         let nobody = TrustDeclaration {
             signers: Vec::new(),
+            workflows: Vec::new(),
             keys: Vec::new(),
         };
 

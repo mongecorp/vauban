@@ -246,6 +246,11 @@ const RELEASE_SIGNER = {
   issuer: 'https://token.actions.githubusercontent.com',
 };
 
+const RELEASE_WORKFLOW = {
+  workflow: 'https://github.com/acme/app/.github/workflows/release.yml',
+  issuer: 'https://token.actions.githubusercontent.com',
+};
+
 /** Declares whom `repository` trusts over the version in force, as an administrator's client would. */
 async function declareTrust(page: Page, repository: string, signers: object[]): Promise<void> {
   const read = await page.request.get(`/api/repository-trust/${repository}`);
@@ -274,13 +279,16 @@ test('a repository names each signer it trusts, with the issuer that vouches for
 }) => {
   await signedIn(page);
   applyDeclaration(`${KEPT};read=${OPERATOR};set-policy=${OPERATOR}`);
-  await declareTrust(page, KEPT, [RELEASE_SIGNER]);
+  await declareTrust(page, KEPT, [RELEASE_SIGNER, RELEASE_WORKFLOW]);
   try {
     await opened(page, KEPT);
 
     const trust = page.getByRole('region', { name: 'Signers it trusts' });
     await expect(trust).toContainText(RELEASE_SIGNER.identity);
     await expect(trust).toContainText(`identity issued by ${RELEASE_SIGNER.issuer}`);
+    await expect(trust).toContainText(
+      `${RELEASE_WORKFLOW.workflow} workflow on any version tag, identity issued by ${RELEASE_WORKFLOW.issuer}`,
+    );
     await expectAccessible(page, 'Repository, trusting a signer');
   } finally {
     await declareTrust(page, KEPT, []);
