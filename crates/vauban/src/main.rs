@@ -133,7 +133,7 @@ use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PROVENANCE, PostgresProvenance,
     PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
@@ -196,7 +196,6 @@ use vauban_telemetry::Sample;
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const POLICY: &str = "policy";
-const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:

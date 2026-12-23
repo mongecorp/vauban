@@ -1,7 +1,9 @@
+mod attached_to;
 mod provenance_changed;
 mod repository_trust_changed;
 mod signature_standing;
 
+pub use attached_to::{AttachedTo, ProvenanceAttachments};
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,
 };

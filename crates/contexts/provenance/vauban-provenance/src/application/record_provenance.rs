@@ -9,7 +9,7 @@ use super::port::{
     AttestationError, Attestations, ProvenanceFailure, ProvenanceRecords, RecordProvenance,
     SignatureChecks, SignatureRecords,
 };
-use crate::domain::{LevelsClaim, ProvenanceClaim};
+use crate::domain::{AttachedContent, LevelsClaim, ProvenanceClaim};
 
 pub struct ProvenanceRecording<A, R, S, H> {
     attestations: A,
@@ -68,6 +68,16 @@ where
         ingested: &ArtefactIngested,
         attestation: &Digest,
     ) -> Result<(), ProvenanceFailure> {
+        if let Some(attached) = self
+            .attestations
+            .attached_layers(attestation, &ingested.media_type)
+            .await?
+        {
+            let content = AttachedContent::read(attached.subject.as_ref(), &attached.layers);
+            self.records
+                .keep_attached_content(attestation, &content)
+                .await?;
+        }
         let Some(bundle) = self
             .attestations
             .attached_bundle(attestation, &ingested.media_type)
