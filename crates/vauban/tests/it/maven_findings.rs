@@ -6,7 +6,7 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest as _, Sha256};
-use sqlx::{Connection, PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::ArtefactCompositions;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
@@ -14,10 +14,9 @@ use vauban_registry::contract::{ARTEFACT_INGESTED, ArtefactIngested, MAVEN_JAR};
 use vauban_storage::contract::{BlobStore, Digest};
 use vauban_storage::infrastructure::s3::{S3BlobStore, S3Settings};
 
-const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+use crate::own_database::OwnDatabase;
+
 const RECORDED_WITHIN: Duration = Duration::from_secs(60);
-/// The key every spec that syncs feeds locks: the install keeps one open advisory set for all.
-const SYNCING_FEEDS: i64 = 0xFEED;
 
 struct Running(Child);
 
@@ -59,12 +58,6 @@ fn store() -> S3BlobStore {
     })
 }
 
-async fn pool() -> PgPool {
-    PgPool::connect(&setting("DATABASE_URL", LOCAL_DATABASE))
-        .await
-        .expect("the migrated database `just up` starts")
-}
-
 fn digest_of(content: &[u8]) -> Digest {
     let hex: String = Sha256::digest(content)
         .iter()
@@ -92,13 +85,14 @@ fn jar(artifact: &str, version: &str) -> Vec<u8> {
 
 /// The main jar of `com.acme:<artifact>:<version>`, deployed and composed by `work`: answers its
 /// digest.
-async fn composed_jar(pool: &PgPool, artifact: &str, version: &str) -> Digest {
+async fn composed_jar(database: &OwnDatabase, artifact: &str, version: &str) -> Digest {
     let jar = jar(artifact, version);
     let digest = digest_of(&jar);
     store()
         .put(&digest, jar.as_slice())
         .await
         .expect("Garage from `just up` stores the jar");
+    let pool = database.pool().await;
     let mut transaction = pool.begin().await.expect("a transaction opens");
     let ingested = ArtefactIngested {
         repository: format!("java/{}", Uuid::now_v7().simple()),
@@ -110,21 +104,11 @@ async fn composed_jar(pool: &PgPool, artifact: &str, version: &str) -> Digest {
     vauban_outbox::enqueue(&mut transaction, ARTEFACT_INGESTED, &ingested)
         .await
         .expect("the event is enqueued");
-    sqlx::query(
-        "UPDATE outbox SET available_at = '-infinity'
-         WHERE topic = $1 AND payload->>'digest' = $2",
-    )
-    .bind(ARTEFACT_INGESTED)
-    .bind(digest.to_string())
-    .execute(&mut *transaction)
-    .await
-    .expect("the event is due before any other test's");
     transaction.commit().await.expect("the transaction commits");
     let _work = Running(
-        Command::new(env!("CARGO_BIN_EXE_vauban"))
-            .arg("work")
+        database
+            .vauban("work")
             .env("VAUBAN_LISTEN", "127.0.0.1:0")
-            .env("DATABASE_URL", setting("DATABASE_URL", LOCAL_DATABASE))
             .envs(store_settings())
             .spawn()
             .expect("the vauban binary starts"),
@@ -158,7 +142,7 @@ fn advisory(id: &str, artifact: &str, fixed: &str) -> String {
 
 /// `maintain` importing `records` as the OSV `feed` publishes them, then matching them: what it
 /// printed.
-fn maintained_with(feed: &str, records: &[String]) -> String {
+fn maintained_with(database: &OwnDatabase, feed: &str, records: &[String]) -> String {
     let root = tempfile::tempdir().expect("a temporary directory");
     std::fs::create_dir(root.path().join(feed)).expect("a feed directory");
     let file = std::fs::File::create(root.path().join(feed).join("all.zip")).expect("an archive");
@@ -173,9 +157,8 @@ fn maintained_with(feed: &str, records: &[String]) -> String {
         archive.write_all(record.as_bytes()).expect("a record");
     }
     archive.finish().expect("a finished archive");
-    let maintained = Command::new(env!("CARGO_BIN_EXE_vauban"))
-        .arg("maintain")
-        .env("DATABASE_URL", setting("DATABASE_URL", LOCAL_DATABASE))
+    let maintained = database
+        .vauban("maintain")
         .env("VAUBAN_ADVISORY_FEEDS", feed)
         .env("VAUBAN_ADVISORY_MIRROR", root.path())
         .envs(store_settings())
@@ -183,19 +166,6 @@ fn maintained_with(feed: &str, records: &[String]) -> String {
         .expect("vauban maintain runs");
     assert!(maintained.status.success(), "{maintained:?}");
     String::from_utf8_lossy(&maintained.stdout).into_owned()
-}
-
-/// A session holding the feed sync to this spec alone, until it is dropped.
-async fn syncing_alone() -> PgConnection {
-    let mut session = PgConnection::connect(&setting("DATABASE_URL", LOCAL_DATABASE))
-        .await
-        .expect("the migrated database");
-    sqlx::query("SELECT pg_advisory_lock($1)")
-        .bind(SYNCING_FEEDS)
-        .execute(&mut session)
-        .await
-        .expect("the feed sync is locked");
-    session
 }
 
 /// The (advisory, component) pairs found in `artefact`, sorted.
@@ -222,12 +192,13 @@ fn feed() -> String {
 
 #[tokio::test]
 async fn a_service_pack_after_the_fix_is_spared_by_maven_s_version_order() {
-    let _syncing = syncing_alone().await;
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let artifact = unique_artifact();
-    let jar = composed_jar(&pool, &artifact, "1.0-sp1").await;
+    let jar = composed_jar(&database, &artifact, "1.0-sp1").await;
 
     maintained_with(
+        &database,
         &feed(),
         &[
             advisory("GHSA-fixed-in-1.0", &artifact, "1.0"),
@@ -246,16 +217,16 @@ async fn a_service_pack_after_the_fix_is_spared_by_maven_s_version_order() {
 
 #[tokio::test]
 async fn a_rebuild_finds_in_a_jar_what_the_incremental_match_found() {
-    let _syncing = syncing_alone().await;
-    let pool = pool().await;
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
     let artifact = unique_artifact();
-    let jar = composed_jar(&pool, &artifact, "1.0-sp1").await;
+    let jar = composed_jar(&database, &artifact, "1.0-sp1").await;
     let feed = feed();
     let records = [
         advisory("GHSA-fixed-in-1.0", &artifact, "1.0"),
         advisory("GHSA-fixed-in-1.1", &artifact, "1.1"),
     ];
-    maintained_with(&feed, &records);
+    maintained_with(&database, &feed, &records);
     let incremental = findings_of(&pool, &jar).await;
     assert_eq!(
         incremental,
@@ -264,19 +235,11 @@ async fn a_rebuild_finds_in_a_jar_what_the_incremental_match_found() {
             format!("pkg:maven/com.acme/{artifact}@1.0-sp1")
         )]
     );
-    sqlx::query("INSERT INTO findings_rebuild DEFAULT VALUES")
-        .execute(
-            &PgPool::connect(&setting(
-                "VAUBAN_MIGRATION_DATABASE_URL",
-                "postgres://vauban_migration:migration_pw@localhost:5432/vauban",
-            ))
-            .await
-            .expect("the migration role connects"),
-        )
-        .await
-        .expect("a rebuild is requested");
+    database
+        .as_superuser("INSERT INTO vauban.findings_rebuild DEFAULT VALUES")
+        .await;
 
-    let rebuilding = maintained_with(&feed, &records);
+    let rebuilding = maintained_with(&database, &feed, &records);
 
     assert!(
         rebuilding.contains("vauban maintain: findings rebuilt"),
