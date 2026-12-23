@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO remote_maven_versions\n               (repository_id, group_id, artifact_id, versions, last_updated, fetched_at)\n             SELECT r.id, $2, $3, $4, $5, now() FROM repository r WHERE r.name = $1\n             ON CONFLICT (repository_id, group_id, artifact_id) DO UPDATE\n               SET versions = EXCLUDED.versions, last_updated = EXCLUDED.last_updated,\n                   fetched_at = EXCLUDED.fetched_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9dfca61d8933257df38235f6d42e050f2997eea4753cda88443a2eb416325e8c"
+}

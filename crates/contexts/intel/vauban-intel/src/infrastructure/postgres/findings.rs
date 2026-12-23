@@ -540,6 +540,29 @@ impl FindingsCount for PostgresFindings {
             .map_err(|error| FindingsUnavailable(Box::new(error)))?;
         Ok(u64::try_from(found).unwrap_or(0))
     }
+
+    async fn advisories_first_found_in(
+        &self,
+        advisory_set: i64,
+    ) -> Result<u64, FindingsUnavailable> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "found!"
+                 FROM (SELECT DISTINCT feed, advisory_id FROM advisory_first_found
+                        WHERE first_found_in = $1) AS new
+                WHERE NOT EXISTS (
+                      SELECT 1 FROM advisory_first_found AS earlier
+                       WHERE earlier.feed = new.feed AND earlier.advisory_id = new.advisory_id
+                         AND earlier.first_found_in < $1)
+                  AND EXISTS (
+                      SELECT 1 FROM advisory_exposure_total AS total
+                       WHERE total.feed = new.feed AND total.advisory_id = new.advisory_id)"#,
+            advisory_set,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(findings_unavailable)?;
+        Ok(u64::try_from(found).unwrap_or(0))
+    }
 }
 
 impl FindingsRegister for PostgresFindings {
@@ -559,8 +582,13 @@ impl FindingsRegister for PostgresFindings {
                 reached_under(&mut transaction, authorities, filter, after, limit).await?
             }
         };
+        let first_found = first_found_in(&mut transaction, scope, &reached).await?;
         transaction.commit().await.map_err(findings_unavailable)?;
-        Ok(reached.into_iter().map(FoundAdvisory::from).collect())
+        Ok(reached
+            .into_iter()
+            .zip(first_found)
+            .map(|(reached, first_found_in)| reached.first_found(first_found_in))
+            .collect())
     }
 
     async fn severities(&self, scope: &RegisterScope) -> Result<Vec<String>, FindingsUnavailable> {
@@ -696,17 +724,46 @@ struct Reached {
     fixed: i64,
 }
 
-impl From<Reached> for FoundAdvisory {
-    fn from(reached: Reached) -> Self {
-        Self {
-            feed: reached.feed,
-            advisory: reached.advisory_id,
-            severity: reached.severity,
-            is_fix_available: reached.fixed > 0,
-            affected: u64::try_from(reached.affected).unwrap_or(0),
-            released: u64::try_from(reached.released).unwrap_or(0),
+impl Reached {
+    fn first_found(self, first_found_in: Option<i64>) -> FoundAdvisory {
+        FoundAdvisory {
+            feed: self.feed,
+            advisory: self.advisory_id,
+            severity: self.severity,
+            is_fix_available: self.fixed > 0,
+            affected: u64::try_from(self.affected).unwrap_or(0),
+            released: u64::try_from(self.released).unwrap_or(0),
+            first_found_in,
         }
     }
+}
+
+/// The advisory set each of `reached` first reached a holding of the scope in, in their order; none
+/// for one that did before this was kept.
+async fn first_found_in(
+    connection: &mut PgConnection,
+    scope: &RegisterScope,
+    reached: &[Reached],
+) -> Result<Vec<Option<i64>>, FindingsUnavailable> {
+    let feeds: Vec<&str> = reached.iter().map(|each| each.feed.as_str()).collect();
+    let ids: Vec<&str> = reached
+        .iter()
+        .map(|each| each.advisory_id.as_str())
+        .collect();
+    sqlx::query_scalar!(
+        r#"SELECT (SELECT nullif(min(first_found_in), 0) FROM advisory_first_found AS found
+                    WHERE found.feed = reached.feed AND found.advisory_id = reached.advisory_id
+                      AND ($3::uuid[] IS NULL OR found.authority = ANY($3)))
+             FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
+                  AS reached (feed, advisory_id, position)
+            ORDER BY position"#,
+        &feeds as &[&str],
+        &ids as &[&str],
+        authorities_of(scope),
+    )
+    .fetch_all(connection)
+    .await
+    .map_err(findings_unavailable)
 }
 
 /// Where a page of the register starts, as its columns hold it.

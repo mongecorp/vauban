@@ -183,8 +183,7 @@ pub struct RepositoryTrustView {
     signers: Vec<TrustedSignerView>,
     /// The public keys trusted, each as declared, with its algorithm and fingerprint.
     keys: Vec<TrustedKeyView>,
-    /// Whether a signature made with a declared key is verified: not yet, so a repository trusting
-    /// keys alone has every artefact it holds refused where a signature is required.
+    /// Whether a signature made with a declared key is verified against it: it is.
     #[serde(rename = "areKeysVerified")]
     are_keys_verified: bool,
     links: RepositoryTrustLinks,
@@ -207,7 +206,7 @@ impl RepositoryTrustView {
                 .iter()
                 .map(|kept| TrustedKeyView::of(kept))
                 .collect(),
-            are_keys_verified: false,
+            are_keys_verified: true,
             links: RepositoryTrustLinks {
                 own: Affordance {
                     method: "GET",
