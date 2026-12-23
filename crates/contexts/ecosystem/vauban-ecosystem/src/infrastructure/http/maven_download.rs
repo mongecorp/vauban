@@ -106,10 +106,19 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
             size,
             Body::from_stream(ReaderStream::new(content)),
         ),
-        MavenFileDownload::Refused { rule, denial } => plain(
-            StatusCode::FORBIDDEN,
-            &format!("The download is refused by policy: rule `{rule}`, denial {denial}"),
-        ),
+        MavenFileDownload::Refused {
+            rule,
+            denial,
+            explanation,
+        } => {
+            let refused =
+                format!("The download is refused by policy: rule `{rule}`, denial {denial}");
+            let message = match explanation {
+                Some(explanation) => format!("{refused}. {explanation}"),
+                None => refused,
+            };
+            plain(StatusCode::FORBIDDEN, &message)
+        }
         MavenFileDownload::Unjudgeable => plain(
             StatusCode::FORBIDDEN,
             "This release's packaging is not judged yet; an enforced repository refuses it",

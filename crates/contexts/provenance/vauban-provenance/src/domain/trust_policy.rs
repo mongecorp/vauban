@@ -3,7 +3,8 @@
 use sigstore::crypto::CosignVerificationKey;
 use uuid::Uuid;
 
-use super::Signer;
+use super::{Assurance, Signer};
+use crate::contract::{SignatureShortfall, SignatureStanding};
 
 /// A repository's trust policy, as last declared; a repository that declared none trusts nobody.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +85,33 @@ impl TrustPolicy {
     pub fn trusts(&self, signer: &Signer) -> bool {
         self.signers.contains(signer)
     }
+
+    /// How an artefact whose verified signatures were made by `signed_by`, each vouched for as
+    /// logged by its assurance, stands here; a proved signature is preferred to a promised one.
+    pub fn standing(&self, signed_by: &[(Signer, Assurance)]) -> SignatureStanding {
+        if self.signers.is_empty() && !self.keys.is_empty() {
+            return SignatureStanding::Untrusted(SignatureShortfall::KeysNotVerified);
+        }
+        let trusted = signed_by
+            .iter()
+            .filter(|(signer, _)| self.trusts(signer))
+            .min_by_key(|(_, assurance)| *assurance == Assurance::SignedPromise);
+        if let Some((signer, assurance)) = trusted {
+            return SignatureStanding::Trusted {
+                identity: signer.identity.clone(),
+                issuer: signer.issuer.clone(),
+                is_promised_only: *assurance == Assurance::SignedPromise,
+            };
+        }
+        match signed_by.first() {
+            None => SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            Some((signer, _)) => {
+                SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                    signer: signer.identity.clone(),
+                })
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -105,6 +133,14 @@ mod tests {
             identity: WORKFLOW.to_owned(),
             issuer: GITHUB.to_owned(),
         }
+    }
+
+    fn proved(signer: Signer) -> (Signer, Assurance) {
+        (signer, Assurance::InclusionProof)
+    }
+
+    fn promised(signer: Signer) -> (Signer, Assurance) {
+        (signer, Assurance::SignedPromise)
     }
 
     fn declared(
@@ -165,6 +201,97 @@ mod tests {
         assert_eq!(
             (withdrawn.version, withdrawn.trusts(&release())),
             (2, false)
+        );
+    }
+
+    #[test]
+    fn stands_an_artefact_signed_by_a_trusted_signer_as_trusted_by_that_signer() {
+        let policy = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
+        let stranger = Signer {
+            identity: WORKFLOW.to_owned(),
+            issuer: GOOGLE.to_owned(),
+        };
+
+        assert_eq!(
+            policy.standing(&[proved(stranger), proved(release())]),
+            SignatureStanding::Trusted {
+                identity: WORKFLOW.to_owned(),
+                issuer: GITHUB.to_owned(),
+                is_promised_only: false,
+            }
+        );
+    }
+
+    #[test]
+    fn stands_an_artefact_a_trusted_signer_signed_on_the_log_s_promise_alone_as_promised_only() {
+        let policy = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.standing(&[promised(release())]),
+            SignatureStanding::Trusted {
+                identity: WORKFLOW.to_owned(),
+                issuer: GITHUB.to_owned(),
+                is_promised_only: true,
+            }
+        );
+    }
+
+    #[test]
+    fn prefers_a_trusted_signature_the_log_proved_to_one_it_only_promised() {
+        let policy = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.standing(&[promised(release()), proved(release())]),
+            SignatureStanding::Trusted {
+                identity: WORKFLOW.to_owned(),
+                issuer: GITHUB.to_owned(),
+                is_promised_only: false,
+            }
+        );
+    }
+
+    #[test]
+    fn stands_an_artefact_with_no_verified_signature_as_unsigned() {
+        let policy = declared(&[(WORKFLOW, GITHUB)], &[]).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.standing(&[]),
+            SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
+        );
+    }
+
+    #[test]
+    fn stands_an_artefact_signed_only_by_signers_it_does_not_name_as_signed_by_untrusted() {
+        let policy = declared(&[(WORKFLOW, GOOGLE)], &[]).expect("a trustworthy declaration");
+
+        assert_eq!(
+            policy.standing(&[proved(release())]),
+            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                signer: WORKFLOW.to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn stands_every_artefact_as_unverified_by_key_where_it_trusts_keys_alone() {
+        let policy = declared(&[], &[KEY]).expect("a usable key");
+
+        assert_eq!(
+            (policy.standing(&[proved(release())]), policy.standing(&[])),
+            (
+                SignatureStanding::Untrusted(SignatureShortfall::KeysNotVerified),
+                SignatureStanding::Untrusted(SignatureShortfall::KeysNotVerified)
+            )
+        );
+    }
+
+    #[test]
+    fn stands_an_artefact_signed_where_no_policy_was_declared_as_signed_by_untrusted() {
+        assert_eq!(
+            TrustPolicy::none(repository()).standing(&[proved(release())]),
+            SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+                signer: WORKFLOW.to_owned(),
+            })
         );
     }
 

@@ -35,6 +35,7 @@ fn refusal_set_by(author: PrincipalId) -> Refusal {
         advisory: None,
         component: None,
         path: None,
+        explanation: None,
     }
 }
 
