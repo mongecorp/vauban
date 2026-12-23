@@ -676,6 +676,22 @@ describe('Artefacts', () => {
     expect(leftOut()).toBe('');
   });
 
+  it('moves focus to what the list shows once narrowed to Pending', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+
+    const statement = document.querySelector('[aria-live="polite"]');
+    expect(document.activeElement).toBe(statement);
+    expect(statement?.textContent).toContain('Showing artefacts matching “api”, pending');
+  });
+
   it('says nothing of artefacts left out when the page leaves none out', async () => {
     const fixture = await opened();
 
