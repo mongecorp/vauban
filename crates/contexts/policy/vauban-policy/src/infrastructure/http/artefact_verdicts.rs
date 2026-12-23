@@ -132,8 +132,9 @@ pub(super) struct RepositoryVerdictView {
 }
 
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
-/// promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
-/// `keys-not-verified`.
+/// promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
+/// `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
+/// `keys-not-verified` as an earlier version kept it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictSignatureView {
@@ -147,6 +148,10 @@ pub struct VerdictSignatureView {
     /// only the log's signed promise.
     #[serde(skip_serializing_if = "Option::is_none")]
     is_promised_only: Option<bool>,
+    /// Present for a signature made with a key the repository trusts: that key's fingerprint.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577")]
+    key_fingerprint: Option<String>,
 }
 
 impl From<SignatureStanding> for VerdictSignatureView {
@@ -161,6 +166,14 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 identity: Some(identity),
                 issuer: Some(issuer),
                 is_promised_only: Some(is_promised_only),
+                key_fingerprint: None,
+            },
+            SignatureStanding::TrustedKey { fingerprint } => Self {
+                standing: "trusted-key",
+                identity: None,
+                issuer: None,
+                is_promised_only: None,
+                key_fingerprint: Some(fingerprint),
             },
             SignatureStanding::Untrusted(shortfall) => Self {
                 standing: shortfall.as_str(),
@@ -169,6 +182,7 @@ impl From<SignatureStanding> for VerdictSignatureView {
                     .signer()
                     .and_then(|(_, issuer)| issuer.map(str::to_owned)),
                 is_promised_only: None,
+                key_fingerprint: None,
             },
         }
     }

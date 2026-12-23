@@ -21,6 +21,7 @@ mod hybrid_key_exchange;
 mod idle_connections;
 mod idle_uploads;
 mod install_administration;
+mod key_signatures_after_an_upgrade;
 mod lineage_reading;
 mod listed_manifests_backfill;
 mod maven_findings;

@@ -42,7 +42,7 @@ pub(crate) async fn pool() -> PgPool {
 /// A signature pushed as a referrer of `subject`, in a store of its own.
 pub(crate) struct Signed {
     pub(crate) store: Arc<MemoryStore>,
-    bundle: Digest,
+    pub(crate) bundle: Digest,
     pub(crate) signature: Digest,
 }
 

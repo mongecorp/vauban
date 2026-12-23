@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO key_bundle_reading\n                    (began_at, is_second_pass, artefact_digest, signature_digest, is_done)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (is_the_only_row)\n             DO UPDATE SET began_at = EXCLUDED.began_at, is_second_pass = EXCLUDED.is_second_pass,\n                           artefact_digest = EXCLUDED.artefact_digest,\n                           signature_digest = EXCLUDED.signature_digest,\n                           is_done = EXCLUDED.is_done",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Bool",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2caf934fcbb064f80676a95ba20e35e1e612f42ad063d1f974d09bb17c785cdd"
+}

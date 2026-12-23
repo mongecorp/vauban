@@ -3,7 +3,7 @@
 
 use pem::{EncodeConfig, LineEnding, Pem};
 use sha2::{Digest as _, Sha256};
-use sigstore::crypto::CosignVerificationKey;
+use sigstore::crypto::{CosignVerificationKey, Signature};
 
 /// The label of the one block a declared key is.
 const PUBLIC_KEY: &str = "PUBLIC KEY";
@@ -62,6 +62,14 @@ fn of_block(block: &Pem) -> Option<KeyDescription> {
         ),
         algorithm,
         fingerprint: format!("sha256:{digest}"),
+    })
+}
+
+/// Whether `signature` over `message` was made with the PEM public key `pem`.
+pub fn is_signed_with(pem: &str, signature: &[u8], message: &[u8]) -> bool {
+    CosignVerificationKey::try_from_pem(pem.as_bytes()).is_ok_and(|key| {
+        key.verify_signature(Signature::Raw(signature), message)
+            .is_ok()
     })
 }
 

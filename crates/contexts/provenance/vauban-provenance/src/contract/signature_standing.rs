@@ -12,6 +12,10 @@ pub enum SignatureStanding {
         issuer: String,
         is_promised_only: bool,
     },
+    /// Signed with a key that repository's trust declares, by the key's fingerprint.
+    TrustedKey {
+        fingerprint: String,
+    },
     Untrusted(SignatureShortfall),
 }
 
@@ -26,7 +30,11 @@ pub enum SignatureShortfall {
         identity: String,
         issuer: Option<String>,
     },
-    /// That repository trusts keys alone, and no signature made with a key is verified yet.
+    /// Signed only with keys that repository's trust does not declare.
+    SignedWithUntrustedKey,
+    /// Signed with a key, and not yet checked against a key that repository's trust declares.
+    CheckUnderWay,
+    /// Kept by an earlier version, from before a signature made with a key was verified.
     KeysNotVerified,
 }
 
@@ -35,6 +43,8 @@ impl SignatureShortfall {
         match self {
             Self::Unsigned => "unsigned",
             Self::SignedByUntrusted { .. } => "signed-by-untrusted",
+            Self::SignedWithUntrustedKey => "signed-with-untrusted-key",
+            Self::CheckUnderWay => "check-under-way",
             Self::KeysNotVerified => "keys-not-verified",
         }
     }
@@ -43,7 +53,10 @@ impl SignatureShortfall {
     pub fn signer(&self) -> Option<(&str, Option<&str>)> {
         match self {
             Self::SignedByUntrusted { identity, issuer } => Some((identity, issuer.as_deref())),
-            Self::Unsigned | Self::KeysNotVerified => None,
+            Self::Unsigned
+            | Self::SignedWithUntrustedKey
+            | Self::CheckUnderWay
+            | Self::KeysNotVerified => None,
         }
     }
 
@@ -59,6 +72,8 @@ impl SignatureShortfall {
             "signed-by-untrusted" => {
                 identity.map(|identity| Self::SignedByUntrusted { identity, issuer })
             }
+            "signed-with-untrusted-key" => Some(Self::SignedWithUntrustedKey),
+            "check-under-way" => Some(Self::CheckUnderWay),
             "keys-not-verified" => Some(Self::KeysNotVerified),
             _ => None,
         }

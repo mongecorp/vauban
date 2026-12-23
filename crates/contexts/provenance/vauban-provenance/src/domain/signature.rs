@@ -33,6 +33,25 @@ pub enum Assurance {
     SignedPromise,
 }
 
+/// What checking one signature made with a key came to against each key it was checked against:
+/// the key's fingerprint, and whether the signature was made with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyChecks(pub Vec<(String, bool)>);
+
+impl KeyChecks {
+    /// Whether the signature was made with the key whose fingerprint is `fingerprint`.
+    pub fn is_verified_with(&self, fingerprint: &str) -> bool {
+        self.0
+            .iter()
+            .any(|(checked, is_verified)| checked == fingerprint && *is_verified)
+    }
+
+    /// Whether the signature was checked against the key whose fingerprint is `fingerprint`.
+    pub fn is_checked_against(&self, fingerprint: &str) -> bool {
+        self.0.iter().any(|(checked, _)| checked == fingerprint)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureVerdict {
     Verified(Signer),

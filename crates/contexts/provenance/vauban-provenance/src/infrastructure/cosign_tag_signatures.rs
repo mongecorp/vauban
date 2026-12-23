@@ -15,7 +15,8 @@ use x509_cert::der::{DecodePem, Encode};
 use super::sigstore_bundles::{MAX_BUNDLE_BYTES, parsed, verified_signer};
 use super::trust_root::TrustRoot;
 use crate::domain::{
-    Assurance, SignatureRefusal, VerifiedSignature, names_each_field_once_in_either_spelling,
+    Assurance, SignatureRefusal, VerifiedSignature, is_signed_with,
+    names_each_field_once_in_either_spelling,
 };
 
 const SIMPLE_SIGNING: &str = "application/vnd.dev.cosign.simplesigning.v1+json";
@@ -113,6 +114,25 @@ pub async fn verify_tag_signature(
     let bundle = assembled(layer, certificate)?;
     let bundle = parsed(&bundle)?;
     verified_signer(bundle, &layer.payload, root, Assurance::SignedPromise).await
+}
+
+/// Whether `layer`, stored under the tag of `image`, signs `payload` with the PEM public `key`;
+/// no log entry is read.
+pub fn tag_signature_is_signed_with(
+    layer: &SignedLayer,
+    payload: &[u8],
+    image: &Digest,
+    key: &str,
+) -> bool {
+    let Some(signature) = layer
+        .annotations
+        .get(SIGNATURE)
+        .and_then(|signature| STANDARD.decode(signature).ok())
+    else {
+        return false;
+    };
+    image_named(layer, payload).is_ok_and(|named| &named == image)
+        && is_signed_with(key, &signature, payload)
 }
 
 #[derive(Deserialize)]
