@@ -319,6 +319,45 @@ describe('Artefact', () => {
     ]).toEqual([true, false]);
   });
 
+  /** A Maven release that holds only its pom: there is nothing else to read of it. */
+  function pomAlone() {
+    return artefact({
+      mediaType: 'application/vnd.vauban.maven.pom+xml',
+      placements: [
+        placement('maven-releases', {
+          tags: [],
+          package: { name: 'com.acme:billing-parent', version: '3' },
+          links: {},
+        }),
+      ],
+    });
+  }
+
+  it('titles a Maven release that holds only a pom by its coordinates, and says it is a Maven pom', async () => {
+    const fixture = await opened(pomAlone());
+
+    expect([heading(fixture), page(fixture).includes('Maven pom')]).toEqual([
+      'com.acme:billing-parent:3',
+      true,
+    ]);
+  });
+
+  it('says there is nothing to judge in a release that holds only a pom, never that it is compliant', async () => {
+    const fixture = await opened(pomAlone());
+
+    expect(page(fixture)).toContain(
+      'It holds only a pom, so there is nothing to judge: no composition, no findings and no verdict.',
+    );
+    expect(page(fixture)).toContain('Nothing to judge — it holds only a pom');
+    expect(page(fixture)).not.toMatch(/Compliant|As of|Pending/);
+  });
+
+  it('offers no facet of a release that holds only a pom', async () => {
+    const fixture = await opened(pomAlone());
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[role=tab]')).toHaveLength(0);
+  });
+
   it('says nothing of promotion for what no promotion moves', async () => {
     const fixture = await opened(tarball());
 

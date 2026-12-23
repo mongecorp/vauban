@@ -42,6 +42,7 @@ does yet.
 | Provenance not verified                         | "Not verified: {why} What it states is kept as stated until it verifies."                                                                             | `artefact.spec.ts`; not seeded end to end                                                                                             |
 | An npm version                                  | "@acme/ui@2.3.1", "npm package tarball", and no Promotion section                                                                                     | `scenarios/npm-journeys.spec.ts` › "a published version is listed and titled…"                                                        |
 | A Maven release                                 | "com.acme:billing-core:2.4.0", "Maven archive", and no Promotion section                                                                              | `scenarios/maven-artefacts.spec.ts` › "a deployed release is listed and titled…"                                                      |
+| A Maven release that holds only a pom           | "Maven pom", "It holds only a pom, so there is nothing to judge: …", and no facet                                                                     | `scenarios/maven-artefacts.spec.ts` › "a release that holds only a pom…"                                                              |
 
 ## Checks
 

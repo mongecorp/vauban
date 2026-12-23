@@ -6,7 +6,7 @@ import { expanded } from '@core/api-home/uri-template';
 import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
-import { packageVersion } from './named';
+import { isMavenPom, packageVersion } from './named';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
@@ -88,11 +88,14 @@ export class ArtefactPage {
     () => this.artefact()?.placements.some((held) => !!held.links.promotionTargets) ?? false,
   );
 
+  readonly isNothingToJudge = computed(() => isMavenPom(this.artefact()?.mediaType ?? ''));
+
   /** Each repository holding it, with the verdict a pull from it would meet once read. */
   readonly holdings = computed(() =>
     (this.artefact()?.placements ?? []).map((placement) => ({
       placement,
       verdict: this.verdicts()?.find((verdict) => verdict.repository === placement.repository),
+      isNothingToJudge: this.isNothingToJudge(),
     })),
   );
 
