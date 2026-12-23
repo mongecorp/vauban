@@ -3,21 +3,23 @@
 
 use std::collections::HashMap;
 
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use vauban_outbox::Settlement;
 use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{CompositionRecords, GivenUpCompositions, RecordsError};
+use crate::application::port::{
+    CompositionRecords, GivenUpCompositions, RecordsError, SupplySettling,
+};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
     ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
     CompositionRecorded, CompositionSource, CompositionUndetermined, CompositionsEnded,
-    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName,
-    PackageOccurrences, ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms,
-    UndeterminedCompositions,
+    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageKind,
+    PackageKinds, PackageName, PackageOccurrences, ReadModelError, RecordedCompositions,
+    SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 use crate::infrastructure::artefact_ingested::COMPOSITION;
@@ -160,7 +162,7 @@ impl CompositionRecords for PostgresCompositionRecords {
             if supplied.rows_affected() == 1 && recorded.quality == "unknown" {
                 let quality =
                     read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
-                undetermined_again(&mut transaction, repository, &subject, quality).await?;
+                undetermined_again(&mut transaction, Some(repository), &subject, quality).await?;
             }
         }
         transaction.commit().await.map_err(unavailable)
@@ -180,32 +182,6 @@ impl CompositionRecords for PostgresCompositionRecords {
             .into_iter()
             .map(|subject| subject.parse().map_err(unavailable))
             .collect()
-    }
-
-    async fn forget_supplied(
-        &self,
-        sbom: &Digest,
-        held: &[(Digest, String)],
-    ) -> Result<(), RecordsError> {
-        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let forgotten = sqlx::query!(
-            r#"UPDATE supplied_sbom SET deleted_at = now()
-                WHERE sbom_digest = $1 AND deleted_at IS NULL
-            RETURNING artefact_digest,
-                      (SELECT quality FROM artefact_composition c
-                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,
-                      (SELECT reasons FROM artefact_composition c
-                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons"#,
-            sbom.to_string(),
-        )
-        .fetch_all(&mut *transaction)
-        .await
-        .map_err(unavailable)?;
-        let subjects = forgotten
-            .into_iter()
-            .map(|row| (row.artefact_digest, row.quality, row.reasons));
-        announce_unknown_held(&mut transaction, subjects, held).await?;
-        transaction.commit().await.map_err(unavailable)
     }
 
     async fn announce_signed(
@@ -236,17 +212,92 @@ impl CompositionRecords for PostgresCompositionRecords {
         announce_unknown_held(&mut transaction, subjects, held).await?;
         transaction.commit().await.map_err(unavailable)
     }
+
+    type Settling = PostgresSupplySettling;
+
+    async fn settling(&self, sbom: &Digest) -> Result<PostgresSupplySettling, RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let sbom = sbom.to_string();
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+            sbom
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let subjects = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM supplied_sbom WHERE sbom_digest = $1 ORDER BY artefact_digest",
+            sbom,
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .map(|subject| subject.parse().map_err(unavailable))
+        .collect::<Result<_, _>>()?;
+        Ok(PostgresSupplySettling {
+            transaction,
+            sbom,
+            subjects,
+        })
+    }
 }
 
-/// Moves the facts of `digest`, recorded `quality`, and announces it undetermined, so it is judged
-/// again.
+/// One SBOM's supplied rows, under its lock until settled.
+pub struct PostgresSupplySettling {
+    transaction: Transaction<'static, Postgres>,
+    sbom: String,
+    subjects: Vec<Digest>,
+}
+
+impl SupplySettling for PostgresSupplySettling {
+    fn subjects(&self) -> &[Digest] {
+        &self.subjects
+    }
+
+    async fn settle(
+        mut self,
+        is_held: bool,
+        held: &[(Digest, String)],
+    ) -> Result<(), RecordsError> {
+        for subject in &self.subjects {
+            lock_subject(&mut self.transaction, &subject.to_string()).await?;
+        }
+        let changed = sqlx::query!(
+            r#"UPDATE supplied_sbom
+                  SET deleted_at = CASE WHEN $2 THEN NULL ELSE now() END
+                WHERE sbom_digest = $1 AND (deleted_at IS NULL) = NOT $2
+            RETURNING artefact_digest,
+                      (SELECT quality FROM artefact_composition c
+                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,
+                      (SELECT reasons FROM artefact_composition c
+                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons"#,
+            self.sbom,
+            is_held,
+        )
+        .fetch_all(&mut *self.transaction)
+        .await
+        .map_err(unavailable)?;
+        let subjects = changed
+            .into_iter()
+            .map(|row| (row.artefact_digest, row.quality, row.reasons));
+        announce_unknown_held(&mut self.transaction, subjects, held).await?;
+        self.transaction.commit().await.map_err(unavailable)
+    }
+}
+
+/// Moves the facts of `digest`, recorded `quality`, and announces it undetermined in `repository`
+/// where one holds it, so it is judged again.
 async fn undetermined_again(
     transaction: &mut PgConnection,
-    repository: &str,
+    repository: Option<&str>,
     digest: &str,
     quality: CompositionQuality,
 ) -> Result<(), RecordsError> {
     let facts_version = bump_facts_version(transaction, digest).await?;
+    let Some(repository) = repository else {
+        return Ok(());
+    };
     let undetermined = CompositionUndetermined {
         repository: repository.to_owned(),
         digest: digest.to_owned(),
@@ -258,8 +309,8 @@ async fn undetermined_again(
         .map_err(unavailable)
 }
 
-/// Announces each subject recorded unknown undetermined again, in the repository `held` names for
-/// it; one held nowhere is not.
+/// Moves the facts of each subject recorded unknown, and announces it undetermined again in the
+/// repository `held` names for it, where one does.
 async fn announce_unknown_held(
     transaction: &mut PgConnection,
     subjects: impl Iterator<Item = (String, Option<String>, Option<serde_json::Value>)>,
@@ -269,10 +320,10 @@ async fn announce_unknown_held(
         let (Some("unknown"), Some(reasons)) = (quality.as_deref(), reasons) else {
             continue;
         };
-        let Some((_, repository)) = held.iter().find(|(held, _)| held.to_string() == subject)
-        else {
-            continue;
-        };
+        let repository = held
+            .iter()
+            .find(|(held, _)| held.to_string() == subject)
+            .map(|(_, repository)| repository.as_str());
         let quality = read_quality("unknown", reasons).map_err(unavailable)?;
         undetermined_again(transaction, repository, &subject, quality).await?;
     }
@@ -742,6 +793,31 @@ impl ArtefactCompositions for PostgresCompositionRecords {
                 });
         }
         Ok(occurrences)
+    }
+}
+
+impl PackageKinds for PostgresCompositionRecords {
+    async fn kinds_of(&self, digest: &str) -> Result<Vec<PackageKind>, ReadModelError> {
+        let rows = sqlx::query!(
+            r#"SELECT c.purl_type, substring(c.purl from '[?&]distro=([^&#]*)') AS distro,
+                      count(*) AS "components!"
+               FROM artefact_component ac JOIN component c ON c.id = ac.component_id
+               WHERE ac.artefact_digest = $1
+               GROUP BY 1, 2
+               ORDER BY 1, 2"#,
+            digest,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| PackageKind {
+                purl_type: row.purl_type,
+                distro: row.distro,
+                components: row.components.unsigned_abs(),
+            })
+            .collect())
     }
 }
 

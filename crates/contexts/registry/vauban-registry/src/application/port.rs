@@ -112,6 +112,12 @@ pub trait Placements: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
 
+    /// Where a Maven release that holds only its pom is held, by that pom's `digest`.
+    fn placed_by_pom(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
+
     /// The authority of `repository` and the digest `tag` points at in it, if the tag exists.
     fn tagged(
         &self,

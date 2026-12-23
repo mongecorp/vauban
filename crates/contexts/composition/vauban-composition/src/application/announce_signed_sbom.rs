@@ -1,8 +1,8 @@
 use vauban_registry::contract::{ArtefactHoldings, HoldingsError};
 use vauban_storage::contract::Digest;
 
-use super::forget_deleted_sbom::held_once;
 use super::port::{CompositionRecords, RecordsError};
+use super::settle_supplied_sbom::held_once;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AnnounceError {

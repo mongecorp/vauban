@@ -166,21 +166,37 @@ pub trait CompositionRecords: Send + Sync {
         sbom: &Digest,
     ) -> impl Future<Output = Result<Vec<Digest>, RecordsError>> + Send;
 
-    /// Marks `sbom` deleted, once; each subject it was supplied for that is recorded unknown and
-    /// still held, in the repository `held` names for it, is announced undetermined again.
-    fn forget_supplied(
-        &self,
-        sbom: &Digest,
-        held: &[(Digest, String)],
-    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
-
-    /// Notes `sbom`'s provenance moved to `revision`, once for each revision, 0 always; each subject
-    /// it is supplied for that is recorded unknown and still held, in the repository `held` names for
-    /// it, is announced undetermined again.
+    /// Notes `sbom`'s provenance moved to `revision`, once for each revision, 0 always. Each subject
+    /// it is supplied for that is recorded unknown has its facts moved, and is announced undetermined
+    /// again in the repository `held` names for it.
     fn announce_signed(
         &self,
         sbom: &Digest,
         revision: i64,
+        held: &[(Digest, String)],
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    type Settling: SupplySettling;
+
+    /// Holds what is recorded of `sbom` as supplied until it is settled, so the holdings asked
+    /// meanwhile are the ones it is settled from.
+    fn settling(
+        &self,
+        sbom: &Digest,
+    ) -> impl Future<Output = Result<Self::Settling, RecordsError>> + Send;
+}
+
+/// What is recorded of one SBOM as supplied, held until settled.
+pub trait SupplySettling: Send {
+    /// Every subject it was supplied for, found deleted or not.
+    fn subjects(&self) -> &[Digest];
+
+    /// Marks it deleted if `is_held` is false, supplied again if true. Each subject recorded unknown
+    /// whose mark changed has its facts moved, and is announced undetermined again in the
+    /// repository `held` names for it.
+    fn settle(
+        self,
+        is_held: bool,
         held: &[(Digest, String)],
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }

@@ -169,6 +169,13 @@ describe('Artefacts', () => {
     expect(rows()[0]).not.toContain('Compliant');
   });
 
+  it('says there is nothing to judge in a Maven release that holds only a pom, never that it is compliant', async () => {
+    await opened(page({ artefacts: [{ ...MAVEN, verdict: 'nothing-to-judge' }] }));
+
+    expect(rows()[0]).toContain('Nothing to judge — it holds only a pom');
+    expect(rows()[0]).not.toContain('Compliant');
+  });
+
   function links() {
     return Array.from(document.querySelectorAll<HTMLAnchorElement>('tbody a'));
   }
@@ -674,6 +681,22 @@ describe('Artefacts', () => {
     await settled(fixture);
     expect(field('Verdict').value).toBe('pending');
     expect(leftOut()).toBe('');
+  });
+
+  it('moves focus to what the list shows once narrowed to Pending', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+
+    const statement = document.querySelector('[aria-live="polite"]');
+    expect(document.activeElement).toBe(statement);
+    expect(statement?.textContent).toContain('Showing artefacts matching “api”, pending');
   });
 
   it('says nothing of artefacts left out when the page leaves none out', async () => {

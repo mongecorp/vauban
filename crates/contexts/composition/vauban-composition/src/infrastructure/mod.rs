@@ -12,6 +12,7 @@ mod sbom_holdings_changed;
 mod sbom_provenance_changed;
 mod stored_layers;
 mod stored_manifests;
+mod supplied_sbom_settling;
 
 pub use artefact_held_as::ArtefactHeldAsHandler;
 pub use artefact_ingested::{ArtefactIngestedHandler, COMPOSITION};
@@ -25,3 +26,4 @@ pub use sbom_holdings_changed::SbomHoldingsChangedHandler;
 pub use sbom_provenance_changed::SbomProvenanceChangedHandler;
 pub use stored_layers::StoredLayerTraversal;
 pub use stored_manifests::{LARGEST_SUPPLIED_SBOM_READ, StoredImageManifests};
+pub use supplied_sbom_settling::SuppliedSbomSettling;

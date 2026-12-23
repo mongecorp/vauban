@@ -15,8 +15,8 @@ use vauban_identity_contract::Sessions;
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::port::{AdvisoryReference, ResolvedAdvisory};
 use crate::application::{
-    AffectedAnswer, AffectedArtefact, AffectedByError, AffectedGroup, CauseCount, FindAffected,
-    PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
+    AffectedAnswer, AffectedArtefact, AffectedGroup, CauseCount, FindAffected, PageCursor, Pages,
+    UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
 
 pub const AFFECTED: &str = "/api/advisories/{id}/affected";
@@ -334,8 +334,6 @@ fn unavailable() -> Response {
         (status = 400, description = "The page asked after is not one a `next` link names", body = Problem,
          content_type = "application/problem+json"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
-        (status = 403, description = "The caller does not administer the install", body = Problem,
-         content_type = "application/problem+json"),
         (status = 503, description = "What the advisory affects cannot be read for now", body = Problem,
          content_type = "application/problem+json")
     )
@@ -366,11 +364,6 @@ pub async fn read<Q: FindAffected, S: Sessions>(
     };
     match api.question.answer(&caller, &id, pages).await {
         Ok(answer) => Json(view_of(&id, answer.unwrap_or_else(nothing_known))).into_response(),
-        Err(AffectedByError::NotAdministrator) => problem(
-            StatusCode::FORBIDDEN,
-            "urn:vauban:problem:not-install-administrator",
-            "Only an install administrator may do this.",
-        ),
         Err(_) => unavailable(),
     }
 }

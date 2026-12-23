@@ -1,28 +1,30 @@
 use vauban_registry::contract::{ArtefactHoldings, HoldingsError};
 use vauban_storage::contract::Digest;
 
-use super::port::{CompositionRecords, RecordsError};
+use super::port::{CompositionRecords, RecordsError, SupplySettling};
 
 #[derive(Debug, thiserror::Error)]
-pub enum ForgetError {
+pub enum SettleError {
     #[error(transparent)]
     Holdings(#[from] HoldingsError),
     #[error(transparent)]
     Records(#[from] RecordsError),
 }
 
-/// Forgets `sbom` as supplied once no repository holds it any more; while one does, nothing changes.
-pub async fn forget_deleted_sbom(
+/// Settles whether `sbom` is still supplied from whether a repository holds it now: deleted where
+/// none does, supplied again where one does, whichever delivery came first.
+pub async fn settle_supplied_sbom(
     holdings: &impl ArtefactHoldings,
     records: &impl CompositionRecords,
     sbom: &Digest,
-) -> Result<(), ForgetError> {
-    let subjects = records.supplied_by(sbom).await?;
-    if subjects.is_empty() || !holdings.held(std::slice::from_ref(sbom)).await?.is_empty() {
+) -> Result<(), SettleError> {
+    let settling = records.settling(sbom).await?;
+    if settling.subjects().is_empty() {
         return Ok(());
     }
-    let held = held_once(holdings, &subjects).await?;
-    records.forget_supplied(sbom, &held).await?;
+    let is_held = !holdings.held(std::slice::from_ref(sbom)).await?.is_empty();
+    let held = held_once(holdings, settling.subjects()).await?;
+    settling.settle(is_held, &held).await?;
     Ok(())
 }
 

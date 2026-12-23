@@ -144,6 +144,30 @@ pub trait RangesByKey: Send + Sync {
     ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
 }
 
+/// Which ecosystems the install holds advisories for.
+pub trait EcosystemsHeld: Send + Sync {
+    /// Those of `ecosystems`, named as OSV files them, at least one advisory is filed under.
+    fn held_among(
+        &self,
+        ecosystems: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+}
+
+/// The ranges filed under advisory keys, read with the version of the set in force in one snapshot.
+pub trait RangesInForce: Send + Sync {
+    fn filed_in_force(
+        &self,
+        keys: &[PackageKey],
+    ) -> impl Future<Output = Result<RangesOfSet, MatchingError>> + Send;
+}
+
+/// The ranges filed under the keys asked, and the advisory set they are those of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangesOfSet {
+    pub advisory_set: i64,
+    pub ranges: Vec<FiledRange>,
+}
+
 /// The committed advisory sets whose delta is still to be matched.
 pub trait AdvisorySetDeltas: Send + Sync {
     /// Committed sets never matched, or changed since they were, oldest first.
@@ -475,7 +499,7 @@ pub struct ResolvedAdvisory {
     pub is_no_longer_listed: bool,
 }
 
-/// Who may ask what an advisory affects across the install: whoever administers it.
+/// Who is answered what an advisory affects across the whole install: whoever administers it.
 pub trait AffectedAccess: Send + Sync {
     fn may_ask(
         &self,
