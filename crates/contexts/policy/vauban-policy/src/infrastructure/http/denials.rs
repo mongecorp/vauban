@@ -15,7 +15,7 @@ use vauban_identity_contract::{Caller, PrincipalId, PrincipalNames, Sessions};
 use vauban_intel::contract::BaseScore;
 
 use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
-use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
+use crate::application::port::{DenialAccess, Denials, StandingVerdicts};
 use crate::application::{
     AuthorNames, CurrentOutcome, CurrentVerdict, ReadDenial, Standing, WaivableFinding,
     author_names, read_denial,
@@ -29,25 +29,23 @@ const REPOSITORY_TRUST: &str = "/api/repository-trust";
 
 pub const DENIAL: &str = "/api/denials/{reference}";
 
-type Shared<D, A, K, C, S, N> = Arc<DenialsApi<D, A, K, C, S, N>>;
+type Shared<D, A, V, S, N> = Arc<DenialsApi<D, A, V, S, N>>;
 
 /// What the denial routes answer from.
-pub struct DenialsApi<D, A, K, C, S, N> {
+pub struct DenialsApi<D, A, V, S, N> {
     denials: D,
     access: A,
-    keys: K,
-    cache: C,
+    verdicts: V,
     sessions: S,
     names: N,
 }
 
-impl<D, A, K, C, S, N> DenialsApi<D, A, K, C, S, N> {
-    pub fn new(denials: D, access: A, keys: K, cache: C, sessions: S, names: N) -> Self {
+impl<D, A, V, S, N> DenialsApi<D, A, V, S, N> {
+    pub fn new(denials: D, access: A, verdicts: V, sessions: S, names: N) -> Self {
         Self {
             denials,
             access,
-            keys,
-            cache,
+            verdicts,
             sessions,
             names,
         }
@@ -314,7 +312,8 @@ impl From<ProvenanceShortfall> for ProvenanceShortfallView {
 
 /// Whether the refusal still stands, refused alike under its current verdict, or the outcome has
 /// since changed.
-/// `unknown`: no verdict is cached for the artefact now.
+/// `unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged
+/// for now.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum DenialStandingView {
@@ -329,7 +328,7 @@ pub enum DenialStandingView {
 pub struct DenialCurrentVerdictView {
     verdict: DenialCurrentOutcomeView,
     advisory_set: i64,
-    /// The refusal now in force, when the verdict refuses again.
+    /// The refusal now in force, when the verdict refuses again and that refusal is kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     denial: Option<Affordance>,
 }
@@ -362,7 +361,7 @@ impl From<CurrentVerdict> for DenialCurrentVerdictView {
             CurrentOutcome::Compliant => (DenialCurrentOutcomeView::Compliant, None),
             CurrentOutcome::NonCompliant(reference) => (
                 DenialCurrentOutcomeView::NonCompliant,
-                Some(link_to(&reference)),
+                reference.as_ref().map(link_to),
             ),
             CurrentOutcome::Unevaluable => (DenialCurrentOutcomeView::Unevaluable, None),
         };
@@ -506,16 +505,15 @@ fn unavailable() -> Response {
         (status = 503, description = "Denials cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<D, A, K, C, S, N>(
-    State(api): State<Shared<D, A, K, C, S, N>>,
+pub async fn read<D, A, V, S, N>(
+    State(api): State<Shared<D, A, V, S, N>>,
     Path(reference): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     D: Denials,
     A: DenialAccess,
-    K: VerdictKeys,
-    C: VerdictCache,
+    V: StandingVerdicts,
     S: Sessions,
     N: PrincipalNames,
 {
@@ -525,8 +523,7 @@ where
     let read = read_denial(
         &api.denials,
         &api.access,
-        &api.keys,
-        &api.cache,
+        &api.verdicts,
         &caller,
         &reference,
     );
@@ -565,17 +562,16 @@ pub(super) async fn caller(sessions: &impl Sessions, headers: &HeaderMap) -> Res
     }
 }
 
-pub fn denials_router<D, A, K, C, S, N>(api: DenialsApi<D, A, K, C, S, N>) -> Router
+pub fn denials_router<D, A, V, S, N>(api: DenialsApi<D, A, V, S, N>) -> Router
 where
     D: Denials + 'static,
     A: DenialAccess + 'static,
-    K: VerdictKeys + 'static,
-    C: VerdictCache + 'static,
+    V: StandingVerdicts + 'static,
     S: Sessions + 'static,
     N: PrincipalNames + 'static,
 {
     Router::new()
-        .route(DENIAL, get(read::<D, A, K, C, S, N>))
+        .route(DENIAL, get(read::<D, A, V, S, N>))
         .with_state(Arc::new(api))
 }
 
