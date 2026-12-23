@@ -3,9 +3,13 @@ heading, Refused by policy, level 1
 paragraph
 dn_…
 end of paragraph
+status, Whether this refusal stands
 paragraph
-This refusal still stands.
+Superseded: against
+link, advisory set <n>
+the artefact is now compliant.
 end of paragraph
+end of status, Whether this refusal stands
 region, What you can do
 heading, What you can do, level 2
 paragraph
