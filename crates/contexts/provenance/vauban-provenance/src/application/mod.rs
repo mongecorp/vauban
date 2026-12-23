@@ -15,4 +15,4 @@ pub use repository_trust::{
     RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust,
 };
 pub use standings_under_trust::StandingsUnderTrust;
-pub use tell_apart_key_bundles::tell_apart_key_bundles;
+pub use tell_apart_key_bundles::{KeyBundlesToldApart, tell_apart_key_bundles};
