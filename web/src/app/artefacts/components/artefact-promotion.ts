@@ -86,7 +86,11 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
           </p>
         </div>
       } @empty {
-        <p class="text-muted-foreground" i18n>Nowhere you may promote into.</p>
+        @if (explanation(); as explained) {
+          <p class="text-muted-foreground">{{ explained }}</p>
+        } @else {
+          <p class="text-muted-foreground" i18n>Nowhere you may promote into.</p>
+        }
       }
     </div>
   `,
@@ -94,6 +98,8 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
 export class ArtefactPromotion {
   public readonly from = input.required<string>();
   public readonly targets = input.required<PromotionTargetView[]>();
+  /** The server's word on why nothing is a target, when it has one. */
+  public readonly explanation = input<string | null>();
   /** What policy said of each target previewed so far, by its repository. */
   public readonly previews = input.required<Readonly<Record<string, PromotionPreviewView>>>();
   /** The tag each promotion made from here took, by its target. */

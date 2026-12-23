@@ -106,10 +106,11 @@ import { mediaTypeSaid } from './named';
           <section aria-labelledby="promotion" class="flex flex-col gap-2">
             <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
             @for (placement of artefact.placements; track placement.repository) {
-              @if (page.targets()[placement.repository]; as targets) {
+              @if (page.targets()[placement.repository]; as reached) {
                 <vb-artefact-promotion
                   [from]="placement.repository"
-                  [targets]="targets"
+                  [targets]="reached.targets"
+                  [explanation]="reached.explanation"
                   [previews]="page.previews()[placement.repository] ?? {}"
                   [promoted]="page.promoted()[placement.repository] ?? {}"
                   (preview)="page.preview(placement.repository, $event)"
