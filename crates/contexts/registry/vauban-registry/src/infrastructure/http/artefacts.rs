@@ -238,8 +238,8 @@ pub struct ListQuery {
     repository: Option<String>,
     /// `oci` or `npm`.
     ecosystem: Option<String>,
-    /// `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
-    /// inputs as they are now. A list narrowed so reads a bounded number of placements per
+    /// `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
+    /// as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
     /// request: a page may hold fewer rows than a full one, or none, and still name a `next`.
     verdict: Option<String>,
     /// `undetermined`, for the artefacts whose composition is recorded partial or unknown;
@@ -268,8 +268,9 @@ pub struct ListedArtefactView {
     is_released: bool,
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
-    /// `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
-    /// as they are now, which is never compliant.
+    /// `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
+    /// are now, or `attached`: signatures or attestations served beside their image, not judged.
+    /// Neither of the last two is compliant.
     #[schema(example = "pending")]
     verdict: &'static str,
     links: ListedArtefactLinks,
@@ -426,6 +427,7 @@ fn verdict_text(verdict: VerdictState) -> &'static str {
         VerdictState::NonCompliant => "non-compliant",
         VerdictState::Unevaluable => "unevaluable",
         VerdictState::Pending => "pending",
+        VerdictState::Attached => "attached",
     }
 }
 
@@ -435,6 +437,7 @@ fn verdict_from(text: &str) -> Option<VerdictState> {
         "non-compliant" => Some(VerdictState::NonCompliant),
         "unevaluable" => Some(VerdictState::Unevaluable),
         "pending" => Some(VerdictState::Pending),
+        "attached" => Some(VerdictState::Attached),
         _ => None,
     }
 }
