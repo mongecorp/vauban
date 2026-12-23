@@ -1,3 +1,4 @@
+mod attached_content;
 mod attestation_verification;
 mod attestations_pushed;
 mod certificate_validity;
