@@ -1,6 +1,9 @@
 //! Provenance claims in PostgreSQL: kept once per attestation, with the artefact's revision they
 //! move, in one transaction.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use sqlx::{PgConnection, PgPool};
 use vauban_outbox::Settlement;
 use vauban_registry::contract::{ARTEFACT_INGESTED, ManifestCursor};
@@ -19,7 +22,7 @@ use crate::contract::{
     AttachedProvenance, AttachedTo, AttestationStanding, ClaimedLevels, ClaimedProvenance,
     HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage, PROVENANCE_CHANGED,
     ProvenanceAttachments, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions,
-    ReadModelError, SignatureStanding,
+    ReadModelError, SignatureStanding, VerifiedSignatures,
 };
 use crate::domain::{
     Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
@@ -991,4 +994,40 @@ fn refusal_kept(text: &str, detail: Option<String>) -> Result<SignatureRefusal, 
             ));
         }
     })
+}
+
+impl VerifiedSignatures for PostgresProvenance {
+    async fn verified_among(&self, held: &[HeldUnder]) -> Result<Vec<bool>, ReadModelError> {
+        let artefacts: Vec<String> = held.iter().map(|held| held.artefact.clone()).collect();
+        let rows = sqlx::query!(
+            r#"SELECT EXISTS (SELECT 1 FROM signature_fact s
+                               WHERE s.artefact_digest = asked.artefact
+                                 AND s.refusal IS NULL) AS "is_keyless!",
+                      array(SELECT DISTINCT k.key_fingerprint FROM key_signature_fact k
+                             WHERE k.artefact_digest = asked.artefact
+                               AND k.is_verified) AS "fingerprints!"
+                 FROM unnest($1::text[]) WITH ORDINALITY AS asked(artefact, n)
+                ORDER BY asked.n"#,
+            &artefacts,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        let trusts = PostgresTrustPolicies::new(self.pool.clone());
+        let mut fingerprints_of = HashMap::new();
+        let mut verified = Vec::with_capacity(rows.len());
+        for (row, held) in rows.into_iter().zip(held) {
+            if row.is_keyless {
+                verified.push(true);
+                continue;
+            }
+            if let Entry::Vacant(unread) = fingerprints_of.entry(held.authority) {
+                let trust = trusts.current(held.authority).await.map_err(unreadable)?;
+                unread.insert(trust.fingerprints());
+            }
+            let trusted = &fingerprints_of[&held.authority];
+            verified.push(row.fingerprints.iter().any(|kept| trusted.contains(kept)));
+        }
+        Ok(verified)
+    }
 }

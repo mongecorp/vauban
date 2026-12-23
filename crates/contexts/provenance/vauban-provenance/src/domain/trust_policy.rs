@@ -150,7 +150,7 @@ impl TrustPolicy {
     }
 
     /// The fingerprint of each key declared here.
-    fn fingerprints(&self) -> Vec<String> {
+    pub fn fingerprints(&self) -> Vec<String> {
         self.keys
             .iter()
             .filter_map(|key| described(key).map(|description| description.fingerprint))

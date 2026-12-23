@@ -150,7 +150,7 @@ use vauban_registry::application::port::{
     RepositoriesError,
 };
 use vauban_registry::application::{
-    FetchedImages, IndexedImages, ListedImages, PackageDeprecation, PackageDownload,
+    FetchedImages, IndexedImages, ListFacts, ListedImages, PackageDeprecation, PackageDownload,
     PackagePublication, PackagePullThrough, PackageReading, PackageTagging, PromotionPreviews,
     PulledManifests, ReadablePlacements, ReferrerAttachment, apply_retention, declare_repositories,
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
@@ -163,6 +163,7 @@ use vauban_registry::contract::{
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
+use signed_artefacts::SignaturesKept;
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
     forget_artifacts_upstreams_lack, ingest_uncomposed_maven_files,
@@ -280,6 +281,7 @@ mod npm_repositories;
 mod outbound;
 mod overview;
 mod rebuild_room;
+mod signed_artefacts;
 mod stalled_connections;
 
 #[derive(clap::Parser)]
@@ -2412,16 +2414,19 @@ async fn web_session(
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
             ),
-            PageVerdicts::new(
-                PostgresCompositionRecords::new(pool.clone()),
-                PostgresFindings::new(pool.clone()),
-                PostgresProvenance::new(pool.clone()),
-                PostgresAdvisorySets::new(pool.clone()),
-                PostgresPolicies::new(pool.clone()),
-                PostgresWaivers::new(pool.clone()),
-                PostgresVerdictCache::new(pool.clone()),
-            ),
-            PostgresCompositionRecords::new(pool.clone()),
+            ListFacts {
+                verdicts: PageVerdicts::new(
+                    PostgresCompositionRecords::new(pool.clone()),
+                    PostgresFindings::new(pool.clone()),
+                    PostgresProvenance::new(pool.clone()),
+                    PostgresAdvisorySets::new(pool.clone()),
+                    PostgresPolicies::new(pool.clone()),
+                    PostgresWaivers::new(pool.clone()),
+                    PostgresVerdictCache::new(pool.clone()),
+                ),
+                compositions: PostgresCompositionRecords::new(pool.clone()),
+                signatures: SignaturesKept(PostgresProvenance::new(pool.clone())),
+            },
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
             vauban_provenance::contract::provenance_of,

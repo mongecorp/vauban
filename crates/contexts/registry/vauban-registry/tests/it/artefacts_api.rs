@@ -15,11 +15,11 @@ use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
-use vauban_registry::application::ReadablePlacements;
 use vauban_registry::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
-    RepositoriesError, RepositoryReading,
+    RepositoriesError, RepositoryReading, SignaturesUnavailable, SignedArtefacts,
 };
+use vauban_registry::application::{ListFacts, ReadablePlacements};
 use vauban_registry::contract::{
     HeldPackage, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
 };
@@ -85,6 +85,30 @@ impl UndeterminedCompositions for Composed {
         Ok(digests
             .iter()
             .map(|digest| self.undetermined.contains(digest))
+            .collect())
+    }
+}
+
+/// Says which listed artefacts carry a signature that verifies, and how many it was asked about
+/// each time.
+#[derive(Clone, Default)]
+struct Signed {
+    signed: Vec<String>,
+    asked: Arc<Mutex<Vec<usize>>>,
+}
+
+impl SignedArtefacts for Signed {
+    async fn signed_among(
+        &self,
+        listed: &[ListedPlacement],
+    ) -> Result<Vec<bool>, SignaturesUnavailable> {
+        self.asked
+            .lock()
+            .expect("the record is not poisoned")
+            .push(listed.len());
+        Ok(listed
+            .iter()
+            .map(|listed| self.signed.contains(&listed.digest.to_string()))
             .collect())
     }
 }
@@ -376,8 +400,41 @@ async fn list_composed(composed: Composed, uri: &str) -> Value {
             Declared(Vec::new()),
             Readable::of(vec![authority(1)]),
         ),
-        Judging::default(),
-        composed,
+        ListFacts {
+            verdicts: Judging::default(),
+            compositions: composed,
+            signatures: Signed::default(),
+        },
+        composition_of,
+        findings_of,
+        provenance_of,
+        signatures_of,
+        Session,
+    ));
+    let request = Request::get(uri)
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+/// As [`list_composed`], with the artefacts `signed` says carry a signature that verifies.
+async fn list_signed(signed: Signed, uri: &str) -> Value {
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(
+            Held(pushed_one_a_minute(250)),
+            Declared(Vec::new()),
+            Readable::of(vec![authority(1)]),
+        ),
+        ListFacts {
+            verdicts: Judging::default(),
+            compositions: Composed::default(),
+            signatures: signed,
+        },
         composition_of,
         findings_of,
         provenance_of,
@@ -405,8 +462,11 @@ async fn get_judged(
 ) -> (StatusCode, Option<String>, Value) {
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(Held(held), Declared(repositories), readable),
-        judging,
-        Composed::default(),
+        ListFacts {
+            verdicts: judging,
+            compositions: Composed::default(),
+            signatures: Signed::default(),
+        },
         composition_of,
         findings_of,
         provenance_of,
@@ -652,8 +712,11 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
             Declared(grouped()),
             Readable::of(vec![authority(9), authority(2), authority(1)]),
         ),
-        Judging::default(),
-        Composed::default(),
+        ListFacts {
+            verdicts: Judging::default(),
+            compositions: Composed::default(),
+            signatures: Signed::default(),
+        },
         composition_of,
         findings_of,
         provenance_of,
@@ -693,8 +756,11 @@ async fn resolved_through_members_for(readable: Vec<uuid::Uuid>) -> (StatusCode,
     ]));
     let router = artefacts_router(ArtefactsApi::new(
         ReadablePlacements::new(held, Declared(grouped()), Readable::of(readable)),
-        Judging::default(),
-        Composed::default(),
+        ListFacts {
+            verdicts: Judging::default(),
+            compositions: Composed::default(),
+            signatures: Signed::default(),
+        },
         composition_of,
         findings_of,
         provenance_of,
@@ -1200,6 +1266,58 @@ async fn asks_no_composition_of_a_list_not_narrowed_by_it() {
 #[tokio::test]
 async fn refuses_a_composition_it_does_not_narrow_by() {
     let listed = list_composed(Composed::default(), "/api/artefacts?composition=complete").await;
+
+    assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
+}
+
+#[tokio::test]
+async fn lists_only_the_artefacts_carrying_a_signature_that_verifies() {
+    let signed = Signed {
+        signed: vec![digest_pushed(249)],
+        ..Signed::default()
+    };
+
+    let listed = list_signed(signed, "/api/artefacts?signed=true").await;
+
+    assert_eq!(
+        (
+            listed["artefacts"].as_array().map(Vec::len),
+            &listed["artefacts"][0]["digest"]
+        ),
+        (Some(1), &json!(digest_pushed(249)))
+    );
+}
+
+#[tokio::test]
+async fn names_the_signed_narrowing_again_in_the_next_page() {
+    let listed = list_signed(Signed::default(), "/api/artefacts?signed=true").await;
+
+    assert!(
+        listed["next"]["href"]
+            .as_str()
+            .is_some_and(|next| next.starts_with("/api/artefacts?signed=true&after=")),
+        "{listed}"
+    );
+}
+
+#[tokio::test]
+async fn asks_no_signature_of_a_list_not_narrowed_by_it() {
+    let signed = Signed::default();
+
+    list_signed(signed.clone(), "/api/artefacts").await;
+
+    assert!(
+        signed
+            .asked
+            .lock()
+            .expect("the record is not poisoned")
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_signed_narrowing_other_than_true() {
+    let listed = list_signed(Signed::default(), "/api/artefacts?signed=yes").await;
 
     assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
 }

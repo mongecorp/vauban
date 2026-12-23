@@ -3793,6 +3793,12 @@ export interface operations {
                  *     bounded per request as `verdict` is.
                  */
                 composition?: string;
+                /**
+                 * @description `true`, for the artefacts with at least one signature that verifies, whoever signed it:
+                 *     keyless, or with a key the trust of the repository holding it declares. Bounded per request
+                 *     as `verdict` is.
+                 */
+                signed?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };
