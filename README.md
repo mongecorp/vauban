@@ -526,11 +526,20 @@ CIDR block, which matches only an address written as one in a setting. Never thr
 the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
 address is kept in clear in the pods, so it holds no password.
 
+A Service in the cluster is reached directly when it is written with its `.svc` name, such as
+`http://nexus.tools.svc:8081`, or named in the exceptions: a short name such as `nexus.tools` goes
+through the proxy.
+
 The proxy itself must refuse loopback, private, link-local and unique-local destinations, and its
 own address.
 
 The authority is trusted beside the public ones, for every TLS connection Vauban opens: PostgreSQL's
-with `sslmode=verify-full` and the store's too.
+with `sslmode=verify-full` and the store's too. Each command reads it when it starts, so restart `serve` and `work` after
+a change of the ConfigMap:
+
+```sh
+kubectl -n vauban rollout restart deployment/vauban-serve deployment/vauban-work
+```
 
 Without the chart, every command but `vauban-web` reads the same from its environment. Name the
 store's host in `NO_PROXY` when it is not outside:

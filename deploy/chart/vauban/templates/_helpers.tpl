@@ -182,14 +182,39 @@ the collector, and trusting the operator's certificate authority beside the imag
 {{- end }}
 
 {{- define "vauban.reachedDirectly" -}}
+{{- $proxy := urlParse .Values.outbound.proxy.url }}
+{{- if not (has $proxy.scheme (list "http" "https")) }}
+{{- fail "outbound.proxy.url must start with http:// or https://" }}
+{{- end }}
+{{- if $proxy.userinfo }}
+{{- fail "outbound.proxy.url must hold no user or password" }}
+{{- end }}
+{{- $exceptions := .Values.outbound.proxy.exceptions }}
+{{- if not (kindIs "slice" $exceptions) }}
+{{- fail "outbound.proxy.exceptions must be a list" }}
+{{- end }}
+{{- range $exceptions }}
+{{- if or (contains "://" .) (contains "*" .) }}
+{{- fail "outbound.proxy.exceptions are hosts, domains or CIDR blocks, with no scheme and no wildcard" }}
+{{- end }}
+{{- end }}
 {{- $hosts := list "localhost" "127.0.0.1" ".svc" ".cluster.local" }}
 {{- if .Values.registry.enabled }}
-{{- $hosts = append $hosts (urlParse .Values.registry.store.endpoint).hostname }}
+{{- $hosts = append $hosts (include "vauban.hostOf" (list "registry.store.endpoint" .Values.registry.store.endpoint)) }}
 {{- end }}
 {{- with .Values.telemetry.otlp.endpoint }}
-{{- $hosts = append $hosts (urlParse .).hostname }}
+{{- $hosts = append $hosts (include "vauban.hostOf" (list "telemetry.otlp.endpoint" .)) }}
 {{- end }}
-{{- concat $hosts .Values.outbound.proxy.exceptions | join "," }}
+{{- concat $hosts $exceptions | join "," }}
+{{- end }}
+
+{{- /* The host of the URL a setting names, which must name one. */}}
+{{- define "vauban.hostOf" -}}
+{{- $host := (urlParse (index . 1)).hostname }}
+{{- if not $host }}
+{{- fail (printf "%s must be a URL naming its host, such as http://garage.storage:3900" (index . 0)) }}
+{{- end }}
+{{- $host }}
 {{- end }}
 
 {{- define "vauban.certificateAuthorityMount" -}}

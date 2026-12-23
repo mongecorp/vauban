@@ -376,7 +376,23 @@ expect "the store and the collector are left out of the exceptions when there is
   "$(env "$migrate" NO_PROXY) | .value" localhost,127.0.0.1,.svc,.cluster.local \
   --set outbound.proxy.url=http://proxy.example:3128 --set registry.enabled=false --set telemetry.otlp.endpoint=
 expect "nothing is given a proxy or an authority unless the operator names one" \
-  '.. | objects | .name | select(. == ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "certificate-authority"))' ""
+  '.. | .name? | select(. == "HTTPS_PROXY" or . == "HTTP_PROXY" or . == "NO_PROXY" or . == "SSL_CERT_FILE" or . == "SSL_CERT_DIR" or . == "certificate-authority")' ""
+refuses "a proxy is reached over HTTP or HTTPS" "outbound.proxy.url must start with http:// or https://" \
+  --set outbound.proxy.url=ftp://proxy.example
+refuses "a proxy is named with its scheme" "outbound.proxy.url must start with http:// or https://" \
+  --set outbound.proxy.url=proxy.example:3128
+refuses "a proxy's address holds no password" "outbound.proxy.url must hold no user or password" \
+  --set outbound.proxy.url=http://robot:hunter2@proxy.example:3128
+refuses "an exception names a host, not an address" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["https://login.example"]'
+refuses "an exception names a domain without a wildcard" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["*.corp.example"]'
+refuses "the exceptions are a list" "outbound.proxy.exceptions must be a list" \
+  "${through[@]}" --set outbound.proxy.exceptions=login.example
+refuses "the store is reached directly by its host" "registry.store.endpoint must be a URL naming its host" \
+  "${through[@]}" --set registry.store.endpoint=garage.storage:3900
+refuses "the collector is reached directly by its host" "telemetry.otlp.endpoint must be a URL naming its host" \
+  "${through[@]}" --set telemetry.otlp.endpoint=otel-collector:4318
 
 # Settings the binary reads, which the chart passes only when the operator sets them.
 expect "serve signs in to upstreams with the Docker config.json from a Secret" \
