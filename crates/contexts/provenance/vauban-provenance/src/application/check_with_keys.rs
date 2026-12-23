@@ -6,7 +6,7 @@ use super::port::{
     KeySigned, RefusedSignature, SignatureChecks,
 };
 use crate::contract::KeyCheckedUpTo;
-use crate::domain::{Assurance, described};
+use crate::domain::{Assurance, KeyDescription, described};
 
 /// Checks `batch` signatures made with a key, those after `after`, against each key in force they
 /// were not checked against, and asks for the next page when this one was full. A document that
@@ -76,11 +76,8 @@ async fn checked_page(
     after: Option<&KeyCheckedUpTo>,
     batch: usize,
 ) -> Result<PageChecked, CheckedAgainError> {
-    let keys = fingerprinted(records.keys_in_force().await?);
-    let fingerprints: Vec<String> = keys
-        .iter()
-        .map(|(_, fingerprint)| fingerprint.clone())
-        .collect();
+    let keys = usable(&records.keys_in_force().await?);
+    let fingerprints: Vec<String> = keys.iter().map(|key| key.fingerprint.clone()).collect();
     let page = records
         .signed_with_a_key(&fingerprints, after, batch)
         .await?;
@@ -94,9 +91,9 @@ async fn checked_page(
         is_full: page.len() == batch,
     };
     for (signature, kept) in &page {
-        let unchecked: Vec<&(String, String)> = keys
+        let unchecked: Vec<&KeyDescription> = keys
             .iter()
-            .filter(|(_, fingerprint)| !kept.contains(fingerprint))
+            .filter(|key| !kept.contains(&key.fingerprint))
             .collect();
         if unchecked.is_empty() {
             continue;
@@ -122,32 +119,32 @@ async fn checked_page(
 pub(super) fn key_checks(
     checks: &impl SignatureChecks,
     signed: &KeySigned<'_>,
-    keys: &[&(String, String)],
+    keys: &[&KeyDescription],
 ) -> Vec<KeyCheck> {
     keys.iter()
-        .map(|(key, fingerprint)| KeyCheck {
-            key_fingerprint: fingerprint.clone(),
-            is_verified: checks.is_signed_with(signed, key),
+        .map(|key| KeyCheck {
+            key_fingerprint: key.fingerprint.clone(),
+            key_algorithm: key.algorithm,
+            is_verified: checks.is_signed_with(signed, &key.key),
         })
         .collect()
 }
 
 /// What a signature whose document is gone, or no longer carries it, comes to against `keys`: made
 /// with none of them, so that it is never left under way.
-fn not_made_with(keys: &[&(String, String)]) -> Vec<KeyCheck> {
+fn not_made_with(keys: &[&KeyDescription]) -> Vec<KeyCheck> {
     keys.iter()
-        .map(|(_, fingerprint)| KeyCheck {
-            key_fingerprint: fingerprint.clone(),
+        .map(|key| KeyCheck {
+            key_fingerprint: key.fingerprint.clone(),
+            key_algorithm: key.algorithm,
             is_verified: false,
         })
         .collect()
 }
 
-/// Each key that a signature can be checked against, beside its fingerprint.
-pub(super) fn fingerprinted(keys: Vec<String>) -> Vec<(String, String)> {
-    keys.into_iter()
-        .filter_map(|key| described(&key).map(|description| (key, description.fingerprint)))
-        .collect()
+/// Each key that a signature can be checked against.
+pub(super) fn usable(keys: &[String]) -> Vec<KeyDescription> {
+    keys.iter().filter_map(|key| described(key)).collect()
 }
 
 /// None when the document no longer carries the signature.
@@ -155,7 +152,7 @@ async fn checked_with(
     documents: &impl KeptDocuments,
     checks: &impl SignatureChecks,
     refused: &RefusedSignature,
-    keys: &[&(String, String)],
+    keys: &[&KeyDescription],
 ) -> Result<Option<Vec<KeyCheck>>, AttestationError> {
     let RefusedSignature {
         subject,

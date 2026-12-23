@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE key_signature_fact k SET key_algorithm = checked.algorithm\n               FROM unnest($3::text[], $4::text[]) AS checked(fingerprint, algorithm)\n              WHERE k.artefact_digest = $1 AND k.signature_digest = $2\n                AND k.key_fingerprint = checked.fingerprint AND k.key_algorithm IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97f118bfec91e7bdc160ac458fef13137bf80303bfbaa400b4413e057cc54e1f"
+}

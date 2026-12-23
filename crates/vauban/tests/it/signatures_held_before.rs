@@ -29,6 +29,9 @@ const TAG_PAYLOAD: &[u8] = include_bytes!(
 const IMAGE_SIGNED_UNDER_ITS_TAG: &str =
     "sha256:b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31";
 
+const ALGORITHMS_KEPT: &str =
+    include_str!("../../../../migrations/20270128119100_signature_algorithms.sql");
+
 fn digest_of(content: &[u8]) -> Digest {
     let hex: String = Sha256::digest(content)
         .iter()
@@ -190,6 +193,34 @@ async fn maintain_reads_a_day_later_what_an_older_work_passed_over_after_the_fir
         (within_the_day, read_of(&pool, SIGNED_IMAGE).await.0),
         (0, 1)
     );
+}
+
+#[tokio::test]
+async fn maintain_gives_a_signature_a_release_before_kept_its_algorithms_after_the_upgrade() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    signed_by_a_referrer(&pool).await;
+    maintained(&database);
+    let upgrade = format!(
+        "SET search_path = vauban;
+         ALTER TABLE signature_fact DROP COLUMN key_algorithm, DROP COLUMN log_algorithm;
+         ALTER TABLE provenance_claim DROP COLUMN key_algorithm, DROP COLUMN log_algorithm;
+         ALTER TABLE key_signature_fact DROP COLUMN key_algorithm;
+         {ALGORITHMS_KEPT}"
+    );
+    database.as_superuser(&upgrade).await;
+
+    maintained(&database);
+
+    let algorithms: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT key_algorithm, log_algorithm FROM signature_fact WHERE artefact_digest = $1",
+    )
+    .bind(SIGNED_IMAGE)
+    .fetch_one(&pool)
+    .await
+    .expect("the facts are readable");
+    let p256 = || Some("ecdsa-p256".to_owned());
+    assert_eq!(algorithms, (p256(), p256()));
 }
 
 #[tokio::test]

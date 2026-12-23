@@ -1,12 +1,15 @@
 //! Each repository's trust policy in PostgreSQL, one version after another.
 
 use sqlx::PgPool;
+use sqlx::types::Json;
 use uuid::Uuid;
 use vauban_provenance::application::port::{
     KeptKeys, KeptTrustKeys, TrustPolicies, TrustPoliciesError,
 };
-use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions, REPOSITORY_TRUST_CHANGED};
-use vauban_provenance::domain::{Signer, TrustPolicy};
+use vauban_provenance::contract::{
+    HeldUnder, ProvenanceRevisions, REPOSITORY_TRUST_CHANGED, SignatureShortfall, SignatureStanding,
+};
+use vauban_provenance::domain::{Assurance, Signer, TrustPolicy, TrustedWorkflow};
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -41,6 +44,7 @@ fn declared(repository: Uuid, version: i64, identity: &str) -> TrustPolicy {
             identity: identity.to_owned(),
             issuer: "https://token.actions.githubusercontent.com".to_owned(),
         }],
+        workflows: Vec::new(),
         keys: vec!["a key as declared".to_owned()],
     }
 }
@@ -69,6 +73,93 @@ async fn reads_the_last_declaration_kept_as_the_policy_in_force() {
     let current = policies.current(repository).await;
 
     assert_eq!(current.unwrap(), declared(repository, 2, "second"));
+}
+
+/// The release before kept no workflow, and named none of the columns it did not know.
+#[tokio::test]
+async fn a_policy_the_release_before_kept_trusts_no_workflow() {
+    let repository = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO trust_policy (repository, version, signers, keys) VALUES ($1, 1, '[]', '{}')",
+    )
+    .bind(repository)
+    .execute(&pool().await)
+    .await
+    .expect("the release before keeps a policy");
+
+    let current = trust_policies().await.current(repository).await;
+
+    assert_eq!(current.unwrap().workflows, Vec::new());
+}
+
+/// `repository`'s trust as the release before reads it: the signers and the keys, and no workflow.
+async fn as_the_release_before_reads_it(repository: Uuid) -> TrustPolicy {
+    let (version, signers, keys): (i64, Json<Vec<Signer>>, Vec<String>) =
+        sqlx::query_as("SELECT version, signers, keys FROM trust_policy WHERE repository = $1")
+            .bind(repository)
+            .fetch_one(&pool().await)
+            .await
+            .expect("the policy is kept");
+    TrustPolicy {
+        repository,
+        version,
+        signers: signers.0,
+        workflows: Vec::new(),
+        keys,
+    }
+}
+
+#[tokio::test]
+async fn what_a_trusted_workflow_signed_stands_signed_by_untrusted_in_the_release_before() {
+    let repository = Uuid::now_v7();
+    let trusted = TrustedWorkflow {
+        workflow: "https://github.com/acme/app/.github/workflows/release.yml".to_owned(),
+        issuer: "https://token.actions.githubusercontent.com".to_owned(),
+    };
+    let run = Signer {
+        identity: format!("{}@refs/tags/v1.4.0", trusted.workflow),
+        issuer: trusted.issuer.clone(),
+    };
+    let trusting_a_workflow_alone = TrustPolicy {
+        repository,
+        version: 1,
+        signers: Vec::new(),
+        workflows: vec![trusted],
+        keys: Vec::new(),
+    };
+    let policies = trust_policies().await;
+    policies
+        .keep(&trusting_a_workflow_alone, NAME)
+        .await
+        .unwrap();
+
+    let read_before = as_the_release_before_reads_it(repository).await;
+
+    assert_eq!(
+        read_before.standing(&[(run.clone(), Assurance::InclusionProof)], &[]),
+        SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+            identity: run.identity,
+            issuer: Some(run.issuer),
+        })
+    );
+}
+
+#[tokio::test]
+async fn reads_back_the_workflows_a_policy_trusts() {
+    let repository = Uuid::now_v7();
+    let trusting_a_workflow = TrustPolicy {
+        workflows: vec![TrustedWorkflow {
+            workflow: "https://github.com/acme/app/.github/workflows/release.yml".to_owned(),
+            issuer: "https://token.actions.githubusercontent.com".to_owned(),
+        }],
+        ..declared(repository, 1, "first")
+    };
+    let policies = trust_policies().await;
+    policies.keep(&trusting_a_workflow, NAME).await.unwrap();
+
+    let current = policies.current(repository).await;
+
+    assert_eq!(current.unwrap(), trusting_a_workflow);
 }
 
 #[tokio::test]
@@ -171,6 +262,7 @@ async fn a_trust_withdrawn_moves_the_revision_on_again() {
     let trusting = revision_under(repository).await;
     let nobody = TrustPolicy {
         signers: Vec::new(),
+        workflows: Vec::new(),
         keys: Vec::new(),
         ..declared(repository, 2, "")
     };

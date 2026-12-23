@@ -22,6 +22,9 @@ pub struct VerifiedSignature {
     pub log_id: String,
     pub integrated_time: i64,
     pub assurance: Assurance,
+    /// Named as a declared key's is.
+    pub key_algorithm: &'static str,
+    pub log_algorithm: &'static str,
 }
 
 /// What vouched that the signature's log entry was logged.
