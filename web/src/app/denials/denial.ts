@@ -221,13 +221,43 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                 }
               }
               @case ('licence') {
-                <p class="font-semibold break-all" i18n>
-                  {{ denial.component }} carries a licence {{ denial.repository }}’s policy refuses.
-                </p>
-                <p class="break-all" i18n>
-                  That is not a known vulnerability. Replacing {{ denial.component }} clears it, as
-                  does {{ denial.repository }}’s policy accepting its licence.
-                </p>
+                @switch (denial.licence?.shortfall) {
+                  @case ('not-allowed') {
+                    <p class="font-semibold break-all" i18n>
+                      {{ denial.component }} is licensed under {{ denial.licence?.expression }},
+                      which {{ denial.repository }}’s policy does not allow.
+                    </p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. Replacing {{ denial.component }} with one
+                      under a licence {{ denial.repository }} allows clears it, as does
+                      {{ denial.repository }}’s policy allowing this licence.
+                    </p>
+                  }
+                  @case ('undetermined') {
+                    <p class="font-semibold break-all" i18n>
+                      Vauban could not determine the licence of {{ denial.component }}, and
+                      {{ denial.repository }}’s policy refuses what it cannot tell.
+                    </p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. A version of {{ denial.component }} that
+                      declares its licence clears it, as does {{ denial.repository }}’s policy
+                      accepting an undetermined licence.
+                    </p>
+                  }
+                  @default {
+                    <p class="font-semibold break-all" i18n>
+                      {{ denial.component }} was refused by {{ denial.repository }}’s policy on
+                      licences.
+                    </p>
+                    <p class="break-all" i18n>
+                      That is not a known vulnerability. If its licence is not allowed, replacing
+                      {{ denial.component }} with one under a licence {{ denial.repository }} allows
+                      clears it, as does {{ denial.repository }}’s policy allowing that licence. If
+                      its licence could not be determined, a version that declares it clears it, as
+                      does {{ denial.repository }}’s policy accepting an undetermined licence.
+                    </p>
+                  }
+                }
               }
               @case ('age') {
                 @if (denial.ageCountedFrom; as countedFrom) {
