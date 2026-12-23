@@ -71,8 +71,9 @@ And across them:
   audited.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
-  feed withdraws or no longer lists stops producing findings. Find affected answers which
-  artefacts an advisory reaches; the findings register lists every advisory found.
+  feed withdraws or no longer lists stops producing findings. A version that cannot be compared
+  with an advisory's range is never spared by it. Find affected answers which artefacts an
+  advisory reaches; the findings register lists every advisory found.
 - **Sign-in.** Passwords, an OIDC provider, TOTP, passkeys and recovery codes; invitations, sign-up
   requests an administrator approves, and reset links. Access is granted per repository, and
   clients sign in with tokens that expire.
@@ -1000,6 +1001,21 @@ first `maintain` run after the upgrade, on `maintain.schedule`, scores it from t
 run then rebuilds the findings so they carry their scores, which needs the room
 [above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
 rule refuses where it refused nothing before.
+
+An advisory affects a component when the component's version falls in the advisory's range, as the
+ecosystem orders versions. A version its ecosystem's rules do not define cannot be ordered: one that
+is not SemVer 2.0.0 for npm, does not follow Debian Policy for Debian, fails apk's own validation for
+Alpine, holds a character RPM packaging refuses for Red Hat, or holds an expression or a character
+Maven's model validator refuses. Neither can a version longer than 256 characters. An npm advisory
+bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
+`1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
+a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
+finding names the fix the advisory names and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
+per advisory: where several of its ranges hold the version, the finding is read from one that
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade
+rebuilds the findings, which needs the room [above](#how-much-disk-postgresql-needs), so that a
+component no comparison spared before is found.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull

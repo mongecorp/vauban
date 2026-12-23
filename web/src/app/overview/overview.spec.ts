@@ -205,7 +205,7 @@ describe('Overview', () => {
     });
 
     expect(signals(fixture)[0]).toBe(
-      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See pending',
+      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See not evaluated',
     );
   });
 
@@ -237,7 +237,7 @@ describe('Overview', () => {
 
     expect(signals(fixture).slice(0, 2)).toEqual([
       '⚠ 1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database',
-      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See pending',
+      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See not evaluated',
     ]);
   });
 
@@ -345,10 +345,10 @@ describe('Overview', () => {
     const fixture = await opened({ health: HEALTHY });
 
     expect(link(fixture, 'Check the feeds')).toBeUndefined();
-    expect(link(fixture, 'See pending')).toBeUndefined();
+    expect(link(fixture, 'See not evaluated')).toBeUndefined();
   });
 
-  it('leads to the pending artefacts whenever a pull was served without a verdict', async () => {
+  it('leads to the artefacts not evaluated whenever a pull was served without a verdict', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({
@@ -358,7 +358,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(link(fixture, 'See pending')).toBe('/supply/artefacts?verdict=pending');
+    expect(link(fixture, 'See not evaluated')).toBe('/supply/artefacts?verdict=unevaluable');
   });
 
   it('leads the artefacts that became non-compliant to the non-compliant ones when no advisory set is named', async () => {
@@ -372,7 +372,7 @@ describe('Overview', () => {
     expect(link(fixture, 'See which')).toBe('/supply/artefacts?verdict=non-compliant');
   });
 
-  it('leads the pulls served without a verdict to the artefacts pending one', async () => {
+  it('leads the pulls served without a verdict to the artefacts not evaluated', async () => {
     await served({ overview: OVERVIEW });
 
     const fixture = await opened({
@@ -382,7 +382,7 @@ describe('Overview', () => {
       },
     });
 
-    expect(link(fixture, 'See pending')).toBe('/supply/artefacts?verdict=pending');
+    expect(link(fixture, 'See not evaluated')).toBe('/supply/artefacts?verdict=unevaluable');
   });
 
   it('shows no change feed to someone who is not shown one', async () => {

@@ -12,9 +12,16 @@ use maven::Maven;
 use rpm::Rpm;
 use semver::SemVer;
 
+/// The characters of the longest version an ecosystem's rules are trusted to order.
+pub const MAX_ORDERED_VERSION_LENGTH: usize = 256;
+
 /// How one ecosystem orders its versions: never lexicographically.
 pub trait VersionOrdering {
     fn compare(&self, left: &str, right: &str) -> Ordering;
+
+    /// Whether `version` follows the ecosystem's rules, so that `compare` orders it as the
+    /// ecosystem would.
+    fn follows_the_rules(&self, version: &str) -> bool;
 }
 
 /// The ecosystem an advisory range names, as OSV spells it.
@@ -40,6 +47,14 @@ impl PackageEcosystem {
 
     pub fn compare_versions(self, left: &str, right: &str) -> Ordering {
         self.version_ordering().compare(left, right)
+    }
+
+    /// Whether `compare_versions` can order `version`: one the ecosystem's rules allow, and no
+    /// longer than [`MAX_ORDERED_VERSION_LENGTH`].
+    pub fn is_orderable(self, version: &str) -> bool {
+        !version.is_empty()
+            && version.chars().count() <= MAX_ORDERED_VERSION_LENGTH
+            && self.version_ordering().follows_the_rules(version)
     }
 }
 

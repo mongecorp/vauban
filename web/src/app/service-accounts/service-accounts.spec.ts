@@ -382,7 +382,8 @@ describe('ServiceAccounts', () => {
   it('revokes a token as offered, and says so where a screen reader listens', async () => {
     const fixture = await opened({ 'ci-releases': HELD });
 
-    await press(fixture, 'Revoke release-pipeline');
+    await press(fixture, 'Revoke release-pipeline…');
+    await press(fixture, 'Revoke');
     answer(PIPELINE.affordances.revoke, null, NO_CONTENT);
     await settled(fixture);
     await readTokens(fixture, {

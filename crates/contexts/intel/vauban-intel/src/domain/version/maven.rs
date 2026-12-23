@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 
-use super::{VersionOrdering, compare_digits};
+use super::{MAX_ORDERED_VERSION_LENGTH, VersionOrdering, compare_digits};
 
 const QUALIFIERS: [&str; 7] = ["alpha", "beta", "milestone", "rc", "snapshot", "", "sp"];
 const RELEASE: usize = 5;
@@ -18,13 +18,17 @@ enum Item {
 
 pub struct Maven;
 
-/// The characters of a version that are ordered: past them, a version is ordered by its first
-/// ones, which bounds how deeply its lists nest.
-pub const MAX_ORDERED_VERSION_LENGTH: usize = 256;
+/// The characters Maven's model validator refuses in a version.
+const BANNED_CHARACTERS: [char; 9] = ['\\', '/', ':', '"', '<', '>', '|', '?', '*'];
 
 impl VersionOrdering for Maven {
     fn compare(&self, left: &str, right: &str) -> Ordering {
         compare_lists(&parse(ordered_part(left)), &parse(ordered_part(right)))
+    }
+
+    /// A constant, without the characters the model validator refuses.
+    fn follows_the_rules(&self, version: &str) -> bool {
+        !version.contains("${") && !version.contains(BANNED_CHARACTERS)
     }
 }
 

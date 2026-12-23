@@ -10,7 +10,7 @@ use sha2::{Digest as _, Sha256};
 use time::macros::datetime;
 use vauban_identity_contract::Action;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind, Undecided,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind, Undecided,
 };
 use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
 use vauban_registry::domain::{MavenChecksum, MavenCoordinates, UnjudgedRelease};
@@ -45,7 +45,7 @@ impl Enforcement for Deciding {
         _: &str,
         _: uuid::Uuid,
         digest: &Digest,
-        _: &impl PushTime,
+        _: &impl PulledArtefact,
     ) -> PullDecision {
         self.asked
             .lock()
