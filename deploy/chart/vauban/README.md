@@ -85,7 +85,9 @@ your own, and declare your repositories in `registry.repositories`: a declaratio
 screen. The declare hook Job applies the list once per install or upgrade, after the rollout: a
 new repository answers 404 until the Job completes, and a Job that fails, as when a repository is
 declared as another kind, leaves the previous declaration in place and fails the release
-(`kubectl -n vauban logs job/vauban-declare`). A repository left out of the list is retired, never
+(`kubectl -n vauban logs job/vauban-declare`). After a success, the same command names what was
+declared, retired and returned to service: the Job stays until the next one replaces it, and
+`helm uninstall` leaves it behind. A repository left out of the list is retired, never
 deleted: it keeps what it holds and still serves pulls, but refuses pushes, deletions and
 promotions, and declaring it again returns it to service. Its grants stay as they were; whether
 retiring should take them back is an open question. An emptied list applies nothing, so that one

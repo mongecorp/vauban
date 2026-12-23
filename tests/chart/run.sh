@@ -320,8 +320,8 @@ declare="$declare_job | .spec.template.spec"
 expect "serve never carries the repository list" "$(env "$serve" VAUBAN_REPOSITORIES) | .name" ""
 expect "a Job applies the declaration after every install and upgrade" \
   "$declare_job | .metadata.annotations[\"helm.sh/hook\"]" post-install,post-upgrade
-expect "a failed declaration Job is kept, so its log can be read" \
-  "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation,hook-succeeded
+expect "a finished declare Job stays, so its log can be read, until the next one replaces it" \
+  "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation
 expect "the Job applies the declaration and nothing else" "$declare | .containers[0].args[1]" --apply-declaration
 declared_list='select(.kind == "ConfigMap" and .metadata.name == "vauban-repositories")'
 listed="$declared_list | .data.repositories"
