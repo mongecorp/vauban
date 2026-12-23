@@ -10,7 +10,7 @@ use super::port::{
     AttestationError, Attestations, KeySignatures, KeySigned, ProvenanceFailure, ProvenanceRecords,
     RecordProvenance, SignatureCheck, SignatureChecks, SignatureRecords,
 };
-use crate::domain::{LevelsClaim, ProvenanceClaim, SignatureRefusal};
+use crate::domain::{AttachedContent, LevelsClaim, ProvenanceClaim, SignatureRefusal};
 
 pub struct ProvenanceRecording<A, R, S, H> {
     attestations: A,
@@ -69,6 +69,16 @@ where
         ingested: &ArtefactIngested,
         attestation: &Digest,
     ) -> Result<(), ProvenanceFailure> {
+        if let Some(attached) = self
+            .attestations
+            .attached_layers(attestation, &ingested.media_type)
+            .await?
+        {
+            let content = AttachedContent::read(attached.subject.as_ref(), &attached.layers);
+            self.records
+                .keep_attached_content(attestation, &content)
+                .await?;
+        }
         let Some(bundle) = self
             .attestations
             .attached_bundle(attestation, &ingested.media_type)
@@ -93,8 +103,12 @@ where
                 .await;
         }
         if let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) {
+            let check = self
+                .signatures
+                .checked_attestation(&bundle.content, &bundle.subject)
+                .await;
             self.records
-                .keep(&bundle.subject, attestation, &claim)
+                .keep(&bundle.subject, attestation, &bundle.digest, &claim, &check)
                 .await?;
         } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
             self.records
@@ -167,7 +181,7 @@ mod tests {
 
     use super::*;
     use crate::application::port::{
-        AttachedBundle, KeyCheck, RecordsError, RefusedSignature, TagSignature,
+        AttachedBundle, AttachedLayers, KeyCheck, RecordsError, RefusedSignature, TagSignature,
     };
     use crate::contract::KeyCheckedUpTo;
     use crate::domain::{Assurance, described};
@@ -184,6 +198,14 @@ mod tests {
     struct Bundled;
 
     impl Attestations for Bundled {
+        async fn attached_layers(
+            &self,
+            _: &Digest,
+            _: &str,
+        ) -> Result<Option<AttachedLayers>, AttestationError> {
+            Ok(None)
+        }
+
         async fn attached_bundle(
             &self,
             _: &Digest,
@@ -222,6 +244,10 @@ mod tests {
             })
         }
 
+        async fn checked_attestation(&self, _: &[u8], _: &Digest) -> SignatureCheck {
+            unreachable!("no provenance is attached here")
+        }
+
         async fn checked_under_tag(&self, _: &TagSignature) -> SignatureCheck {
             unreachable!("no signature is stored under a tag here")
         }
@@ -243,7 +269,9 @@ mod tests {
             &self,
             _: &Digest,
             _: &Digest,
+            _: &Digest,
             _: &ProvenanceClaim,
+            _: &SignatureCheck,
         ) -> Result<(), RecordsError> {
             Ok(())
         }
@@ -253,6 +281,14 @@ mod tests {
             _: &Digest,
             _: &Digest,
             _: &LevelsClaim,
+        ) -> Result<(), RecordsError> {
+            Ok(())
+        }
+
+        async fn keep_attached_content(
+            &self,
+            _: &Digest,
+            _: &AttachedContent,
         ) -> Result<(), RecordsError> {
             Ok(())
         }

@@ -233,6 +233,7 @@ describe('Affected', () => {
         feed: { ageSeconds: 345600, thresholdSeconds: 86400, isBreaching: true },
         outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
         unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
+        unavailablePulls: { count: 0, threshold: 0, isBreaching: false },
         degraded: [{ layer: 'advisoryFeeds', forSeconds: 259200 }],
       },
     });

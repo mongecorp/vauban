@@ -8,7 +8,9 @@ use vauban_ecosystem::application::port::{
     MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath, SnapshotFile, SnapshotVersions};
+use vauban_ecosystem::domain::{
+    ChecksumAlgorithm, MavenPath, MavenPlugin, SnapshotFile, SnapshotVersions,
+};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
@@ -19,7 +21,9 @@ use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
     PackageReadingUnavailable,
 };
-use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName, UnjudgedRelease};
+use vauban_registry::domain::{
+    self as registry, MavenChecksum, MavenCoordinates, RepositoryName, UnjudgedRelease,
+};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 use vauban_storage::contract::{BlobStore, BlobUploads};
@@ -225,6 +229,7 @@ where
             .map_err(download_unavailable)?;
         Ok(held.map(|held| ArtifactVersions {
             versions: held.versions,
+            plugins: held.plugins.into_iter().map(plugin).collect(),
             last_updated: held.last_updated,
         }))
     }
@@ -313,6 +318,14 @@ fn coordinates(file: &MavenPath) -> MavenCoordinates {
         version: file.version.clone(),
         classifier: file.classifier.clone(),
         extension: file.extension.clone(),
+    }
+}
+
+fn plugin(listed: registry::MavenPlugin) -> MavenPlugin {
+    MavenPlugin {
+        prefix: listed.prefix,
+        artifact_id: listed.artifact_id,
+        name: listed.name,
     }
 }
 
