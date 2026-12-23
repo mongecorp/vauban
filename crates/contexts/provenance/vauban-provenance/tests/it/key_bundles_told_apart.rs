@@ -170,6 +170,10 @@ impl SignatureChecks for Checks {
         })
     }
 
+    async fn checked_attestation(&self, _: &[u8], _: &Digest) -> SignatureCheck {
+        unreachable!("no provenance is attached here")
+    }
+
     async fn checked_under_tag(&self, _: &TagSignature) -> SignatureCheck {
         unreachable!("no signature is read under a tag here")
     }

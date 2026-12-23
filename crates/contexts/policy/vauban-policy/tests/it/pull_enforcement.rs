@@ -466,7 +466,7 @@ async fn every_pull_refused_as_unavailable_is_counted_in_the_hour_it_was_refused
     let held = |pulls: &HourlyPulls| pulls.held().iter().map(|(_, pulls)| pulls).sum::<u64>();
     assert_eq!(
         (
-            held(enforcement.unavailable_by_hour()),
+            held(enforcement.unavailable().by_hour()),
             held(enforcement.unevaluated_by_hour())
         ),
         (2, 0)

@@ -325,9 +325,11 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
 | `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
+| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
+| `VaubanPullsUnavailable` | page | For over five of the last thirty minutes, pulls on a repository that enforces policy were refused with a 503 because `serve` could not ask policy; one brief failure does not page | Read `serve`'s log for the cause, most often a right or a migration missing on a table policy reads. The page stops at most half an hour after the last refusal. With PostgreSQL out altogether, pulls fail before policy is asked, and `VaubanServeFailing` pages instead |
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
 
@@ -480,6 +482,24 @@ The next `maintain` run checks again the signatures refused only because their l
 unknown, and the images whose signatures it accepts are judged again. Every other signature stays as
 it was judged, one accepted under an earlier root included. The file replaces the root built in, so
 renew it, or stop naming it, when a release brings a newer one.
+
+### Signing for a repository that requires signatures
+
+`cosign sign` reads the image's manifest before it pushes a signature, and a repository whose policy
+requires a signature refuses that read to an image no signer it trusts has signed. So an image is
+signed before it gets there, by a signer the repository's trust policy names, or with a key it declares:
+
+- **A new image:** push it to a repository that does not require a signature, sign it there, then
+  promote it. The promotion takes its signatures with it, and promoting again takes those added
+  since.
+- **Images already held, before the rule is turned on:** save the rule as a draft first. It shows
+  what it would refuse. Sign each of those where it is, while nothing refuses it yet, then turn the
+  rule on.
+- **Images already held, once the rule is on:** sign each in the repository it was promoted from,
+  then promote it again.
+- **An image pushed straight to the repository after the rule is on:** push it again to a repository
+  that does not require a signature, sign it there, and promote it. A refusal for a missing signature
+  cannot be waived: a waiver names a finding, and this refusal has none.
 
 ### S3 compatibility
 
@@ -644,7 +664,8 @@ A remote Maven repository pulls a file through on its first download, or its fir
 checksum request, and holds it from then on. The file is read as it streams, never whole in memory,
 and held only once it matches the strongest checksum its upstream offers beside it (`.sha512`,
 `.sha256`, `.sha1`, then `.md5`); an upstream that offers none, or whose checksum does not match,
-answers 502 and nothing is held. A redirect within the upstream is followed with its sign-in; one to
+answers 502 and nothing is held. A checksum its upstream fails to answer is passed over for the
+next; a file none is answered for, after a failure, answers 502. A redirect within the upstream is followed with its sign-in; one to
 another origin, as a repository that serves its downloads from object storage sends, is followed
 without it, to a public address only, and any other is refused, the upstream and the place it
 redirected to logged. Its `maven-metadata.xml` lists the versions its upstream lists, read at most

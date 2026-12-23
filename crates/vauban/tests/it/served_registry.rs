@@ -2,7 +2,9 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread::JoinHandle;
 
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -19,6 +21,7 @@ const SIGNING_KEYS: &str = "served=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 struct Running {
     process: Child,
     address: String,
+    printed: Option<JoinHandle<String>>,
 }
 
 impl Drop for Running {
@@ -35,8 +38,17 @@ fn running(mut command: Command) -> Running {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let address = crate::announced::listening(&mut process);
-    Running { address, process }
+    let (address, mut stdout) = crate::announced::announced(&mut process);
+    let printed = std::thread::spawn(move || {
+        let mut printed = Vec::new();
+        stdout.read_to_end(&mut printed).expect("stdout reads");
+        String::from_utf8_lossy(&printed).into_owned()
+    });
+    Running {
+        process,
+        address,
+        printed: Some(printed),
+    }
 }
 
 /// What an answer says: its status and its body.
@@ -64,6 +76,18 @@ pub struct ServedRegistry {
 
 impl ServedRegistry {
     pub async fn holding(repositories: &[&str]) -> Self {
+        Self::working_as(repositories, |_| {}).await
+    }
+
+    /// The same, `work` verifying signatures by the trusted root at `trusted_root`.
+    pub async fn trusting(repositories: &[&str], trusted_root: &Path) -> Self {
+        Self::working_as(repositories, |work| {
+            work.env("VAUBAN_TRUSTED_ROOT", trusted_root);
+        })
+        .await
+    }
+
+    async fn working_as(repositories: &[&str], configured: impl FnOnce(&mut Command)) -> Self {
         let database = OwnDatabase::migrated().await;
         let bearer = holder_of(&database, repositories).await;
         let mut serve = database.vauban("serve");
@@ -72,9 +96,11 @@ impl ServedRegistry {
             .env("VAUBAN_PULL_JUDGING_TIMEOUT_MS", PATIENT_JUDGING_MS)
             .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
             .env_remove("VAUBAN_REPOSITORIES");
+        let mut work = database.vauban("work");
+        configured(&mut work);
         Self {
             serve: running(serve),
-            _work: running(database.vauban("work")),
+            _work: running(work),
             bearer,
             database,
         }
@@ -102,13 +128,16 @@ impl ServedRegistry {
         }
     }
 
-    /// Stops `serve` as the kubelet does, once it has written down what it held.
-    pub fn stops_serving(&mut self) {
+    /// Stops `serve` as the kubelet does, once it has written down what it held, and answers what
+    /// it logged.
+    pub fn stops_serving(&mut self) -> String {
         let asked = Command::new("kill")
             .args(["-TERM", &self.serve.process.id().to_string()])
             .status();
         assert!(asked.expect("kill runs").success());
         self.serve.process.wait().expect("serve exits");
+        let printed = self.serve.printed.take().expect("serve stops once");
+        printed.join().expect("stdout is read to its end")
     }
 
     /// Uploads `content` into `repository`, and answers its digest.

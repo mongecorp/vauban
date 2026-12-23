@@ -304,18 +304,25 @@ pub async fn pull_through(
     }
 }
 
-/// Whether the file's digest by the strongest algorithm its upstream offers a checksum for
-/// matches that checksum, the first word of the checksum file.
+/// Whether the file's digest by the strongest algorithm its upstream answers a checksum for
+/// matches that checksum, the first word of the checksum file; the first failure when none is
+/// answered and one failed.
 async fn matched(
     upstream: &impl MavenUpstream,
     remote: &Upstream,
     path: &str,
     digest_by: impl Fn(MavenChecksum) -> String,
 ) -> Result<(), MavenPullThroughFailed> {
+    let mut failed = None;
     for algorithm in STRONGEST_FIRST {
         let checksum_path = format!("{path}.{}", algorithm.extension());
-        let Some(blob) = upstream.file(remote, &checksum_path).await? else {
-            continue;
+        let blob = match upstream.file(remote, &checksum_path).await {
+            Ok(Some(blob)) => blob,
+            Ok(None) => continue,
+            Err(error) => {
+                failed.get_or_insert(error);
+                continue;
+            }
         };
         let mut offered = String::new();
         blob.content
@@ -329,7 +336,10 @@ async fn matched(
             false => Err(MavenPullThroughFailed::Mismatch(algorithm.extension())),
         };
     }
-    Err(MavenPullThroughFailed::NoChecksum)
+    Err(failed.map_or(
+        MavenPullThroughFailed::NoChecksum,
+        MavenPullThroughFailed::Upstream,
+    ))
 }
 
 #[cfg(test)]
