@@ -662,6 +662,99 @@ fn names_a_trusted_provenance_before_an_untrusted_one_when_none_matches() {
     ));
 }
 
+/// A trusted provenance naming another builder than `CI`.
+fn built_elsewhere() -> AttachedProvenance {
+    AttachedProvenance {
+        builder: "https://ci.example/elsewhere".to_owned(),
+        ..attached(ANOTHER_ATTESTATION, trusted())
+    }
+}
+
+/// A provenance by a trusted signer whose algorithm is not read yet.
+fn yet_to_read() -> AttestationStanding {
+    AttestationStanding::Unaccepted {
+        why: "its algorithm is not read yet".to_owned(),
+        is_yet_to_read: true,
+    }
+}
+
+/// The attestation an artefact carrying `attached` is refused on where a provenance by `CI` is
+/// required, and whether that refusal awaits what is not read.
+fn refused_on(attached: Vec<AttachedProvenance>) -> (Option<String>, bool) {
+    let verdict = required(Some(CI), None).judge(key(), &provenanced(attached), NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        return (None, false);
+    };
+    let attestation = match &denial.provenance {
+        Some(
+            ProvenanceShortfall::BuiltElsewhere { attestation, .. }
+            | ProvenanceShortfall::Unverified { attestation, .. },
+        ) => Some(attestation.clone()),
+        _ => None,
+    };
+    (attestation, denial.is_awaiting_what_is_not_read())
+}
+
+#[test]
+fn awaits_the_provenance_naming_what_is_required_read_after_one_built_elsewhere() {
+    let refused = refused_on(vec![
+        built_elsewhere(),
+        attached(ATTESTATION, yet_to_read()),
+    ]);
+
+    assert_eq!(refused, (Some(ATTESTATION.to_owned()), true));
+}
+
+#[test]
+fn awaits_the_provenance_naming_what_is_required_read_before_one_built_elsewhere() {
+    let refused = refused_on(vec![
+        attached(ATTESTATION, yet_to_read()),
+        built_elsewhere(),
+    ]);
+
+    assert_eq!(refused, (Some(ATTESTATION.to_owned()), true));
+}
+
+#[test]
+fn does_not_await_a_provenance_built_elsewhere() {
+    let refused = refused_on(vec![
+        built_elsewhere(),
+        AttachedProvenance {
+            standing: yet_to_read(),
+            attestation_digest: ATTESTATION.to_owned(),
+            ..built_elsewhere()
+        },
+    ]);
+
+    assert_eq!(refused, (Some(ANOTHER_ATTESTATION.to_owned()), false));
+}
+
+#[test]
+fn names_the_provenance_built_elsewhere_once_the_other_s_algorithm_is_read_and_not_accepted() {
+    let not_accepted = AttestationStanding::Unaccepted {
+        why: "its algorithm is not accepted".to_owned(),
+        is_yet_to_read: false,
+    };
+
+    let refused = refused_on(vec![attached(ATTESTATION, not_accepted), built_elsewhere()]);
+
+    assert_eq!(refused, (Some(ANOTHER_ATTESTATION.to_owned()), false));
+}
+
+#[test]
+fn a_refusal_awaiting_a_provenance_not_read_yet_is_judged_again_within_minutes() {
+    let policy = required(Some(CI), None);
+    let facts = provenanced(vec![
+        built_elsewhere(),
+        attached(ATTESTATION, yet_to_read()),
+    ]);
+    let verdict = policy.judge(key(), &facts, NOW);
+
+    let holds_until = policy.holds_until(&verdict, &facts, NOW);
+
+    assert_eq!(holds_until, Some(NOW + Duration::minutes(5)));
+}
+
 #[test]
 fn passes_an_artefact_one_of_whose_provenances_a_trusted_signer_vouches_for() {
     let facts = provenanced(vec![

@@ -39,7 +39,7 @@ use vauban_outbox::Worker;
 use vauban_policy::application::LiveWaivers;
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 use vauban_registry::contract::{HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED};
-use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
+use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
 use crate::contexts::Screens;
 use crate::contexts::identity::AuditSettings;
@@ -183,6 +183,7 @@ pub fn screens(screens: &Screens) -> Router {
             PostgresFindings::new(pool.clone()),
             PostgresCompositionRecords::new(pool.clone()),
             PostgresArtefactHoldings::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
         ),
         screens.caller(),
     )))

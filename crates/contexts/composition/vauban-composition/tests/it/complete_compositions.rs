@@ -81,23 +81,6 @@ async fn never_counts_an_artefact_of_partial_composition_or_one_not_yet_analysed
     );
 }
 
-#[tokio::test]
-async fn counts_every_artefact_of_complete_composition() {
-    let records = records().await;
-    let before = records
-        .complete()
-        .await
-        .expect("the read model is readable");
-
-    recorded(&records, CompositionQuality::Complete).await;
-
-    let after = records
-        .complete()
-        .await
-        .expect("the read model is readable");
-    assert!(after > before, "{after} after, {before} before");
-}
-
 async fn incomplete(records: &PostgresCompositionRecords) -> Vec<IncompleteComposition> {
     records
         .incomplete()

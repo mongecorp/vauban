@@ -17,8 +17,15 @@ const FORBIDDEN = { status: 403, statusText: 'Forbidden' };
 
 const GHSA = { feed: 'GHSA', id: 'GHSA-7fh5-64p2-3v2j' };
 
+const IMAGE = 'application/vnd.oci.image.manifest.v1+json';
+const TARBALL = 'application/vnd.vauban.npm.tarball+gzip';
+
+function tagged(repository: string, ...tags: string[]) {
+  return { repository, mediaType: IMAGE, tags };
+}
+
 function artefact(digest: string, repository: string, isReleased: boolean) {
-  return { digest, repositories: [repository], isReleased, advisories: [GHSA] };
+  return { digest, placements: [tagged(repository, '1.0')], isReleased, advisories: [GHSA] };
 }
 
 function answer(overrides: object = {}) {
@@ -41,7 +48,14 @@ function answer(overrides: object = {}) {
       artefacts: [
         {
           digest: PARTIAL,
-          repositories: ['team/app'],
+          placements: [
+            {
+              repository: 'npm/team',
+              mediaType: TARBALL,
+              package: { name: 'left-pad', version: '1.0.0' },
+              tags: ['latest'],
+            },
+          ],
           isReleased: false,
           cause: 'partial-composition',
         },
@@ -261,6 +275,28 @@ describe('Affected', () => {
     expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${RELEASED}`);
   });
 
+  it('names an image by each repository holding it and its tags there', async () => {
+    const held = {
+      ...artefact(HELD, 'team/app', false),
+      placements: [tagged('team/app', '1.0', 'latest'), tagged('team/base', '3.2')],
+    };
+    const fixture = await opened(answer({ affected: { count: 1, artefacts: [held], links: {} } }));
+
+    const row = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-labelledby="affected"] li',
+    );
+    expect(wordsOf(row!)).toMatch(/^team\/app 1\.0 latest team\/base 3\.2 sha256:/);
+  });
+
+  it('names a package by its version and the repository holding it', async () => {
+    const fixture = await opened();
+
+    const row = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-labelledby="undetermined"] li',
+    );
+    expect(wordsOf(row!)).toMatch(/^left-pad@1\.0\.0 in npm\/team latest sha256:/);
+  });
+
   it('shows more affected artefacts by following the link the answer offers', async () => {
     const fixture = await opened();
 
@@ -286,7 +322,7 @@ describe('Affected', () => {
   it('lists each undetermined artefact with why it is undetermined', async () => {
     const fixture = await opened();
 
-    expect(section(fixture, 'undetermined')).toMatch(/team\/app.*Partial composition/);
+    expect(section(fixture, 'undetermined')).toMatch(/left-pad@1\.0\.0.*Partial composition/);
   });
 
   it('says no feed knows an id it resolves to no record', async () => {
