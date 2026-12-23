@@ -509,7 +509,7 @@ rule = { kind = "severity_threshold", minimum = "high" }
 Every other kind of rule, each saying in its comment what it refuses:
 
 ```toml
-# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10.
+# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
 [[rules]]
 id = "no-high-scores"
 author = "operator"
@@ -783,17 +783,19 @@ can still run it, and an older Docker may answer "Image is up to date" for it ra
 refusal.
 
 A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A
-finding's score is the highest CVSS base score of the v2, v3 and v4 vectors its advisory states, as
-the feed publishes them. A finding whose advisory states none, or none that can be read, counts as
-10.0, so every score rule refuses it, as a finding without a severity counts as critical under
+finding's score is the CVSS base score its advisory states, as the feed publishes it. When an
+advisory states several CVSS versions, v2, v3 or v4, the highest base score counts. A finding whose
+advisory states none, or none that can be read, counts as 10.0 once the advisory is scored, so every
+score rule refuses it, as a finding without a severity counts as critical under
 `severity_threshold`. A refusal names the advisory and its score, and an artefact is judged again
 when the score of one of its findings changes.
 
-The advisories kept by a release that did not score them are scored, from the records kept, by the
-first `maintain` run after an upgrade, which then rebuilds the findings so they carry their scores,
-and every artefact is judged again; the rebuild needs the room
-[above](#how-much-disk-postgresql-needs). Until then a finding kept before counts as 10.0. To not
-wait for it, run `vauban maintain` once after the upgrade.
+A score rule acts on an advisory only once it is scored. One imported from now on is scored as it is
+kept. One kept by a release that did not score it counts against no score rule, as before, until the
+first `maintain` run after the upgrade, on `maintain.schedule`, scores it from the record kept. That
+run then rebuilds the findings so they carry their scores, which needs the room
+[above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
+rule refuses where it refused nothing before.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull

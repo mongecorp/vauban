@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
@@ -62,7 +63,7 @@ fn critical() -> PublishedFinding {
         component: OPENSSL.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }
@@ -546,7 +547,7 @@ fn draft_with_a_score_rule() -> Policy {
 #[tokio::test]
 async fn a_draft_with_a_score_rule_refuses_a_holding_with_a_finding_at_its_minimum() {
     let scored = PublishedFinding {
-        score: BaseScore::new(9.8),
+        scoring: Scoring::read(BaseScore::new(9.8)),
         ..critical()
     };
     let corpus = Corpus {
@@ -570,7 +571,7 @@ async fn a_draft_with_a_score_rule_refuses_a_holding_with_a_finding_at_its_minim
 #[tokio::test]
 async fn a_draft_with_a_score_rule_serves_a_holding_whose_findings_score_below_its_minimum() {
     let scored = PublishedFinding {
-        score: BaseScore::new(5.4),
+        scoring: Scoring::read(BaseScore::new(5.4)),
         ..critical()
     };
     let corpus = Corpus {

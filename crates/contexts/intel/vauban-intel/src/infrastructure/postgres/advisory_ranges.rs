@@ -2,8 +2,8 @@
 
 use sqlx::PgPool;
 
+use super::scoring_kept;
 use crate::application::port::{FiledRange, MatchingError, PackageKey, RangesByKey, RangesInOrder};
-use crate::contract::BaseScore;
 use crate::domain::{AdvisoryRange, UpperBound};
 
 pub struct PostgresAdvisoryRanges {
@@ -23,8 +23,8 @@ impl RangesByKey for PostgresAdvisoryRanges {
         package: &str,
     ) -> Result<Vec<FiledRange>, MatchingError> {
         let rows = sqlx::query!(
-            "SELECT range.feed, range.advisory_id, advisory.severity, advisory.score,
-                    range.introduced, range.fixed, range.last_affected
+            "SELECT range.feed, range.advisory_id, advisory.severity, advisory.is_scored,
+                    advisory.score, range.introduced, range.fixed, range.last_affected
              FROM advisory_range AS range
              JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id
              WHERE range.ecosystem = $1 AND range.package = $2",
@@ -40,7 +40,7 @@ impl RangesByKey for PostgresAdvisoryRanges {
                 feed: row.feed,
                 advisory_id: row.advisory_id,
                 severity: row.severity,
-                score: row.score.and_then(BaseScore::new),
+                scoring: scoring_kept(row.is_scored, row.score),
                 range: AdvisoryRange {
                     ecosystem: ecosystem.to_owned(),
                     package: package.to_owned(),
@@ -78,8 +78,8 @@ impl RangesInOrder for PostgresAdvisoryRanges {
                  LIMIT $3
                )
                SELECT range.ecosystem, range.package, range.feed, range.advisory_id,
-                      advisory.severity, advisory.score, range.introduced, range.fixed,
-                      range.last_affected
+                      advisory.severity, advisory.is_scored, advisory.score, range.introduced,
+                      range.fixed, range.last_affected
                FROM advisory_range AS range
                JOIN keys ON keys.ecosystem = range.ecosystem AND keys.package = range.package
                JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id
@@ -97,7 +97,7 @@ impl RangesInOrder for PostgresAdvisoryRanges {
                 feed: row.feed,
                 advisory_id: row.advisory_id,
                 severity: row.severity,
-                score: row.score.and_then(BaseScore::new),
+                scoring: scoring_kept(row.is_scored, row.score),
                 range: AdvisoryRange {
                     ecosystem: row.ecosystem,
                     package: row.package,

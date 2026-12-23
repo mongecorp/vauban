@@ -5,8 +5,8 @@ use crate::domain::Advisory;
 /// How many advisories are read at a time.
 const ADVISORIES_AT_A_TIME: i64 = 1_000;
 
-/// When a scoring was requested, scores each advisory kept without a score from the record it was
-/// kept from, and answers how many were; each it scores has the findings rebuilt, so they carry it.
+/// When a scoring was requested, scores each advisory not scored yet from the record it was kept
+/// from, and answers how many were; the findings are rebuilt if that changes what they carry.
 pub async fn score_advisories_kept_before(
     scoring: &impl AdvisoryScoring,
 ) -> Result<usize, MatchingError> {
@@ -32,7 +32,9 @@ pub async fn score_advisories_kept_before(
     Ok(scored)
 }
 
-fn scored_from_its_record(unscored: UnscoredAdvisory) -> Option<(AdvisoryReference, BaseScore)> {
-    let score = Advisory::from_osv(&unscored.document).ok()?.score?;
+fn scored_from_its_record(
+    unscored: UnscoredAdvisory,
+) -> Option<(AdvisoryReference, Option<BaseScore>)> {
+    let score = Advisory::from_osv(&unscored.document).ok()?.score;
     Some((unscored.advisory, score))
 }

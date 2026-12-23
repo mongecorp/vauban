@@ -5,7 +5,7 @@ use vauban_identity_contract::Caller;
 
 use crate::contract::{
     BaseScore, ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
-    RepositoryExposurePage,
+    RepositoryExposurePage, Scoring,
 };
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
@@ -111,7 +111,7 @@ pub struct FiledRange {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
-    pub score: Option<BaseScore>,
+    pub scoring: Scoring,
     pub range: AdvisoryRange,
 }
 
@@ -243,7 +243,7 @@ pub trait FindingsRebuilds: Send + Sync {
     fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
-/// An advisory kept without a score, with the record it was kept from.
+/// An advisory not scored yet, with the record it was kept from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnscoredAdvisory {
     pub advisory: AdvisoryReference,
@@ -255,19 +255,18 @@ pub trait AdvisoryScoring: Send + Sync {
     /// The latest scoring requested and not yet answered.
     fn requested(&self) -> impl Future<Output = Result<Option<i64>, MatchingError>> + Send;
 
-    /// Those after `after`, in key order, kept without a score though their record states a CVSS
-    /// vector.
+    /// Those not scored yet after `after`, in key order.
     fn unscored_following(
         &self,
         after: Option<&AdvisoryReference>,
         advisories: i64,
     ) -> impl Future<Output = Result<Vec<UnscoredAdvisory>, MatchingError>> + Send;
 
-    /// Keeps each score on an advisory still without one, asking for the findings to be rebuilt
-    /// when any is; answers how many are.
+    /// Keeps what each advisory not scored yet states, if anything, asking for the findings to be
+    /// rebuilt when what any of them carries changes; answers how many are scored.
     fn keep(
         &self,
-        scores: &[(AdvisoryReference, BaseScore)],
+        scores: &[(AdvisoryReference, Option<BaseScore>)],
     ) -> impl Future<Output = Result<usize, MatchingError>> + Send;
 
     /// Answers every request up to `request`.
@@ -288,7 +287,7 @@ pub struct AffectedVersion {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
-    pub score: Option<BaseScore>,
+    pub scoring: Scoring,
     pub fixed_version: Option<String>,
 }
 

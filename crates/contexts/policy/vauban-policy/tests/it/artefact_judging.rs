@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
@@ -321,7 +322,7 @@ fn critical_finding() -> PublishedFinding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }
@@ -906,7 +907,7 @@ fn judged_critical_finding() -> Finding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }

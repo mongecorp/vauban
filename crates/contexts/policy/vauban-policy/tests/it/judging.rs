@@ -4,6 +4,7 @@ use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
 use vauban_intel::contract::BaseScore;
+use vauban_intel::contract::Scoring;
 use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Judged, Policy, ProvenanceShortfall, RefusalKind, Rule,
     Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
@@ -106,7 +107,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         component: component.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
-        score: BaseScore::new(7.5),
+        scoring: Scoring::read(BaseScore::new(7.5)),
         fixed_version: None,
     }
 }
@@ -231,9 +232,19 @@ fn accepts_a_finding_below_the_score_threshold() {
 }
 
 #[test]
-fn refuses_a_finding_whose_advisory_states_no_score_as_one_of_the_highest() {
+fn a_finding_not_scored_yet_is_not_refused_by_a_score_rule() {
     let facts = with_finding(Finding {
-        score: None,
+        scoring: Scoring::NotScoredYet,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 0.0 }).judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_finding_read_with_no_score_stated_is_refused_as_one_of_the_highest() {
+    let facts = with_finding(Finding {
+        scoring: Scoring::NoneStated,
         ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium)
     });
     let verdict = only(Rule::ScoreThreshold { minimum: 10.0 }).judge(key(), &facts, NOW);

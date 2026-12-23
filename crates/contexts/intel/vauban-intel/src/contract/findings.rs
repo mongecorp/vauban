@@ -11,9 +11,32 @@ pub struct PublishedFinding {
     pub path: String,
     /// As the feed states it (`HIGH`, `MODERATE`), never inferred.
     pub severity: Option<String>,
-    /// The highest CVSS base score the advisory states.
-    pub score: Option<BaseScore>,
+    pub scoring: Scoring,
     pub fixed_version: Option<String>,
+}
+
+/// What an advisory's CVSS vectors were read to state, and its findings carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Scoring {
+    /// Kept by a release that did not read scores, until `maintain` reads it.
+    NotScoredYet,
+    /// The highest base score of the vectors it states.
+    Stated(BaseScore),
+    NoneStated,
+}
+
+impl Scoring {
+    /// As read from a record: what it states, or none.
+    pub fn read(score: Option<BaseScore>) -> Self {
+        score.map_or(Self::NoneStated, Self::Stated)
+    }
+
+    pub fn stated(self) -> Option<BaseScore> {
+        match self {
+            Self::Stated(score) => Some(score),
+            Self::NotScoredYet | Self::NoneStated => None,
+        }
+    }
 }
 
 /// A CVSS base score, from 0.0 to 10.0, kept in the tenths every CVSS version rounds it to.

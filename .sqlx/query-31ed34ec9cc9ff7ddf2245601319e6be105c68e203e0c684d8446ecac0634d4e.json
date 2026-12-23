@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT range.feed, range.advisory_id, advisory.severity, advisory.score,\n                    range.ecosystem,\n                    range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN unnest($1::text[], $2::text[]) AS page (feed, id)\n               ON page.feed = range.feed AND page.id = range.advisory_id\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
+  "query": "SELECT range.feed, range.advisory_id, advisory.severity, advisory.is_scored,\n                    advisory.score, range.ecosystem, range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN unnest($1::text[], $2::text[]) AS page (feed, id)\n               ON page.feed = range.feed AND page.id = range.advisory_id\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "is_scored",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "is_scored"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "score",
         "type_info": "Float8",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "ecosystem",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "package",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "introduced",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "fixed",
         "type_info": "Text",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "last_affected",
         "type_info": "Text",
         "origin": {
@@ -113,6 +124,7 @@
       false,
       false,
       true,
+      false,
       true,
       false,
       false,
@@ -121,5 +133,5 @@
       true
     ]
   },
-  "hash": "b82333e58d75f767c51573076f37f2761440a194927db72a51e173f385a8cf60"
+  "hash": "31ed34ec9cc9ff7ddf2245601319e6be105c68e203e0c684d8446ecac0634d4e"
 }

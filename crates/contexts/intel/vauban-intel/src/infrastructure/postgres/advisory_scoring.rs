@@ -1,4 +1,4 @@
-//! The scoring of the advisories kept before they were scored, as the role that may ask for the
+//! The scoring of the advisories not scored yet, as the role that may ask for the
 //! findings to be rebuilt; queries are checked at run time, since the compile-time checker connects
 //! as the app role.
 
@@ -35,8 +35,7 @@ impl AdvisoryScoring for PostgresAdvisoryScoring {
         let (feed, id) = after.map_or((None, None), |key| (Some(&key.feed), Some(&key.id)));
         let rows: Vec<(String, String, String)> = sqlx::query_as(
             r#"SELECT feed, id, document::text FROM advisory
-                WHERE score IS NULL
-                  AND document @? '$.severity[*] ? (@.type like_regex "^CVSS_V[234]$")'
+                WHERE NOT is_scored
                   AND ($1::text IS NULL OR (feed, id) > ($1, $2))
                 ORDER BY feed, id
                 LIMIT $3"#,
@@ -58,35 +57,46 @@ impl AdvisoryScoring for PostgresAdvisoryScoring {
 
     async fn keep(
         &self,
-        scores: &[(AdvisoryReference, BaseScore)],
+        scores: &[(AdvisoryReference, Option<BaseScore>)],
     ) -> Result<usize, MatchingError> {
         let (feeds, ids): (Vec<&str>, Vec<&str>) = scores
             .iter()
             .map(|(advisory, _)| (advisory.feed.as_str(), advisory.id.as_str()))
             .unzip();
-        let values: Vec<f64> = scores.iter().map(|(_, score)| score.value()).collect();
+        let values: Vec<Option<f64>> = scores
+            .iter()
+            .map(|(_, score)| score.map(BaseScore::value))
+            .collect();
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let kept = sqlx::query(
-            "UPDATE advisory SET score = scored.score
-               FROM unnest($1::text[], $2::text[], $3::float8[]) AS scored (feed, id, score)
-              WHERE advisory.feed = scored.feed AND advisory.id = scored.id
-                AND advisory.score IS NULL",
+        let (kept, is_carried_otherwise): (i64, bool) = sqlx::query_as(
+            "WITH scored AS (
+               UPDATE advisory SET is_scored = true, score = scored.score
+                 FROM unnest($1::text[], $2::text[], $3::float8[]) AS scored (feed, id, score)
+                WHERE advisory.feed = scored.feed AND advisory.id = scored.id
+                  AND NOT advisory.is_scored
+               RETURNING advisory.feed, advisory.id, advisory.score
+             )
+             SELECT count(*),
+                    EXISTS (SELECT 1 FROM finding JOIN scored
+                              ON finding.feed = scored.feed AND finding.advisory_id = scored.id
+                             WHERE NOT finding.is_scored
+                                OR finding.score IS DISTINCT FROM scored.score)
+               FROM scored",
         )
         .bind(&feeds)
         .bind(&ids)
         .bind(&values)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await
-        .map_err(unavailable)?
-        .rows_affected();
-        if kept > 0 {
+        .map_err(unavailable)?;
+        if is_carried_otherwise {
             sqlx::query("INSERT INTO findings_rebuild DEFAULT VALUES")
                 .execute(&mut *transaction)
                 .await
                 .map_err(unavailable)?;
         }
         transaction.commit().await.map_err(unavailable)?;
-        Ok(usize::try_from(kept).unwrap_or(usize::MAX))
+        Ok(usize::try_from(kept).unwrap_or(0))
     }
 
     async fn answer(&self, request: i64) -> Result<(), MatchingError> {

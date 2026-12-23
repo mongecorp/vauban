@@ -4,6 +4,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use super::advisory_ranges::upper_bound;
+use super::scoring_kept;
 use crate::application::port::{
     AdvisoryReference, AdvisorySetDeltas, AdvisorySets, AdvisorySetsError, ChangedAdvisories,
     FeedListings, FeedRefresh, FiledRange, MatchingError,
@@ -225,13 +226,13 @@ async fn keep(
         serde_json::from_slice(&advisory.document).map_err(unavailable)?;
     let changed = sqlx::query_scalar!(
         "INSERT INTO advisory
-                (feed, id, modified, aliases, document, changed_in_set, severity, score,
-                 changed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp())
+                (feed, id, modified, aliases, document, changed_in_set, severity, is_scored,
+                 score, changed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, clock_timestamp())
          ON CONFLICT (feed, id) DO UPDATE
            SET modified = EXCLUDED.modified, aliases = EXCLUDED.aliases,
                document = EXCLUDED.document, changed_in_set = EXCLUDED.changed_in_set,
-               severity = EXCLUDED.severity, score = EXCLUDED.score,
+               severity = EXCLUDED.severity, is_scored = true, score = EXCLUDED.score,
                changed_at = EXCLUDED.changed_at,
                unlisted_in_set = NULL
            WHERE advisory.modified < EXCLUDED.modified
@@ -401,9 +402,8 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             .map(|advisory| advisory.id.as_str())
             .collect();
         let ranges = sqlx::query!(
-            "SELECT range.feed, range.advisory_id, advisory.severity, advisory.score,
-                    range.ecosystem,
-                    range.package, range.introduced, range.fixed, range.last_affected
+            "SELECT range.feed, range.advisory_id, advisory.severity, advisory.is_scored,
+                    advisory.score, range.ecosystem, range.package, range.introduced, range.fixed, range.last_affected
              FROM advisory_range AS range
              JOIN unnest($1::text[], $2::text[]) AS page (feed, id)
                ON page.feed = range.feed AND page.id = range.advisory_id
@@ -419,7 +419,7 @@ impl AdvisorySetDeltas for PostgresAdvisorySets {
             feed: row.feed,
             advisory_id: row.advisory_id,
             severity: row.severity,
-            score: row.score.and_then(BaseScore::new),
+            scoring: scoring_kept(row.is_scored, row.score),
             range: AdvisoryRange {
                 ecosystem: row.ecosystem,
                 package: row.package,

@@ -7,8 +7,8 @@ use sqlx::{PgConnection, PgPool};
 use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_outbox::Settlement;
 
-use super::PostgresAdvisoryResolution;
 use super::findings_rebuilds::csv;
+use super::{PostgresAdvisoryResolution, is_scored, scoring_kept};
 use crate::application::port::{
     AdvisoryReference, AffectedArtefacts, AffectedComponent, AffectedVersion, ArtefactFound,
     Findings, FindingsByAdvisory, FindingsRegister, FoundAdvisory, MatchingError, RegisterCursor,
@@ -50,8 +50,8 @@ impl Findings for PostgresFindings {
         let before = advisories_of(&mut transaction, digest).await?;
         let removed = sqlx::query!(
             "DELETE FROM finding WHERE artefact_digest = $1
-             RETURNING artefact_digest, component_purl, path, feed, advisory_id, severity, score,
-                       fixed_version",
+             RETURNING artefact_digest, component_purl, path, feed, advisory_id, severity, is_scored,
+                       score, fixed_version",
             digest
         )
         .fetch_all(&mut *transaction)
@@ -65,7 +65,7 @@ impl Findings for PostgresFindings {
             feed: row.feed,
             advisory_id: row.advisory_id,
             severity: row.severity,
-            score: row.score.and_then(BaseScore::new),
+            scoring: scoring_kept(row.is_scored, row.score),
             fixed_version: row.fixed_version,
         })
         .collect();
@@ -160,6 +160,7 @@ async fn fan_out(
              feed          text   NOT NULL,
              advisory_id   text   NOT NULL,
              severity      text,
+             is_scored     boolean NOT NULL,
              score         double precision,
              fixed_version text
          ) ON COMMIT DROP",
@@ -169,7 +170,8 @@ async fn fan_out(
     .map_err(unavailable)?;
     let mut copy = transaction
         .copy_in_raw(
-            "COPY affected_version (component, feed, advisory_id, severity, score, fixed_version)
+            "COPY affected_version (component, feed, advisory_id, severity, is_scored, score,
+                                    fixed_version)
              FROM STDIN (FORMAT csv)",
         )
         .await
@@ -180,9 +182,10 @@ async fn fan_out(
     copy.finish().await.map_err(unavailable)?;
     sqlx::query(
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
-                              score, fixed_version)
+                              is_scored, score, fixed_version)
          SELECT occurrence.artefact_digest, occurrence.purl, occurrence.path, affected.feed,
-                affected.advisory_id, affected.severity, affected.score, affected.fixed_version
+                affected.advisory_id, affected.severity, affected.is_scored, affected.score,
+                affected.fixed_version
            FROM affected_version AS affected
            JOIN artefact_occurrence AS occurrence ON occurrence.component_id = affected.component",
     )
@@ -203,13 +206,14 @@ async fn settled(
     let changed: Vec<String> = sqlx::query_scalar(
         "WITH current AS (
            SELECT finding.artefact_digest, finding.component_purl, finding.path, finding.feed,
-                  finding.advisory_id, finding.severity, finding.score, finding.fixed_version
+                  finding.advisory_id, finding.severity, finding.is_scored, finding.score,
+                  finding.fixed_version
              FROM finding
              JOIN unnest($1::text[], $2::text[]) AS changed (feed, id)
                ON finding.feed = changed.feed AND finding.advisory_id = changed.id
          ), replaced AS (
-           SELECT artefact_digest, component_purl, path, feed, advisory_id, severity, score,
-                  fixed_version
+           SELECT artefact_digest, component_purl, path, feed, advisory_id, severity, is_scored,
+                  score, fixed_version
              FROM replaced_finding
          )
          SELECT DISTINCT artefact_digest
@@ -316,15 +320,16 @@ async fn insert(
         sqlx::query!(
             "INSERT INTO finding
                    (artefact_digest, component_purl, path, feed, advisory_id, severity,
-                    score, fixed_version)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    is_scored, score, fixed_version)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
             finding.artefact_digest,
             finding.component_purl,
             finding.path,
             finding.feed,
             finding.advisory_id,
             finding.severity,
-            finding.score.map(BaseScore::value),
+            is_scored(finding.scoring),
+            finding.scoring.stated().map(BaseScore::value),
             finding.fixed_version,
         )
         .execute(&mut **transaction)
@@ -469,7 +474,7 @@ impl ArtefactFindings for PostgresFindings {
     async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
         let rows = sqlx::query!(
             r#"SELECT advisory_id AS advisory, feed, component_purl AS component, path,
-                      severity, score, fixed_version
+                      severity, is_scored, score, fixed_version
                FROM finding WHERE artefact_digest = $1
                ORDER BY component_purl, path, feed, advisory_id"#,
             digest,
@@ -485,7 +490,7 @@ impl ArtefactFindings for PostgresFindings {
                 component: row.component,
                 path: row.path,
                 severity: row.severity,
-                score: row.score.and_then(BaseScore::new),
+                scoring: scoring_kept(row.is_scored, row.score),
                 fixed_version: row.fixed_version,
             })
             .collect())
@@ -497,7 +502,7 @@ impl ArtefactFindings for PostgresFindings {
     ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
         let rows = sqlx::query!(
             r#"SELECT artefact_digest, advisory_id AS advisory, feed, component_purl AS component,
-                      path, severity, score, fixed_version
+                      path, severity, is_scored, score, fixed_version
                FROM finding WHERE artefact_digest = ANY($1)
                ORDER BY artefact_digest, component_purl, path, feed, advisory_id"#,
             digests,
@@ -516,7 +521,7 @@ impl ArtefactFindings for PostgresFindings {
                     component: row.component,
                     path: row.path,
                     severity: row.severity,
-                    score: row.score.and_then(BaseScore::new),
+                    scoring: scoring_kept(row.is_scored, row.score),
                     fixed_version: row.fixed_version,
                 });
         }

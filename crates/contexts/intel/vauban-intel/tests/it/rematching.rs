@@ -2,6 +2,7 @@
 //! artefact, and nothing else is enqueued.
 
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -320,9 +321,9 @@ async fn a_finding_carries_the_score_its_advisory_states() {
     assert_eq!(
         found
             .iter()
-            .map(|finding| finding.score)
+            .map(|finding| finding.scoring)
             .collect::<Vec<_>>(),
-        vec![BaseScore::new(9.8)]
+        vec![Scoring::read(BaseScore::new(9.8))]
     );
 }
 
@@ -695,7 +696,7 @@ async fn leaves_the_findings_of_advisories_the_set_did_not_change_alone() {
         feed: unique("other-feed"),
         advisory_id: "GHSA-KEPT".to_owned(),
         severity: None,
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     };
     PostgresFindings::new(pool.clone())

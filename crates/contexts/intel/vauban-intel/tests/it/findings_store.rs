@@ -1,4 +1,5 @@
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -41,7 +42,7 @@ fn finding(digest: &str, advisory_id: &str) -> Finding {
         feed: "npm".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("HIGH".to_owned()),
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: Some("1.0.1".to_owned()),
     }
 }
@@ -106,8 +107,98 @@ async fn a_range_is_found_under_its_key_with_the_score_its_advisory_states() {
         .unwrap();
 
     assert_eq!(
-        filed.iter().map(|filed| filed.score).collect::<Vec<_>>(),
-        vec![BaseScore::new(5.4)]
+        filed.iter().map(|filed| filed.scoring).collect::<Vec<_>>(),
+        vec![Scoring::read(BaseScore::new(5.4))]
+    );
+}
+
+#[tokio::test]
+async fn a_range_of_an_advisory_stating_no_vector_is_found_scored_with_none_stated() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let package = unique("pkg");
+    let set = sets.open().await.unwrap();
+    sets.record(set, &unique("test"), &[advisory_on(&package)])
+        .await
+        .unwrap();
+
+    let filed = PostgresAdvisoryRanges::new(pool)
+        .filed_under("npm", &package)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        filed.iter().map(|filed| filed.scoring).collect::<Vec<_>>(),
+        vec![Scoring::NoneStated]
+    );
+}
+
+#[tokio::test]
+async fn an_advisory_the_release_before_writes_reads_as_not_scored_yet() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, package) = (unique("test"), unique("pkg"));
+    let set = PostgresAdvisorySets::new(pool.clone())
+        .open()
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set, severity,
+                               changed_at)
+         VALUES ($1, 'GHSA-0000-0000-0001', now(), '{}', '{}', $2, 'HIGH', clock_timestamp())",
+    )
+    .bind(&feed)
+    .bind(set)
+    .execute(&pool)
+    .await
+    .expect("an advisory is written as the release before writes one");
+    sqlx::query(
+        "INSERT INTO advisory_range (feed, advisory_id, ecosystem, package, introduced)
+         VALUES ($1, 'GHSA-0000-0000-0001', 'npm', $2, '0')",
+    )
+    .bind(&feed)
+    .bind(&package)
+    .execute(&pool)
+    .await
+    .expect("its range is written");
+
+    let filed = PostgresAdvisoryRanges::new(pool)
+        .filed_under("npm", &package)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        filed.iter().map(|filed| filed.scoring).collect::<Vec<_>>(),
+        vec![Scoring::NotScoredYet]
+    );
+}
+
+#[tokio::test]
+async fn a_finding_the_release_before_writes_reads_as_not_scored_yet() {
+    let pool = pool().await;
+    let digest = unique("sha256:before");
+    sqlx::query(
+        "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
+                              fixed_version)
+         VALUES ($1, 'pkg:npm/left-pad@1.0.0', '/app/package.json', 'npm', 'GHSA-1', 'HIGH',
+                 NULL)",
+    )
+    .bind(&digest)
+    .execute(&pool)
+    .await
+    .expect("a finding is written as the release before writes one");
+
+    let found = ArtefactFindings::of(&PostgresFindings::new(pool), &digest)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found
+            .iter()
+            .map(|finding| finding.scoring)
+            .collect::<Vec<_>>(),
+        vec![Scoring::NotScoredYet]
     );
 }
 
@@ -160,7 +251,7 @@ async fn an_artefacts_findings_are_published_as_matching_kept_them() {
             component: "pkg:npm/left-pad@1.0.0".to_owned(),
             path: "/app/node_modules/left-pad/package.json".to_owned(),
             severity: Some("HIGH".to_owned()),
-            score: None,
+            scoring: Scoring::NotScoredYet,
             fixed_version: Some("1.0.1".to_owned()),
         }]
     );

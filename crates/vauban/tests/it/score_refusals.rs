@@ -1,6 +1,6 @@
 //! A rule on a finding's score refuses an image, an npm package and a Maven artefact alike,
-//! through `serve` and `work` as they run, naming the advisory and its score; and judges again what
-//! an advisory kept before it was scored finds, once `maintain` has scored it.
+//! through `serve` and `work` as they run, naming the advisory and its score; and acts on an advisory
+//! kept before it was scored only once `maintain` has scored it.
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -27,8 +27,7 @@ const LEFT_PAD: &str = r#"{ "id": "GHSA-1", "modified": "2026-11-30T10:00:00Z",
     "affected": [{ "package": { "ecosystem": "npm", "name": "left-pad" },
                    "ranges": [{ "type": "SEMVER",
                                 "events": [{ "introduced": "0" }, { "fixed": "2.0.0" }] }] }] }"#;
-const LOW_LEFT_PAD: &str = r#"{ "id": "GHSA-3", "modified": "2026-11-30T10:00:00Z",
-    "severity": [{ "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N" }],
+const UNSCORED_LEFT_PAD: &str = r#"{ "id": "GHSA-3", "modified": "2026-11-30T10:00:00Z",
     "affected": [{ "package": { "ecosystem": "npm", "name": "left-pad" },
                    "ranges": [{ "type": "SEMVER",
                                 "events": [{ "introduced": "0" }, { "fixed": "2.0.0" }] }] }] }"#;
@@ -263,18 +262,19 @@ fn answered(registry: &ServedRegistry, path: &str, media_type: &str, status: u16
 }
 
 #[tokio::test]
-async fn a_package_refused_before_its_advisory_was_scored_is_served_once_maintain_has_scored_it() {
-    let registry = scored_from_nine("npm", "npm", LOW_LEFT_PAD).await;
-    let kept_before = "UPDATE vauban.advisory SET score = NULL;
+async fn a_package_served_before_its_advisory_was_scored_is_refused_once_maintain_reads_no_score_stated()
+ {
+    let registry = scored_from_nine("npm", "npm", UNSCORED_LEFT_PAD).await;
+    let kept_before = "UPDATE vauban.advisory SET is_scored = false, score = NULL;
                        INSERT INTO vauban.advisory_scoring DEFAULT VALUES;";
     registry.database.as_superuser(kept_before).await;
     published(&registry, &left_pad());
     let path = format!("/npm/{REPOSITORY}/left-pad/-/left-pad-1.0.0.tgz");
-    let refused = judged(&registry, &path, JSON);
-    assert_eq!(refused.status, 403, "{}", refused.body);
+    let served = judged(&registry, &path, JSON);
+    assert_eq!(served.status, 200, "{}", served.body);
 
-    imported(&registry, "npm", LOW_LEFT_PAD);
+    imported(&registry, "npm", UNSCORED_LEFT_PAD);
 
-    let download = answered(&registry, &path, JSON, 200);
-    assert_eq!(download.status, 200, "{}", download.body);
+    let download = answered(&registry, &path, JSON, 403);
+    assert!(download.body.contains("below-nine"), "{}", download.body);
 }

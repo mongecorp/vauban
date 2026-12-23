@@ -73,6 +73,7 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
                  feed          text   NOT NULL,
                  advisory_id   text   NOT NULL,
                  severity      text,
+                 is_scored     boolean NOT NULL,
                  score         double precision,
                  fixed_version text
              ) ON COMMIT DROP",
@@ -82,7 +83,7 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         .map_err(unavailable)?;
         let mut copy = transaction
             .copy_in_raw(
-                "COPY affected_version (component, feed, advisory_id, severity, score,
+                "COPY affected_version (component, feed, advisory_id, severity, is_scored, score,
                                         fixed_version)
                  FROM STDIN (FORMAT csv)",
             )
@@ -94,9 +95,9 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         copy.finish().await.map_err(unavailable)?;
         let fanned_out = sqlx::query(
             "INSERT INTO finding_next (artefact_digest, component_purl, path, feed, advisory_id,
-                                       severity, score, fixed_version)
+                                       severity, is_scored, score, fixed_version)
              SELECT occurrence.artefact_digest, occurrence.purl, occurrence.path, affected.feed,
-                    affected.advisory_id, affected.severity, affected.score,
+                    affected.advisory_id, affected.severity, affected.is_scored, affected.score,
                     affected.fixed_version
                FROM affected_version AS affected
                JOIN artefact_occurrence AS occurrence
@@ -258,12 +259,16 @@ pub(super) fn csv(affected: &[AffectedVersion]) -> String {
     affected
         .iter()
         .map(|version| {
-            let score = version.score.map(|score| score.value().to_string());
+            let score = version
+                .scoring
+                .stated()
+                .map(|score| score.value().to_string());
             [
                 version.component.to_string(),
                 field(Some(&version.feed)),
                 field(Some(&version.advisory_id)),
                 field(version.severity.as_deref()),
+                super::is_scored(version.scoring).to_string(),
                 field(score.as_deref()),
                 field(version.fixed_version.as_deref()),
             ]
