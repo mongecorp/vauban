@@ -40,6 +40,13 @@ export class SettingsAreas {
         purpose: $localize`Who joins the install, and how everyone signs in.`,
       });
     }
+    if (offered.serviceAccounts) {
+      areas.push({
+        name: $localize`Service accounts`,
+        path: '/supply/settings/service-accounts',
+        purpose: $localize`Principals that hold grants and tokens for automation, and never sign in.`,
+      });
+    }
     if (offered.advisoryFeeds || offered.outboundDestinations) {
       areas.push({
         name: $localize`Feeds`,
