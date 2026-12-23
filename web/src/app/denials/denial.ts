@@ -90,7 +90,24 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
             @let trusting = denial.trustDeclaredBy ?? denial.repository;
             @if (isSuperseded) {
-              <p i18n>This refusal no longer stands: there is nothing to clear.</p>
+              @if (page.nowInForce(); as inForce) {
+                <p i18n>
+                  This refusal no longer stands, but {{ inForce.repository }} still refuses it, now
+                  by rule {{ inForce.rule }}.
+                </p>
+                <p>
+                  <a class="underline" [routerLink]="['/supply/denials', inForce.reference]" i18n
+                    >See the refusal now in force</a
+                  >
+                </p>
+              } @else if (
+                denial.standing?.state === 'superseded' &&
+                denial.standing.current.verdict === 'compliant'
+              ) {
+                <p i18n>This refusal no longer stands: there is nothing to clear.</p>
+              } @else {
+                <p i18n>This refusal no longer stands.</p>
+              }
             } @else {
               @switch (denial.kind) {
                 @case ('signature') {

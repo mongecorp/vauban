@@ -287,7 +287,9 @@ export class GrantForm {
       case 'component':
         return $localize`It would waive ${advisory}:advisory: for ${scope.component}:component: in every artefact of ${repository}:repository:.`;
       case 'repository':
-        return $localize`It would waive ${advisory}:advisory: for everything ${repository}:repository: holds.`;
+        return scope.repository === repository
+          ? $localize`It would waive ${advisory}:advisory: for everything ${repository}:repository: holds.`
+          : $localize`It would waive ${advisory}:advisory: for everything ${scope.repository}:waived: holds, under ${repository}:repository:’s policy.`;
     }
   }
 

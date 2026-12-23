@@ -759,6 +759,47 @@ describe('Denial', () => {
     expect(remedy).not.toContain('Upgrade');
   });
 
+  const IN_FORCE = { method: 'GET', href: '/api/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9' };
+
+  it('leads to the refusal now in force when the artefact is still refused for another reason', async () => {
+    const fixture = await opened(
+      denial({
+        standing: {
+          state: 'superseded',
+          current: { verdict: 'non-compliant', advisorySet: 57, denial: IN_FORCE },
+        },
+      }),
+    );
+    server
+      .expectOne({ method: 'GET', url: IN_FORCE.href })
+      .flush(denial({ reference: 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9', rule: 'no-high' }), OK);
+    await settled(fixture);
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'This refusal no longer stands, but team-a/api still refuses it, now by rule no-high.',
+    );
+    expect(remedy).not.toContain('nothing to clear');
+    expect(
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('a[href="/supply/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9"]')
+        ?.textContent?.trim(),
+    ).toBe('See the refusal now in force');
+  });
+
+  it('claims nothing is left to clear only once the artefact is compliant again', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'unevaluable', advisorySet: 57 } },
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('This refusal no longer stands.');
+    expect(remedy).not.toContain('nothing to clear');
+    expect(remedy).not.toContain('Upgrade');
+  });
+
   it('leads from the verdict that superseded it to the advisory set behind it', async () => {
     const fixture = await opened(
       denial({
