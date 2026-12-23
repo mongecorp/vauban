@@ -1,7 +1,7 @@
 use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
-use vauban_provenance::contract::SignatureShortfall;
+use vauban_provenance::contract::{SignatureShortfall, algorithm_said};
 
 use super::{Rule, Severity};
 
@@ -129,10 +129,14 @@ pub enum ProvenanceShortfall {
         #[serde(default)]
         required_source: Option<String>,
     },
-    /// Its signature does not hold against the trusted root, or was never checked.
+    /// Its signature does not hold against the trusted root, was never checked, or rests on an
+    /// algorithm the repository does not accept.
     Unverified {
         attestation: String,
         why: String,
+        /// Whether that is only because the signature's algorithm is not read yet.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_yet_to_read: bool,
         #[serde(default)]
         required_builder: Option<String>,
         #[serde(default)]
@@ -209,16 +213,26 @@ impl Denial {
         self.signature.is_some() || (self.provenance.is_some() && !is_unread)
     }
 
-    /// Whether it is refused only for what its upstream could not be asked for.
-    pub fn is_awaiting_its_upstream(&self) -> bool {
-        let is_unasked_for_provenance = matches!(
+    /// Whether it is refused only for what is not read yet: what its upstream could not be asked
+    /// for, or the algorithm of a signature.
+    pub fn is_awaiting_what_is_not_read(&self) -> bool {
+        let is_provenance_yet_to_read = matches!(
             self.provenance,
-            Some(ProvenanceShortfall::NoneAttached {
-                is_upstream_to_ask: true,
-                ..
-            })
+            Some(
+                ProvenanceShortfall::NoneAttached {
+                    is_upstream_to_ask: true,
+                    ..
+                } | ProvenanceShortfall::Unverified {
+                    is_yet_to_read: true,
+                    ..
+                }
+            )
         );
-        self.signature == Some(SignatureShortfall::UpstreamNotAsked) || is_unasked_for_provenance
+        is_provenance_yet_to_read
+            || matches!(
+                self.signature,
+                Some(SignatureShortfall::UpstreamNotAsked | SignatureShortfall::AlgorithmNotKnown)
+            )
     }
 
     /// Whether a waiver can clear it: only a refusal naming a finding, since only findings are
@@ -289,6 +303,27 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
         SignatureShortfall::CheckUnderWay => format!(
             "{trusting} has just declared a key, and checking this digest's signatures \
              against it is still under way. {not_a_vulnerability} Retry shortly."
+        ),
+        SignatureShortfall::AlgorithmNotAccepted { algorithm } => {
+            let algorithm = algorithm_said(algorithm);
+            format!(
+                "It is signed with {algorithm}, which {trusting} does not accept. \
+                 {not_a_vulnerability} Signing this digest again with an algorithm {trusting} \
+                 accepts clears it. So does {trusting}'s trust policy accepting {algorithm}."
+            )
+        }
+        SignatureShortfall::LogAlgorithmNotAccepted { algorithm } => {
+            let algorithm = algorithm_said(algorithm);
+            format!(
+                "The log that recorded its signature signs with {algorithm}, which {trusting} does \
+                 not accept. {not_a_vulnerability} Signing this digest with a key {trusting} trusts \
+                 clears it, as does {trusting}'s trust policy accepting {algorithm}."
+            )
+        }
+        SignatureShortfall::AlgorithmNotKnown => format!(
+            "Which algorithm its signature was made with is not read yet. {not_a_vulnerability} \
+             Vauban reads it within a day of its upgrade; pull it again then. Signing this digest \
+             again with an algorithm {trusting} accepts clears it at once."
         ),
         SignatureShortfall::KeysNotVerified => format!(
             "It was refused when Vauban did not verify signatures made with a key. \
@@ -575,6 +610,55 @@ mod tests {
     }
 
     #[test]
+    fn explains_an_algorithm_not_accepted_naming_it_and_that_signing_again_clears_it() {
+        let shortfall = SignatureShortfall::AlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        };
+
+        assert_eq!(
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "It is signed with ECDSA P-256, which acme/releases-mirror does not accept. That \
+                 is not a known vulnerability. Signing this digest again with an algorithm \
+                 acme/releases-mirror accepts clears it. So does acme/releases-mirror's trust \
+                 policy accepting ECDSA P-256."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_log_s_algorithm_not_accepted_offering_a_trusted_key() {
+        let shortfall = SignatureShortfall::LogAlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        };
+
+        assert_eq!(
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "The log that recorded its signature signs with ECDSA P-256, which \
+                 acme/releases-mirror does not accept. That is not a known vulnerability. \
+                 Signing this digest with a key acme/releases-mirror trusts clears it, as does \
+                 acme/releases-mirror's trust policy accepting ECDSA P-256."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_that_an_algorithm_not_read_yet_is_read_after_the_upgrade() {
+        assert_eq!(
+            refused_for(SignatureShortfall::AlgorithmNotKnown)
+                .explanation()
+                .as_deref(),
+            Some(
+                "Which algorithm its signature was made with is not read yet. That is not a known \
+                 vulnerability. Vauban reads it within a day of its upgrade; pull it again then. \
+                 Signing this digest again with an algorithm acme/releases-mirror accepts clears \
+                 it at once."
+            )
+        );
+    }
+
+    #[test]
     fn explains_a_refusal_of_an_artefact_with_no_provenance_attached() {
         let shortfall = ProvenanceShortfall::NoneAttached {
             is_upstream_to_ask: false,
@@ -612,6 +696,7 @@ mod tests {
     #[test]
     fn explains_a_refusal_for_provenance_that_does_not_verify_saying_why_in_a_sentence() {
         let shortfall = ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
             required_builder: None,

@@ -896,6 +896,18 @@ async fn a_session_completed_by_enrolment_shows_its_recovery_codes_in_an_answer_
 }
 
 #[tokio::test]
+async fn an_answer_showing_an_authenticator_s_setup_key_at_sign_in_is_never_stored() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+
+    let begun = begin_totp_enrolment(&install, &pending).await;
+
+    assert!(begun.body["secret"].is_string());
+    assert_eq!(begun.cache_control.as_deref(), Some("no-store"));
+}
+
+#[tokio::test]
 async fn the_passkey_registration_says_where_to_answer() {
     let install = install_where_a_second_factor_is(true).await;
     let name = principal(&install).await;

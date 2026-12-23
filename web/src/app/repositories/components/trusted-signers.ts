@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, LOCALE_ID } from '@angular/core';
 import { components } from '@contract';
 import { algorithmSaid } from '@shared/key-algorithm';
 
@@ -51,9 +51,19 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
         }
       }
     }
+    @if (trust().algorithms; as algorithms) {
+      <p i18n>It accepts only signatures made with {{ allSaid(algorithms) }}.</p>
+    }
   `,
 })
 export class TrustedSigners {
   public readonly trust = input.required<RepositoryTrustView>();
   protected readonly algorithmSaid = algorithmSaid;
+  private readonly locale = inject(LOCALE_ID);
+
+  protected allSaid(algorithms: string[]): string {
+    return new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(
+      algorithms.map((algorithm) => algorithmSaid(algorithm)),
+    );
+  }
 }

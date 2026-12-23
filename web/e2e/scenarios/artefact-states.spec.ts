@@ -5,6 +5,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  openedUntilShown,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
@@ -30,13 +31,12 @@ async function signedIn(page: Page): Promise<void> {
 
 /** Opens the artefact until `seen` is on its page, as work catches up with the push. */
 async function openedWhenShown(page: Page, digest: string, seen: string | RegExp): Promise<void> {
-  await expect(async () => {
-    await page.goto(`/supply/artefacts/${digest}`);
-    await expect(page.getByRole('main')).toContainText(seen, {
-      useInnerText: true,
-      timeout: 3_000,
-    });
-  }).toPass({ timeout: 60_000 });
+  await openedUntilShown(
+    page,
+    `/supply/artefacts/${digest}`,
+    (opened) => opened.getByRole('main'),
+    seen,
+  );
 }
 
 /** Opens the artefact's findings once work has matched them. */
