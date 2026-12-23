@@ -783,6 +783,33 @@ curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
 rm session headers
 ```
 
+Beside `signers` and `keys`, `algorithms` names the only signature algorithms the repository accepts:
+
+```text
+"algorithms": ["ecdsa-p384", "ed25519"]
+```
+
+- **It may only narrow** what Vauban verifies: `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and
+  `rsa`. Left out, all five are accepted.
+- **It holds for the key that signed and, for a keyless signature, for the transparency log that
+  vouched for it.** Sigstore's public log signs with ECDSA P-256, as `cosign` does by default: a list
+  without `ecdsa-p256` accepts no signature made through it.
+- **An algorithm left out of a new declaration is withdrawn at once.** What the repository holds is
+  judged again, and a rule requiring a signature or a provenance refuses what rests on that algorithm
+  alone, naming it. Signing the artefact again with accepted algorithms clears it; a second trusted
+  signature with one keeps it accepted all along.
+- **A trusted key of an algorithm left out stays declared.** The declaration is taken, so an old key
+  never holds a withdrawal back, and nothing signed with that key is accepted.
+- **After an upgrade from a release that kept no algorithm,** a repository with such a list refuses a
+  signature until `maintain` has read its algorithm: on its first run after the upgrade, or a day
+  later for what an older `work` still kept meanwhile.
+
+Vauban itself stops verifying an algorithm when Sigstore no longer issues or logs with it, when a
+published, practical attack breaks what it gives a signature, or when national guidance deprecates it
+for new signatures. That comes in a release whose notes name it, never silently in a patch. From that
+upgrade a signature made with it no longer counts anywhere, in a repository whose own list still names
+it too; a declared list is never changed otherwise.
+
 A 204 puts it in force, and what the repository holds is judged again under it. The key of a
 `cosign.pub` goes in a string with its line breaks written `\n`: `jq -Rs . cosign.pub` writes it
 so. The answer to a read gives each key's algorithm and fingerprint.
