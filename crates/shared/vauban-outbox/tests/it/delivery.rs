@@ -107,7 +107,11 @@ async fn until(what: &str, is_so: impl AsyncFn() -> bool) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(30), waiting)
+    reached(what, waiting).await;
+}
+
+async fn reached(what: &str, event: impl Future<Output = ()>) {
+    tokio::time::timeout(Duration::from_secs(30), event)
         .await
         .unwrap_or_else(|_| panic!("waited in vain until {what}"));
 }
@@ -313,7 +317,7 @@ async fn delivers_again_the_event_of_a_worker_that_died_once_its_lease_ends() {
         Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
     enqueue(&pool, &topic, json!({ "digest": "sha256:3" })).await;
     let died = tokio::spawn(async move { dying.deliver_next().await });
-    holding.0.notified().await;
+    reached("the dying worker holds the event", holding.0.notified()).await;
     died.abort();
     until("the lease ends", async || is_due(&pool, &topic).await).await;
 
