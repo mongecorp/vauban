@@ -125,6 +125,14 @@ fn signed(registry: &ServedRegistry, image: &str) -> String {
     )
 }
 
+/// The verdict a pull of `digest` would meet, as the lookup answers it.
+fn looked_up(registry: &ServedRegistry, digest: &str) -> serde_json::Value {
+    let address = format!("/api/verdict?repository={APP}&reference={digest}");
+    let answer = registry.asks("GET", &address, "application/json", b"");
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    serde_json::from_str(&answer.body).expect("a verdict")
+}
+
 /// What pulling `digest` is answered once it is evaluated.
 fn pulled(registry: &ServedRegistry, digest: &str) -> Answer {
     let asked = Instant::now();
@@ -169,6 +177,44 @@ async fn a_signature_about_an_image_the_repository_does_not_hold_is_judged_as_an
     let signature = signed(&registry, &elsewhere);
 
     assert_eq!(pulled(&registry, &signature).status, 403);
+}
+
+#[tokio::test]
+async fn the_lookup_answers_a_served_signature_as_attached_to_its_image() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    let signature = signed(&registry, &image);
+    pulled(&registry, &signature);
+
+    let verdict = looked_up(&registry, &signature);
+
+    assert_eq!(
+        (
+            &verdict["verdict"],
+            &verdict["attachedTo"],
+            verdict.get("refusal")
+        ),
+        (&json!("attached"), &json!(image), None)
+    );
+}
+
+#[tokio::test]
+async fn the_lookup_still_answers_a_manifest_with_no_signature_in_it_as_refused() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    let manifest = manifest_of(
+        &registry,
+        &[(SIMPLE_SIGNING, b"a filesystem, not a signature".to_vec())],
+        json!({}),
+    );
+    let presented = pushed_under(
+        &registry,
+        &format!("{}.sig", image.replace(':', "-")),
+        &manifest,
+    );
+    pulled(&registry, &presented);
+
+    assert_eq!(looked_up(&registry, &presented)["verdict"], "non-compliant");
 }
 
 #[tokio::test]

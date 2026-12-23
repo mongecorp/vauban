@@ -20,6 +20,7 @@ mod findings_rebuild;
 mod garbage_collection_is_safe;
 mod guarded_reads;
 mod held_rejudging;
+mod held_without_a_config;
 mod hybrid_key_exchange;
 mod idle_connections;
 mod idle_uploads;

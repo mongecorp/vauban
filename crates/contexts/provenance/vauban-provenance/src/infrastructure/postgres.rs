@@ -157,6 +157,29 @@ impl ProvenanceAttachments for PostgresProvenance {
             Settlement::Settled | Settlement::GivenUp => AttachedTo::Nothing,
         })
     }
+
+    async fn attached_among(
+        &self,
+        manifests: &[Digest],
+    ) -> Result<Vec<(Digest, Digest)>, ReadModelError> {
+        let manifests: Vec<String> = manifests.iter().map(Digest::to_string).collect();
+        sqlx::query!(
+            r#"SELECT manifest_digest, attached_to AS "image!" FROM attached_content
+                WHERE manifest_digest = ANY($1) AND attached_to IS NOT NULL"#,
+            &manifests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| {
+            Ok((
+                row.manifest_digest.parse().map_err(unreadable)?,
+                row.image.parse().map_err(unreadable)?,
+            ))
+        })
+        .collect()
+    }
 }
 
 impl AttachmentsReading for PostgresProvenance {

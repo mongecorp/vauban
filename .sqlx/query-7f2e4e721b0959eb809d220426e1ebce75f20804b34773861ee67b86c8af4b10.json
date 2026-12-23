@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO denial\n           (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,\n            repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,\n            signature_signer, signature_signer_issuer, signature_trusted_by, provenance,\n            age_counted_from, rule_kind)\n         SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                repository, artefact_digest, advisory_set_version, severity, fixed_version,\n                signature, signature_signer, signature_signer_issuer, signature_trusted_by,\n                provenance, age_counted_from, rule_kind\n           FROM jsonb_populate_recordset(NULL::denial, $1)\n          ORDER BY ref\n         ON CONFLICT (ref) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f2e4e721b0959eb809d220426e1ebce75f20804b34773861ee67b86c8af4b10"
+}
