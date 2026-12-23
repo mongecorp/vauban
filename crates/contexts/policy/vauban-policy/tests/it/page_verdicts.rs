@@ -3,12 +3,15 @@
 
 use std::sync::Mutex;
 
+use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
-use vauban_composition::contract::{FactsVersions, ReadModelError};
+
+use vauban_composition::contract::{CompositionsEnded, FactsVersions, ReadModelError};
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable, MatchedFactsVersions,
+    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable,
+    MatchedFactsVersions, Matching, PublishedFinding,
 };
 use vauban_policy::application::PageVerdicts;
 use vauban_policy::application::port::{
@@ -54,6 +57,29 @@ impl FactsVersions for &Facts {
     async fn facts_versions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
         *self.0.lock().expect("the count is not poisoned") += 1;
         Ok(vec![2; digests.len()])
+    }
+}
+
+impl CompositionsEnded for &Facts {
+    async fn have_ended(&self, _: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        unreachable!("every artefact's composition is recorded")
+    }
+}
+
+/// Nothing recorded of any artefact; composing each has ended, or not.
+struct Unrecorded {
+    has_ended: bool,
+}
+
+impl FactsVersions for Unrecorded {
+    async fn facts_versions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+        Ok(vec![0; digests.len()])
+    }
+}
+
+impl CompositionsEnded for Unrecorded {
+    async fn have_ended(&self, digests: &[String]) -> Result<Vec<bool>, ReadModelError> {
+        Ok(vec![self.has_ended; digests.len()])
     }
 }
 
@@ -153,8 +179,8 @@ impl CachedVerdictStates for &Judged {
     }
 }
 
-/// No artefact's findings matched yet.
-struct Unmatched;
+/// No artefact's findings matched yet; matching each stands so.
+struct Unmatched(Matching);
 
 impl MatchedFactsVersions for Unmatched {
     async fn matched_facts_versions(
@@ -162,6 +188,33 @@ impl MatchedFactsVersions for Unmatched {
         digests: &[String],
     ) -> Result<Vec<i64>, FindingsUnavailable> {
         Ok(vec![0; digests.len()])
+    }
+}
+
+impl ArtefactFindings for Unmatched {
+    async fn of(&self, _: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
+        unreachable!("verdict states read no finding")
+    }
+
+    async fn of_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
+        unreachable!("verdict states read no finding")
+    }
+
+    async fn matching_of(&self, _: &str) -> Result<Matching, FindingsUnavailable> {
+        unreachable!("verdict states read matching a page at once")
+    }
+
+    async fn matching_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Matching>, FindingsUnavailable> {
+        Ok(digests
+            .iter()
+            .map(|digest| (digest.clone(), self.0))
+            .collect())
     }
 }
 
@@ -198,7 +251,7 @@ async fn states_with(
 ) -> Vec<VerdictState> {
     PageVerdicts::new(
         facts,
-        Unmatched,
+        Unmatched(Matching::Awaited),
         provenance,
         NoIndexes,
         AdvisorySet,
@@ -303,4 +356,51 @@ async fn asks_once_for_a_whole_page() {
         ),
         (1, vec![2])
     );
+}
+
+async fn states_unjudged(
+    facts: impl FactsVersions + CompositionsEnded,
+    matching: Matching,
+) -> Vec<VerdictState> {
+    PageVerdicts::new(
+        facts,
+        Unmatched(matching),
+        &Provenance::default(),
+        NoIndexes,
+        AdvisorySet,
+        Install,
+        Register,
+        &Judged::default(),
+    )
+    .of(&[held("team/app", "sha256:a")])
+    .await
+    .expect("every input is readable")
+}
+
+#[tokio::test]
+async fn answers_unevaluable_where_composition_ended_recording_nothing() {
+    let states = states_unjudged(Unrecorded { has_ended: true }, Matching::Awaited).await;
+
+    assert_eq!(states, [VerdictState::Unevaluable]);
+}
+
+#[tokio::test]
+async fn answers_pending_while_the_artefact_is_still_being_composed() {
+    let states = states_unjudged(Unrecorded { has_ended: false }, Matching::Awaited).await;
+
+    assert_eq!(states, [VerdictState::Pending]);
+}
+
+#[tokio::test]
+async fn answers_unevaluable_where_matching_the_composition_was_given_up_on() {
+    let states = states_unjudged(&Facts::default(), Matching::GivenUp).await;
+
+    assert_eq!(states, [VerdictState::Unevaluable]);
+}
+
+#[tokio::test]
+async fn answers_pending_while_the_composition_is_being_matched() {
+    let states = states_unjudged(&Facts::default(), Matching::Awaited).await;
+
+    assert_eq!(states, [VerdictState::Pending]);
 }

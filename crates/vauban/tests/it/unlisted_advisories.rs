@@ -23,7 +23,9 @@ use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresMatchingTurns,
 };
 use vauban_outbox::Worker;
-use vauban_policy::application::port::Policies;
+use vauban_policy::application::port::{
+    ArtefactEvaluation, ForeseeJudgement, JudgeArtefact, Policies,
+};
 use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
 };
@@ -39,8 +41,9 @@ use vauban_storage::contract::Digest;
 use crate::own_database::OwnDatabase;
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
-const REPOSITORY: &str = "team/app";
-const ADVISED_AGAINST_LEFT_PAD: &str = "GHSA-left-pad";
+pub const REPOSITORY: &str = "team/app";
+pub const AUTHORITY: Uuid = Uuid::from_u128(7);
+pub const ADVISED_AGAINST_LEFT_PAD: &str = "GHSA-left-pad";
 
 /// Every artefact here is composed, so none is awaited.
 struct NoneAwaited;
@@ -51,20 +54,33 @@ impl AwaitedCompositions for NoneAwaited {
     }
 }
 
-/// What `serve` answers a pull of `digest` at once.
-async fn pulled(pool: &PgPool, digest: &Digest) -> PullDecision {
-    let keys = || {
-        CurrentVerdictKeys::new(
-            PostgresCompositionRecords::new(pool.clone()),
-            PostgresFindings::new(pool.clone()),
-            PostgresProvenance::new(pool.clone()),
-            PostgresPlacements::new(pool.clone()),
-            PostgresAdvisorySets::new(pool.clone()),
-            PostgresVersionsInForce::new(pool.clone()),
-        )
-    };
-    let judging = ArtefactJudging {
-        keys: keys(),
+/// The key verdicts are kept under now, each version read where `serve` reads it.
+pub fn keys(
+    pool: &PgPool,
+) -> CurrentVerdictKeys<
+    PostgresCompositionRecords,
+    PostgresFindings,
+    PostgresProvenance,
+    PostgresPlacements,
+    PostgresAdvisorySets,
+    PostgresVersionsInForce,
+> {
+    CurrentVerdictKeys::new(
+        PostgresCompositionRecords::new(pool.clone()),
+        PostgresFindings::new(pool.clone()),
+        PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
+        PostgresAdvisorySets::new(pool.clone()),
+        PostgresVersionsInForce::new(pool.clone()),
+    )
+}
+
+/// Judges as `serve` does.
+pub fn judging(
+    pool: &PgPool,
+) -> impl JudgeArtefact + ArtefactEvaluation + ForeseeJudgement + use<> {
+    ArtefactJudging {
+        keys: keys(pool),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
         awaited: NoneAwaited,
@@ -73,11 +89,15 @@ async fn pulled(pool: &PgPool, digest: &Digest) -> PullDecision {
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
-    };
+    }
+}
+
+/// What `serve` answers a pull of `digest` at once.
+pub async fn pulled(pool: &PgPool, digest: &Digest) -> PullDecision {
     PullEnforcement::new(
-        keys(),
+        keys(pool),
         PostgresVerdictCache::new(pool.clone()),
-        Arc::new(judging),
+        Arc::new(judging(pool)),
         AnnouncedProgress(Arc::default()),
         PullLimits {
             judging: Duration::from_secs(10),
@@ -85,17 +105,12 @@ async fn pulled(pool: &PgPool, digest: &Digest) -> PullDecision {
         },
     )
     .waiting_at_most(0)
-    .on_pull(
-        REPOSITORY,
-        Uuid::from_u128(7),
-        digest,
-        &OffsetDateTime::now_utc(),
-    )
+    .on_pull(REPOSITORY, AUTHORITY, digest, &OffsetDateTime::now_utc())
     .await
 }
 
 /// An npm record affecting every `package` below 1.0.1.
-fn advisory(id: &str, package: &str) -> String {
+pub fn advisory(id: &str, package: &str) -> String {
     format!(
         r#"{{ "id": "{id}", "modified": "2026-11-30T10:00:00Z",
               "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
@@ -115,7 +130,7 @@ fn feed_before_and_after() -> (Vec<String>, Vec<String>) {
 }
 
 /// Runs `maintain` over an npm mirror bundle holding `records`, with `settings` on top.
-fn maintained(database: &OwnDatabase, records: &[String], settings: &[(&str, &str)]) {
+pub fn maintained(database: &OwnDatabase, records: &[String], settings: &[(&str, &str)]) {
     let mirror = tempfile::tempdir().expect("a temporary directory");
     std::fs::create_dir(mirror.path().join("npm")).expect("a feed directory");
     let file = std::fs::File::create(mirror.path().join("npm/all.zip")).expect("an archive");
@@ -141,7 +156,7 @@ fn maintained(database: &OwnDatabase, records: &[String], settings: &[(&str, &st
 }
 
 /// Puts in force one rule, refusing what has a critical finding.
-async fn critical_is_refused(pool: &PgPool) {
+pub async fn critical_is_refused(pool: &PgPool) {
     let policies = PostgresPolicies::new(pool.clone());
     let (version, _) = policies.current().await.expect("a policy is in force");
     let refusing = Policy::new(vec![AuthoredRule {
@@ -162,7 +177,7 @@ async fn critical_is_refused(pool: &PgPool) {
 
 /// An artefact whose composition is recorded holding `left-pad` 1.0.0, and matched as `work`
 /// matches it.
-async fn holding_left_pad(pool: &PgPool) -> Digest {
+pub async fn holding_left_pad(pool: &PgPool) -> Digest {
     let digest: Digest = format!("sha256:{:0>64}", Uuid::now_v7().simple().to_string())
         .parse()
         .expect("a well-formed digest");

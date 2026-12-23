@@ -3,14 +3,13 @@ use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy::application::port::{
-    DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
-    VerdictKeys, VerdictKeysError,
+    DenialAccess, DenialAccessError, Denials, DenialsError, StandingVerdict, StandingVerdicts,
+    StandingVerdictsError,
 };
 use vauban_policy::domain::{
     Denial, DenialRef, Judged, ProvenanceShortfall, RefusalKind, Severity, Verdict, VerdictKey,
@@ -85,28 +84,32 @@ fn judged() -> Denial {
     }
 }
 
-/// The artefact's verdict as it stands now, under advisory set `advisory_set`.
+/// The artefact's verdict as it stands now, under advisory set `advisory_set`, kept or judged for
+/// the read.
 #[derive(Clone)]
 struct Current {
     advisory_set: i64,
     verdict: Option<fn(VerdictKey) -> Verdict>,
+    is_kept: bool,
 }
 
 fn unjudged() -> Current {
     Current {
         advisory_set: 7,
         verdict: None,
+        is_kept: false,
     }
 }
 
-impl VerdictKeys for Current {
-    async fn current(
+impl StandingVerdicts for Current {
+    async fn standing_verdict(
         &self,
+        _: &Caller,
         repository: &str,
-        _: uuid::Uuid,
+        _: Uuid,
         digest: &Digest,
-    ) -> Result<VerdictKey, VerdictKeysError> {
-        Ok(VerdictKey {
+    ) -> Result<Option<StandingVerdict>, StandingVerdictsError> {
+        let key = VerdictKey {
             repository: repository.to_owned(),
             artefact_digest: digest.to_string(),
             artefact_facts_version: 1,
@@ -116,25 +119,11 @@ impl VerdictKeys for Current {
             advisory_set_version: self.advisory_set,
             waiver_set_version: 1,
             signing_indexes: String::new(),
-        })
-    }
-}
-
-impl VerdictCache for Current {
-    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
-        Ok(false)
-    }
-
-    async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
-        Ok(self.verdict.map(|verdict| verdict(key.clone())))
-    }
-
-    async fn keep(
-        &self,
-        _: &Verdict,
-        _: Option<OffsetDateTime>,
-    ) -> Result<Verdict, VerdictCacheError> {
-        panic!("reading a denial judges nothing, so it keeps no verdict");
+        };
+        Ok(self.verdict.map(|verdict| StandingVerdict {
+            verdict: verdict(key),
+            is_kept: self.is_kept,
+        }))
     }
 }
 
@@ -226,7 +215,6 @@ async fn judged_now(
     let router = denials_router(DenialsApi::new(
         Kept(denial),
         access,
-        current.clone(),
         current,
         Session,
         Directory,
@@ -339,6 +327,7 @@ async fn a_denial_stands_while_the_artefact_s_current_verdict_is_still_it() {
             key,
             denial: Box::new(judged()),
         }),
+        is_kept: true,
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(body["standing"]["state"], "stands");
@@ -351,6 +340,7 @@ async fn a_denial_is_superseded_once_the_artefact_s_current_verdict_has_changed(
     let current = Current {
         advisory_set: 8,
         verdict: Some(|key| Verdict::Compliant { key }),
+        is_kept: true,
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(
@@ -373,6 +363,7 @@ async fn a_denial_still_stands_once_judged_again_into_the_same_refusal_noting_th
             key,
             denial: Box::new(kept()),
         }),
+        is_kept: true,
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(
@@ -394,6 +385,7 @@ async fn a_denial_that_still_stands_links_the_refusal_now_in_force() {
             key,
             denial: Box::new(kept()),
         }),
+        is_kept: true,
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
     assert!(
@@ -421,6 +413,7 @@ async fn a_denial_is_superseded_once_another_rule_refuses_the_artefact() {
             key,
             denial: Box::new(by_another_rule()),
         }),
+        is_kept: true,
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(body["standing"]["state"], "superseded");
@@ -436,6 +429,7 @@ async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
             key,
             denial: Box::new(by_another_rule()),
         }),
+        is_kept: true,
     };
     let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(body["standing"]["current"]["verdict"], "non-compliant");
@@ -447,7 +441,29 @@ async fn a_denial_superseded_by_another_refusal_links_the_one_now_in_force() {
 }
 
 #[tokio::test]
-async fn without_a_cached_verdict_for_its_artefact_a_denial_s_standing_is_unknown() {
+async fn a_refusal_judged_for_the_read_is_kept_nowhere_so_no_link_to_it_is_offered() {
+    let denial = judged();
+    let reference = denial.reference.as_str().to_owned();
+    let current = Current {
+        advisory_set: 8,
+        verdict: Some(|key| Verdict::NonCompliant {
+            key,
+            denial: Box::new(by_another_rule()),
+        }),
+        is_kept: false,
+    };
+    let (_, body) = judged_now(denial, current, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        body["standing"],
+        serde_json::json!({
+            "state": "superseded",
+            "current": { "verdict": "non-compliant", "advisorySet": 8 },
+        })
+    );
+}
+
+#[tokio::test]
+async fn where_no_verdict_can_be_told_of_its_artefact_a_denial_s_standing_is_unknown() {
     let denial = judged();
     let reference = denial.reference.as_str().to_owned();
     let (_, body) = judged_now(denial, unjudged(), readers(true), &reference, Some(SESSION)).await;
@@ -609,7 +625,6 @@ async fn answers_the_denial_without_a_name_when_names_cannot_be_read() {
         Kept(denial),
         readers(true),
         unjudged(),
-        unjudged(),
         Session,
         Unreachable,
     ));
@@ -641,7 +656,6 @@ async fn denials_that_cannot_be_read_answer_service_unavailable() {
     let router = denials_router(DenialsApi::new(
         Unreadable,
         readers(true),
-        unjudged(),
         unjudged(),
         Session,
         Directory,

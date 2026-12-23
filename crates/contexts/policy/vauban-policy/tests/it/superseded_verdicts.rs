@@ -94,7 +94,11 @@ async fn compliant_until(
     .expect("the verdict is kept");
 }
 
+/// The removals of these specs, one at a time.
+static REMOVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn superseded_are_removed(pool: &PgPool) {
+    let _one_at_a_time = REMOVING.lock().await;
     remove_superseded_verdicts(
         &PostgresSupersededVerdicts::new(pool.clone()),
         OffsetDateTime::now_utc(),
@@ -252,10 +256,12 @@ async fn a_refusal_reads_as_before_once_its_verdict_is_removed() {
         .expect("the refusal is kept");
     compliant(&pool, &under_policy(2, &first), JUST_NOW).await;
 
+    let one_at_a_time = REMOVING.lock().await;
     let removed = PostgresSupersededVerdicts::new(pool.clone())
         .remove_among(Some(&before_all_of(&first)), 2, a_moment_from_now())
         .await
         .expect("the verdicts are removable");
+    drop(one_at_a_time);
 
     let recorded = PostgresDenials::new(pool)
         .find(denial.reference.as_str())
@@ -272,10 +278,12 @@ async fn a_page_reads_no_more_verdicts_than_asked_and_says_where_the_next_begins
         compliant(&pool, &under_policy(policy_version, &first), JUST_NOW).await;
     }
 
+    let one_at_a_time = REMOVING.lock().await;
     let page = PostgresSupersededVerdicts::new(pool.clone())
         .remove_among(Some(&before_all_of(&first)), 2, a_moment_from_now())
         .await
         .expect("the verdicts are removable");
+    drop(one_at_a_time);
 
     assert_eq!(page.removed, 2);
     assert_eq!(page.last, Some(under_policy(2, &first)));

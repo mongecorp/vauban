@@ -237,7 +237,7 @@ async fn a_non_compliant_holding_is_refused_under_its_rule() {
 }
 
 #[tokio::test]
-async fn a_signature_beside_its_image_is_held_and_not_refused() {
+async fn what_is_attached_to_an_image_is_counted_nowhere() {
     let impact = previewed_with(
         Attached(Some((digest("a"), digest("b")))),
         vec![holding("a", false), holding("c", false)],
@@ -251,7 +251,7 @@ async fn a_signature_beside_its_image_is_held_and_not_refused() {
 
     assert_eq!(
         (impact.judged, impact.refused, impact.served_unevaluated),
-        (2, 1, 0)
+        (1, 1, 0)
     );
 }
 

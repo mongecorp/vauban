@@ -15,9 +15,13 @@ use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessio
 
 use crate::application::port::{RepositoryAuthorities, TrustPolicies};
 use crate::application::{RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust};
-use crate::domain::{Signer, TrustDeclaration, described};
+use crate::domain::{
+    Signer, TrustDeclaration, TrustPolicy, TrustedWorkflow, UntrustworthyDeclaration, described,
+};
 
 pub const REPOSITORY_TRUST: &str = "/api/repository-trust/{*name}";
+/// Whom one repository trusts, as the home offers it: its name expanded with its slashes kept.
+pub const REPOSITORY_TRUST_OF: &str = "/api/repository-trust/{+name}";
 const REPOSITORY_TRUST_ROOT: &str = "/api/repository-trust";
 /// Far more than any trust policy a person declares.
 const DECLARATION_LIMIT: usize = 256 * 1024;
@@ -64,13 +68,20 @@ pub struct Problem {
     pub status: u16,
 }
 
-/// A signer trusted: the identity its keyless certificate names, and the issuer that vouched.
+/// A signer trusted: the issuer that vouches for it, and either the exact `identity` its keyless
+/// certificate names or the `workflow` trusted on any version tag, never both.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TrustedSignerView {
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(
         example = "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
     )]
-    identity: String,
+    identity: Option<String>,
+    /// The workflow's address: it is trusted run for a tag such as `v1.4.0` or `1.4.0`, and for
+    /// no branch and no other tag.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "https://github.com/acme/app/.github/workflows/release.yml")]
+    workflow: Option<String>,
     #[schema(example = "https://token.actions.githubusercontent.com")]
     issuer: String,
 }
@@ -116,14 +127,25 @@ impl TrustedKeyView {
 impl From<Signer> for TrustedSignerView {
     fn from(signer: Signer) -> Self {
         Self {
-            identity: signer.identity,
+            identity: Some(signer.identity),
+            workflow: None,
             issuer: signer.issuer,
         }
     }
 }
 
-/// Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public
-/// keys. Either may be left out, and nothing else may be named.
+impl From<TrustedWorkflow> for TrustedSignerView {
+    fn from(trusted: TrustedWorkflow) -> Self {
+        Self {
+            identity: None,
+            workflow: Some(trusted.workflow),
+            issuer: trusted.issuer,
+        }
+    }
+}
+
+/// Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,
+/// each with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeclareTrust {
@@ -133,32 +155,57 @@ pub struct DeclareTrust {
     keys: Vec<String>,
 }
 
-/// A signer to trust: nothing but an identity and the issuer that vouches for it.
+/// A signer to trust: the issuer that vouches for it, and one of `identity` and `workflow`.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredSigner {
+    /// The identity its keyless certificate names, matched exactly.
     #[schema(
         example = "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
     )]
-    identity: String,
+    identity: Option<String>,
+    /// A workflow's https address without the `@` and the ref that follow it, trusted run for any
+    /// version tag, `v1.4.0` or `1.4.0`.
+    #[schema(example = "https://github.com/acme/app/.github/workflows/release.yml")]
+    workflow: Option<String>,
     #[schema(example = "https://token.actions.githubusercontent.com")]
     issuer: String,
 }
 
-impl From<DeclareTrust> for TrustDeclaration {
-    fn from(declared: DeclareTrust) -> Self {
-        Self {
-            signers: declared
-                .signers
-                .into_iter()
-                .map(|signer| Signer {
-                    identity: signer.identity,
-                    issuer: signer.issuer,
-                })
-                .collect(),
+impl TryFrom<DeclareTrust> for TrustDeclaration {
+    type Error = UntrustworthyDeclaration;
+
+    fn try_from(declared: DeclareTrust) -> Result<Self, Self::Error> {
+        let mut declaration = Self {
+            signers: Vec::new(),
+            workflows: Vec::new(),
             keys: declared.keys,
+        };
+        for DeclaredSigner {
+            identity,
+            workflow,
+            issuer,
+        } in declared.signers
+        {
+            match (identity, workflow) {
+                (Some(identity), None) => declaration.signers.push(Signer { identity, issuer }),
+                (None, Some(workflow)) => {
+                    let trusted = TrustedWorkflow { workflow, issuer };
+                    declaration.workflows.push(trusted);
+                }
+                (None, None) => return Err(UntrustworthyDeclaration::UnnamedSigner),
+                (Some(_), Some(_)) => return Err(UntrustworthyDeclaration::TwiceNamedSigner),
+            }
         }
+        Ok(declaration)
     }
+}
+
+/// The signers `policy` trusts, those named exactly first.
+fn signers_of(policy: &TrustPolicy) -> Vec<TrustedSignerView> {
+    let exact = policy.signers.iter().cloned().map(Into::into);
+    let on_any_version = policy.workflows.iter().cloned().map(Into::into);
+    exact.chain(on_any_version).collect()
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -197,7 +244,7 @@ impl RepositoryTrustView {
         Self {
             repository: name,
             version: trust.policy.version,
-            signers: trust.policy.signers.into_iter().map(Into::into).collect(),
+            signers: signers_of(&trust.policy),
             keys: trust
                 .policy
                 .keys
@@ -425,9 +472,13 @@ where
                 unreadable.status(),
                 "urn:vauban:problem:trust-policy-unreadable",
                 "The declaration is not a trust policy Vauban can read: it names `signers`, each an \
-                 `identity` and an `issuer`, and `keys`, a list of PEM public keys, and nothing else.",
+                 `issuer` with an `identity` or a `workflow`, and `keys`, a list of PEM public keys, and nothing else.",
             );
         }
+    };
+    let declaration = match TrustDeclaration::try_from(declaration) {
+        Ok(declaration) => declaration,
+        Err(untrustworthy) => return refusal(untrustworthy.into()),
     };
     let declared = declare_trust(
         &api.policies,
@@ -436,7 +487,7 @@ where
         &api.audit,
         &caller,
         &name,
-        declaration.into(),
+        declaration,
         read,
     )
     .await;

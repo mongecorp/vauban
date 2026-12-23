@@ -17,6 +17,7 @@ mod named_refusals;
 mod newly_enforced_judging;
 mod page_judging;
 mod page_verdicts;
+mod pending_asked_for;
 mod policy_change;
 mod policy_text;
 pub mod port;
@@ -25,10 +26,12 @@ mod pull_enforcement;
 mod pushed_again;
 mod rebuilt_released_judging;
 mod released_reevaluation;
+mod standing_verdicts;
 mod superseded_verdicts;
 mod unavailable_pulls;
 mod verdict_by_reference;
 mod verdict_keys;
+mod verdicts_wanted;
 mod waiver_register;
 mod waivers;
 mod where_enforced_judging;
@@ -62,6 +65,7 @@ pub use named_refusals::NamedRefusals;
 pub use newly_enforced_judging::NewlyEnforcedJudging;
 pub use page_judging::JUDGED_AT_ONCE;
 pub use page_verdicts::PageVerdicts;
+pub use pending_asked_for::{PendingAskedFor, VERDICTS_WANTED_AT_ONCE};
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
 };
@@ -71,10 +75,12 @@ pub use pull_enforcement::{PULLS_WAITING_AT_ONCE, PullEnforcement, PullLimits};
 pub use pushed_again::judge_afresh_what_was_pushed_again;
 pub use rebuilt_released_judging::RebuiltReleasedJudging;
 pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
+pub use standing_verdicts::KeptOrForeseen;
 pub use superseded_verdicts::remove_superseded_verdicts;
 pub use unavailable_pulls::UnavailablePulls;
 pub use verdict_by_reference::verdict_by_reference;
 pub use verdict_keys::CurrentVerdictKeys;
+pub use verdicts_wanted::judge_what_is_wanted;
 pub use waiver_register::{
     Consequence, RegisterError, VisibleWaiver, authority_named, readable_waiver, readable_waivers,
     suppressed_findings, waivable_repositories,

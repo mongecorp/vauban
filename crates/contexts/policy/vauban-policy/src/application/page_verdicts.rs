@@ -1,8 +1,10 @@
 //! The verdict states of a page of held artefacts, from the verdicts already judged under each
 //! one's current key: never judged here, so a page costs reads, not judgements.
 
-use vauban_composition::contract::FactsVersions;
-use vauban_intel::contract::{CurrentAdvisorySet, MatchedFactsVersions};
+use vauban_composition::contract::{CompositionsEnded, FactsVersions};
+use vauban_intel::contract::{
+    ArtefactFindings, CurrentAdvisorySet, MatchedFactsVersions, Matching,
+};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions};
 
@@ -53,8 +55,8 @@ impl<F, M, R, L, A, P, W, C> PageVerdicts<F, M, R, L, A, P, W, C> {
 
 impl<F, M, R, L, A, P, W, C> VerdictStates for PageVerdicts<F, M, R, L, A, P, W, C>
 where
-    F: FactsVersions,
-    M: MatchedFactsVersions,
+    F: FactsVersions + CompositionsEnded,
+    M: MatchedFactsVersions + ArtefactFindings,
     R: ProvenanceRevisions,
     L: ListingIndexes,
     A: CurrentAdvisorySet,
@@ -62,7 +64,8 @@ where
     W: Waivers,
     C: CachedVerdictStates,
 {
-    /// Pending where no verdict was judged under the inputs as they are now.
+    /// Pending where no verdict was judged under the inputs as they are now, but unevaluable where
+    /// none can be: composition ended recording nothing, or matching was given up on.
     async fn of(
         &self,
         held: &[HeldArtefact],
@@ -98,7 +101,7 @@ where
         let signing = signing.await.map_err(unavailable)?;
         let keys: Vec<VerdictKey> = held
             .iter()
-            .zip(facts_versions.into_iter().zip(matched_versions))
+            .zip(facts_versions.iter().copied().zip(matched_versions))
             .zip(provenance_revisions.into_iter().zip(signing))
             .map(
                 |(
@@ -119,14 +122,70 @@ where
                 },
             )
             .collect();
-        Ok(self
-            .cache
-            .states(&keys)
-            .await
-            .map_err(unavailable)?
+        let states = self.cache.states(&keys).await.map_err(unavailable)?;
+        let unjudged: Vec<(usize, &str, i64)> = states
+            .iter()
+            .zip(held.iter().zip(&facts_versions))
+            .enumerate()
+            .filter(|(_, (state, _))| state.is_none())
+            .map(|(position, (_, (held, facts_version)))| {
+                (position, held.digest.as_str(), *facts_version)
+            })
+            .collect();
+        let unevaluable = self.never_evaluated(&unjudged).await?;
+        Ok(states
             .into_iter()
-            .map(|state| state.unwrap_or(VerdictState::Pending))
+            .enumerate()
+            .map(|(position, state)| match state {
+                Some(state) => state,
+                None if unevaluable.contains(&position) => VerdictState::Unevaluable,
+                None => VerdictState::Pending,
+            })
             .collect())
+    }
+}
+
+impl<F, M, R, L, A, P, W, C> PageVerdicts<F, M, R, L, A, P, W, C>
+where
+    F: CompositionsEnded,
+    M: ArtefactFindings,
+{
+    /// The positions among `unjudged` (position, digest, facts version) that no judging can
+    /// evaluate until an operator acts.
+    async fn never_evaluated(
+        &self,
+        unjudged: &[(usize, &str, i64)],
+    ) -> Result<Vec<usize>, VerdictStatesUnavailable> {
+        let (unrecorded, recorded): (Vec<_>, Vec<_>) = unjudged
+            .iter()
+            .partition(|(_, _, facts_version)| *facts_version == 0);
+        let mut never = Vec::new();
+        if !unrecorded.is_empty() {
+            let digests: Vec<String> = unrecorded.iter().map(|(_, d, _)| (*d).to_owned()).collect();
+            let ended = self.facts.have_ended(&digests).await.map_err(unavailable)?;
+            never.extend(
+                unrecorded
+                    .iter()
+                    .zip(ended)
+                    .filter(|(_, has_ended)| *has_ended)
+                    .map(|((position, _, _), _)| *position),
+            );
+        }
+        if !recorded.is_empty() {
+            let digests: Vec<String> = recorded.iter().map(|(_, d, _)| (*d).to_owned()).collect();
+            let matching = self
+                .matched
+                .matching_among(&digests)
+                .await
+                .map_err(unavailable)?;
+            never.extend(
+                recorded
+                    .iter()
+                    .filter(|(_, digest, _)| matching.get(*digest) == Some(&Matching::GivenUp))
+                    .map(|(position, _, _)| *position),
+            );
+        }
+        Ok(never)
     }
 }
 

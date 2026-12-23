@@ -58,6 +58,7 @@ async fn app_trusting(signer: Signer) -> RequiringASignature {
         version: 1,
         signers: vec![signer],
         keys: vec![],
+        workflows: vec![],
     };
     PostgresTrustPolicies::new(pool.clone())
         .keep(&trust, APP)

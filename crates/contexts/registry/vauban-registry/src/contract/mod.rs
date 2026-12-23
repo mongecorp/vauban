@@ -17,7 +17,9 @@ mod registry_progress;
 use serde::{Deserialize, Serialize};
 
 pub use artefact_activity::{ActivityError, ArtefactActivity};
-pub use artefact_attachments::{ArtefactAttachments, MOST_ATTACHMENTS, SIGNED_KINDS};
+pub use artefact_attachments::{
+    ArtefactAttachments, HeldReferrers, MOST_ATTACHMENTS, SIGNED_KINDS,
+};
 pub use artefact_holdings::{
     ArtefactHoldings, EnforcedHoldings, Holding, HoldingCursor, HoldingsByRepository,
     HoldingsError, ReleasedHoldings, RepositoryHoldings,

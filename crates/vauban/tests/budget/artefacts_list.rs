@@ -1,6 +1,6 @@
 //! The artefacts list over the real store: four pages read in a row, what a list narrowed by
 //! verdict reads at most, within the list's budget at 100,000 placements in one repository among
-//! hundreds of small ones, and with as many npm versions beside them.
+//! hundreds of small ones, and with as many npm versions and Maven releases beside them.
 
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ const PAGE: u32 = 51;
 const PAGES_A_REQUEST_READS: usize = 4;
 const REPOSITORY: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d6);
 const PACKAGES: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d7);
+const RELEASES: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_b1d8);
 const SMALL_REPOSITORIES: i64 = 2_500;
 const SMALL_PLACEMENTS: i64 = 1;
 
@@ -106,6 +107,50 @@ async fn a_crowded_package_repository() {
         .await
         .expect("the crowded package repository is kept");
     sqlx::query("ANALYZE package_version")
+        .execute(&migration)
+        .await
+        .expect("the planner learns the new rows");
+}
+
+/// A Maven repository holding the main jar and the pom of [`PLACEMENTS`] releases, one deployed a
+/// second after the next, between the crowded repository's pushes; kept once, as it is.
+async fn a_crowded_maven_repository() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    let kept: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM repository WHERE id = $1)")
+        .bind(RELEASES)
+        .fetch_one(&migration)
+        .await
+        .expect("the repositories are readable");
+    if kept {
+        return;
+    }
+    let mut transaction = migration.begin().await.expect("a transaction");
+    for statement in [
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable)
+         VALUES ($1, 'budget/releases', 'local', 'maven', false)",
+        "INSERT INTO artefact (id, digest)
+         SELECT gen_random_uuid(), format('sha256:b1d8%s', lpad(to_hex(n), 60, '0'))
+         FROM generate_series(1, $2) AS n",
+        "INSERT INTO maven_file (repository_id, group_id, artifact_id, version, extension,
+                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at)
+         SELECT $1, 'com.acme', 'app', format('1.0.%s', n), extension, id, 1, '', '', '', $1,
+                now() - n * interval '1 second' - interval '250 milliseconds'
+         FROM (SELECT id, row_number() OVER (ORDER BY digest) AS n
+                 FROM artefact WHERE digest LIKE 'sha256:b1d8%') a,
+              unnest(ARRAY['jar', 'pom']) AS extension",
+    ] {
+        sqlx::query(statement)
+            .bind(RELEASES)
+            .bind(PLACEMENTS)
+            .execute(&mut *transaction)
+            .await
+            .expect("the crowded Maven repository is kept");
+    }
+    transaction
+        .commit()
+        .await
+        .expect("the crowded Maven repository is kept");
+    sqlx::query("ANALYZE maven_file")
         .execute(&migration)
         .await
         .expect("the planner learns the new rows");
@@ -204,6 +249,29 @@ async fn a_list_request_over_images_and_npm_versions_reads_its_pages_within_the_
     many_small_repositories().await;
 
     let p95 = p95_of_requests_over(&[REPOSITORY, PACKAGES]).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn a_list_request_over_images_and_maven_releases_reads_its_pages_within_the_list_budget() {
+    a_crowded_repository().await;
+    a_crowded_maven_repository().await;
+    many_small_repositories().await;
+
+    let p95 = p95_of_requests_over(&[REPOSITORY, RELEASES]).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn a_list_request_over_images_alone_stays_within_the_list_budget_beside_other_ecosystems() {
+    a_crowded_repository().await;
+    a_crowded_package_repository().await;
+    a_crowded_maven_repository().await;
+    many_small_repositories().await;
+
+    let p95 = p95_of_requests_over(&[REPOSITORY]).await;
 
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }
