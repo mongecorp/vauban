@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angu
 import { RouterLink } from '@angular/router';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
+import { FiltersNotKnown } from '@shared/filters-not-known';
 import { Refusal } from '@shared/refusal';
 import { TableImports } from '@shared/table';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -17,6 +18,7 @@ import { kindSaid } from './words';
   imports: [
     HlmInputImports,
     HlmLabelImports,
+    FiltersNotKnown,
     HlmSkeletonImports,
     Refusal,
     RepositorySource,
@@ -93,8 +95,14 @@ import { kindSaid } from './words';
             />
           </div>
         </form>
-        <p class="text-sm" aria-live="polite">{{ declared.statement() }}</p>
-        @if (declared.refusal(); as refusal) {
+        <p class="text-sm" aria-live="polite">
+          @if (declared.notKnown().length === 0) {
+            {{ declared.statement() }}
+          }
+        </p>
+        @if (declared.notKnown().length > 0) {
+          <vb-filters-not-known [refused]="declared.notKnown()" (clear)="declared.clear($event)" />
+        } @else if (declared.refusal(); as refusal) {
           <vb-refusal [problem]="refusal" />
         }
         @if (declared.isReading()) {

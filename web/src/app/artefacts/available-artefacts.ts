@@ -3,6 +3,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { ecosystemSaid } from '@shared/ecosystem';
+import { filtersNotKnown } from '@shared/filters-not-known';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
@@ -39,6 +40,14 @@ function verdictFiltered(verdict: string): string {
   return said[verdict] ?? verdict;
 }
 
+/** Each filter the server may refuse, as the page names it. */
+const FILTER_NAMES: Readonly<Record<string, string>> = {
+  ecosystem: $localize`ecosystem`,
+  verdict: $localize`verdict`,
+  composition: $localize`composition`,
+  signed: $localize`signature`,
+};
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
   detail: $localize`Artefacts cannot be read for now. Try again in a moment.`,
@@ -60,6 +69,9 @@ export class AvailableArtefacts {
   readonly filters = signal<ArtefactFilters>(NO_FILTERS, { equal: isSameFilters });
   private readonly registry = signal(REGISTRY_PLACEHOLDER);
   private timesFiltered = 0;
+
+  /** The filters the address asks for and the list does not have, as the server refused them. */
+  readonly notKnown = computed(() => filtersNotKnown(this.refusal(), FILTER_NAMES, this.filters()));
 
   readonly isNarrowed = computed(() => Object.values(this.filters()).some((value) => value !== ''));
 

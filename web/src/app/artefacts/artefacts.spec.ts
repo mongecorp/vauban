@@ -246,6 +246,83 @@ describe('Artefacts', () => {
     );
   });
 
+  const QUERY_REFUSED = {
+    type: 'urn:vauban:problem:artefacts-query-invalid',
+    detail:
+      'Name a known ecosystem, verdict and composition, `signed=true` alone, and follow a next page as an answer named it.',
+    status: 400,
+  };
+
+  async function openedAt(address: Record<string, string>, refused: string[]) {
+    const fixture = TestBed.createComponent(Artefacts);
+    for (const [name, value] of Object.entries(address)) {
+      fixture.componentRef.setInput(name, value);
+    }
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: refused }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+    return fixture;
+  }
+
+  it('says in plain words that the address asks for a filter the list does not have, and shows nothing', async () => {
+    const fixture = await openedAt({ verdict: 'foo' }, ['verdict']);
+
+    expect(text(fixture)).toContain(
+      'This address asks for a filter the list doesn’t have: verdict “foo”.',
+    );
+    expect(text(fixture)).not.toContain('Showing');
+    expect(text(fixture)).not.toContain('signed=true');
+  });
+
+  it('names only the refused filter beside one the list has, and clears it alone', async () => {
+    const fixture = await openedAt({ ecosystem: 'npm', signed: 'yes' }, ['signed']);
+    expect(text(fixture)).toContain(
+      'This address asks for a filter the list doesn’t have: signature “yes”.',
+    );
+    expect(control('Clear ecosystem')).toBeUndefined();
+
+    control('Clear signature')!.click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('ecosystem')).toBe('npm');
+    expect(asked.request.params.has('signed')).toBe(false);
+    asked.flush(page(), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain('Showing artefacts from npm, newest push first.');
+  });
+
+  it('names every filter the list does not have', async () => {
+    await openedAt({ verdict: 'foo', composition: 'whole' }, ['verdict', 'composition']);
+
+    expect(document.body.textContent).toContain(
+      'This address asks for filters the list doesn’t have: verdict “foo”, composition “whole”.',
+    );
+  });
+
+  it('shortens a long value the address asks for', async () => {
+    const fixture = await openedAt({ verdict: 'x'.repeat(60) }, ['verdict']);
+
+    expect(text(fixture)).toContain(`verdict “${'x'.repeat(31)}…”`);
+  });
+
+  it('shows the server’s words for a refusal that names no filter', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(QUERY_REFUSED, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('follow a next page as an answer named it');
+  });
+
   it('offers each ecosystem in the case it writes its own name', async () => {
     await opened();
 
