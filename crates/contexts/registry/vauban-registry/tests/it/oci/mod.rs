@@ -1544,6 +1544,11 @@ impl Registry {
         (manifest, digest)
     }
 
+    /// How many blobs the store holds.
+    pub fn stored_objects(&self) -> usize {
+        self.store.held()
+    }
+
     /// The `artefact.ingested` events recorded for a digest.
     pub async fn ingested(&self, digest: &str) -> Vec<serde_json::Value> {
         sqlx::query_scalar(

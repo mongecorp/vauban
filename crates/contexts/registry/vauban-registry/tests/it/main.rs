@@ -46,6 +46,7 @@ mod package_reading;
 mod package_tagging;
 mod promoted_from_a_remote;
 mod promoted_indexes;
+mod promoted_signatures;
 mod promotion;
 mod promotion_preview_api;
 mod pull_activity;
