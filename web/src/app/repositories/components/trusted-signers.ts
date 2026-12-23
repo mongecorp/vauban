@@ -25,10 +25,9 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
     @if (trust().keys.length > 0) {
       <p i18n>
         {trust().keys.length, plural,
-          =1 {1 public key kept}
-          other {{{ trust().keys.length }} public keys kept}
-
-        }, not yet used to check a signature.
+          =1 {1 public key trusted.}
+          other {{{ trust().keys.length }} public keys trusted.}
+        }
       </p>
       @for (key of trust().keys; track $index) {
         @if (key.isReadable) {

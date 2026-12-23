@@ -124,12 +124,12 @@ describe('Repository, whom it trusts to sign', () => {
     );
   });
 
-  it('counts the public keys it keeps, and says none yet checks a signature', async () => {
+  it('counts the public keys it trusts', async () => {
     const fixture = await opened((request) =>
       request.flush(trust({ keys: [READABLE, UNREADABLE] }), OK),
     );
 
-    expect(section(fixture)).toContain('2 public keys kept, not yet used to check a signature.');
+    expect(section(fixture)).toContain('2 public keys trusted.');
   });
 
   it('shows each key by its algorithm and fingerprint, the key itself to open and copy', async () => {
