@@ -255,7 +255,13 @@ async fn asked(
     credential: (header::HeaderName, &str),
 ) -> (StatusCode, Value) {
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
-        held, Foresee, NoWaiving, NoTarget, Session, Bearers,
+        held,
+        Foresee,
+        crate::attached::Attached::default(),
+        NoWaiving,
+        NoTarget,
+        Session,
+        Bearers,
     ));
     let request = Request::get(format!(
         "/api/verdict?repository={repository}&reference={reference}"

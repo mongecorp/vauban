@@ -2362,8 +2362,9 @@ export interface components {
             repository: string;
             tags: string[];
             /**
-             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
-             *     as they are now, which is never compliant.
+             * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
+             *     are now, or `attached`: signatures or attestations served beside their image, not judged.
+             *     Neither of the last two is compliant.
              * @example pending
              */
             verdict: string;
@@ -2955,6 +2956,11 @@ export interface components {
         RepositoryVerdictView: {
             affordances: components["schemas"]["VerdictAffordances"];
             asOf: components["schemas"]["VerdictAsOfView"];
+            /**
+             * @description The image it is served beside, present when attached.
+             * @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
+             */
+            attachedTo?: string | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
@@ -2970,7 +2976,8 @@ export interface components {
             unevaluable?: string | null;
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
-             *     recorded or not matched, or `given-up` once either failed for good.
+             *     recorded or not matched, `given-up` once either failed for good, or `attached`: signatures
+             *     or attestations, served beside the image they are about and not judged.
              * @example non-compliant
              */
             verdict: string;
@@ -3722,8 +3729,8 @@ export interface operations {
                 /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /**
-                 * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
-                 *     inputs as they are now. A list narrowed so reads a bounded number of placements per
+                 * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
+                 *     as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
                  *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
                  */
                 verdict?: string;
