@@ -25,7 +25,7 @@
 The tree is the architecture: the top level is the system — one backend image with four entry
 points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static web-server image
 (`web/Dockerfile`) — and the inside of a context is the hexagon.
-`crates/vauban/src/main.rs` is the only composition root; the `justfile` is the only build logic.
+`crates/vauban` is the only composition root; the `justfile` is the only build logic.
 
 | Adding | Goes in |
 | --- | --- |
@@ -34,6 +34,7 @@ points (`serve`, `work`, `maintain`, `migrate`), and the SPA in its own static w
 | a use case, an in-port or an out-port | `…/src/application/` |
 | an out-port implementation — sqlx, object storage, an HTTP client | `…/src/infrastructure/` |
 | an HTTP handler | `…/src/infrastructure/http/` of the context that answers it; `crates/adapters/vauban-api/` only assembles the routers and the spec |
+| how a context is wired — its settings, routes, subscriptions, upkeep | `crates/vauban/src/contexts/<ctx>`, called from the entry point that runs it: `serve.rs`, `work.rs`, `maintain.rs`, `migrate.rs` |
 | a crosscutting concern | `crates/shared/` — outbox and telemetry, nothing context-shaped |
 | an architecture rule | `crates/architecture/tests/rules.rs`, or `just crate-rules` if cross-crate |
 | a table | `migrations/`, forward-only and N-1 compatible |
