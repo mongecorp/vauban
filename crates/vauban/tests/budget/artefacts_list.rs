@@ -9,6 +9,8 @@ use uuid::Uuid;
 use vauban_registry::application::port::{ArtefactQuery, ListCursor, Placements};
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
+use crate::percentile::p95;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const LIST_BUDGET: Duration = Duration::from_millis(300);
@@ -228,8 +230,7 @@ async fn p95_of_requests_over(authorities: &[Uuid]) -> Duration {
         after = Some(one_request(&placements, authorities, after).await);
         took.push(started.elapsed());
     }
-    took.sort();
-    took[took.len() * 95 / 100]
+    p95(took)
 }
 
 #[tokio::test]

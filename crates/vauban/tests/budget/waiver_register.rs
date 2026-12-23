@@ -29,6 +29,8 @@ use vauban_policy::infrastructure::AuthorisedWaiverAccess;
 use vauban_policy::infrastructure::http::{WaiversApi, waivers_router};
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 
+use crate::percentile::p95;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const GRANT_BUDGET: Duration = Duration::from_secs(1);
@@ -251,8 +253,7 @@ async fn a_waiver_is_granted_within_the_interactive_write_budget_beside_a_large_
     }
     taken_out(&migration, authority).await;
     announcements_taken_out(&pool, since).await;
-    granted.sort();
-    let p95 = granted[granted.len() * 95 / 100].0;
+    let p95 = p95(granted.iter().map(|(took, _)| *took).collect());
     assert!(
         granted
             .iter()
@@ -281,8 +282,7 @@ async fn the_register_is_listed_within_the_interactive_budget_beside_a_large_reg
         listed.push((started.elapsed(), response.status()));
     }
     taken_out(&migration, authority).await;
-    listed.sort();
-    let p95 = listed[listed.len() * 95 / 100].0;
+    let p95 = p95(listed.iter().map(|(took, _)| *took).collect());
     assert!(
         listed.iter().all(|(_, status)| *status == StatusCode::OK),
         "{listed:?}"

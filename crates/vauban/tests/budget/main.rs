@@ -15,6 +15,7 @@ mod outbox_backlog;
 #[path = "../it/own_database.rs"]
 mod own_database;
 mod page_judging;
+mod percentile;
 mod pull_enforcement;
 mod round_trips;
 mod waiver_register;

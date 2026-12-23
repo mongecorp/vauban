@@ -14,6 +14,8 @@ use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings
 use vauban_registry::contract::{ArtefactHoldings, Holding, HoldingsError};
 use vauban_storage::contract::Digest;
 
+use crate::percentile::p95;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const LIST_BUDGET: Duration = Duration::from_millis(300);
@@ -169,8 +171,7 @@ async fn p95_of_pages(scope: &RegisterScope, filter: &RegisterFilter) -> Duratio
         took.push(started.elapsed());
         after = page.last().map(RegisterCursor::from);
     }
-    took.sort();
-    took[took.len() * 95 / 100]
+    p95(took)
 }
 
 #[tokio::test]
@@ -281,7 +282,6 @@ async fn an_artefact_found_in_500_advisories_is_refreshed_within_the_refresh_bud
             .expect("the artefact is refreshed");
         took.push(started.elapsed());
     }
-    took.sort();
-    let p95 = took[took.len() * 95 / 100];
+    let p95 = p95(took);
     assert!(p95 < REFRESH_BUDGET, "p95 {p95:?}");
 }

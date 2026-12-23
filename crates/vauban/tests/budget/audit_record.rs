@@ -7,6 +7,8 @@ use sqlx::PgPool;
 use vauban_identity::application::{AuditRecords, RecordFilter, RecordPlace};
 use vauban_identity::infrastructure::audit::PostgresAuditRecords;
 
+use crate::percentile::p95;
+
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const LIST_BUDGET: Duration = Duration::from_millis(300);
@@ -94,7 +96,6 @@ async fn unfiltered_pages_of_the_record_are_read_within_the_list_budget() {
             id: record.id,
         });
     }
-    took.sort();
-    let p95 = took[took.len() * 95 / 100];
+    let p95 = p95(took);
     assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
 }

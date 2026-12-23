@@ -15,6 +15,8 @@ use vauban_intel::infrastructure::postgres::{
 };
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
+use crate::percentile::p95;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const ANSWER_BUDGET: Duration = Duration::from_secs(2);
@@ -169,7 +171,6 @@ async fn what_a_widely_found_advisory_affects_is_answered_within_the_budget() {
         assert!(!answer.undetermined.artefacts.is_empty());
         assert!(answer.affected.artefacts[0].is_released);
     }
-    took.sort();
-    let p95 = took[took.len() * 95 / 100];
+    let p95 = p95(took);
     assert!(p95 < ANSWER_BUDGET, "p95 {p95:?}");
 }
