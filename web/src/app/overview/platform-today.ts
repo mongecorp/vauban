@@ -219,6 +219,10 @@ export class PlatformToday {
         isBreaching: health.outbox.isBreaching || health.parkedDeliveries.isBreaching,
       },
       {
+        sentence: unavailable(health.unavailablePulls),
+        isBreaching: health.unavailablePulls.isBreaching,
+      },
+      {
         sentence: unevaluated(health.unevaluatedPulls),
         isBreaching: health.unevaluatedPulls.isBreaching,
         resolution:
@@ -229,10 +233,6 @@ export class PlatformToday {
                 label: $localize`See pending`,
               }
             : undefined,
-      },
-      {
-        sentence: unavailable(health.unavailablePulls),
-        isBreaching: health.unavailablePulls.isBreaching,
       },
     ];
     return [...signals.filter((s) => s.isBreaching), ...signals.filter((s) => !s.isBreaching)];
