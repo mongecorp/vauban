@@ -22,8 +22,9 @@ use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalL
 use vauban_composition::infrastructure::http::{self as composition_http, LineageApi};
 use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
-    CompositionRecordedHandler, PostgresCompositionRecords, PostgresLineage,
-    StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
+    CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
+    PostgresLineage, StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal,
+    TemporaryRpmSqlite,
 };
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
@@ -95,7 +96,7 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, EnforcementPreview, HeldRejudging,
     LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts,
     PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation,
-    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
+    UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers, judge_expired_again,
     keep_flushing_unevaluated_pulls, lapse_waivers,
 };
 use vauban_policy::infrastructure::http::{
@@ -104,10 +105,10 @@ use vauban_policy::infrastructure::http::{
     waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
-    PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
-    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
-    PostgresVersionsInForce, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
+    PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
+    PostgresReleasedJudgingPages, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
+    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
@@ -122,8 +123,11 @@ use vauban_policy_contract::{
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::application::StandingsUnderTrust;
 use vauban_provenance::application::check_signatures_again;
-use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
+use vauban_provenance::application::port::{
+    RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
+};
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -147,13 +151,14 @@ use vauban_registry::application::{
 };
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
-    REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
+    MAVEN_SBOM_SUPPLIED, REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
 use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
 
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, WITHDRAWAL_WINDOW,
+    ingest_uncomposed_maven_files,
 };
 use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
 
@@ -204,6 +209,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 ARTEFACT_HELD_AS.to_owned(),
                 ARTEFACT_INGESTED.to_owned(),
                 COMPOSITION_RECORDED.to_owned(),
+                MAVEN_SBOM_SUPPLIED.to_owned(),
             ],
         ),
         (
@@ -758,6 +764,10 @@ impl ImageManifests for InstalledManifests {
     ) -> Result<Option<SuppliedDocument>, ManifestError> {
         self.stored()?.supplied_sbom(digest, media_type).await
     }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.stored()?.supplied_document(digest).await
+    }
 }
 
 impl JsonDocuments for InstalledManifests {
@@ -888,12 +898,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
+            compose_uncomposed_maven_files(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
             check_unknown_signatures_again(&durable, &signatures).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
-            collected.and(synced)
+            let judged = judge_expired_verdicts_again(&durable).await;
+            collected.and(synced).and(judged)
         }
         Cmd::Migrate {
             database_url,
@@ -1059,6 +1071,7 @@ async fn work(
     let manifests = durable.manifests();
     let custody = Arc::new(Custody::new(durable.store()?, pool.clone()));
     let held_as_composer = composer(custody.clone(), pool.clone(), extraction.limits());
+    let supplied_composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let composer = composer(custody.clone(), pool.clone(), extraction.limits());
     let matching = ArtefactMatching {
         compositions: PostgresCompositionRecords::new(pool.clone()),
@@ -1076,6 +1089,11 @@ async fn work(
             ARTEFACT_HELD_AS,
             COMPOSITION,
             ArtefactHeldAsHandler::new(held_as_composer),
+        )
+        .subscribe(
+            MAVEN_SBOM_SUPPLIED,
+            COMPOSITION,
+            MavenSbomSuppliedHandler::new(supplied_composer),
         )
         .subscribe(
             ARTEFACT_INGESTED,
@@ -1636,7 +1654,7 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    StandingSignatures<PostgresProvenance>,
+    StandingSignatures<StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>>,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1747,7 +1765,10 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
+        provenance: StandingSignatures(StandingsUnderTrust {
+            kept: PostgresProvenance::new(pool.clone()),
+            names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+        }),
     }
 }
 
@@ -2411,6 +2432,20 @@ impl RepositoryDirectory for DeclaredRepositories {
     }
 }
 
+impl TrustingRepositoryNames for DeclaredRepositories {
+    async fn name_of(
+        &self,
+        authority: uuid::Uuid,
+    ) -> Result<Option<String>, RepositoriesUnavailable> {
+        let name = self
+            .0
+            .name_of(RepositoryId::from_uuid(authority))
+            .await
+            .map_err(|error| RepositoriesUnavailable(Box::new(error)))?;
+        Ok(name.map(|name| name.to_string()))
+    }
+}
+
 impl RepositoryAuthorities for DeclaredRepositories {
     async fn authority_named(
         &self,
@@ -2578,6 +2613,22 @@ async fn compose_uncomposed_images(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} images again for composition");
+    Ok(())
+}
+
+/// Ingests again the Maven main archives held that have no composition: those deployed before
+/// composition read a war, an ear or an aar.
+async fn compose_uncomposed_maven_files(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let ingested = ingest_uncomposed_maven_files(
+        &PostgresMavenFiles::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool),
+        UNCOMPOSED_PER_RUN,
+    )
+    .await?;
+    println!("vauban maintain: ingested {ingested} Maven releases again for composition");
     Ok(())
 }
 
@@ -2813,6 +2864,23 @@ async fn reevaluate_released_artefacts(
         "vauban maintain: {} released artefacts judged, {} could not be judged",
         reevaluated.judged, reevaluated.unjudged
     );
+    Ok(())
+}
+
+/// Leaves to `work` the held artefacts whose verdicts have ended, once the feeds are up to date.
+async fn judge_expired_verdicts_again(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let expired = judge_expired_again(
+        &PostgresExpiredVerdicts::new(pool.clone()),
+        &PostgresPolicies::new(pool.clone()),
+        &PostgresAdvisorySets::new(pool.clone()),
+        &PostgresUnjudgedArtefacts::new(pool),
+        OffsetDateTime::now_utc(),
+    )
+    .await?;
+    println!("vauban maintain: {expired} artefacts whose verdicts ended are judged again");
     Ok(())
 }
 

@@ -8,10 +8,10 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    ArtifactVersions, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile,
-    KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream,
-    UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    ArtifactVersions, HeldManifest, HeldMavenFile, HeldSnapshotFile, HeldVersion, KeptManifest,
+    KeptMavenFile, KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer,
+    Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable,
+    Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -924,6 +924,16 @@ pub trait MavenFiles: Send + Sync {
         artifact: &str,
     ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
 
+    /// The files `repository` holds of the builds of `group`'s `artifact` at the snapshot
+    /// `version`, `1.0-SNAPSHOT`.
+    fn snapshot_files(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<Vec<HeldSnapshotFile>, MavenFilesError>> + Send;
+
     /// The files `repository` holds of the release `file` belongs to.
     fn release_files(
         &self,
@@ -936,6 +946,21 @@ pub trait MavenFiles: Send + Sync {
         &self,
         repository: &RepositoryName,
     ) -> impl Future<Output = Result<u64, MavenFilesError>> + Send;
+
+    /// Up to `limit` main archives deployed before `deployed_before` never ingested again, past
+    /// the first `skipped`, oldest first, each as its ingestion announces it.
+    fn main_archives_never_ingested_again(
+        &self,
+        deployed_before: OffsetDateTime,
+        skipped: u64,
+        limit: u64,
+    ) -> impl Future<Output = Result<Vec<ArtefactIngested>, MavenFilesError>> + Send;
+
+    /// Announces `ingested` again, once: nothing when its main archive was ingested again already.
+    fn ingest_again(
+        &self,
+        ingested: &ArtefactIngested,
+    ) -> impl Future<Output = Result<(), MavenFilesError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -8,7 +8,7 @@ use vauban_ecosystem::application::port::{
     MavenRepositoriesUnavailable, MavenRepository,
 };
 use vauban_ecosystem::contract::Ecosystem;
-use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
+use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath, SnapshotFile, SnapshotVersions};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
@@ -18,7 +18,7 @@ use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
     PackageReadingUnavailable,
 };
-use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName};
+use vauban_registry::domain::{MavenChecksum, MavenCoordinates, RepositoryName, UnjudgedRelease};
 use vauban_registry::infrastructure::authorised_reading::AuthorisedReading;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 use vauban_storage::contract::{BlobStore, BlobUploads};
@@ -165,7 +165,12 @@ where
                 denial: refusal.reference.as_str().to_owned(),
                 explanation: refusal.explanation.map(String::from),
             },
-            MavenDownloaded::Unjudgeable => MavenFileDownload::Unjudgeable,
+            MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive) => {
+                MavenFileDownload::WithoutMainArchive
+            }
+            MavenDownloaded::Unjudgeable(UnjudgedRelease::SeveralMainArchives) => {
+                MavenFileDownload::WithSeveralMainArchives
+            }
             MavenDownloaded::NotKept => MavenFileDownload::NotKept,
             MavenDownloaded::Undecided(undecided) => undecided_file(undecided),
         })
@@ -218,6 +223,42 @@ where
         Ok(held.map(|held| ArtifactVersions {
             versions: held.versions,
             last_updated: held.last_updated,
+        }))
+    }
+
+    async fn snapshot_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> Result<Option<SnapshotVersions>, MavenDownloadsUnavailable> {
+        let stated = self
+            .0
+            .snapshot_versions(
+                caller,
+                &readable_name(repository)?,
+                group,
+                artifact,
+                version,
+            )
+            .await
+            .map_err(download_unavailable)?;
+        Ok(stated.map(|stated| SnapshotVersions {
+            timestamp: stated.newest.timestamp,
+            build_number: stated.newest.build_number,
+            files: stated
+                .files
+                .into_iter()
+                .map(|file| SnapshotFile {
+                    classifier: file.coordinates.classifier,
+                    extension: file.coordinates.extension,
+                    version: file.coordinates.version,
+                    updated: file.deployed_at,
+                })
+                .collect(),
+            last_updated: stated.last_updated,
         }))
     }
 }

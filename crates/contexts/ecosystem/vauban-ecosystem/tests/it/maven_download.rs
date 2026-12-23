@@ -3,13 +3,13 @@
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use tower::ServiceExt;
-use vauban_ecosystem::domain::{ChecksumAlgorithm, artifact_metadata};
+use vauban_ecosystem::domain::{ChecksumAlgorithm, artifact_metadata, version_metadata};
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
 
 use crate::maven::Declared;
 use crate::support::{
     Deployments, Downloads, FILE_BYTES, FILE_SHA1, HELD_VERSIONS, Holding, LAST_UPDATED, TOKEN,
-    Tokens,
+    Tokens, held_snapshot,
 };
 
 const ARTIFACT: &str = "/maven/team/java/com/acme/app";
@@ -144,14 +144,30 @@ async fn refuses_a_file_policy_refuses_naming_the_rule_and_the_denial() {
 }
 
 #[tokio::test]
-async fn refuses_a_file_of_a_release_policy_cannot_judge_saying_why() {
-    let download = get(Holding::Unjudgeable, "app-1.0.war").await;
+async fn refuses_a_file_of_a_release_without_a_main_archive_saying_why() {
+    let download = get(Holding::WithoutMainArchive, "app-1.0-sources.jar").await;
 
     assert_eq!(
         (download.status, download.text()),
         (
             StatusCode::FORBIDDEN,
-            "This release's packaging is not judged yet; an enforced repository refuses it\n"
+            "This release holds no main archive for policy to judge; an enforced repository \
+             refuses it\n"
+                .to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_file_of_a_release_of_several_main_archives_its_pom_packages_none_of() {
+    let download = get(Holding::WithSeveralMainArchives, "app-1.0.war").await;
+
+    assert_eq!(
+        (download.status, download.text()),
+        (
+            StatusCode::FORBIDDEN,
+            "This release holds more than one main archive and its pom packages none of them; \
+             an enforced repository refuses it\n"
                 .to_owned()
         )
     );
@@ -315,6 +331,57 @@ async fn answers_a_head_of_the_metadata_with_its_type_and_length_and_no_bytes() 
             0
         )
     );
+}
+
+async fn get_snapshot_metadata(holding: Holding, file: &str) -> Download {
+    send_to(
+        holding,
+        Method::GET,
+        &format!("{ARTIFACT}/1.0-SNAPSHOT/{file}"),
+    )
+    .await
+}
+
+fn held_snapshot_metadata() -> String {
+    version_metadata("com.acme", "app", "1.0-SNAPSHOT", &held_snapshot())
+}
+
+#[tokio::test]
+async fn serves_a_snapshot_s_metadata_mapping_its_files_to_their_newest_builds_as_xml() {
+    let download = get_snapshot_metadata(Holding::Served, "maven-metadata.xml").await;
+
+    assert_eq!(
+        (
+            download.status,
+            download.header(header::CONTENT_TYPE),
+            download.text(),
+        ),
+        (
+            StatusCode::OK,
+            Some("application/xml"),
+            held_snapshot_metadata()
+        )
+    );
+}
+
+#[tokio::test]
+async fn serves_a_checksum_of_a_snapshot_s_metadata_as_the_hex_of_the_bytes_it_serves() {
+    let download = get_snapshot_metadata(Holding::Served, "maven-metadata.xml.sha1").await;
+
+    assert_eq!(
+        (download.status, download.text()),
+        (
+            StatusCode::OK,
+            ChecksumAlgorithm::Sha1.digest(held_snapshot_metadata().as_bytes())
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_the_metadata_of_a_snapshot_it_holds_no_build_of_as_not_found() {
+    let download = get_snapshot_metadata(Holding::Nothing, "maven-metadata.xml").await;
+
+    assert_eq!(download.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

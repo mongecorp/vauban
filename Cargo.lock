@@ -6004,6 +6004,8 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower",
+ "tracing",
+ "tracing-subscriber",
  "utoipa",
  "uuid",
  "vauban-composition-contract",
@@ -6286,6 +6288,7 @@ dependencies = [
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
+ "xmlparser",
 ]
 
 [[package]]

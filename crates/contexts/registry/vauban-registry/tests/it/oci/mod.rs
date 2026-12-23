@@ -32,7 +32,7 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
     MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, Upstream,
+    RepositoryName, SnapshotVersions, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -1544,6 +1544,11 @@ impl Registry {
         (manifest, digest)
     }
 
+    /// How many blobs the store holds.
+    pub fn stored_objects(&self) -> usize {
+        self.store.held()
+    }
+
     /// The `artefact.ingested` events recorded for a digest.
     pub async fn ingested(&self, digest: &str) -> Vec<serde_json::Value> {
         sqlx::query_scalar(
@@ -1863,6 +1868,27 @@ impl Registry {
         let caller = self.deployer(bearer).await;
         self.maven_download_by(enforcement)
             .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// What the metadata of the snapshot `coordinates` names states of its builds in this
+    /// registry's repository.
+    pub async fn maven_snapshot_versions(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<SnapshotVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .snapshot_versions(
+                &caller,
+                &self.repository(),
+                &coordinates.group,
+                &coordinates.artifact,
+                &coordinates.version,
+            )
             .await
             .expect("the Maven files answer")
     }

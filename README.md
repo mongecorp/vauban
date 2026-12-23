@@ -35,7 +35,7 @@ What it does, by ecosystem:
 
 | | Container images | npm | Maven |
 | --- | --- | --- | --- |
-| Push or publish to a repository of your own | Yes | Yes | Yes, releases only: a SNAPSHOT is refused |
+| Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds |
 | Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Not yet |
 | One name over several repositories | Yes, your own images first | Yes, your own packages first | Not yet |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
@@ -66,7 +66,7 @@ And across them:
 What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
-- Maven proxy and virtual repositories, and SNAPSHOT versions.
+- Maven proxy and virtual repositories.
 - Promotion of npm packages and Maven artefacts.
 - Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
   provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
@@ -101,6 +101,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
 | `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
@@ -528,6 +529,14 @@ is judged again. An artefact refused for its age stays refused. One refused for 
 judged again by the first pull five minutes later, so pulls resume at most five minutes after the
 feeds do.
 
+Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
+for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+data is still too old, then judged again by the first run after the feeds are back.
+
+Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
+an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
+`vauban maintain` once after the upgrade.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
@@ -537,10 +546,18 @@ manifest and layers of a platform are downloaded when that platform is asked for
 before, when the upstream cannot be reached, answers 502 and says it is not held yet: to have every
 platform at hand, pull each once.
 
-In a Maven repository, `enforce` judges every file of a release by the release's main jar. A
-release with no main jar that holds anything besides its pom and the pom's signature (a war, an
-aar, a zip, a classified jar on its own) is refused, every file of it, until composition reads
-those files; a release of a pom alone holds nothing to judge and is served.
+In a Maven repository, `enforce` judges every file of a release by the release's main archive: its
+jar, war, ear or aar without a classifier, read with the jars it holds. A release that holds more
+than one is judged by the one its pom's packaging names, and refused when its pom names none of
+them. A release with no main archive that holds anything besides its pom and the pom's signature
+(a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
+nothing to judge and is served.
+
+A CycloneDX SBOM deployed beside a release's main archive as `<artifact>-<version>-cyclonedx.json`
+is recorded as supplied for that archive by whoever deployed it, and compared with what Vauban read
+of the archive; it never adds to it. A `-cyclonedx.xml` or an SPDX document beside a release is
+held and served, not recorded as supplied, and neither is an SBOM beside a release of several main
+archives.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
@@ -560,6 +577,13 @@ Promoting a multi-arch image judges every image its index lists, for the target:
 the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
 one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
+
+What is attached to a promoted image comes with it, for an index and for each image it lists: what
+refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.att` and `.sbom`), with
+no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
+when the target is immutable, or when what it points at carries something the source's does not.
+Signatures are kept by digest, so the target judges them under its own trust policy. Of what refers
+to one manifest, a promotion takes the first 64 by digest; `serve` logs how many it left behind.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

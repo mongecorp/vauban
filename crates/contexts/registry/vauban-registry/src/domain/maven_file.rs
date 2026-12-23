@@ -1,7 +1,7 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
-use super::RepositoryName;
+use super::{RepositoryName, base_version_of};
 
 /// A file of a Maven release, by the coordinates its path spells.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +63,20 @@ pub struct ArtifactVersions {
     pub last_updated: time::OffsetDateTime,
 }
 
+impl ArtifactVersions {
+    /// The versions as the artifact's metadata lists them: each snapshot's builds once, under its
+    /// base version, where its first build was deployed.
+    pub fn listed(self) -> Self {
+        let mut versions: Vec<String> = Vec::new();
+        for version in self.versions.iter().map(|version| base_version_of(version)) {
+            if !versions.contains(&version) {
+                versions.push(version);
+            }
+        }
+        Self { versions, ..self }
+    }
+}
+
 /// A deployed file to hold: its bytes stored as the blob `digest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldMavenFile {
@@ -74,10 +88,27 @@ pub struct HeldMavenFile {
     pub deployed_by: PrincipalId,
 }
 
+/// Why a release an enforced repository holds has no main archive for policy to judge it by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnjudgedRelease {
+    /// It holds files besides its pom, yet no main archive.
+    NoMainArchive,
+    /// It holds more than one, and its pom packages none of them.
+    SeveralMainArchives,
+}
+
+/// The extensions of the archives a release's packaging makes its main one.
+pub const MAIN_ARCHIVES: [&str; 4] = ["jar", "war", "ear", "aar"];
+
 impl MavenCoordinates {
-    /// Whether the file is a release's main jar, the one whose composition is the release's.
-    pub fn is_main_jar(&self) -> bool {
-        self.classifier.is_none() && self.extension == "jar"
+    /// Whether the file is a release's main archive, the one whose composition is the release's.
+    pub fn is_main_archive(&self) -> bool {
+        self.classifier.is_none() && MAIN_ARCHIVES.contains(&self.extension.as_str())
+    }
+
+    /// Whether the file is the CycloneDX SBOM a release's deployer supplies beside its archives.
+    pub fn is_supplied_sbom(&self) -> bool {
+        self.classifier.as_deref() == Some("cyclonedx") && self.extension == "json"
     }
 
     /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
@@ -85,11 +116,17 @@ impl MavenCoordinates {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
     }
 
-    /// The main jar of the release this file belongs to.
-    pub fn main_jar(&self) -> Self {
+    /// Whether the file is named for a snapshot's base version, `1.0-SNAPSHOT`, rather than for one
+    /// of its builds or a release.
+    pub fn names_a_snapshot(&self) -> bool {
+        self.version.ends_with("-SNAPSHOT")
+    }
+
+    /// The pom of the release this file belongs to.
+    pub fn pom(&self) -> Self {
         Self {
             classifier: None,
-            extension: "jar".to_owned(),
+            extension: "pom".to_owned(),
             ..self.clone()
         }
     }
@@ -107,6 +144,27 @@ mod tests {
             classifier: classifier.map(str::to_owned),
             extension: extension.to_owned(),
         }
+    }
+
+    #[test]
+    fn takes_a_classifier_less_jar_war_ear_or_aar_for_a_release_s_main_archive() {
+        assert_eq!(
+            ["jar", "war", "ear", "aar"].map(|extension| file(None, extension).is_main_archive()),
+            [true; 4]
+        );
+    }
+
+    #[test]
+    fn takes_no_classified_archive_pom_or_other_file_for_a_release_s_main_archive() {
+        let others = [
+            file(Some("sources"), "jar"),
+            file(Some("classes"), "war"),
+            file(None, "pom"),
+            file(None, "zip"),
+            file(None, "jar.asc"),
+        ];
+
+        assert_eq!(others.map(|file| file.is_main_archive()), [false; 5]);
     }
 
     #[test]
