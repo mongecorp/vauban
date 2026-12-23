@@ -10,6 +10,7 @@ use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::contract::{
     ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
+    Scoring,
 };
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
@@ -39,6 +40,7 @@ fn finding(severity: Option<&str>, fixed_version: Option<&str>) -> PublishedFind
         component: "pkg:npm/rxjs@7.8.1".to_owned(),
         path: "app/node_modules/rxjs/package.json".to_owned(),
         severity: severity.map(str::to_owned),
+        scoring: Scoring::NotScoredYet,
         fixed_version: fixed_version.map(str::to_owned),
     }
 }

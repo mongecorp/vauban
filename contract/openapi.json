@@ -9501,6 +9501,15 @@
             "type": "string",
             "description": "RFC 3339."
           },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score the advisory states; absent where it states none.",
+            "example": 9.8
+          },
           "severity": {
             "type": [
               "string",
@@ -12650,6 +12659,13 @@
               "$ref": "#/components/schemas/VerdictFindingView"
             },
             "description": "The findings it was judged on, waived ones included."
+          },
+          "provenanceIndex": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when the provenance judged is that of an index listing the artefact, not its own:\nthat index's digest."
           },
           "refusal": {
             "oneOf": [

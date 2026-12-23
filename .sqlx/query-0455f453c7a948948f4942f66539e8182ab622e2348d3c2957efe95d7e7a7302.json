@@ -1,43 +1,10 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT range.feed, range.advisory_id, advisory.severity, range.ecosystem,\n                    range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN unnest($1::text[], $2::text[]) AS page (feed, id)\n               ON page.feed = range.feed AND page.id = range.advisory_id\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
+  "query": "SELECT range.ecosystem, range.package, range.feed, range.advisory_id,\n                    advisory.severity, advisory.is_scored, advisory.score, range.introduced,\n                    range.fixed, range.last_affected\n             FROM unnest($1::text[], $2::text[]) AS asked(ecosystem, package)\n             JOIN advisory_range AS range\n               ON range.ecosystem = asked.ecosystem AND range.package = asked.package\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "feed",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "advisory_range",
-            "name": "feed"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
-        "name": "advisory_id",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "advisory_range",
-            "name": "advisory_id"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
-        "name": "severity",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "advisory",
-            "name": "severity"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
         "name": "ecosystem",
         "type_info": "Text",
         "origin": {
@@ -48,7 +15,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 1,
         "name": "package",
         "type_info": "Text",
         "origin": {
@@ -59,7 +26,62 @@
         }
       },
       {
+        "ordinal": 2,
+        "name": "feed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "feed"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "advisory_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "advisory_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "severity"
+          }
+        }
+      },
+      {
         "ordinal": 5,
+        "name": "is_scored",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "is_scored"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "score",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "score"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "introduced",
         "type_info": "Text",
         "origin": {
@@ -70,7 +92,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "fixed",
         "type_info": "Text",
         "origin": {
@@ -81,7 +103,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "last_affected",
         "type_info": "Text",
         "origin": {
@@ -101,13 +123,15 @@
     "nullable": [
       false,
       false,
+      false,
+      false,
       true,
       false,
-      false,
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "8ce5c545a900868b7a386d4d165a110a8037a1eb82b7886d40e57e0915cc27cc"
+  "hash": "0455f453c7a948948f4942f66539e8182ab622e2348d3c2957efe95d7e7a7302"
 }

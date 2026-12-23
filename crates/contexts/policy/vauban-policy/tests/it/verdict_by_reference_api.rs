@@ -2,6 +2,7 @@
 //! would meet.
 
 use std::collections::HashSet;
+use vauban_intel::contract::Scoring;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -136,7 +137,7 @@ impl ForeseeJudgement for Foresee {
                     component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
                     path: "/var/lib/dpkg/status".to_owned(),
                     severity: Severity::Medium,
-                    score: None,
+                    scoring: Scoring::NotScoredYet,
                     fixed_version: None,
                 },
                 waived_by: None,
@@ -144,6 +145,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: false,
             signature: None,
             signed_index: None,
+            provenance_index: None,
         })
     }
 }
