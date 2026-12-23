@@ -383,10 +383,20 @@ refuses "a proxy is named with its scheme" "outbound.proxy.url must start with h
   --set outbound.proxy.url=proxy.example:3128
 refuses "a proxy's address holds no password" "outbound.proxy.url must hold no user or password" \
   --set outbound.proxy.url=http://robot:hunter2@proxy.example:3128
+refuses "a proxy's address names its host" "outbound.proxy.url must be a URL naming its host" \
+  --set outbound.proxy.url=http://:3128
 refuses "an exception names a host, not an address" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
   --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["https://login.example"]'
 refuses "an exception names a domain without a wildcard" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
   --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["*.corp.example"]'
+refuses "an exception names a host without a port" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["login.example:8443"]'
+refuses "an exception names an IPv6 address without brackets" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["[2001:db8::1]"]'
+expect "an exception may be an IPv6 address or block" \
+  "$(env "$migrate" NO_PROXY) | .value" \
+  "localhost,127.0.0.1,.svc,.cluster.local,s3.example,otel.example,2001:db8::1,fd00::/8" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["2001:db8::1","fd00::/8"]'
 refuses "the exceptions are a list" "outbound.proxy.exceptions must be a list" \
   "${through[@]}" --set outbound.proxy.exceptions=login.example
 refuses "the store is reached directly by its host" "registry.store.endpoint must be a URL naming its host" \
