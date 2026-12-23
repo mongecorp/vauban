@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use vauban_provenance::contract::SignatureShortfall;
 
-use super::Severity;
+use super::{Rule, Severity};
 
 /// A refusal's permanent address, minted by Vauban and never borrowed from a decision.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -50,6 +50,67 @@ pub struct Denial {
     pub age_counted_from: Option<OffsetDateTime>,
     /// Why no provenance the artefact carries counted for a refusal requiring one.
     pub provenance: Option<ProvenanceShortfall>,
+    /// The kind of rule that refused; `None` for a denial kept before it was recorded.
+    pub kind: Option<RefusalKind>,
+}
+
+/// The kind of rule a refusal comes from, which says what to look at to clear it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalKind {
+    Finding,
+    Licence,
+    Composition,
+    /// The artefact's own age.
+    Age,
+    /// How old the advisory data it was judged against was.
+    AdvisoryData,
+    Signature,
+    Provenance,
+}
+
+impl RefusalKind {
+    pub fn of(rule: &Rule) -> Self {
+        match rule {
+            Rule::SeverityThreshold { .. }
+            | Rule::ScoreThreshold { .. }
+            | Rule::FixAvailable { .. } => Self::Finding,
+            Rule::LicenceAllow { .. } | Rule::LicenceDeny { .. } | Rule::UndeterminedLicence => {
+                Self::Licence
+            }
+            Rule::CompositionQuality { .. } => Self::Composition,
+            Rule::ArtefactStaleness { .. } => Self::Age,
+            Rule::AdvisoryDataStaleness { .. } => Self::AdvisoryData,
+            Rule::SignatureRequired => Self::Signature,
+            Rule::ProvenanceRequired { .. } => Self::Provenance,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Finding => "finding",
+            Self::Licence => "licence",
+            Self::Composition => "composition",
+            Self::Age => "age",
+            Self::AdvisoryData => "advisory-data",
+            Self::Signature => "signature",
+            Self::Provenance => "provenance",
+        }
+    }
+
+    /// As `as_str` spells it; none for a spelling of no kind.
+    pub fn from_kept(kept: &str) -> Option<Self> {
+        [
+            Self::Finding,
+            Self::Licence,
+            Self::Composition,
+            Self::Age,
+            Self::AdvisoryData,
+            Self::Signature,
+            Self::Provenance,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str() == kept)
+    }
 }
 
 /// Why no SLSA provenance vouched for an artefact as a rule requiring one asks, naming the
@@ -59,11 +120,20 @@ pub struct Denial {
 pub enum ProvenanceShortfall {
     /// Vauban reads provenance for images alone.
     NotReadForPackages,
-    NoneAttached,
+    NoneAttached {
+        #[serde(default)]
+        required_builder: Option<String>,
+        #[serde(default)]
+        required_source: Option<String>,
+    },
     /// Its signature does not hold against the trusted root, or was never checked.
     Unverified {
         attestation: String,
         why: String,
+        #[serde(default)]
+        required_builder: Option<String>,
+        #[serde(default)]
+        required_source: Option<String>,
     },
     SignedByUntrusted {
         attestation: String,
@@ -106,7 +176,28 @@ impl Denial {
             trusted_by: None,
             age_counted_from: None,
             provenance: None,
+            kind: None,
         }
+    }
+
+    /// The kind of rule that refused: as recorded, or, for a denial kept before, as what it holds
+    /// tells; none when it tells nothing.
+    pub fn refusal_kind(&self) -> Option<RefusalKind> {
+        self.kind.or_else(|| {
+            if self.advisory.is_some() {
+                Some(RefusalKind::Finding)
+            } else if self.signature.is_some() {
+                Some(RefusalKind::Signature)
+            } else if self.provenance.is_some() {
+                Some(RefusalKind::Provenance)
+            } else if self.age_counted_from.is_some() {
+                Some(RefusalKind::Age)
+            } else if self.component.is_some() {
+                Some(RefusalKind::Licence)
+            } else {
+                None
+            }
+        })
     }
 
     /// Whether a waiver can clear it: only a refusal naming a finding, since only findings are
@@ -182,65 +273,93 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
 
 fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> String {
     let not_a_vulnerability = NOT_A_VULNERABILITY;
-    let attach = format!(
-        "Attaching a provenance, signed by a signer {refusing} trusts, that names the builder \
-         and source required clears it."
-    );
     match shortfall {
         ProvenanceShortfall::NotReadForPackages => format!(
-            "Vauban reads provenance for images only, not for npm or Maven packages, so a rule \
-             requiring one refuses every package in {refusing}. {not_a_vulnerability} Only \
-             {refusing}'s policy no longer requiring provenance clears it."
+            "Vauban does not read provenance for this kind of artefact, so a rule requiring one \
+             refuses it. {not_a_vulnerability} Only {refusing}'s policy no longer requiring \
+             provenance clears it."
         ),
-        ProvenanceShortfall::NoneAttached => format!(
-            "No SLSA provenance is attached to it. {refusing} serves only what a signer it trusts \
-             vouches was built as its policy requires. {not_a_vulnerability} {attach}"
-        ),
-        ProvenanceShortfall::Unverified { attestation, why } => format!(
-            "Its provenance {} does not count: {}. {not_a_vulnerability} {attach}",
-            printable(attestation),
-            printable(why)
+        ProvenanceShortfall::NoneAttached {
+            required_builder,
+            required_source,
+        } => {
+            let built = built_as_required(required_builder.as_deref(), required_source.as_deref());
+            let clears = if built.is_empty() { "" } else { "," };
+            format!(
+                "No provenance is attached to it. {not_a_vulnerability} Attaching a provenance \
+                 signed by a signer {refusing} trusts{built}{clears} clears it."
+            )
+        }
+        ProvenanceShortfall::Unverified {
+            why,
+            required_builder,
+            required_source,
+            ..
+        } => format!(
+            "Its provenance does not verify. {} {not_a_vulnerability} Attaching one that \
+             verifies, signed by a signer {refusing} trusts{}, clears it.",
+            as_a_sentence(&printable(why)),
+            built_as_required(required_builder.as_deref(), required_source.as_deref())
         ),
         ProvenanceShortfall::SignedByUntrusted {
-            attestation,
-            identity,
-            issuer,
+            identity, issuer, ..
         } => format!(
-            "Its provenance {} is signed by {}, a signer {refusing} does not trust, so what it \
-             claims does not count. {not_a_vulnerability} {refusing}'s trust policy naming this \
-             signer clears it, as does a provenance signed by a signer it trusts.",
-            printable(attestation),
+            "Its provenance is signed only by {}, a signer {refusing} does not trust. \
+             {not_a_vulnerability} Attaching one signed by a signer {refusing} trusts clears it, \
+             as does {refusing}'s trust policy naming this signer.",
             signer_issued_by(identity, issuer)
         ),
         ProvenanceShortfall::BuiltElsewhere {
-            attestation,
             builder,
             source,
             required_builder,
             required_source,
+            ..
         } => {
-            let required: Vec<String> = [
-                required_builder
-                    .as_ref()
-                    .map(|builder| format!("the builder {}", printable(builder))),
-                required_source
-                    .as_ref()
-                    .map(|source| format!("the source {}", printable(source))),
-            ]
-            .into_iter()
-            .flatten()
-            .collect();
+            let required: Vec<String> = [required_builder, required_source]
+                .into_iter()
+                .flatten()
+                .map(|required| printable(required))
+                .collect();
             format!(
-                "Its provenance {} says {} built it from {}, where {refusing} requires {}. \
-                 {not_a_vulnerability} A build as required, its provenance signed by a signer \
-                 {refusing} trusts, clears it.",
-                printable(attestation),
+                "Its provenance names the builder {} and the source {}, where {refusing} requires \
+                 {}. {not_a_vulnerability} Building it where {refusing} requires, and attaching \
+                 that provenance, clears it.",
                 printable(builder),
                 printable(source),
                 required.join(" and ")
             )
         }
     }
+}
+
+/// What a provenance must name to clear a refusal, as a clause: built by the builder required,
+/// from the source required; empty when the rule requires neither.
+fn built_as_required(builder: Option<&str>, source: Option<&str>) -> String {
+    match (builder, source) {
+        (Some(builder), Some(source)) => {
+            format!(
+                ", built by {} from {}",
+                printable(builder),
+                printable(source)
+            )
+        }
+        (Some(builder), None) => format!(", built by {}", printable(builder)),
+        (None, Some(source)) => format!(", built from {}", printable(source)),
+        (None, None) => String::new(),
+    }
+}
+
+/// `why`, begun with a capital and ended with a full stop, as a denial's page and its explanation
+/// both say it.
+pub(crate) fn as_a_sentence(why: &str) -> String {
+    let mut letters = why.chars();
+    let begun: String = letters
+        .next()
+        .map(|first| first.to_uppercase().collect())
+        .unwrap_or_default();
+    let ended = if why.ends_with('.') { "" } else { "." };
+    format!("{begun}{}{ended}", letters.as_str())
 }
 
 fn signer_issued_by(identity: &str, issuer: &str) -> String {
@@ -318,53 +437,73 @@ mod tests {
     }
 
     #[test]
-    fn explains_a_refusal_of_a_package_as_provenance_read_for_images_only() {
+    fn explains_a_refusal_of_a_kind_of_artefact_whose_provenance_is_never_read() {
         assert_eq!(
             refused_for_provenance(ProvenanceShortfall::NotReadForPackages)
                 .explanation()
                 .as_deref(),
             Some(
-                "Vauban reads provenance for images only, not for npm or Maven packages, so a rule \
-                 requiring one refuses every package in acme/releases. That is not a known \
-                 vulnerability. Only acme/releases's policy no longer requiring provenance clears it."
+                "Vauban does not read provenance for this kind of artefact, so a rule requiring \
+                 one refuses it. That is not a known vulnerability. Only acme/releases's policy \
+                 no longer requiring provenance clears it."
             )
         );
     }
 
     #[test]
     fn explains_a_refusal_of_an_artefact_with_no_provenance_attached() {
-        assert_eq!(
-            refused_for_provenance(ProvenanceShortfall::NoneAttached)
-                .explanation()
-                .as_deref(),
-            Some(
-                "No SLSA provenance is attached to it. acme/releases serves only what a signer it \
-                 trusts vouches was built as its policy requires. That is not a known \
-                 vulnerability. Attaching a provenance, signed by a signer acme/releases trusts, \
-                 that names the builder and source required clears it."
-            )
-        );
-    }
-
-    #[test]
-    fn explains_a_refusal_naming_the_attestation_whose_signature_does_not_hold() {
-        let shortfall = ProvenanceShortfall::Unverified {
-            attestation: ATTESTATION.to_owned(),
-            why: "it is about another artefact".to_owned(),
+        let shortfall = ProvenanceShortfall::NoneAttached {
+            required_builder: None,
+            required_source: None,
         };
 
         assert_eq!(
             refused_for_provenance(shortfall).explanation().as_deref(),
             Some(
-                "Its provenance sha256:5555 does not count: it is about another artefact. That is \
-                 not a known vulnerability. Attaching a provenance, signed by a signer \
-                 acme/releases trusts, that names the builder and source required clears it."
+                "No provenance is attached to it. That is not a known vulnerability. Attaching a \
+                 provenance signed by a signer acme/releases trusts clears it."
             )
         );
     }
 
     #[test]
-    fn explains_a_refusal_naming_the_attestation_and_its_untrusted_signer() {
+    fn names_the_builder_and_source_required_in_what_clears_a_refusal_for_no_provenance() {
+        let shortfall = ProvenanceShortfall::NoneAttached {
+            required_builder: Some("https://ci.example/runner".to_owned()),
+            required_source: Some("git+https://git.example/app".to_owned()),
+        };
+
+        assert_eq!(
+            refused_for_provenance(shortfall).explanation().as_deref(),
+            Some(
+                "No provenance is attached to it. That is not a known vulnerability. Attaching a \
+                 provenance signed by a signer acme/releases trusts, built by \
+                 https://ci.example/runner from git+https://git.example/app, clears it."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_for_provenance_that_does_not_verify_saying_why_in_a_sentence() {
+        let shortfall = ProvenanceShortfall::Unverified {
+            attestation: ATTESTATION.to_owned(),
+            why: "it is about another artefact".to_owned(),
+            required_builder: None,
+            required_source: Some("git+https://git.example/app".to_owned()),
+        };
+
+        assert_eq!(
+            refused_for_provenance(shortfall).explanation().as_deref(),
+            Some(
+                "Its provenance does not verify. It is about another artefact. That is not a \
+                 known vulnerability. Attaching one that verifies, signed by a signer \
+                 acme/releases trusts, built from git+https://git.example/app, clears it."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_naming_the_untrusted_signer_of_the_provenance() {
         let shortfall = ProvenanceShortfall::SignedByUntrusted {
             attestation: ATTESTATION.to_owned(),
             identity: "ci@example.com".to_owned(),
@@ -374,17 +513,16 @@ mod tests {
         assert_eq!(
             refused_for_provenance(shortfall).explanation().as_deref(),
             Some(
-                "Its provenance sha256:5555 is signed by ci@example.com, identity issued by \
-                 https://accounts.google.com, a signer acme/releases does not trust, so what it \
-                 claims does not count. That is not a known vulnerability. acme/releases's trust \
-                 policy naming this signer clears it, as does a provenance signed by a signer it \
-                 trusts."
+                "Its provenance is signed only by ci@example.com, identity issued by \
+                 https://accounts.google.com, a signer acme/releases does not trust. That is not \
+                 a known vulnerability. Attaching one signed by a signer acme/releases trusts \
+                 clears it, as does acme/releases's trust policy naming this signer."
             )
         );
     }
 
     #[test]
-    fn explains_a_refusal_naming_the_attestation_what_it_claims_and_what_is_required() {
+    fn explains_a_refusal_naming_what_the_provenance_claims_and_what_is_required() {
         let shortfall = ProvenanceShortfall::BuiltElsewhere {
             attestation: ATTESTATION.to_owned(),
             builder: "https://ci.example/runner".to_owned(),
@@ -396,12 +534,11 @@ mod tests {
         assert_eq!(
             refused_for_provenance(shortfall).explanation().as_deref(),
             Some(
-                "Its provenance sha256:5555 says https://ci.example/runner built it from \
-                 git+https://git.example/fork@refs/heads/main, where acme/releases requires the \
-                 builder https://ci.example/runner and the source \
-                 git+https://git.example/app@refs/heads/main. That is not a known vulnerability. \
-                 A build as required, its provenance signed by a signer acme/releases trusts, \
-                 clears it."
+                "Its provenance names the builder https://ci.example/runner and the source \
+                 git+https://git.example/fork@refs/heads/main, where acme/releases requires \
+                 https://ci.example/runner and git+https://git.example/app@refs/heads/main. That \
+                 is not a known vulnerability. Building it where acme/releases requires, and \
+                 attaching that provenance, clears it."
             )
         );
     }
@@ -580,5 +717,98 @@ mod tests {
         );
 
         assert_eq!(denial.explanation(), None);
+    }
+
+    fn kept_before_its_kind() -> Denial {
+        Denial::mint(
+            "a-rule".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    }
+
+    #[test]
+    fn every_kind_reads_back_as_itself_from_how_it_is_kept() {
+        let kinds = [
+            RefusalKind::Finding,
+            RefusalKind::Licence,
+            RefusalKind::Composition,
+            RefusalKind::Age,
+            RefusalKind::AdvisoryData,
+            RefusalKind::Signature,
+            RefusalKind::Provenance,
+        ];
+
+        assert_eq!(
+            kinds.map(|kind| RefusalKind::from_kept(kind.as_str())),
+            kinds.map(Some)
+        );
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_an_advisory_is_of_the_finding_kind() {
+        let denial = Denial {
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Finding));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_a_component_alone_is_of_the_licence_kind() {
+        let denial = Denial {
+            component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Licence));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_a_signature_shortfall_is_of_the_signature_kind() {
+        let denial = Denial {
+            signature: Some(SignatureShortfall::Unsigned),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Signature));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_a_provenance_shortfall_is_of_the_provenance_kind() {
+        let denial = Denial {
+            provenance: Some(ProvenanceShortfall::NotReadForPackages),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Provenance));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_when_its_age_is_counted_from_is_of_the_age_kind() {
+        let denial = Denial {
+            age_counted_from: Some(datetime!(2026-11-01 00:00 UTC)),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Age));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_that_tells_nothing_has_no_kind() {
+        assert_eq!(kept_before_its_kind().refusal_kind(), None);
+    }
+
+    #[test]
+    fn the_kind_recorded_is_the_kind_whatever_the_denial_holds() {
+        let denial = Denial {
+            kind: Some(RefusalKind::Composition),
+            component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Composition));
     }
 }
