@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO attachments_to_ask (repository_id, artefact_id)\n         SELECT repository.id, artefact.id\n         FROM repository, artefact\n         WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d85bfcd18c01088cb842d2ae2265df31a7b9792ec49a22c01e4c043556ae7668"
+}

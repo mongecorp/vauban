@@ -34,6 +34,8 @@ pub enum ProvenanceRead {
     Attached(Vec<AttachedProvenance>),
     /// Provenance is read for images alone; an npm or Maven package's is not.
     NotReadForPackages,
+    /// None is held, and the artefact's upstream could not be asked for one.
+    UpstreamNotAsked,
 }
 
 /// Where the provenances attached to an artefact are read, as they stand where it is held.
