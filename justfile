@@ -283,6 +283,11 @@ npm-clients:
 gradle-clients:
     ./tests/gradle-clients/run.sh
 
+# mvn deploys to Vauban and resolves through a virtual repository over a remote, plugins by
+# prefix included, and Gradle resolves through it too, with the README's settings, unmodified.
+maven-clients: gradle-clients
+    ./tests/maven-clients/run.sh
+
 # A refused pull reads as DENIED to docker and crane, an outage as a served pull.
 enforcement:
     ./tests/enforcement/run.sh
@@ -538,7 +543,7 @@ ci-static: (disk "before ci-static") lint shell-check workflow-check secret-chec
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance npm-clients gradle-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:

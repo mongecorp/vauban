@@ -2,7 +2,13 @@ import { ChangeDetectionStrategy, Component, ElementRef, inject, input } from '@
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
+import {
+  lucideCircleCheck,
+  lucideCircleHelp,
+  lucideCircleX,
+  lucideClock,
+  lucidePaperclip,
+} from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
 import { ecosystemSaid } from '@shared/ecosystem';
 import { packageVersion } from '../named';
@@ -14,7 +20,15 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
 @Component({
   selector: 'vb-artefact-rows',
   imports: [NgIcon, RouterLink, TableImports],
-  providers: [provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock })],
+  providers: [
+    provideIcons({
+      lucideCircleCheck,
+      lucideCircleHelp,
+      lucideCircleX,
+      lucideClock,
+      lucidePaperclip,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <table vbTable>

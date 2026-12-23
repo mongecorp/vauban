@@ -484,6 +484,27 @@ describe('Artefact', () => {
     expect(heldIn(fixture, 'team/app')).not.toContain('Not evaluated');
   });
 
+  it('says a signature beside its image is attached to it, and claims nothing was judged', async () => {
+    const image = `sha256:${'4f2a9c0e7b1d'.padEnd(64, '0')}`;
+    const fixture = await judged([
+      { repository: 'team/app', verdict: 'attached', attachedTo: image, asOf: AS_OF },
+    ]);
+
+    const said = heldIn(fixture, 'team/app');
+    expect(said).toContain('Attached to an image — not judged');
+    expect(said).toMatch(
+      /only signatures or attestations about the image\s+sha256:4f2a9c0e7b1d\s*, and is served with it\./,
+    );
+    expect(said).not.toMatch(/advisory set|Compliant|Refused/);
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      '[aria-labelledby="held-in"] a',
+    );
+    expect([link?.getAttribute('href'), link?.title]).toEqual([
+      `/supply/artefacts/${image}`,
+      image,
+    ]);
+  });
+
   const COMPOSITION = { method: 'GET', href: `${READ}/composition` };
   const OPENSSL = {
     name: 'openssl',

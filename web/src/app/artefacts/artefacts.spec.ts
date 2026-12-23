@@ -458,7 +458,18 @@ describe('Artefacts', () => {
       'Non-compliant',
       'Not evaluated — served without a policy check',
       'Pending',
+      'Attached to an image',
     ]);
+  });
+
+  it('says the list is narrowed to what is attached to an image', async () => {
+    const fixture = await opened();
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    available.filters.set({ ...NO_FILTERS, verdict: 'attached' });
+
+    expect(available.statement()).toBe(
+      'Showing artefacts attached to an image, newest push first.',
+    );
   });
 
   it("keeps a verdict's icon on its first line while its words wrap beside it", async () => {
