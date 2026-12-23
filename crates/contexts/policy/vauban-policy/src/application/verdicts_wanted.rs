@@ -5,9 +5,11 @@ use vauban_storage::contract::Digest;
 
 use super::RejudgingError;
 use super::port::{JudgeArtefact, VerdictRequests};
+use crate::domain::Verdict;
 
 /// Judges each wanted verdict as its artefact is held in the repository asked, keeping it, and
-/// forgets each request answered: judged, or no longer held. Fails while one cannot be judged.
+/// forgets each request answered: judged, still being evaluated, or no longer held. One whose
+/// evaluation was given up on is left to be given up on in turn. Fails while one cannot be judged.
 pub async fn judge_what_is_wanted(
     holdings: &impl ArtefactHoldings,
     judging: &impl JudgeArtefact,
@@ -26,15 +28,15 @@ pub async fn judge_what_is_wanted(
         .filter(|holding| wanted.iter().any(|wanted| is_asked(wanted, holding)))
         .collect();
     let judged = judging.judge_among(&asked, now).await;
-    let unjudged: Vec<&Holding> = asked
+    let unanswered: Vec<&Holding> = asked
         .iter()
         .zip(&judged)
-        .filter(|(_, verdict)| verdict.is_err())
+        .filter(|(_, verdict)| !verdict.as_ref().is_ok_and(is_an_answer))
         .map(|(holding, _)| holding)
         .collect();
     let answered: Vec<WantedVerdict> = wanted
         .iter()
-        .filter(|wanted| !unjudged.iter().any(|holding| is_asked(wanted, holding)))
+        .filter(|wanted| !unanswered.iter().any(|holding| is_asked(wanted, holding)))
         .cloned()
         .collect();
     requests.forget(&answered).await.map_err(failed)?;
@@ -42,6 +44,11 @@ pub async fn judge_what_is_wanted(
         Some(error) => Err(failed(error)),
         None => Ok(()),
     }
+}
+
+/// Kept, or awaited: a later page asking again may be answered otherwise.
+fn is_an_answer(verdict: &Verdict) -> bool {
+    !verdict.is_provisional() || verdict.is_awaiting_evaluation()
 }
 
 fn is_asked(wanted: &WantedVerdict, holding: &Holding) -> bool {

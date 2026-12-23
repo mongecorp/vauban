@@ -9,6 +9,7 @@ use crate::served_registry::ServedRegistry;
 
 const REPOSITORY: &str = "team/app";
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
 /// One Debian package, installed: a composition Vauban reads whole, and finds nothing against.
 const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
@@ -30,8 +31,8 @@ fn layer() -> Vec<u8> {
     archive.into_inner().expect("a layer")
 }
 
-/// Pushes an image Vauban finds nothing against, and answers its digest.
-fn pushed(registry: &ServedRegistry) -> String {
+/// Pushes an image Vauban finds nothing against, and answers how an index lists it.
+fn pushed(registry: &ServedRegistry) -> Value {
     let config = json!({ "architecture": "amd64", "os": "linux", "rootfs": { "type": "layers", "diff_ids": [] } });
     let (config, layer) = (config.to_string(), layer());
     let manifest = json!({
@@ -46,7 +47,16 @@ fn pushed(registry: &ServedRegistry) -> String {
         }],
     })
     .to_string();
-    registry.pushes(REPOSITORY, IMAGE, &manifest)
+    json!({
+        "mediaType": IMAGE, "digest": registry.pushes(REPOSITORY, IMAGE, &manifest), "size": manifest.len(),
+        "platform": { "os": "linux", "architecture": "amd64" },
+    })
+}
+
+/// Pushes an index of `image`, and answers its digest.
+fn indexed(registry: &ServedRegistry, image: &Value) -> String {
+    let index = json!({ "schemaVersion": 2, "mediaType": INDEX, "manifests": [image] });
+    registry.pushes(REPOSITORY, INDEX, &index.to_string())
 }
 
 /// What `verdict_of` reads once it is known and stops being `waiting`, or after half a minute.
@@ -86,7 +96,10 @@ fn in_the_list(registry: &ServedRegistry, digest: &str) -> Value {
 #[tokio::test]
 async fn the_list_gives_the_verdict_the_page_gives_in_a_repository_that_does_not_enforce() {
     let registry = ServedRegistry::holding(&[REPOSITORY]).await;
-    let digest = pushed(&registry);
+    let digest = pushed(&registry)["digest"]
+        .as_str()
+        .expect("a digest")
+        .to_owned();
     let page = once_not(&["pending", "unevaluable"], || {
         on_its_page(&registry, &digest)
     });
@@ -94,4 +107,19 @@ async fn the_list_gives_the_verdict_the_page_gives_in_a_repository_that_does_not
     let listed = once_not(&["pending"], || in_the_list(&registry, &digest));
 
     assert_eq!((&page, &listed), (&json!("compliant"), &json!("compliant")));
+}
+
+#[tokio::test]
+async fn the_list_gives_an_index_the_verdict_its_page_gives_in_a_repository_that_does_not_enforce()
+{
+    let registry = ServedRegistry::holding(&[REPOSITORY]).await;
+    let index = indexed(&registry, &pushed(&registry));
+    let page = once_not(&["pending"], || on_its_page(&registry, &index));
+
+    let listed = once_not(&["pending"], || in_the_list(&registry, &index));
+
+    assert_eq!(
+        (&page, &listed),
+        (&json!("unevaluable"), &json!("unevaluable"))
+    );
 }

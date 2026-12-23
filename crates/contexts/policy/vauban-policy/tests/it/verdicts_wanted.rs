@@ -47,11 +47,13 @@ impl ArtefactHoldings for Held {
     }
 }
 
-/// Judges each holding it is asked to, but the one it cannot read.
+/// Judges each holding it is asked to, but the one it cannot read; the one given up on stays
+/// unevaluable for want of its composition.
 #[derive(Default)]
 struct Judge {
     judged: Mutex<Vec<(String, Uuid, Digest)>>,
     unreadable: Option<Digest>,
+    given_up: Option<Digest>,
 }
 
 impl JudgeArtefact for &Judge {
@@ -70,6 +72,11 @@ impl JudgeArtefact for &Judge {
             .lock()
             .expect("the record is not poisoned")
             .push((repository.to_owned(), authority, digest.clone()));
+        let reason = if self.given_up.as_ref() == Some(digest) {
+            UnevaluableReason::CompositionGivenUp
+        } else {
+            UnevaluableReason::CompositionUnknown
+        };
         Ok(Verdict::Unevaluable {
             key: VerdictKey {
                 repository: repository.to_owned(),
@@ -81,7 +88,7 @@ impl JudgeArtefact for &Judge {
                 advisory_set_version: 1,
                 waiver_set_version: 1,
             },
-            reason: UnevaluableReason::CompositionUnknown,
+            reason,
         })
     }
 }
@@ -206,5 +213,35 @@ async fn fails_the_delivery_keeping_the_request_it_could_not_judge() {
                 .clone()
         ),
         (false, vec![wanted('a', "team/app")])
+    );
+}
+
+#[tokio::test]
+async fn keeps_the_request_for_an_artefact_whose_evaluation_was_given_up_on() {
+    let judge = Judge {
+        given_up: Some(digest('b')),
+        ..Judge::default()
+    };
+    let requests = Requests::default();
+    let held = Held(vec![holding('a', "team/app"), holding('b', "team/app")]);
+
+    let is_delivered = delivered(
+        held,
+        &judge,
+        &requests,
+        &[wanted('a', "team/app"), wanted('b', "team/app")],
+    )
+    .await;
+
+    assert_eq!(
+        (
+            is_delivered,
+            requests
+                .0
+                .lock()
+                .expect("the record is not poisoned")
+                .clone()
+        ),
+        (true, vec![wanted('a', "team/app")])
     );
 }
