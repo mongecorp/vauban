@@ -131,7 +131,9 @@ async fn signed_in_built(signing: &RequiringASignature, image: &str) -> String {
     assert_eq!(answer.status, 201, "{}", answer.body);
     let pool = registry.database.pool().await;
     let asked = Instant::now();
-    while asked.elapsed() < Duration::from_secs(20) {
+    let mut is_verified = false;
+    while !is_verified && asked.elapsed() < Duration::from_secs(20) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
         let verified: Option<String> = sqlx::query_scalar(
             "SELECT identity FROM signature_fact WHERE artefact_digest = $1 AND refusal IS NULL",
         )
@@ -139,11 +141,9 @@ async fn signed_in_built(signing: &RequiringASignature, image: &str) -> String {
         .fetch_optional(&pool)
         .await
         .expect("signature facts are readable");
-        if verified.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        is_verified = verified.is_some();
     }
+    assert!(is_verified, "work verified the signature within 20 s");
     String::from_utf8(signed.manifest).expect("a JSON manifest is UTF-8")
 }
 
