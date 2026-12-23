@@ -196,6 +196,25 @@ describe('Findings', () => {
     );
   });
 
+  it('leads to the advisory set when nothing is found', async () => {
+    await opened(page({ advisories: [] }));
+
+    expect(
+      Array.from(document.querySelectorAll('section > p a')).map((link) => [
+        link.textContent?.trim(),
+        link.getAttribute('href'),
+      ]),
+    ).toEqual([['advisory set 42', '/supply/advisories/42']]);
+  });
+
+  it('lets a keyboard scroll the table where the page is narrower', async () => {
+    await opened();
+
+    const region = document.querySelector('table')?.closest<HTMLElement>('[role="region"]');
+    const label = document.getElementById(region?.getAttribute('aria-labelledby') ?? '');
+    expect([region?.tabIndex, label?.textContent]).toEqual([0, 'Findings']);
+  });
+
   it('reads the next page through the link the page offers, below the rows shown', async () => {
     const fixture = await opened(page({ next: NEXT }));
 
