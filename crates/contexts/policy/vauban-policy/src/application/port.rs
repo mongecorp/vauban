@@ -369,6 +369,15 @@ pub trait ExpiredVerdicts: Send + Sync {
     ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
 }
 
+/// The refusals kept of what repositories hold.
+pub trait KeptRefusals: Send + Sync {
+    /// Ends each refusal of a holding recorded before it was pushed, and answers how many.
+    fn end_those_before_the_push(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
+}
+
 /// Where the artefacts a re-judging could not judge are left, to be judged later.
 pub trait UnjudgedArtefacts: Send + Sync {
     fn judge_later(

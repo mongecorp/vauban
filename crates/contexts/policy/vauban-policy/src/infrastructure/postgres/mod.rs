@@ -3,6 +3,7 @@
 mod denials;
 mod enforced_repository_pages;
 mod expired_verdicts;
+mod kept_refusals;
 mod policies;
 mod policy_previews;
 mod reevaluations;
@@ -17,6 +18,7 @@ mod waivers;
 pub use denials::PostgresDenials;
 pub use enforced_repository_pages::PostgresEnforcedRepositoryPages;
 pub use expired_verdicts::PostgresExpiredVerdicts;
+pub use kept_refusals::PostgresKeptRefusals;
 pub use policies::PostgresPolicies;
 pub use policy_previews::PostgresPolicyPreviews;
 pub use reevaluations::PostgresReevaluations;

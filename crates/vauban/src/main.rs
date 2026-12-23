@@ -105,16 +105,16 @@ use vauban_policy::infrastructure::http::{
     waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
-    PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresReleasedJudgingPages, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
-    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts,
+    PostgresKeptRefusals, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
+    PostgresRejudgingPages, PostgresReleasedJudgingPages, PostgresUnevaluatedPulls,
+    PostgresUnjudgedArtefacts, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReleasedJudgingHandler,
     RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
     WaiverExpiryReachedHandler,
 };
@@ -223,10 +223,10 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_HOLDINGS_CHANGED.to_owned(),
             ],
         ),
-        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (
             POLICY,
             vec![
+                HOLDINGS_CHANGED.to_owned(),
                 ARTEFACTS_UNJUDGED.to_owned(),
                 COMPOSITION_UNDETERMINED.to_owned(),
                 ENFORCED_REPOSITORY_JUDGING.to_owned(),
@@ -243,6 +243,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
+        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (REGISTRY, vec![UPSTREAM_PACKUMENT_STALE.to_owned()]),
     ]
 }
@@ -1190,6 +1191,14 @@ async fn work(
                 manifests.clone(),
                 PostgresUnjudgedArtefacts::new(pool.clone()),
             )),
+        )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            POLICY,
+            PushedAgainHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresKeptRefusals::new(pool.clone()),
+            ),
         )
         .subscribe(
             FINDINGS_REBUILT,

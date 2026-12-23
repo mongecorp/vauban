@@ -526,9 +526,9 @@ holding them: through a virtual repository, a member they may read.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
-is judged again. An artefact refused for its age stays refused. One refused for old advisory data is
-judged again by the first pull five minutes later, so pulls resume at most five minutes after the
-feeds do.
+is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
+its age then starts anew. One refused for old advisory data is judged again by the first pull five
+minutes later, so pulls resume at most five minutes after the feeds do.
 
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
 for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
