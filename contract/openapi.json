@@ -3141,6 +3141,161 @@
         }
       }
     },
+    "/api/principals/{name}/access": {
+      "put": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "Gives a person access again; the tokens revoked when it ended stay revoked. A person who signs\nin with a password chooses a new one through the link answered, shown this once.",
+        "operationId": "restore_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access is restored",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Their access is restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredAccessView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install, sent this from another origin, or must prove its session afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Their access has not ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "Ends a person's access: their sessions end, their tokens are revoked, and they can no longer\nsign in. Their name stays theirs.",
+        "operationId": "end_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access ends",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Their access has ended"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install, sent this from another origin, or must prove its session afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller's own access, or access already ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/principals/{name}/second-factors": {
       "delete": {
         "tags": [
@@ -9712,7 +9867,8 @@
           "advisory",
           "feed",
           "component",
-          "path"
+          "path",
+          "isVersionCompared"
         ],
         "properties": {
           "advisory": {
@@ -9741,6 +9897,10 @@
               "null"
             ],
             "description": "Whether its advisory states a score; absent until the score is read."
+          },
+          "isVersionCompared": {
+            "type": "boolean",
+            "description": "False where the component's version or the advisory's bounds could not be ordered: the\nadvisory may affect it."
           },
           "path": {
             "type": "string",
@@ -11616,6 +11776,17 @@
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
+          "endAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Ends a person's access; absent for the caller's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "issueResetLink": {
             "oneOf": [
               {
@@ -11637,6 +11808,17 @@
                 "type": "null"
               }
             ]
+          },
+          "restoreAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Gives a person whose access ended access again."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11645,9 +11827,14 @@
         "required": [
           "name",
           "kind",
+          "accessEnded",
           "affordances"
         ],
         "properties": {
+          "accessEnded": {
+            "type": "boolean",
+            "description": "Whether an administrator ended this person's access."
+          },
           "affordances": {
             "$ref": "#/components/schemas/PrincipalAffordances"
           },
@@ -12990,6 +13177,23 @@
           },
           "isWithdrawn": {
             "type": "boolean"
+          }
+        }
+      },
+      "RestoredAccessView": {
+        "type": "object",
+        "description": "A person given access again.",
+        "properties": {
+          "resetLink": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssuedResetLinkView",
+                "description": "The link they choose a new password through; absent for a person who signs in through the\nidentity provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

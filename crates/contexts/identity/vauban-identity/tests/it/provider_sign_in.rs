@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    DeclaredRepository, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
+    DeclaredRepository, IdentityStoreError, LocalAuthorisation, PersonAccess, RepositoryDirectory,
     SecondFactorPolicy, bootstrap_principal, close_ended_provider_sign_ins,
 };
 use vauban_identity::domain::{Password, SessionLifetime, TotpKeyring};
@@ -28,10 +28,11 @@ use vauban_identity::infrastructure::http::{
 use vauban_identity::infrastructure::openid_provider::OpenIdProvider;
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPrincipals,
-    PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes, PostgresSessions,
-    PostgresSignInThrottle, PostgresTokens, PostgresTotpFactors,
+    PostgresGrants, PostgresPasskeyCeremonies, PostgresPasskeys, PostgresPersonAccess,
+    PostgresPrincipals, PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes,
+    PostgresSessions, PostgresSignInThrottle, PostgresTokens, PostgresTotpFactors,
 };
+use vauban_identity_contract::PrincipalId;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const AUDIT_WRITER: &str = "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban";
@@ -520,6 +521,24 @@ async fn a_provider_principal_no_longer_active_is_refused() {
     sqlx::query("UPDATE principal SET state = 'pre_activated' WHERE id = $1")
         .bind(id)
         .execute(&install.pool)
+        .await
+        .unwrap();
+
+    let answer = sign_in(&install).await;
+
+    assert_refused(&answer, "provider-principal-inactive");
+}
+
+#[tokio::test]
+async fn a_provider_principal_whose_access_ended_is_refused() {
+    let install = install().await;
+    let principal = signed_in_principal(&install).await;
+    let administrator = local_principal(&install, &a_name_of_its_own()).await;
+    PostgresPersonAccess::new(install.pool.clone())
+        .end(
+            &principal["name"].as_str().unwrap().parse().unwrap(),
+            PrincipalId::from_uuid(administrator),
+        )
         .await
         .unwrap();
 

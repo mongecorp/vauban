@@ -3,7 +3,8 @@
 use axum::Router;
 use sqlx::PgPool;
 use vauban_identity::application::{
-    appoint_install_administrator, bootstrap_principal, require_second_factors_from_install,
+    PersonAccess, appoint_install_administrator, bootstrap_principal,
+    require_second_factors_from_install,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
@@ -12,15 +13,15 @@ use vauban_identity::infrastructure::breached_passwords::PwnedPasswordsRange;
 use vauban_identity::infrastructure::http as session;
 use vauban_identity::infrastructure::http::NoSignUp;
 use vauban_identity::infrastructure::http::{
-    AuditApi, EnrolmentApi, InvitationsApi, PasskeySignInApi, PasswordResetsApi, PrincipalsApi,
-    ProviderSignInApi, RecoveryApi, SecondFactorPolicyApi, SecondFactorResetApi, SecondFactorsApi,
-    SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
+    AccessApi, AuditApi, EnrolmentApi, InvitationsApi, PasskeySignInApi, PasswordResetsApi,
+    PrincipalsApi, ProviderSignInApi, RecoveryApi, SecondFactorPolicyApi, SecondFactorResetApi,
+    SecondFactorsApi, SessionApi, SessionProofApi, SignUpApi, TokensApi, TrustedProxies,
 };
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
 use vauban_identity::infrastructure::postgres::{
     PostgresAuditNames, PostgresGrants, PostgresInvitations, PostgresPasskeyCeremonies,
-    PostgresPasskeys, PostgresPasswordResets, PostgresPendingSessions, PostgresPrincipals,
-    PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes,
+    PostgresPasskeys, PostgresPasswordResets, PostgresPendingSessions, PostgresPersonAccess,
+    PostgresPrincipals, PostgresProviderPrincipals, PostgresProviderSignIns, PostgresRecoveryCodes,
     PostgresSecondFactorPolicy, PostgresSecondFactorReset, PostgresSessions,
     PostgresSignInThrottle, PostgresSignUps, PostgresTokens, PostgresTotpFactors,
 };
@@ -116,6 +117,15 @@ async fn bootstrap(
     let name: PrincipalName = name.parse()?;
     let created =
         bootstrap_principal(&principals, passwords, &name, &Password::new(password)).await?;
+    if PostgresPersonAccess::new(pool.clone())
+        .has_ended(&name)
+        .await?
+    {
+        println!(
+            "vauban serve: the operator's principal `{name}` has had its access ended, left so"
+        );
+        return Ok(());
+    }
     let outcome = if created {
         "created"
     } else {
@@ -148,7 +158,7 @@ pub async fn screens(
         .merge(tokens)
         .merge(second_factors(screens, sign_in)?)
         .merge(joining(screens, sign_in))
-        .merge(administration(screens)))
+        .merge(administration(screens, sign_in)))
 }
 
 /// Signing in, by password or through the identity provider.
@@ -340,14 +350,27 @@ fn joining(screens: &Screens, sign_in: &SignIn) -> Router {
 }
 
 /// Who may sign in, by what factors, and what they did.
-fn administration(screens: &Screens) -> Router {
+fn administration(screens: &Screens, sign_in: &SignIn) -> Router {
     let pool = &screens.pool;
+    let access = AccessApi::new(
+        PostgresSessions::new(pool.clone()),
+        screens.lifetime,
+        PostgresPersonAccess::new(pool.clone()),
+        sign_in.passwords.clone(),
+        screens.authorisation(),
+        screens.audit.clone(),
+    );
+    let access = match sign_in.public_url() {
+        Some(public_url) => access.linking_at(public_url),
+        None => access,
+    };
     session::principals_router(PrincipalsApi::new(
         PostgresSessions::new(pool.clone()),
         screens.lifetime,
         PostgresPrincipals::new(pool.clone()),
         screens.authorisation(),
     ))
+    .merge(session::access_router(access))
     .merge(session::second_factor_reset_router(
         SecondFactorResetApi::new(
             PostgresSessions::new(pool.clone()),

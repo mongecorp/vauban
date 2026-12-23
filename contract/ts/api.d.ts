@@ -685,6 +685,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/principals/{name}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives a person access again; the tokens revoked when it ended stay revoked. A person who signs
+         *     in with a password chooses a new one through the link answered, shown this once.
+         */
+        put: operations["restore_access"];
+        post?: never;
+        /**
+         * Ends a person's access: their sessions end, their tokens are revoked, and they can no longer
+         *     sign in. Their name stays theirs.
+         */
+        delete: operations["end_access"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals/{name}/second-factors": {
         parameters: {
             query?: never;
@@ -2170,6 +2194,11 @@ export interface components {
             fixedVersion?: string | null;
             /** @description Whether its advisory states a score; absent until the score is read. */
             isScoreStated?: boolean | null;
+            /**
+             * @description False where the component's version or the advisory's bounds could not be ordered: the
+             *     advisory may affect it.
+             */
+            isVersionCompared: boolean;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
             /**
@@ -2832,10 +2861,14 @@ export interface components {
             scope?: components["schemas"]["ScopeEntry"][] | null;
         };
         PrincipalAffordances: {
+            endAccess?: components["schemas"]["Affordance"] | null;
             issueResetLink?: components["schemas"]["Affordance"] | null;
             resetFactors?: components["schemas"]["Affordance"] | null;
+            restoreAccess?: components["schemas"]["Affordance"] | null;
         };
         PrincipalView: {
+            /** @description Whether an administrator ended this person's access. */
+            accessEnded: boolean;
             affordances: components["schemas"]["PrincipalAffordances"];
             /**
              * @description `person` or `service`.
@@ -3306,6 +3339,10 @@ export interface components {
             /** @description Its feed no longer lists it: it is matched by no range until the feed lists it again. */
             isNoLongerListed: boolean;
             isWithdrawn: boolean;
+        };
+        /** @description A person given access again. */
+        RestoredAccessView: {
+            resetLink?: components["schemas"]["IssuedResetLinkView"] | null;
         };
         RuleCountView: {
             /** Format: int64 */
@@ -6273,6 +6310,140 @@ export interface operations {
             };
             /** @description Principals cannot be read for now */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restore_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person whose access is restored */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Their access is restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredAccessView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install, sent this from another origin, or must prove its session afresh */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description No person of that name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Their access has not ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    end_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person whose access ends */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Their access has ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install, sent this from another origin, or must prove its session afresh */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description No person of that name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller's own access, or access already ended */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

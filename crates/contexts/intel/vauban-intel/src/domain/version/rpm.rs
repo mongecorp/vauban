@@ -14,6 +14,29 @@ impl VersionOrdering for Rpm {
             .then_with(|| rpmvercmp(left_version, right_version))
             .then_with(|| compare_release(left_release, right_release))
     }
+
+    /// A numeric epoch, and a version and release that are each one field of the characters
+    /// RPM packaging allows.
+    fn follows_the_rules(&self, version: &str) -> bool {
+        let (epoch, rest) = match version.split_once(':') {
+            Some((epoch, rest)) => (Some(epoch), rest),
+            None => (None, version),
+        };
+        let (version, release) = match rest.split_once('-') {
+            Some((version, release)) => (version, Some(release)),
+            None => (rest, None),
+        };
+        epoch.is_none_or(|epoch| !epoch.is_empty() && epoch.bytes().all(|c| c.is_ascii_digit()))
+            && is_field(version)
+            && release.is_none_or(is_field)
+    }
+}
+
+fn is_field(field: &str) -> bool {
+    !field.is_empty()
+        && field
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._+~^".contains(&c))
 }
 
 /// A version that states a release, even an empty one, sorts after one that does not.

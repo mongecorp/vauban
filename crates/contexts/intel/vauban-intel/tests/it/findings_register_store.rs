@@ -42,6 +42,7 @@ fn finding(digest: &str, feed: &str, advisory: &str, component: &str) -> Finding
         severity: Some("HIGH".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 

@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -36,7 +46,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
             <label hlmFieldLabel for="totp-name" i18n
               >Name of the authenticator app (required)</label
             >
-            <input hlmInput type="text" id="totp-name" [formField]="totpForm.name" />
+            <input #name hlmInput type="text" id="totp-name" [formField]="totpForm.name" />
             @if (totpForm.name().touched()) {
               @for (error of totpForm.name().errors(); track error) {
                 <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -91,6 +101,8 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 })
 export class TotpEnrolment {
   private readonly own = inject(OwnFactors);
+  private readonly injector = inject(Injector);
+  private readonly name = viewChild<ElementRef<HTMLInputElement>>('name');
 
   public readonly offered = input.required<Affordance>();
 
@@ -135,6 +147,7 @@ export class TotpEnrolment {
     this.refusal.set('problem' in begun ? begun.problem : undefined);
     if ('answer' in begun) {
       this.awaiting.set(begun.answer);
+      afterNextRender(() => this.name()?.nativeElement.focus(), { injector: this.injector });
     }
   }
 }

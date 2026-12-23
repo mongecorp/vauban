@@ -103,6 +103,9 @@ pub struct FindingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "7.8.2")]
     fixed_version: Option<String>,
+    /// False where the component's version or the advisory's bounds could not be ordered: the
+    /// advisory may affect it.
+    is_version_compared: bool,
 }
 
 impl From<PublishedFinding> for FindingView {
@@ -116,6 +119,7 @@ impl From<PublishedFinding> for FindingView {
             score: finding.scoring.stated().map(BaseScore::value),
             is_score_stated: finding.scoring.is_stated(),
             fixed_version: finding.fixed_version,
+            is_version_compared: finding.is_version_compared,
         }
     }
 }

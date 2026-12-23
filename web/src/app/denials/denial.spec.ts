@@ -123,6 +123,18 @@ describe('Denial', () => {
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
   });
 
+  it('says the CVSS base score of the advisory beside its severity', async () => {
+    const fixture = await opened(denial({ score: 9.8 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical, CVSS base score 9.8)');
+  });
+
+  it('says the CVSS base score of an advisory that states no severity', async () => {
+    const fixture = await opened(denial({ severity: null, score: 10 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (CVSS base score 10.0)');
+  });
+
   it('says a removed principal set the rule when no name answers for its author, never their id', async () => {
     const fixture = await opened(denial({ ruleAuthorName: undefined }));
 
@@ -307,14 +319,18 @@ describe('Denial', () => {
     });
   }
 
-  it('explains an unsigned artefact by the trust of the repository that declared it, and how signing clears it', async () => {
+  it('explains an unsigned artefact by the trust of the repository that declared it, and signing it where that is allowed', async () => {
     const fixture = await opened(signatureDenial());
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is unsigned.');
     expect(remedy).toContain(
-      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts, and pushing the signature, clears it.',
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability.',
     );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
+    );
+    expect(remedy).not.toContain('pushing the signature');
     expect(remedy).not.toContain('composition');
   });
 
@@ -332,7 +348,10 @@ describe('Denial', () => {
       'It is signed only by https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main, identity issued by https://token.actions.githubusercontent.com, a signer released/api does not trust.',
     );
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+      'That is not a known vulnerability. released/api’s trust policy naming this signer clears it.',
+    );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed again here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
     );
   });
 
@@ -450,7 +469,10 @@ describe('Denial', () => {
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is signed only with a key released/api does not trust.');
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this key.',
+      'That is not a known vulnerability. released/api’s trust policy naming this key clears it.',
+    );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed again here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
     );
   });
 

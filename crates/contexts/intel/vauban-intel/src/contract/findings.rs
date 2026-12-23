@@ -13,6 +13,9 @@ pub struct PublishedFinding {
     pub severity: Option<String>,
     pub scoring: Scoring,
     pub fixed_version: Option<String>,
+    /// False where the component's version or the advisory's bounds could not be ordered: the
+    /// advisory may affect it.
+    pub is_version_compared: bool,
 }
 
 /// What an advisory's CVSS vectors were read to state, and its findings carry.

@@ -60,7 +60,7 @@ import { AuditTable } from './components/audit-table';
           </div>
         }
       } @else {
-        <p class="text-muted-foreground text-sm" i18n>This install serves no audit record.</p>
+        <p class="text-muted-foreground text-sm" i18n>No audit record is open to you.</p>
       }
     </section>
   `,

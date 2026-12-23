@@ -25,8 +25,9 @@ test('a person gets set up: mints a token shown once, copies the login, and revo
 
   await expect(page.getByText(`${name} — shown once, here, now`)).toBeVisible();
   await expect(page.getByRole('button', { name: `Copy the token ${name}` })).toBeVisible();
-  await page.getByRole('button', { name: `Revoke ${name}` }).click();
-  await expect(page.getByRole('button', { name: `Revoke ${name}` })).toBeHidden();
+  await page.getByRole('button', { name: `Revoke ${name}…` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByRole('button', { name: `Revoke ${name}…` })).toBeHidden();
   await expect(page.getByText(/kept for audit/).first()).toBeVisible();
 });
 

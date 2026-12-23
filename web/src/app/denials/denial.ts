@@ -1,5 +1,5 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, formatNumber, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,6 +9,7 @@ import {
   input,
   signal,
   viewChild,
+  LOCALE_ID,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
@@ -125,10 +126,14 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                         </p>
                       }
                       <p i18n>
-                        That is not a known vulnerability. Signing this digest with an identity or a
-                        key
-                        {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
-                        naming this signer.
+                        That is not a known vulnerability. {{ trusting }}’s trust policy naming this
+                        signer clears it.
+                      </p>
+                      <p i18n>
+                        Signing reads the image first, so it cannot be signed again here: sign it
+                        with an identity or a key {{ trusting }} trusts in a repository that does
+                        not require a signature, then promote it to {{ denial.repository }}. Its
+                        signatures go with it.
                       </p>
                     }
                     @case ('keys-not-verified') {
@@ -142,10 +147,14 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                         It is signed only with a key {{ trusting }} does not trust.
                       </p>
                       <p i18n>
-                        That is not a known vulnerability. Signing this digest with an identity or a
-                        key
-                        {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
-                        naming this key.
+                        That is not a known vulnerability. {{ trusting }}’s trust policy naming this
+                        key clears it.
+                      </p>
+                      <p i18n>
+                        Signing reads the image first, so it cannot be signed again here: sign it
+                        with an identity or a key {{ trusting }} trusts in a repository that does
+                        not require a signature, then promote it to {{ denial.repository }}. Its
+                        signatures go with it.
                       </p>
                     }
                     @case ('check-under-way') {
@@ -203,8 +212,13 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                       <p class="font-semibold" i18n>It is unsigned.</p>
                       <p i18n>
                         {{ trusting }} serves only what a signer it trusts has signed. That is not a
-                        known vulnerability. Signing this digest with an identity or a key
-                        {{ trusting }} trusts, and pushing the signature, clears it.
+                        known vulnerability.
+                      </p>
+                      <p i18n>
+                        Signing reads the image first, so it cannot be signed here: sign it with an
+                        identity or a key {{ trusting }} trusts in a repository that does not
+                        require a signature, then promote it to {{ denial.repository }}. Its
+                        signatures go with it.
                       </p>
                     }
                     @default {
@@ -391,8 +405,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.advisory) {
               <dt class="text-muted-foreground" i18n>Finding</dt>
               <dd>
-                {{ denial.advisory
-                }}{{ denial.severity ? ' (' + severitySaid(denial.severity) + ')' : '' }}
+                {{ findingSaid(denial.advisory, denial.severity, denial.score) }}
               </dd>
             }
             @if (denial.component) {
@@ -504,7 +517,26 @@ export class Denial {
   private readonly waiverRouteSummary = viewChild<ElementRef<HTMLElement>>('waiverRouteSummary');
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
-  protected readonly severitySaid = severitySaid;
+  private readonly locale = inject(LOCALE_ID);
+
+  /** The advisory, with its severity and CVSS base score where it states them. */
+  protected findingSaid(
+    advisory: string,
+    severity: string | null | undefined,
+    score: number | null | undefined,
+  ): string {
+    const scored = score == null ? undefined : formatNumber(score, this.locale, '1.1-1');
+    if (severity && scored) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:, CVSS base score ${scored}:score:)`;
+    }
+    if (severity) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:)`;
+    }
+    if (scored) {
+      return $localize`${advisory}:advisory: (CVSS base score ${scored}:score:)`;
+    }
+    return advisory;
+  }
   protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
