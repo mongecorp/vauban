@@ -360,7 +360,7 @@ async fn counts_what_is_attached_to_an_image_in_no_group() {
 }
 
 #[tokio::test]
-async fn lists_nothing_attached_to_an_image() {
+async fn counts_and_lists_nothing_attached_to_an_image() {
     let install = Install::knowing_the_advisory()
         .attached("found", "team/app")
         .found_in("found")
@@ -370,8 +370,8 @@ async fn lists_nothing_attached_to_an_image() {
     let answer = answer(&install).await;
 
     assert_eq!(
-        (listed(&answer), undetermined(&answer)),
-        (Vec::<String>::new(), Vec::new())
+        (counts(&answer), listed(&answer), undetermined(&answer)),
+        ((0, 0, 0), Vec::<String>::new(), Vec::new())
     );
 }
 
