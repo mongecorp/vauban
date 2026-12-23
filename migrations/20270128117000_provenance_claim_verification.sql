@@ -8,7 +8,8 @@ ALTER TABLE provenance_claim
     ADD COLUMN refusal      text,
     ADD COLUMN detail       text;
 
-GRANT UPDATE ON provenance_claim TO vauban_app;
+-- What a claim states is never rewritten: only what its signature came to.
+GRANT UPDATE (trusted_root, identity, issuer, refusal, detail) ON provenance_claim TO vauban_app;
 
 -- `maintain` reads again what is attached to images, so the claims kept before are verified.
 DO $$

@@ -262,3 +262,29 @@ async fn a_package_has_its_provenance_unread() {
 
     assert_eq!(read, ProvenanceRead::NotReadForPackages);
 }
+
+#[tokio::test]
+async fn what_a_kept_provenance_claims_cannot_be_rewritten_by_the_application() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::new());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+    pushed(&pool, store, &attestation, &sigstore).await;
+
+    let rewritten = sqlx::query(
+        "UPDATE provenance_claim SET builder = 'https://elsewhere.example/builder'
+          WHERE artefact_digest = $1",
+    )
+    .bind(image.to_string())
+    .execute(&pool)
+    .await;
+
+    let refused = rewritten.expect_err("the application may not rewrite a claim");
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("42501")
+    );
+}
