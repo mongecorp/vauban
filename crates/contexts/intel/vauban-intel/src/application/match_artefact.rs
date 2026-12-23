@@ -27,8 +27,14 @@ pub async fn match_artefact(
             }
         }
     }
-    matched.sort();
-    matched.dedup();
+    matched.sort_by(|one, other| {
+        if one.is_same_finding_as(other) {
+            other.is_version_compared.cmp(&one.is_version_compared)
+        } else {
+            one.cmp(other)
+        }
+    });
+    matched.dedup_by(|later, kept| later.is_same_finding_as(kept));
     findings.replace(digest, facts_version, &matched).await
 }
 
@@ -47,7 +53,11 @@ fn finding(
         advisory_id: filed.advisory_id.clone(),
         severity: filed.severity.clone(),
         scoring: filed.scoring,
-        fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
+        fixed_version: if is_version_compared {
+            filed.range.upper.fixed_version().map(str::to_owned)
+        } else {
+            None
+        },
         is_version_compared,
     }
 }

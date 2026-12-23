@@ -35,18 +35,29 @@ pub(super) async fn affected_versions(
             .flatten()
             .filter(|filed| filed.range.affects(&candidate))
         {
+            let is_version_compared = filed.range.compares(&candidate);
             affected.push(AffectedVersion {
                 component: named.handle,
                 feed: filed.feed.clone(),
                 advisory_id: filed.advisory_id.clone(),
                 severity: filed.severity.clone(),
                 scoring: filed.scoring,
-                fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
-                is_version_compared: filed.range.compares(&candidate),
+                fixed_version: if is_version_compared {
+                    filed.range.upper.fixed_version().map(str::to_owned)
+                } else {
+                    None
+                },
+                is_version_compared,
             });
         }
     }
-    affected.sort();
-    affected.dedup();
+    affected.sort_by(|one, other| {
+        if one.is_same_finding_as(other) {
+            other.is_version_compared.cmp(&one.is_version_compared)
+        } else {
+            one.cmp(other)
+        }
+    });
+    affected.dedup_by(|later, kept| later.is_same_finding_as(kept));
     Ok(affected)
 }

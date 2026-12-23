@@ -110,25 +110,46 @@ impl AdvisoryRange {
             UpperBound::Fixed(bound) | UpperBound::LastAffected(bound) => Some(bound.as_str()),
             UpperBound::Open => None,
         };
-        [Some(version), introduced, upper]
-            .into_iter()
-            .flatten()
-            .all(|version| ordering.is_orderable(version))
+        ordering.is_orderable(version)
+            && [introduced, upper]
+                .into_iter()
+                .flatten()
+                .all(|bound| is_bound_orderable(ordering, bound))
     }
 
+    /// Whether the range holds `version`: spared only by a bound that orders it out, so a version
+    /// that cannot be ordered is held, and so is one only a bound that cannot be ordered would spare.
     fn contains(&self, ordering: PackageEcosystem, version: &str) -> bool {
-        if !self.orders(ordering, version) {
+        if !ordering.is_orderable(version) {
             return true;
         }
-        let is_introduced =
-            self.introduced == "0" || ordering.compare_versions(version, &self.introduced).is_ge();
-        let is_before_the_end = match &self.upper {
-            UpperBound::Fixed(fixed) => ordering.compare_versions(version, fixed).is_lt(),
-            UpperBound::LastAffected(last) => ordering.compare_versions(version, last).is_le(),
-            UpperBound::Open => true,
+        let orders_out = |bound: &str, spares: fn(std::cmp::Ordering) -> bool| {
+            is_bound_orderable(ordering, bound) && spares(ordering.compare_versions(version, bound))
         };
-        is_introduced && is_before_the_end
+        let is_before_the_start =
+            self.introduced != "0" && orders_out(&self.introduced, std::cmp::Ordering::is_lt);
+        let is_past_the_end = match &self.upper {
+            UpperBound::Fixed(fixed) => orders_out(fixed, std::cmp::Ordering::is_ge),
+            UpperBound::LastAffected(last) => orders_out(last, std::cmp::Ordering::is_gt),
+            UpperBound::Open => false,
+        };
+        !is_before_the_start && !is_past_the_end
     }
+}
+
+/// Whether an advisory's `bound` can be ordered: for npm, one that states only its major, or its
+/// major and minor, is read with the missing parts at zero, as `1.2` for `1.2.0`.
+fn is_bound_orderable(ordering: PackageEcosystem, bound: &str) -> bool {
+    if ordering != PackageEcosystem::Npm {
+        return ordering.is_orderable(bound);
+    }
+    let parts = bound.split('.').count();
+    let padded = match parts {
+        1 => format!("{bound}.0.0"),
+        2 => format!("{bound}.0"),
+        _ => bound.to_owned(),
+    };
+    ordering.is_orderable(&padded)
 }
 
 /// Alpine names a release `v<major>.<minor>`; its os-release says `3.19.1`.

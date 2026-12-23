@@ -186,6 +186,42 @@ async fn a_finding_under_a_bound_that_cannot_be_ordered_says_it_was_not_compared
     assert_eq!(compared, vec![false]);
 }
 
+/// `advisory_id` on two branches of openssl: before 3.0.5-1, and from 3.1.0-1 before 3.1.4-1.
+fn on_two_branches(advisory_id: &str) -> Vec<FiledRange> {
+    let branch = |introduced: &str, fixed: &str| FiledRange {
+        range: AdvisoryRange {
+            introduced: introduced.to_owned(),
+            ..filed(advisory_id, fixed).range
+        },
+        ..filed(advisory_id, fixed)
+    };
+    vec![branch("0", "3.0.5-1"), branch("3.1.0-1", "3.1.4-1")]
+}
+
+#[tokio::test]
+async fn a_version_that_cannot_be_ordered_is_found_once_by_an_advisory_on_two_branches() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.0.9_1")],
+        on_two_branches("DSA-1"),
+    )
+    .await;
+    assert_eq!(findings.len(), 1);
+}
+
+#[tokio::test]
+async fn a_finding_names_the_fix_of_the_branch_its_version_was_compared_with() {
+    let findings = findings_of(
+        vec![openssl_at("/var/lib/dpkg/status", "3.1.2-1")],
+        on_two_branches("DSA-1"),
+    )
+    .await;
+    let fixes: Vec<Option<String>> = findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("3.1.4-1".to_owned())]);
+}
+
 #[tokio::test]
 async fn a_component_past_the_fix_has_no_finding() {
     let findings = findings_of(

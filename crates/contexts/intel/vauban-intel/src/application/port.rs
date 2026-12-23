@@ -292,6 +292,15 @@ pub struct AffectedVersion {
     pub is_version_compared: bool,
 }
 
+impl AffectedVersion {
+    /// Whether both name the same advisory at the same component, which one finding stands for
+    /// wherever it occurs.
+    pub fn is_same_finding_as(&self, other: &AffectedVersion) -> bool {
+        (self.component, &self.feed, &self.advisory_id)
+            == (other.component, &other.feed, &other.advisory_id)
+    }
+}
+
 /// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
 /// one alone, so neither replaces findings the other read before they changed.
 pub trait MatchingTurns: Send + Sync {

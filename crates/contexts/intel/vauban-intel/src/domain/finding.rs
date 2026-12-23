@@ -16,3 +16,13 @@ pub struct Finding {
     /// advisory may affect it.
     pub is_version_compared: bool,
 }
+
+impl Finding {
+    /// Whether both name the same advisory at the same component and path, which one finding
+    /// stands for.
+    pub fn is_same_finding_as(&self, other: &Finding) -> bool {
+        (&self.artefact_digest, &self.component_purl, &self.path)
+            == (&other.artefact_digest, &other.component_purl, &other.path)
+            && (&self.feed, &self.advisory_id) == (&other.feed, &other.advisory_id)
+    }
+}
