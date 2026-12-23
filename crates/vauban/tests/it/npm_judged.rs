@@ -1,7 +1,7 @@
 //! An npm version in a repository that enforces policy, judged through `serve` and `work` by the
 //! name it is published under as well as by what its tarball holds.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
@@ -50,22 +50,7 @@ fn serving(database: &OwnDatabase) -> (Running, String) {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        assert!(
-            stdout.read_line(&mut line).expect("stdout reads") > 0,
-            "serve exited"
-        );
-    }
-    let address = line
-        .trim()
-        .rsplit(' ')
-        .next()
-        .expect("an address")
-        .to_owned();
-    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+    let address = crate::announced::listening(&mut process);
     (Running(process), address)
 }
 
