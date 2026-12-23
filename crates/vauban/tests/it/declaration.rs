@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::own_database::OwnDatabase;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const SIGNING_KEYS: &str = "declaration=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
@@ -193,5 +195,45 @@ async fn maintain_refuses_credentials_in_an_upstream_saying_where_they_go_and_re
         ),
         (true, [false; 4], None),
         "{said}"
+    );
+}
+
+/// What `maintain --apply-declaration` says once it has applied `declaration` to `database`.
+fn said_applying(database: &OwnDatabase, declaration: &str) -> String {
+    let output = database
+        .vauban("maintain")
+        .arg("--apply-declaration")
+        .env("VAUBAN_REPOSITORIES", declaration)
+        .output()
+        .expect("vauban maintain runs");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).expect("what it says is text")
+}
+
+#[tokio::test]
+async fn maintain_names_the_repositories_it_declared() {
+    let database = OwnDatabase::migrated().await;
+
+    let said = said_applying(&database, "released;immutable,packages;ecosystem=npm");
+
+    assert_eq!(said, "vauban: declared `released`, `packages`\n");
+}
+
+#[tokio::test]
+async fn maintain_names_a_repository_it_retired_and_one_it_returned_to_service() {
+    let database = OwnDatabase::migrated().await;
+    said_applying(&database, "released");
+
+    let retiring = said_applying(&database, "packages");
+    let returning = said_applying(&database, "packages,released");
+
+    assert_eq!(
+        (retiring.as_str(), returning.as_str()),
+        (
+            "vauban: declared `packages`\n\
+             vauban: retired `released`, which the declaration no longer names\n",
+            "vauban: declared `packages`, `released`\n\
+             vauban: returned `released` to service, which the declaration names again\n",
+        )
     );
 }

@@ -7,8 +7,10 @@ use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAU
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity_contract::{Action, Resource};
 use vauban_registry::application::port::{DeclarationTurns, Repositories};
-use vauban_registry::application::{declare_repositories, retire_undeclared_repositories};
-use vauban_registry::domain::RepositoryDeclaration;
+use vauban_registry::application::{
+    Retirements, declare_repositories, retire_undeclared_repositories,
+};
+use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
@@ -33,13 +35,36 @@ pub async fn apply_repository_declaration(
         .exclusive()
         .await?;
     declare_repositories(&repositories, &trail, declared).await?;
-    retire_undeclared_repositories(&repositories, &trail, declared).await?;
+    let retirements = retire_undeclared_repositories(&repositories, &trail, declared).await?;
     let principals = PostgresPrincipals::new(pool.clone());
     for repository in declared {
         declare_grants(&repositories, &principals, &grants, repository).await?;
     }
     drop(turn);
+    say_applied(declared, &retirements);
     Ok(())
+}
+
+fn say_applied(declared: &[RepositoryDeclaration], retirements: &Retirements) {
+    let names = declared.iter().map(|repository| &repository.name);
+    println!("vauban: declared {}", listed(names));
+    if !retirements.retired.is_empty() {
+        println!(
+            "vauban: retired {}, which the declaration no longer names",
+            listed(&retirements.retired)
+        );
+    }
+    if !retirements.returned.is_empty() {
+        println!(
+            "vauban: returned {} to service, which the declaration names again",
+            listed(&retirements.returned)
+        );
+    }
+}
+
+fn listed<'a>(names: impl IntoIterator<Item = &'a RepositoryName>) -> String {
+    let quoted: Vec<String> = names.into_iter().map(|name| format!("`{name}`")).collect();
+    quoted.join(", ")
 }
 
 /// Makes a declared repository's grants what its declaration says, naming whom it skipped.
