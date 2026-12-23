@@ -168,6 +168,8 @@ export class ArtefactRepositories {
         return $localize`${repository}:repository: is still checking its signatures against a key it has just declared.`;
       case 'keys-not-verified':
         return $localize`${repository}:repository: trusted public keys alone, which Vauban did not yet check signatures against.`;
+      case 'upstream-not-asked':
+        return $localize`The registry it comes from could not be asked for its signatures.`;
       case 'unsigned':
         return $localize`It is unsigned.`;
       default:

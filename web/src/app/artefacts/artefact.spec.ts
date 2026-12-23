@@ -446,6 +446,15 @@ describe('Artefact', () => {
     );
   });
 
+  it('says when the registry it comes from could not be asked for its signatures, never that it is unsigned', async () => {
+    const fixture = await signedIn('team/app', { standing: 'upstream-not-asked' });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'The registry it comes from could not be asked for its signatures.',
+    );
+    expect(heldIn(fixture, 'team/app')).not.toContain('unsigned');
+  });
+
   it('says a repository trusts none of its signers', async () => {
     const fixture = await signedIn('team/app', { standing: 'signed-by-untrusted' });
 
@@ -922,6 +931,21 @@ describe('Artefact', () => {
         each.textContent?.replace(/\s+/g, ' ').trim(),
       ),
     ).toEqual(['Composition', 'Provenance', 'Findings', 'Waivers']);
+  });
+
+  it('sets signatures above provenance in the one tab', async () => {
+    const fixture = await read({ signatures: SIGNATURES, provenance: PROVENANCE }, [
+      [SIGNATURES.href, { reading: 'read', signatures: [] }],
+      [PROVENANCE.href, { reading: 'read', attestations: [] }],
+    ]);
+    tab(fixture, 'Provenance')?.click();
+    await settled(fixture);
+
+    const panelHeadings = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[role="tabpanel"] h2'),
+      (heading) => heading.textContent?.trim(),
+    );
+    expect(panelHeadings).toEqual(['Signatures', 'Provenance']);
   });
 
   it('claims nothing of signatures not read yet', async () => {
