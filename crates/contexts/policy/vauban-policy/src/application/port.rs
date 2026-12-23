@@ -768,3 +768,28 @@ pub trait UnevaluatedPullLog: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the unevaluated pulls cannot be written: {0}")]
 pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The verdicts kept, of which those that can no longer be current go.
+pub trait SupersededVerdicts: Send + Sync {
+    /// Among the `count` verdicts that follow `after` in the order of their keys, removes each
+    /// superseded before `superseded_before`: a verdict kept since on the same artefact, in the
+    /// same repository, is as new on every input and newer on one. The latest one under an
+    /// artefact's last advisory set stays, and the latest from before that set.
+    fn remove_among(
+        &self,
+        after: Option<&VerdictKey>,
+        count: i64,
+        superseded_before: OffsetDateTime,
+    ) -> impl Future<Output = Result<VerdictsRemoved, SupersededVerdictsError>> + Send;
+}
+
+/// How many of a page's verdicts went, and the last one read; none past the last page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerdictsRemoved {
+    pub removed: u64,
+    pub last: Option<VerdictKey>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the superseded verdicts cannot be removed: {0}")]
+pub struct SupersededVerdictsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
