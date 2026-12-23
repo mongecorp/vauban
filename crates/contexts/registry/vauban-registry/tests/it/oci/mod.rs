@@ -42,7 +42,8 @@ use vauban_registry::infrastructure::http::{
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresMavenFiles, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresPlacements, PostgresPullLog, PostgresRemoteMavenVersions, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{
@@ -861,7 +862,7 @@ pub struct Registry {
     pool: PgPool,
     pulled: std::sync::Arc<PulledManifests>,
     /// What a remote Maven repository pulls its files through, one pull of a file at a time.
-    pull_through: MavenPullThrough<HttpUpstream>,
+    pull_through: MavenPullThrough<HttpUpstream, PostgresRemoteMavenVersions>,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -1015,6 +1016,7 @@ impl Registry {
         let mut registry = Self::declaring_all(&[declaration.to_owned()]).await;
         registry.pull_through = MavenPullThrough::new(
             HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config"),
+            PostgresRemoteMavenVersions::new(registry.pool.clone()),
         );
         registry
     }
@@ -1367,6 +1369,10 @@ impl Registry {
             )
             .recording_pulls_in(pulled.clone()),
         );
+        let pull_through = MavenPullThrough::new(
+            HttpUpstream::new(),
+            PostgresRemoteMavenVersions::new(pool.clone()),
+        );
         Self {
             name,
             access,
@@ -1375,7 +1381,7 @@ impl Registry {
             store,
             pool,
             pulled,
-            pull_through: MavenPullThrough::new(HttpUpstream::new()),
+            pull_through,
         }
     }
 
@@ -1806,6 +1812,7 @@ impl Registry {
         MemoryStore,
         E,
         HttpUpstream,
+        PostgresRemoteMavenVersions,
     > {
         MavenDownload {
             repositories: PostgresRepositories::new(self.pool.clone()),
@@ -1874,6 +1881,20 @@ impl Registry {
 
     /// The versions of `group`'s `artifact` in this registry's repository, as its metadata lists
     /// them.
+    /// As [`Registry::maven_versions`], however the read comes out.
+    pub async fn maven_versions_answer(
+        &self,
+        bearer: Option<&str>,
+        group: &str,
+        artifact: &str,
+        enforcement: impl Enforcement,
+    ) -> Result<Option<ArtifactVersions>, PackageReadingUnavailable> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+    }
+
     pub async fn maven_versions(
         &self,
         bearer: Option<&str>,

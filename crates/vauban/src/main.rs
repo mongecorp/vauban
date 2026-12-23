@@ -157,7 +157,7 @@ use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
     ingest_uncomposed_maven_files,
 };
-use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
+use vauban_registry::infrastructure::postgres::{PostgresMavenFiles, PostgresRemoteMavenVersions};
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -1513,7 +1513,10 @@ async fn oci_registry(
                 files: PostgresMavenFiles::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
-                pull_through: MavenPullThrough::new(upstream),
+                pull_through: MavenPullThrough::new(
+                    upstream,
+                    PostgresRemoteMavenVersions::new(pool.clone()),
+                ),
             }),
         )
         .behind(proxies),

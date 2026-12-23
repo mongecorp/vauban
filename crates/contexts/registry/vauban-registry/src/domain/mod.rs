@@ -16,6 +16,7 @@ mod tag_move;
 mod tag_name;
 mod upstream;
 mod upstream_integrity;
+mod upstream_maven_versions;
 mod upstream_outcome;
 mod upstream_packument;
 
@@ -45,5 +46,6 @@ pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
 pub use upstream_integrity::{IntegrityRefused, UpstreamIntegrity};
+pub use upstream_maven_versions::{ListedVersions, MOST_KEPT_VERSIONS, versions_listed_in};
 pub use upstream_outcome::{UpstreamOutcome, UpstreamStanding};
 pub use upstream_packument::{UpstreamPackument, UpstreamVersion};

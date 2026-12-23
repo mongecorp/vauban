@@ -341,6 +341,13 @@ async fn answers_a_head_of_the_metadata_with_its_type_and_length_and_no_bytes() 
 }
 
 #[tokio::test]
+async fn answers_bad_gateway_when_a_remote_s_upstream_fails_its_versions() {
+    let download = get_metadata(Holding::UpstreamFailing, "maven-metadata.xml").await;
+
+    assert_eq!(download.status, StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
 async fn answers_unavailable_while_the_versions_cannot_be_read() {
     let download = get_metadata(Holding::Unavailable, "maven-metadata.xml").await;
 

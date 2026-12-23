@@ -12,7 +12,8 @@ use vauban_ecosystem::domain::{ChecksumAlgorithm, MavenPath};
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
-    MavenFiles, MavenUpstream, Repositories, RepositoryAccess, RepositoryReading,
+    MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories, RepositoryAccess,
+    RepositoryReading,
 };
 use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, MavenDeployment, MavenDownload, MavenDownloaded,
@@ -134,9 +135,9 @@ where
 }
 
 /// Maven files, downloaded as the registry downloads any.
-pub struct RegistryMavenDownloads<R, G, F, S, E, U>(pub MavenDownload<R, G, F, S, E, U>);
+pub struct RegistryMavenDownloads<R, G, F, S, E, U, K>(pub MavenDownload<R, G, F, S, E, U, K>);
 
-impl<R, G, F, S, E, U> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U>
+impl<R, G, F, S, E, U, K> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -144,6 +145,7 @@ where
     S: BlobStore + BlobUploads,
     E: Enforcement,
     U: MavenUpstream,
+    K: RemoteMavenVersions,
 {
     async fn file(
         &self,

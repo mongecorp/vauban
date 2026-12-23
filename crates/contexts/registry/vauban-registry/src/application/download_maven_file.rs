@@ -6,7 +6,10 @@ use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
 use vauban_storage::contract::{Blob, BlobStore, BlobUploads};
 
 use super::deploy_maven_file::LARGEST_MAVEN_FILE;
-use super::port::{MavenFiles, MavenUpstream, Repositories, RepositoryAccess};
+use super::port::{
+    KeptUpstreamVersions, MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories,
+    RepositoryAccess,
+};
 use super::pull_through_maven_file::{
     MavenPullThrough, MavenPullThroughFailed, PulledFile, pull_through,
 };
@@ -21,14 +24,14 @@ const LARGEST_POM_READ: u64 = 1 << 20;
 
 /// Downloads the Maven files the repositories hold, as far as a caller may read them and policy
 /// lets their release pass.
-pub struct MavenDownload<R, G, F, S, E, U> {
+pub struct MavenDownload<R, G, F, S, E, U, K> {
     pub repositories: R,
     pub access: G,
     pub files: F,
     pub store: Arc<S>,
     pub enforcement: E,
     /// What a remote repository pulls a file it does not hold yet through.
-    pub pull_through: MavenPullThrough<U>,
+    pub pull_through: MavenPullThrough<U, K>,
 }
 
 /// What a download of a Maven file comes to.
@@ -45,7 +48,7 @@ pub enum MavenDownloaded {
     NotKept,
 }
 
-impl<R, G, F, S, E, U> MavenDownload<R, G, F, S, E, U>
+impl<R, G, F, S, E, U, K> MavenDownload<R, G, F, S, E, U, K>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -53,6 +56,7 @@ where
     S: BlobStore + BlobUploads,
     E: Enforcement,
     U: MavenUpstream,
+    K: RemoteMavenVersions,
 {
     /// The file `coordinates` names in `repository`, served as far as policy lets its release
     /// pass where the repository enforces it.
@@ -112,16 +116,21 @@ where
         group: &str,
         artifact: &str,
     ) -> Result<Option<ArtifactVersions>, PackageReadingUnavailable> {
-        if readable(&self.repositories, &self.access, caller, repository)
-            .await?
-            .is_none()
-        {
+        let Some(kept) = readable(&self.repositories, &self.access, caller, repository).await?
+        else {
             return Ok(None);
-        }
-        self.files
+        };
+        let held = self
+            .files
             .versions(repository, group, artifact)
             .await
-            .map_err(unavailable)
+            .map_err(unavailable)?;
+        let upstream = self
+            .pull_through
+            .versions(&kept, group, artifact)
+            .await
+            .map_err(pull_failed)?;
+        Ok(listed_with(upstream, held))
     }
 
     /// The file `coordinates` names as `repository` holds it; a remote's pulled through when it
@@ -150,10 +159,7 @@ where
             LARGEST_MAVEN_FILE,
         )
         .await
-        .map_err(|failed| match failed {
-            MavenPullThroughFailed::Kept(error) => PackageReadingUnavailable::Unavailable(error),
-            upstream => PackageReadingUnavailable::UpstreamFailed(Box::new(upstream)),
-        })?;
+        .map_err(pull_failed)?;
         if pulled == PulledFile::NotUpstream {
             return Ok(None);
         }
@@ -279,4 +285,38 @@ where
             }
         })
     }
+}
+
+fn pull_failed(failed: MavenPullThroughFailed) -> PackageReadingUnavailable {
+    match failed {
+        MavenPullThroughFailed::Kept(error) => PackageReadingUnavailable::Unavailable(error),
+        upstream => PackageReadingUnavailable::UpstreamFailed(Box::new(upstream)),
+    }
+}
+
+/// The versions an upstream lists, then those held it no longer lists; none when neither lists any.
+fn listed_with(
+    upstream: Option<KeptUpstreamVersions>,
+    held: Option<ArtifactVersions>,
+) -> Option<ArtifactVersions> {
+    let Some(upstream) = upstream.filter(|upstream| !upstream.versions.is_empty()) else {
+        return held;
+    };
+    let last_updated = upstream.last_updated.unwrap_or(upstream.fetched_at);
+    let mut versions = upstream.versions;
+    let Some(held) = held else {
+        return Some(ArtifactVersions {
+            versions,
+            last_updated,
+        });
+    };
+    for version in held.versions {
+        if !versions.contains(&version) {
+            versions.push(version);
+        }
+    }
+    Some(ArtifactVersions {
+        versions,
+        last_updated: last_updated.max(held.last_updated),
+    })
 }

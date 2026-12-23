@@ -9,9 +9,9 @@ use vauban_storage::contract::{Blob, Digest, UploadId};
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     ArtifactVersions, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile,
-    KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream,
-    UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    KeptVersion, ListedVersions, MavenCoordinates, PromotedImage, PushedManifest, Referrer,
+    Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable,
+    Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -903,6 +903,39 @@ pub struct KeptPackument {
 #[derive(Debug, thiserror::Error)]
 #[error("the upstream documents cannot be read: {0}")]
 pub struct UpstreamPackumentsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The versions a remote Maven repository read last from its upstream's metadata, by artifact.
+pub trait RemoteMavenVersions: Send + Sync {
+    /// What `repository` kept of its upstream's versions of `group`'s `artifact`; none when it
+    /// never read them.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+    ) -> impl Future<Output = Result<Option<KeptUpstreamVersions>, RemoteMavenVersionsError>> + Send;
+
+    /// Keeps `versions` as read from the upstream now.
+    fn keep(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        versions: &ListedVersions,
+    ) -> impl Future<Output = Result<(), RemoteMavenVersionsError>> + Send;
+}
+
+/// The versions an upstream listed for an artifact, and when the remote read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptUpstreamVersions {
+    pub versions: Vec<String>,
+    pub last_updated: Option<OffsetDateTime>,
+    pub fetched_at: OffsetDateTime,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream versions kept cannot be read or written: {0}")]
+pub struct RemoteMavenVersionsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// Where the Maven files a repository holds are kept, each with its blob counted.
 pub trait MavenFiles: Send + Sync {
