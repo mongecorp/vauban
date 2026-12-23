@@ -85,7 +85,8 @@ for _ in $(seq 100); do
   sleep 0.3
 done
 
-# Every value a setting holds that a log could repeat, told as *** instead.
+# Every value a setting holds that a log could repeat, told as *** instead: whole values only, so a
+# real secret given as part of one (a password inside a URL) would need its own setting here.
 masked() {
   local line value name
   while IFS= read -r line; do
@@ -106,15 +107,29 @@ logs_of_failed_attempts() {
     while IFS=$'\t' read -r title since until; do
       for container in scenarios-serve scenarios-work; do
         echo "── ${container} while \"${title}\" failed, ${since} to ${until}"
-        docker logs --since "${since}" --until "${until}" "${container}" 2>&1 | masked
+        docker logs --since "${since}" --until "${until}" "${container}" 2>&1 | masked ||
+          echo "(${container}'s log could not be read)"
       done
     done
+}
+
+# The last lines of serve and work, for a run that failed with no attempt to show.
+last_logs() {
+  for container in scenarios-serve scenarios-work; do
+    echo "── the last lines of ${container}"
+    docker logs --tail 50 "${container}" 2>&1 | masked || echo "(${container}'s log could not be read)"
+  done
 }
 
 results=$(mktemp)
 export SCENARIO_RESULTS="${results}"
 status=0
 (cd web && pnpm exec playwright test --config playwright.scenarios.config.ts "$@") || status=$?
-logs_of_failed_attempts "${results}"
+shown=$(logs_of_failed_attempts "${results}") || echo "the logs could not all be shown" >&2
+if [[ -n "${shown}" ]]; then
+  printf '%s\n' "${shown}"
+elif [[ "${status}" -ne 0 ]]; then
+  last_logs
+fi
 rm -f "${results}"
 exit "${status}"
