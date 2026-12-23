@@ -1081,8 +1081,11 @@ plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
-the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,
-or ask for a waiver.
+the reason is on the artefact's page and in the body of a plain GET of the file, which names the rule
+and, where the install states its public address, the address of the denial's page, as
+`curl --user jordan https://vauban.example/maven/maven/com/acme/app/1.0/app-1.0.jar` shows, the token
+given as the password.
+Pin another version, or ask for a waiver.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A
@@ -1190,6 +1193,8 @@ npmPublishRegistry: "https://vauban.example/npm/packages"
 npmAuthToken: "${VAUBAN_TOKEN}"
 npmAlwaysAuth: true
 ```
+
+A package npm already holds in its own cache installs without asking Vauban.
 
 ### Connecting Maven and Gradle
 
