@@ -15,7 +15,7 @@ use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessio
 
 use crate::application::port::{RepositoryAuthorities, TrustPolicies};
 use crate::application::{RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust};
-use crate::domain::{Signer, TrustDeclaration};
+use crate::domain::{Signer, TrustDeclaration, described};
 
 pub const REPOSITORY_TRUST: &str = "/api/repository-trust/{*name}";
 const REPOSITORY_TRUST_ROOT: &str = "/api/repository-trust";
@@ -73,6 +73,31 @@ pub struct TrustedSignerView {
     identity: String,
     #[schema(example = "https://token.actions.githubusercontent.com")]
     issuer: String,
+}
+
+/// A public key trusted: the PEM declared, its algorithm, and its fingerprint.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TrustedKeyView {
+    #[schema(example = "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n")]
+    key: String,
+    /// `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.
+    #[schema(example = "ecdsa-p256")]
+    algorithm: &'static str,
+    /// `sha256:` and the hex digest of the key's DER SubjectPublicKeyInfo.
+    #[schema(example = "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577")]
+    fingerprint: String,
+}
+
+impl TrustedKeyView {
+    /// None for a key kept before what it is was checked, which no signature is verified with.
+    fn of(key: String) -> Option<Self> {
+        let described = described(&key)?;
+        Some(Self {
+            key,
+            algorithm: described.algorithm,
+            fingerprint: described.fingerprint,
+        })
+    }
 }
 
 impl From<Signer> for TrustedSignerView {
@@ -141,8 +166,8 @@ pub struct RepositoryTrustView {
     repository: String,
     version: i64,
     signers: Vec<TrustedSignerView>,
-    /// PEM public keys, kept as declared.
-    keys: Vec<String>,
+    /// The public keys trusted, each as declared, with its algorithm and fingerprint.
+    keys: Vec<TrustedKeyView>,
     /// Whether a signature made with a declared key is verified: not yet, so a repository trusting
     /// keys alone has every artefact it holds refused where a signature is required.
     #[serde(rename = "areKeysVerified")]
@@ -161,7 +186,12 @@ impl RepositoryTrustView {
             repository: name,
             version: trust.policy.version,
             signers: trust.policy.signers.into_iter().map(Into::into).collect(),
-            keys: trust.policy.keys,
+            keys: trust
+                .policy
+                .keys
+                .into_iter()
+                .filter_map(TrustedKeyView::of)
+                .collect(),
             are_keys_verified: false,
             links: RepositoryTrustLinks {
                 own: Affordance {

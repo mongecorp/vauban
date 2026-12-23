@@ -246,7 +246,12 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
                 "repository": "acme/app",
                 "version": 1,
                 "signers": [releases()],
-                "keys": [KEY],
+                "keys": [{
+                    "key": KEY,
+                    "algorithm": "ecdsa-p256",
+                    "fingerprint":
+                        "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577",
+                }],
                 "areKeysVerified": false,
                 "links": { "self": { "method": "GET", "href": HERE } },
             })

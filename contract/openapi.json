@@ -11865,9 +11865,9 @@
           "keys": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/TrustedKeyView"
             },
-            "description": "PEM public keys, kept as declared."
+            "description": "The public keys trusted, each as declared, with its algorithm and fingerprint."
           },
           "links": {
             "$ref": "#/components/schemas/RepositoryTrustLinks"
@@ -13009,6 +13009,31 @@
           },
           "rename": {
             "$ref": "#/components/schemas/Affordance"
+          }
+        }
+      },
+      "TrustedKeyView": {
+        "type": "object",
+        "description": "A public key trusted: the PEM declared, its algorithm, and its fingerprint.",
+        "required": [
+          "key",
+          "algorithm",
+          "fingerprint"
+        ],
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "description": "`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.",
+            "example": "ecdsa-p256"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "`sha256:` and the hex digest of the key's DER SubjectPublicKeyInfo.",
+            "example": "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577"
+          },
+          "key": {
+            "type": "string",
+            "example": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n"
           }
         }
       },

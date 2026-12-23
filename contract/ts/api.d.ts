@@ -2848,8 +2848,8 @@ export interface components {
              *     keys alone has every artefact it holds refused where a signature is required.
              */
             areKeysVerified: boolean;
-            /** @description PEM public keys, kept as declared. */
-            keys: string[];
+            /** @description The public keys trusted, each as declared, with its algorithm and fingerprint. */
+            keys: components["schemas"]["TrustedKeyView"][];
             links: components["schemas"]["RepositoryTrustLinks"];
             /** @example acme/app */
             repository: string;
@@ -3213,6 +3213,25 @@ export interface components {
             name?: string | null;
             remove: components["schemas"]["Affordance"];
             rename: components["schemas"]["Affordance"];
+        };
+        /** @description A public key trusted: the PEM declared, its algorithm, and its fingerprint. */
+        TrustedKeyView: {
+            /**
+             * @description `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.
+             * @example ecdsa-p256
+             */
+            algorithm: string;
+            /**
+             * @description `sha256:` and the hex digest of the key's DER SubjectPublicKeyInfo.
+             * @example sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577
+             */
+            fingerprint: string;
+            /**
+             * @example -----BEGIN PUBLIC KEY-----
+             *     …
+             *     -----END PUBLIC KEY-----
+             */
+            key: string;
         };
         /** @description A signer trusted: the identity its keyless certificate names, and the issuer that vouched. */
         TrustedSignerView: {
