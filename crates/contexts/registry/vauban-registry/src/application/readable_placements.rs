@@ -10,7 +10,7 @@ use vauban_storage::contract::Digest;
 
 use super::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, Repositories, RepositoriesError,
-    RepositoryReading,
+    RepositoryReading, SignaturesUnavailable, SignedArtefacts,
 };
 use super::reached;
 use crate::contract::{
@@ -25,18 +25,26 @@ pub const ARTEFACTS_PAGE: u32 = 50;
 /// answers.
 pub const VERDICT_SCAN_PAGES: u32 = 4;
 
-/// What a list is narrowed to beyond its query: a verdict, and artefacts of undetermined
-/// composition.
+/// What a list is narrowed to beyond its query: a verdict, artefacts of undetermined composition,
+/// and artefacts carrying a signature that verifies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Narrowing {
     pub verdict: Option<VerdictState>,
     pub is_composition_undetermined: bool,
+    pub is_signed: bool,
 }
 
 impl Narrowing {
     fn is_narrowed(self) -> bool {
-        self.verdict.is_some() || self.is_composition_undetermined
+        self.verdict.is_some() || self.is_composition_undetermined || self.is_signed
     }
+}
+
+/// What the list asks of other contexts about each placement it reads.
+pub struct ListFacts<V, C, G> {
+    pub verdicts: V,
+    pub compositions: C,
+    pub signatures: G,
 }
 
 /// A placement, and where its verdict stands.
@@ -64,6 +72,8 @@ pub enum ListError {
     Verdicts(#[from] VerdictStatesUnavailable),
     #[error(transparent)]
     Compositions(#[from] ReadModelError),
+    #[error(transparent)]
+    Signatures(#[from] SignaturesUnavailable),
 }
 
 /// Whether each placement read has an undetermined composition, asked only of a list narrowed so.
@@ -80,6 +90,18 @@ async fn undetermined_of(
         .map(|listed| listed.digest.to_string())
         .collect();
     compositions.undetermined_among(&digests).await
+}
+
+/// Whether each placement read carries a signature that verifies, asked only of a list narrowed so.
+async fn signed_of(
+    read: &[ListedPlacement],
+    wanted: Narrowing,
+    signatures: &impl SignedArtefacts,
+) -> Result<Vec<bool>, SignaturesUnavailable> {
+    if !wanted.is_signed {
+        return Ok(vec![false; read.len()]);
+    }
+    signatures.signed_among(read).await
 }
 
 fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
@@ -164,8 +186,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         query: &ArtefactQuery,
         wanted: Narrowing,
         after: Option<&ListCursor>,
-        verdicts: &impl VerdictStates,
-        compositions: &impl UndeterminedCompositions,
+        facts: &ListFacts<impl VerdictStates, impl UndeterminedCompositions, impl SignedArtefacts>,
     ) -> Result<ArtefactsPage, ListError> {
         let readable: Vec<uuid::Uuid> = self
             .readable_authorities(caller)
@@ -182,13 +203,16 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         let mut after = after.cloned();
         for _ in 0..pages {
             let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
-            let states = verdicts.of(&held(&read)).await?;
-            let undetermined = undetermined_of(&read, wanted, compositions).await?;
+            let states = facts.verdicts.of(&held(&read)).await?;
+            let undetermined = undetermined_of(&read, wanted, &facts.compositions).await?;
+            let signed = signed_of(&read, wanted, &facts.signatures).await?;
             let last = read.last().map(ListCursor::after);
-            for ((listed, verdict), is_undetermined) in
-                read.into_iter().zip(states).zip(undetermined)
+            for (((listed, verdict), is_undetermined), is_signed) in
+                read.into_iter().zip(states).zip(undetermined).zip(signed)
             {
-                if wanted.is_composition_undetermined && !is_undetermined {
+                if (wanted.is_composition_undetermined && !is_undetermined)
+                    || (wanted.is_signed && !is_signed)
+                {
                     continue;
                 }
                 if wanted.verdict.is_some_and(|wanted| wanted != verdict) {

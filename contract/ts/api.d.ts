@@ -2279,6 +2279,7 @@ export interface components {
             policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
+            repositoryTrust?: components["schemas"]["AffordanceTemplate"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;
@@ -2853,6 +2854,11 @@ export interface components {
             repository: string;
         };
         PromotionTargetsView: {
+            /**
+             * @description Why none is a target, when the caller may promote only into repositories that cannot be.
+             * @example Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.
+             */
+            explanation?: string | null;
             targets: components["schemas"]["PromotionTargetView"][];
         };
         ProofAffordances: {
@@ -3863,6 +3869,12 @@ export interface operations {
                  *     bounded per request as `verdict` is.
                  */
                 composition?: string;
+                /**
+                 * @description `true`, for the artefacts with at least one signature that verifies, whoever signed it:
+                 *     keyless, or with a key the trust of the repository holding it declares. Bounded per request
+                 *     as `verdict` is.
+                 */
+                signed?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };

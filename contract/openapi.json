@@ -289,6 +289,15 @@
             }
           },
           {
+            "name": "signed",
+            "in": "query",
+            "description": "`true`, for the artefacts with at least one signature that verifies, whoever signed it:\nkeyless, or with a key the trust of the repository holding it declares. Bounded per request\nas `verdict` is.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -10204,6 +10213,17 @@
               }
             ]
           },
+          "repositoryTrust": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "Whom one repository trusts to sign, by its name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "secondFactorPolicy": {
             "oneOf": [
               {
@@ -11793,6 +11813,14 @@
           "targets"
         ],
         "properties": {
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why none is a target, when the caller may promote only into repositories that cannot be.",
+            "example": "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable."
+          },
           "targets": {
             "type": "array",
             "items": {
