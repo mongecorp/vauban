@@ -600,6 +600,42 @@ curl -sb session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
 
 A 204 puts it in force; a 422 says on which line the text cannot be read.
 
+### Naming whom a repository trusts
+
+Each repository names whom it trusts to sign what it holds: signers, matched exactly by the
+identity their keyless certificate names and the issuer that vouched for it, and up to 16 PEM
+public keys. One that names none trusts nobody, so a rule requiring a signature or a provenance
+refuses all it holds. No screen declares it yet: whoever may set the repository's policy does,
+through `/api/repository-trust/<repository>`, with a session signed in as
+[for the policy](#writing-a-policy). A declaration replaces the one before, whole:
+
+```json
+{
+  "signers": [
+    {
+      "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+      "issuer": "https://token.actions.githubusercontent.com"
+    }
+  ],
+  "keys": [
+    "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ0zV17pJY5lcrJjyWiPoGSBezCXX\n9NKV7UKHQjmSIIZk5UiVQtfrNu7xwUzjchFJsdPIttTevj4Rl8mmtquRLg==\n-----END PUBLIC KEY-----\n"
+  ]
+}
+```
+
+Saved as `trust.json`, it is declared over the version read, here for `released`:
+
+```sh
+curl -sb session -D headers "$VAUBAN/api/repository-trust/released"
+curl -sb session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: application/json' \
+  -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
+  --data-binary @trust.json "$VAUBAN/api/repository-trust/released"
+```
+
+A 204 puts it in force, and what the repository holds is judged again under it. The key of a
+`cosign.pub` goes in a string with its line breaks written `\n`:
+`jq -Rs . cosign.pub` writes it so. The answer to a read gives each key's algorithm and fingerprint.
+
 ### Signing for a repository that requires signatures
 
 `cosign sign` reads the image's manifest before it pushes a signature, and a repository whose policy
