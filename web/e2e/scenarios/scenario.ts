@@ -443,6 +443,6 @@ export async function openedUntilShown(
 ): Promise<void> {
   await expect(async () => {
     await page.goto(url);
-    await expect(shown(page)).toContainText(seen, { timeout: 3_000 });
+    await expect(shown(page)).toContainText(seen, { useInnerText: true, timeout: 3_000 });
   }).toPass({ timeout: 60_000 });
 }
