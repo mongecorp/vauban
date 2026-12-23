@@ -128,7 +128,9 @@ use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
-use vauban_provenance::application::{ProvenanceRecording, read_attached_before};
+use vauban_provenance::application::{
+    ProvenanceRecording, check_unchecked_with_keys, read_attached_before, tell_apart_key_bundles,
+};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -911,6 +913,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             compose_uncomposed_maven_files(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
             check_unknown_signatures_again(&durable, &signatures).await?;
+            check_key_signatures_kept_before(&durable, &signatures).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
@@ -2722,6 +2725,39 @@ async fn publish_what_versions_are_held_as_once(
 
 /// How many refused signatures are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
+
+/// How many signatures made with a key are looked at a time.
+const KEY_SIGNATURES_PER_BATCH: usize = 500;
+
+/// Tells apart the bundles made with a key kept before as refused for another reason, then checks
+/// every signature made with a key against each key in force it was not checked against.
+async fn check_key_signatures_kept_before(
+    durable: &DurableSettings,
+    signatures: &SigstoreSignatures,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let store = Arc::new(durable.store.clone().store()?);
+    let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
+    let records = PostgresProvenance::new(pool);
+    let now = OffsetDateTime::now_utc();
+    let told_apart = tell_apart_key_bundles(
+        &records,
+        &documents,
+        signatures,
+        KEY_SIGNATURES_PER_BATCH,
+        now,
+    )
+    .await?;
+    println!("vauban maintain: told apart {told_apart} bundles made with a key kept before");
+    let swept =
+        check_unchecked_with_keys(&records, &documents, signatures, KEY_SIGNATURES_PER_BATCH)
+            .await?;
+    println!(
+        "vauban maintain: checked {} signatures made with a key against the keys in force; {} left to the next run",
+        swept.checked, swept.failed
+    );
+    Ok(())
+}
 
 /// Checks again the signatures refused by a trusted root that did not know their log or authority.
 async fn check_unknown_signatures_again(

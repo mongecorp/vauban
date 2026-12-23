@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.artefact_digest, s.signature_digest, s.bundle_digest, s.assurance,\n                      array(SELECT k.key_fingerprint FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest) AS \"checked!\"\n                 FROM signature_fact s\n                WHERE s.refusal = 'signed-with-a-key'\n                  AND ($1::text IS NULL OR (s.artefact_digest, s.signature_digest) > ($1, $2))\n                ORDER BY s.artefact_digest, s.signature_digest\n                LIMIT $3",
+  "query": "SELECT s.artefact_digest, s.signature_digest, s.bundle_digest, s.assurance,\n                      array(SELECT k.key_fingerprint FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest) AS \"checked!\"\n                 FROM signature_fact s\n                WHERE s.refusal = 'signed-with-a-key'\n                  AND ($1::text IS NULL OR (s.artefact_digest, s.signature_digest) > ($1, $2))\n                  AND EXISTS (SELECT 1 FROM unnest($4::text[]) AS in_force (fingerprint)\n                               WHERE NOT EXISTS (\n                                     SELECT 1 FROM key_signature_fact k\n                                      WHERE k.artefact_digest = s.artefact_digest\n                                        AND k.signature_digest = s.signature_digest\n                                        AND k.key_fingerprint = in_force.fingerprint))\n                ORDER BY s.artefact_digest, s.signature_digest\n                LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -58,7 +58,8 @@
       "Left": [
         "Text",
         "Text",
-        "Int8"
+        "Int8",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -69,5 +70,5 @@
       null
     ]
   },
-  "hash": "a909896736352a407db26e1e4237a4b428cc48795b521131a9410b453cbc1ee4"
+  "hash": "83b6a2535dd5833aa001dbcd89454e0f045317a32fd3f09137400b5417b199e0"
 }

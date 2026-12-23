@@ -14,12 +14,13 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_provenance::application::check_with_keys;
 use vauban_provenance::application::port::{
-    KeptSignatureStandings, KeyCheckPages, RecordsError, TrustPolicies,
+    AttestationError, KeptDocuments, KeptSignatureStandings, KeyCheck, KeyCheckPages,
+    KeySignatures, RecordsError, SignatureCheck, SignatureRecords, TagSignature, TrustPolicies,
 };
 use vauban_provenance::contract::{
     HeldUnder, KeyCheckedUpTo, ProvenanceClaims, SignatureShortfall, SignatureStanding,
 };
-use vauban_provenance::domain::{TrustPolicy, described};
+use vauban_provenance::domain::{Assurance, SignatureRefusal, TrustPolicy, described};
 use vauban_provenance::infrastructure::{
     PostgresProvenance, PostgresTrustPolicies, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
@@ -278,4 +279,120 @@ async fn a_signature_whose_document_is_gone_is_checked_as_not_made_with_a_key_de
         verified_with(&pool, BUNDLED_IMAGE, &signature.to_string(), &key).await,
         Some(false)
     );
+}
+
+/// The documents `inner` holds, but for `failing`, which cannot be read.
+struct FailingOn<D> {
+    failing: Digest,
+    inner: D,
+}
+
+impl<D: KeptDocuments> KeptDocuments for FailingOn<D> {
+    async fn bundle(&self, digest: &Digest) -> Result<Vec<u8>, AttestationError> {
+        if digest == &self.failing {
+            return Err(AttestationError::StoreUnavailable(
+                "the store is down".into(),
+            ));
+        }
+        self.inner.bundle(digest).await
+    }
+
+    async fn signature_under_tag(
+        &self,
+        image: &Digest,
+        signature: &Digest,
+        manifest: &Digest,
+    ) -> Result<Option<TagSignature>, AttestationError> {
+        self.inner
+            .signature_under_tag(image, signature, manifest)
+            .await
+    }
+}
+
+#[tokio::test]
+async fn a_document_that_cannot_be_read_holds_back_none_after_it() {
+    let (pool, key) = (pool().await, a_key_of_its_own());
+    let (unreadable, readable) = (
+        signed(BUNDLED_IMAGE, KEYED_BUNDLE),
+        signed(BUNDLED_IMAGE, KEYED_BUNDLE),
+    );
+    deliver_under(&unreadable, &pool, TRUSTED_ROOT).await;
+    deliver_under(&readable, &pool, TRUSTED_ROOT).await;
+    trusting(&pool, &[&key]).await;
+    let _checking = CHECKING_EVERY_SIGNATURE.lock().await;
+
+    let checked = check_with_keys(
+        &PostgresProvenance::new(pool.clone()),
+        &FailingOn {
+            failing: unreadable.bundle.clone(),
+            inner: StoredAttestations::new(readable.store.clone(), Untagged),
+        },
+        &SigstoreSignatures::new(TrustRoot::from_json(TRUSTED_ROOT).expect("the root parses")),
+        &AskedPages::default(),
+        None,
+        EVERY_SIGNATURE,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            checked.is_err(),
+            verified_with(
+                &pool,
+                BUNDLED_IMAGE,
+                &unreadable.signature.to_string(),
+                &key
+            )
+            .await,
+            verified_with(&pool, BUNDLED_IMAGE, &readable.signature.to_string(), &key).await,
+        ),
+        (true, None, Some(false))
+    );
+}
+
+#[tokio::test]
+async fn a_signature_checked_without_its_document_is_trusted_once_pushed_again() {
+    let pool = pool().await;
+    let records = PostgresProvenance::new(pool.clone());
+    let pushed = signed(BUNDLED_IMAGE, KEYED_BUNDLE);
+    let made_with_a_key = SignatureCheck {
+        trusted_root: "sha256:root".to_owned(),
+        assurance: Assurance::InclusionProof,
+        outcome: Err(SignatureRefusal::SignedWithAKey),
+    };
+    records
+        .keep_signature(
+            &image(BUNDLED_IMAGE),
+            &pushed.signature,
+            &pushed.bundle,
+            &made_with_a_key,
+        )
+        .await
+        .expect("the signature is kept");
+    let not_made_with = KeyCheck {
+        key_fingerprint: fingerprint(BUNDLE_KEY),
+        is_verified: false,
+    };
+    records
+        .keep_key_checks(&image(BUNDLED_IMAGE), &pushed.signature, &[not_made_with])
+        .await
+        .expect("the check is kept");
+    trusting(&pool, &[BUNDLE_KEY]).await;
+
+    deliver_under(&pushed, &pool, TRUSTED_ROOT).await;
+
+    assert_eq!(
+        verified_with(
+            &pool,
+            BUNDLED_IMAGE,
+            &pushed.signature.to_string(),
+            BUNDLE_KEY
+        )
+        .await,
+        Some(true)
+    );
+}
+
+fn image(digest: &str) -> Digest {
+    digest.parse().expect("a digest")
 }

@@ -7,9 +7,9 @@ use vauban_storage::contract::Digest;
 
 use super::PostgresTrustPolicies;
 use crate::application::port::{
-    AttachedReading, AttachedReadings, KeptSignatureStandings, KeyCheck, KeyCheckPages,
-    KeySignatures, Pass, ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures,
-    SignatureCheck, SignatureRecords, TrustPolicies,
+    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptSignatureStandings, KeyBundleReading,
+    KeyCheck, KeyCheckPages, KeySignatures, Pass, ProvenanceRecords, RecordsError,
+    RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
@@ -271,9 +271,13 @@ impl KeySignatures for PostgresProvenance {
 
     async fn signed_with_a_key(
         &self,
+        in_force: &[String],
         after: Option<&KeyCheckedUpTo>,
         limit: usize,
     ) -> Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError> {
+        if in_force.is_empty() {
+            return Ok(Vec::new());
+        }
         let rows = sqlx::query!(
             r#"SELECT s.artefact_digest, s.signature_digest, s.bundle_digest, s.assurance,
                       array(SELECT k.key_fingerprint FROM key_signature_fact k
@@ -282,11 +286,18 @@ impl KeySignatures for PostgresProvenance {
                  FROM signature_fact s
                 WHERE s.refusal = 'signed-with-a-key'
                   AND ($1::text IS NULL OR (s.artefact_digest, s.signature_digest) > ($1, $2))
+                  AND EXISTS (SELECT 1 FROM unnest($4::text[]) AS in_force (fingerprint)
+                               WHERE NOT EXISTS (
+                                     SELECT 1 FROM key_signature_fact k
+                                      WHERE k.artefact_digest = s.artefact_digest
+                                        AND k.signature_digest = s.signature_digest
+                                        AND k.key_fingerprint = in_force.fingerprint))
                 ORDER BY s.artefact_digest, s.signature_digest
                 LIMIT $3"#,
             after.map(|after| after.artefact.as_str()),
             after.map(|after| after.signature.as_str()),
             i64::try_from(limit).map_err(unavailable)?,
+            in_force,
         )
         .fetch_all(&self.pool)
         .await
@@ -325,7 +336,9 @@ impl KeySignatures for PostgresProvenance {
                     (artefact_digest, signature_digest, key_fingerprint, is_verified)
              SELECT $1, $2, checked.fingerprint, checked.is_verified
                FROM unnest($3::text[], $4::bool[]) AS checked(fingerprint, is_verified)
-             ON CONFLICT DO NOTHING",
+             ON CONFLICT (artefact_digest, signature_digest, key_fingerprint)
+             DO UPDATE SET is_verified = true
+              WHERE NOT key_signature_fact.is_verified AND EXCLUDED.is_verified",
             subject,
             signature.to_string(),
             &fingerprints as &[&str],
@@ -338,6 +351,123 @@ impl KeySignatures for PostgresProvenance {
             revise(&mut transaction, &subject).await?;
         }
         transaction.commit().await.map_err(unavailable)
+    }
+}
+
+/// The refusals a bundle made with a key was given before it was told apart.
+const REFUSED_BEFORE_KEYS: [&str; 5] = [
+    "not-in-the-log",
+    "untimed-entry",
+    "unknown-log",
+    "unknown-authority",
+    "invalid",
+];
+
+impl BundlesKeptBefore for PostgresProvenance {
+    async fn key_bundle_reading(&self) -> Result<Option<KeyBundleReading>, RecordsError> {
+        let row = sqlx::query!(
+            "SELECT began_at, is_second_pass, artefact_digest, signature_digest, is_done
+               FROM key_bundle_reading"
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(row.map(|row| KeyBundleReading {
+            began_at: row.began_at,
+            pass: if row.is_second_pass {
+                Pass::Second
+            } else {
+                Pass::First
+            },
+            after: row
+                .artefact_digest
+                .zip(row.signature_digest)
+                .map(|(artefact, signature)| KeyCheckedUpTo {
+                    artefact,
+                    signature,
+                }),
+            is_done: row.is_done,
+        }))
+    }
+
+    async fn keep_key_bundle_reading(
+        &self,
+        reading: &KeyBundleReading,
+    ) -> Result<(), RecordsError> {
+        sqlx::query!(
+            "INSERT INTO key_bundle_reading
+                    (began_at, is_second_pass, artefact_digest, signature_digest, is_done)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (is_the_only_row)
+             DO UPDATE SET began_at = EXCLUDED.began_at, is_second_pass = EXCLUDED.is_second_pass,
+                           artefact_digest = EXCLUDED.artefact_digest,
+                           signature_digest = EXCLUDED.signature_digest,
+                           is_done = EXCLUDED.is_done",
+            reading.began_at,
+            reading.pass == Pass::Second,
+            reading.after.as_ref().map(|after| after.artefact.as_str()),
+            reading.after.as_ref().map(|after| after.signature.as_str()),
+            reading.is_done,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn refused_before(
+        &self,
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> Result<Vec<RefusedSignature>, RecordsError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, signature_digest, bundle_digest FROM signature_fact
+              WHERE assurance = 'inclusion-proof' AND refusal = ANY($4)
+                AND ($1::text IS NULL OR (artefact_digest, signature_digest) > ($1, $2))
+              ORDER BY artefact_digest, signature_digest
+              LIMIT $3",
+            after.map(|after| after.artefact.as_str()),
+            after.map(|after| after.signature.as_str()),
+            i64::try_from(limit).map_err(unavailable)?,
+            &REFUSED_BEFORE_KEYS as &[&str],
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(RefusedSignature {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    signature: row.signature_digest.parse().map_err(unavailable)?,
+                    document: row.bundle_digest.parse().map_err(unavailable)?,
+                    assurance: Assurance::InclusionProof,
+                })
+            })
+            .collect()
+    }
+
+    async fn tell_apart_as_made_with_a_key(
+        &self,
+        refused: &RefusedSignature,
+    ) -> Result<bool, RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = refused.subject.to_string();
+        let told = sqlx::query!(
+            "UPDATE signature_fact SET refusal = 'signed-with-a-key', detail = NULL
+              WHERE artefact_digest = $1 AND signature_digest = $2 AND refusal = ANY($3)",
+            subject,
+            refused.signature.to_string(),
+            &REFUSED_BEFORE_KEYS as &[&str],
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let is_told = told.rows_affected() == 1;
+        if is_told {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_told)
     }
 }
 

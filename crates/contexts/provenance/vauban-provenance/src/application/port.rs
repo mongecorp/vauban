@@ -142,22 +142,60 @@ pub trait KeySignatures: Send + Sync {
     /// The PEM public keys the trust in force of any repository declares.
     fn keys_in_force(&self) -> impl Future<Output = Result<Vec<String>, RecordsError>> + Send;
 
-    /// Up to `limit` signatures made with a key, those after `after`, each with the fingerprints
-    /// of the keys it was checked against.
+    /// Up to `limit` signatures made with a key, those after `after`, not yet checked against
+    /// each key fingerprinted in `in_force`, each with the fingerprints it was checked against.
     fn signed_with_a_key(
         &self,
+        in_force: &[String],
         after: Option<&KeyCheckedUpTo>,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError>> + Send;
 
     /// Keeps each check of the signature `signature` over `subject`, in one transaction, moving
-    /// the artefact's revision when one was not kept before.
+    /// the artefact's revision when one was not kept before; a check saying the key made it takes
+    /// the place of one saying it did not.
     fn keep_key_checks(
         &self,
         subject: &Digest,
         signature: &Digest,
         checks: &[KeyCheck],
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// How far `maintain` has read again the bundles kept before one made with a key was told apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyBundleReading {
+    pub began_at: OffsetDateTime,
+    pub pass: Pass,
+    /// The last signature looked at; none before the first.
+    pub after: Option<KeyCheckedUpTo>,
+    pub is_done: bool,
+}
+
+/// The bundles kept before one made with a key was told apart, refused for another reason.
+pub trait BundlesKeptBefore: Send + Sync {
+    fn key_bundle_reading(
+        &self,
+    ) -> impl Future<Output = Result<Option<KeyBundleReading>, RecordsError>> + Send;
+
+    fn keep_key_bundle_reading(
+        &self,
+        reading: &KeyBundleReading,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// Up to `limit` bundles, those after `after`, refused for a reason a bundle made with a key
+    /// was given before it was told apart.
+    fn refused_before(
+        &self,
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<RefusedSignature>, RecordsError>> + Send;
+
+    /// Keeps `refused` as made with a key, moving its artefact's revision; whether it changed.
+    fn tell_apart_as_made_with_a_key(
+        &self,
+        refused: &RefusedSignature,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 }
 
 /// Asks for the next page of key checks, due once what was pushed meanwhile has gone first.

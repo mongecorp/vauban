@@ -283,6 +283,7 @@ mod tests {
 
         async fn signed_with_a_key(
             &self,
+            _: &[String],
             _: Option<&KeyCheckedUpTo>,
             _: usize,
         ) -> Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError> {
