@@ -36,6 +36,7 @@ fn placement(repository: &str) -> Placement {
         tags: vec![TAG.to_owned()],
         is_released: true,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }
@@ -255,7 +256,13 @@ async fn asked(
     credential: (header::HeaderName, &str),
 ) -> (StatusCode, Value) {
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
-        held, Foresee, NoWaiving, NoTarget, Session, Bearers,
+        held,
+        Foresee,
+        crate::attached::Attached::default(),
+        NoWaiving,
+        NoTarget,
+        Session,
+        Bearers,
     ));
     let request = Request::get(format!(
         "/api/verdict?repository={repository}&reference={reference}"

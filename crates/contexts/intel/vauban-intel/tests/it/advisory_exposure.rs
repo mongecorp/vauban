@@ -61,7 +61,7 @@ fn holding(digest: &str, repository: &str, authority: Uuid, is_released: bool) -
         repository: repository.to_owned(),
         authority,
         is_released,
-        pushed_at: OffsetDateTime::UNIX_EPOCH,
+        aged_from: OffsetDateTime::UNIX_EPOCH,
     }
 }
 

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM removed_fetch WHERE removed_at < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed32c7a5bdb228e1f07a88cd6f2adb323fc95f7e9b7761cb04ea8b92a2889280"
+}

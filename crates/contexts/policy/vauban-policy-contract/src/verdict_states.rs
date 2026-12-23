@@ -17,6 +17,9 @@ pub enum VerdictState {
     Unevaluable,
     /// Not judged under the inputs as they are now: never to be read as compliant.
     Pending,
+    /// Signatures or attestations served beside their image, and not judged: never to be read as
+    /// compliant.
+    Attached,
 }
 
 /// The verdict states of many held artefacts at once, from verdicts already judged.

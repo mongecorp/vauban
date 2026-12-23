@@ -106,7 +106,7 @@ impl ArtefactHoldings for Released {
                     repository: repository.to_owned(),
                     authority: Uuid::from_u128(1),
                     is_released: true,
-                    pushed_at: datetime!(2026-12-01 09:00 UTC),
+                    aged_from: datetime!(2026-12-01 09:00 UTC),
                 })
             })
             .collect())

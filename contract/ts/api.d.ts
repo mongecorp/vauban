@@ -1935,13 +1935,26 @@ export interface components {
              * @description The advisory set it was judged against.
              */
             advisorySet?: number | null;
+            /**
+             * @description When the artefact's age is counted from, for a refusal for its age.
+             * @example 2026-11-01T09:00:00Z
+             */
+            ageCountedFrom?: string | null;
             /** @description The artefact's digest. */
             artefact?: string | null;
             component?: string | null;
             /** @description The version that fixes the finding, as known when it was judged. */
             fixedVersion?: string | null;
+            /**
+             * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
+             *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
+             *     was recorded whose kind nothing it holds tells.
+             * @example provenance
+             */
+            kind: string;
             links: components["schemas"]["DenialLinks"];
             path?: string | null;
+            provenance?: components["schemas"]["ProvenanceShortfallView"] | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             /**
@@ -1975,8 +1988,8 @@ export interface components {
             signedByIssuer?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
             /**
-             * @description The declared repository whose trust judged the signatures, for a refusal requiring one:
-             *     the repository judged, or the declared one above it.
+             * @description The declared repository whose trust judged the signatures or the provenance, for a refusal
+             *     requiring one: the repository judged, or the declared one above it.
              * @example acme/releases
              */
             trustDeclaredBy?: string | null;
@@ -2362,8 +2375,9 @@ export interface components {
             repository: string;
             tags: string[];
             /**
-             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
-             *     as they are now, which is never compliant.
+             * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
+             *     are now, or `attached`: signatures or attestations served beside their image, not judged.
+             *     Neither of the last two is compliant.
              * @example pending
              */
             verdict: string;
@@ -2743,7 +2757,7 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
              *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
              *     `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,
@@ -2818,6 +2832,32 @@ export interface components {
          * @enum {string}
          */
         ProvenanceReading: "read" | "not-read-yet" | "never-read-for-this-kind";
+        /**
+         * @description Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,
+         *     `signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.
+         */
+        ProvenanceShortfallView: {
+            attestation?: string | null;
+            /** @description What the provenance claims, for `built-elsewhere`. */
+            builder?: string | null;
+            /**
+             * @description A sentence, for `unverified`.
+             * @example It is about another artefact.
+             */
+            notVerifiedBecause?: string | null;
+            /** @description What the rule requires, where it requires it. */
+            requiredBuilder?: string | null;
+            requiredSource?: string | null;
+            /** @example built-elsewhere */
+            shortfall: string;
+            signedBy?: components["schemas"]["ProvenanceSignerView"] | null;
+            source?: string | null;
+        };
+        /** @description The identity a keyless certificate names, and the issuer that vouched. */
+        ProvenanceSignerView: {
+            identity: string;
+            issuer: string;
+        };
         /** @description The session began with a recovery code: how many are left, and where to enrol a factor again. */
         ReEnrolmentView: {
             /** Format: int64 */
@@ -2955,6 +2995,11 @@ export interface components {
         RepositoryVerdictView: {
             affordances: components["schemas"]["VerdictAffordances"];
             asOf: components["schemas"]["VerdictAsOfView"];
+            /**
+             * @description The image it is served beside, present when attached.
+             * @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
+             */
+            attachedTo?: string | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
@@ -2963,14 +3008,15 @@ export interface components {
             signature?: components["schemas"]["VerdictSignatureView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
              *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
-             *     recorded or not matched, or `given-up` once either failed for good.
+             *     recorded or not matched, `given-up` once either failed for good, or `attached`: signatures
+             *     or attestations, served beside the image they are about and not judged.
              * @example non-compliant
              */
             verdict: string;
@@ -3376,7 +3422,7 @@ export interface components {
             explanation: string;
             /**
              * @description `no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,
-             *     `escapes-root` or `unreadable-layer`.
+             *     `escapes-root`, `unreadable-layer` or `unreadable-manifest`.
              * @example limit-crossed
              */
             reason: string;
@@ -3722,8 +3768,8 @@ export interface operations {
                 /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /**
-                 * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
-                 *     inputs as they are now. A list narrowed so reads a bounded number of placements per
+                 * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
+                 *     as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
                  *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
                  */
                 verdict?: string;

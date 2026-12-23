@@ -40,6 +40,7 @@ pub(super) fn reason_said(reason: UnjudgeableReason) -> &'static str {
             Unevaluable::CompositionUnknown => "composition-unknown",
             Unevaluable::CompositionNotRecorded => "composition-not-recorded",
             Unevaluable::FindingsNotMatched => "findings-not-matched",
+            Unevaluable::AttachmentsNotRead => "attachments-not-read",
             Unevaluable::CompositionGivenUp => "composition-given-up",
             Unevaluable::MatchingGivenUp => "matching-given-up",
             Unevaluable::CompositionPartial => "composition-partial",

@@ -30,6 +30,26 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
+    /// Whether the artefact was ever judged for the repository, under this key or another.
+    fn ever_judged(
+        &self,
+        key: &VerdictKey,
+    ) -> impl Future<Output = Result<bool, VerdictCacheError>> + Send;
+
+    /// What `ever_judged` answers for each of a page of keys, in the order asked.
+    fn ever_judged_among(
+        &self,
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<bool>, VerdictCacheError>> + Send {
+        async move {
+            let mut judged = Vec::with_capacity(keys.len());
+            for key in keys {
+                judged.push(self.ever_judged(key).await?);
+            }
+            Ok(judged)
+        }
+    }
+
     /// Keeps a verdict, found until `valid_until` when a waiver or a time rule bounds it, unless
     /// one already kept under its key still holds; answers the one kept.
     fn keep(
@@ -116,6 +136,14 @@ pub enum PoliciesError {
 }
 
 impl<C: VerdictCache> VerdictCache for &C {
+    async fn ever_judged(&self, key: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        (**self).ever_judged(key).await
+    }
+
+    async fn ever_judged_among(&self, keys: &[VerdictKey]) -> Result<Vec<bool>, VerdictCacheError> {
+        (**self).ever_judged_among(keys).await
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         (**self).find(key).await
     }
@@ -273,6 +301,12 @@ pub trait ProvenanceEvidence: Send + Sync {
         digest: &Digest,
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
+
+    /// Whether something attached to the artefact is held, and is yet to be read.
+    fn has_unread_attachments(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -488,7 +522,7 @@ pub(super) async fn one_at_a_time(
                 &holding.repository,
                 holding.authority,
                 &holding.digest,
-                holding.pushed_at,
+                holding.aged_from,
                 now,
             )
             .await;
@@ -606,7 +640,7 @@ pub trait DecideUnderDraft: Send + Sync {
                         &holding.repository,
                         holding.authority,
                         &holding.digest,
-                        holding.pushed_at,
+                        holding.aged_from,
                         now,
                     )
                     .await?,
@@ -782,10 +816,10 @@ pub trait HourlyPullLog: Send + Sync {
 pub struct HourlyPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Attachment {
-    /// It holds only such documents, about an image the same repository holds.
-    BesideItsSubject,
+    /// It holds only such documents, about this image, which the same repository holds.
+    BesideItsSubject(Digest),
     /// What it holds has not been read yet.
     NotReadYet,
     NotBesideItsSubject,
@@ -798,6 +832,15 @@ pub trait Attachments: Send + Sync {
         repository: &str,
         manifest: &Digest,
     ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
+}
+
+/// Which of many held artefacts are attachments, served beside their image and not judged.
+pub trait HeldAttachments: Send + Sync {
+    /// Whether each of `held`, a repository's name and a digest, is one, in the order asked.
+    fn are_attached(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> impl Future<Output = Result<Vec<bool>, AttachmentsUnavailable>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

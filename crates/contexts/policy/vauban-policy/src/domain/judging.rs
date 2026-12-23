@@ -7,7 +7,7 @@ use vauban_provenance::contract::{
 
 use super::{
     ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, ProvenanceShortfall,
-    Rule, UnevaluableReason, Verdict, VerdictKey,
+    RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
 };
 
 impl Policy {
@@ -41,17 +41,22 @@ impl Policy {
     }
 }
 
-/// What made a rule fire: a finding, a component where it was found, or the artefact as a whole.
+/// What made a rule fire: a finding, a component where it was found, a signature, a provenance, an
+/// age and when it is counted from, or the artefact as a whole.
 enum Cause<'a> {
     Finding(&'a Finding),
     Occurrence(&'a Occurrence),
     Signature(SignatureShortfall, Option<String>),
-    Provenance(ProvenanceShortfall),
+    Age(OffsetDateTime),
+    Provenance(ProvenanceShortfall, Option<String>),
     Artefact,
 }
 
 fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
-    let denial = Denial::mint(fired.id.clone(), fired.author.clone(), fired.modified_at);
+    let denial = Denial {
+        kind: Some(RefusalKind::of(&fired.rule)),
+        ..Denial::mint(fired.id.clone(), fired.author.clone(), fired.modified_at)
+    };
     match cause {
         Cause::Finding(finding) => Denial {
             advisory: Some(finding.advisory.clone()),
@@ -71,8 +76,13 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             trusted_by,
             ..denial
         },
-        Cause::Provenance(shortfall) => Denial {
+        Cause::Age(counted_from) => Denial {
+            age_counted_from: Some(counted_from),
+            ..denial
+        },
+        Cause::Provenance(shortfall, trusted_by) => Denial {
             provenance: Some(shortfall),
+            trusted_by,
             ..denial
         },
         Cause::Artefact => denial,
@@ -108,9 +118,12 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
                 facts.trusted_by.clone(),
             )),
         },
+        Rule::ArtefactStaleness { maximum_age_days } => (now - facts.aged_from
+            > Duration::days(i64::from(*maximum_age_days)))
+        .then_some(Cause::Age(facts.aged_from)),
         Rule::ProvenanceRequired { builder, source } => {
             unvouched(&facts.provenance, builder.as_deref(), source.as_deref())
-                .map(Cause::Provenance)
+                .map(|shortfall| Cause::Provenance(shortfall, facts.trusted_by.clone()))
         }
         rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
     }
@@ -144,8 +157,13 @@ fn unvouched(
             AttestationStanding::SignedByUntrusted { .. } => 1,
             AttestationStanding::Unverified(_) => 2,
         });
+    let required_builder = builder.map(str::to_owned);
+    let required_source = source.map(str::to_owned);
     let Some(closest) = closest else {
-        return Some(ProvenanceShortfall::NoneAttached);
+        return Some(ProvenanceShortfall::NoneAttached {
+            required_builder,
+            required_source,
+        });
     };
     let attestation = closest.attestation_digest.clone();
     Some(match &closest.standing {
@@ -153,8 +171,8 @@ fn unvouched(
             attestation,
             builder: closest.builder.clone(),
             source: closest.source.clone(),
-            required_builder: builder.map(str::to_owned),
-            required_source: source.map(str::to_owned),
+            required_builder,
+            required_source,
         },
         AttestationStanding::SignedByUntrusted { identity, issuer } => {
             ProvenanceShortfall::SignedByUntrusted {
@@ -166,6 +184,8 @@ fn unvouched(
         AttestationStanding::Unverified(why) => ProvenanceShortfall::Unverified {
             attestation,
             why: why.clone(),
+            required_builder,
+            required_source,
         },
     })
 }
@@ -177,13 +197,11 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             CompositionQuality::Partial { .. } => *refuses_partial,
             CompositionQuality::Unknown { .. } => true,
         },
-        Rule::ArtefactStaleness { maximum_age_days } => {
-            now - facts.pushed_at > Duration::days(i64::from(*maximum_age_days))
-        }
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))
         }
         Rule::SignatureRequired
+        | Rule::ArtefactStaleness { .. }
         | Rule::ProvenanceRequired { .. }
         | Rule::SeverityThreshold { .. }
         | Rule::ScoreThreshold { .. }

@@ -69,6 +69,7 @@ pub enum Unevaluable {
     CompositionUnknown,
     CompositionNotRecorded,
     FindingsNotMatched,
+    AttachmentsNotRead,
     CompositionGivenUp,
     MatchingGivenUp,
     CompositionPartial,

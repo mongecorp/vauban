@@ -273,7 +273,7 @@
           {
             "name": "verdict",
             "in": "query",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the\ninputs as they are now. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs\nas they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -9186,6 +9186,7 @@
         "required": [
           "reference",
           "rule",
+          "kind",
           "ruleAuthor",
           "ruleModifiedAt",
           "waivable",
@@ -9207,6 +9208,14 @@
             "format": "int64",
             "description": "The advisory set it was judged against."
           },
+          "ageCountedFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the artefact's age is counted from, for a refusal for its age.",
+            "example": "2026-11-01T09:00:00Z"
+          },
           "artefact": {
             "type": [
               "string",
@@ -9227,6 +9236,11 @@
             ],
             "description": "The version that fixes the finding, as known when it was judged."
           },
+          "kind": {
+            "type": "string",
+            "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
+            "example": "provenance"
+          },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
           },
@@ -9234,6 +9248,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "provenance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProvenanceShortfallView",
+                "description": "Why no provenance counted, for a rule requiring one."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "reference": {
@@ -9311,7 +9336,7 @@
               "string",
               "null"
             ],
-            "description": "The declared repository whose trust judged the signatures, for a refusal requiring one:\nthe repository judged, or the declared one above it.",
+            "description": "The declared repository whose trust judged the signatures or the provenance, for a refusal\nrequiring one: the repository judged, or the declared one above it.",
             "example": "acme/releases"
           },
           "waivable": {
@@ -10479,7 +10504,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs\nas they are now, which is never compliant.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, or `attached`: signatures or attestations served beside their image, not judged.\nNeither of the last two is compliant.",
             "example": "pending"
           }
         }
@@ -11489,7 +11514,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
+            "description": "Why it would be refused when it cannot be judged: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
           }
         }
       },
@@ -11726,6 +11751,85 @@
           "not-read-yet",
           "never-read-for-this-kind"
         ]
+      },
+      "ProvenanceShortfallView": {
+        "type": "object",
+        "description": "Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,\n`signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.",
+        "required": [
+          "shortfall"
+        ],
+        "properties": {
+          "attestation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "builder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the provenance claims, for `built-elsewhere`."
+          },
+          "notVerifiedBecause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A sentence, for `unverified`.",
+            "example": "It is about another artefact."
+          },
+          "requiredBuilder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the rule requires, where it requires it."
+          },
+          "requiredSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shortfall": {
+            "type": "string",
+            "example": "built-elsewhere"
+          },
+          "signedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProvenanceSignerView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProvenanceSignerView": {
+        "type": "object",
+        "description": "The identity a keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          }
+        }
       },
       "ReEnrolmentView": {
         "type": "object",
@@ -12142,6 +12246,14 @@
           "asOf": {
             "$ref": "#/components/schemas/VerdictAsOfView"
           },
+          "attachedTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The image it is served beside, present when attached.",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
           "findings": {
             "type": "array",
             "items": {
@@ -12180,11 +12292,11 @@
               "string",
               "null"
             ],
-            "description": "Why it could not be judged, when it was not: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
+            "description": "Why it could not be judged, when it was not: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, or `given-up` once either failed for good.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, or `attached`: signatures\nor attestations, served beside the image they are about and not judged.",
             "example": "non-compliant"
           }
         }
@@ -13419,7 +13531,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root` or `unreadable-layer`.",
+            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root`, `unreadable-layer` or `unreadable-manifest`.",
             "example": "limit-crossed"
           }
         }

@@ -31,6 +31,7 @@ pub enum UntrustworthyDeclaration {
     UnnamedSigner,
     #[error("a signer's identity or issuer holds a null character")]
     NullInSigner,
+    /// The key, by its place in the declaration counting from 1.
     #[error("key {0} is not a public key a signature can be verified with")]
     UnusableKey(usize),
     #[error("a trust declares at most {MOST_KEYS_TRUSTED} keys")]
@@ -77,7 +78,7 @@ impl TrustPolicy {
             .map(|(position, key)| {
                 declared_key(key)
                     .map(|declared| declared.key)
-                    .ok_or(UntrustworthyDeclaration::UnusableKey(position))
+                    .ok_or(UntrustworthyDeclaration::UnusableKey(position + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
@@ -457,7 +458,7 @@ mod tests {
 
         assert_eq!(
             declared(&[], &[KEY, &two]),
-            Err(UntrustworthyDeclaration::UnusableKey(1))
+            Err(UntrustworthyDeclaration::UnusableKey(2))
         );
     }
 
@@ -500,7 +501,7 @@ mod tests {
 
         assert_eq!(
             declared(&[], &[&key]),
-            Err(UntrustworthyDeclaration::UnusableKey(0))
+            Err(UntrustworthyDeclaration::UnusableKey(1))
         );
     }
 
@@ -510,7 +511,7 @@ mod tests {
 
         assert_eq!(
             declared(&[], &[KEY, secp256k1]),
-            Err(UntrustworthyDeclaration::UnusableKey(1))
+            Err(UntrustworthyDeclaration::UnusableKey(2))
         );
     }
 
@@ -518,7 +519,7 @@ mod tests {
     fn refuses_a_key_no_signature_can_be_verified_with() {
         assert_eq!(
             declared(&[], &[KEY, "not a key"]),
-            Err(UntrustworthyDeclaration::UnusableKey(1))
+            Err(UntrustworthyDeclaration::UnusableKey(2))
         );
     }
 }

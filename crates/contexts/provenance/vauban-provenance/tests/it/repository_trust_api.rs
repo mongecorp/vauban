@@ -519,6 +519,18 @@ async fn answers_a_kept_key_no_signature_can_be_verified_with_as_unreadable_and_
 }
 
 #[tokio::test]
+async fn answers_each_key_whose_text_was_not_kept_as_unreadable() {
+    let install = Install::holding(keeping(&["", ""]), &[Action::Read]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(
+        trust["keys"],
+        json!([{ "isReadable": false }, { "isReadable": false }])
+    );
+}
+
+#[tokio::test]
 async fn keeps_the_public_key_alone_of_a_key_declared_with_text_around_it() {
     let install = Install::granting(&[Action::Read, Action::SetPolicy]);
     let named = format!("the release key\n{KEY}");
@@ -547,7 +559,7 @@ async fn refuses_a_key_declared_beside_another_block_by_its_position_alone() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             &json!(
-                "The declaration is not a trust policy Vauban can keep: key 1 is not a public key a signature can be verified with."
+                "The declaration is not a trust policy Vauban can keep: key 2 is not a public key a signature can be verified with."
             ),
             None
         )
