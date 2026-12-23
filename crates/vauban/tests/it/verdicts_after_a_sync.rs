@@ -66,6 +66,7 @@ fn finding(digest: &Digest, advisory_id: &str) -> Finding {
         feed: "npm".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        score: None,
         fixed_version: Some("1.0.1".to_owned()),
     }
 }

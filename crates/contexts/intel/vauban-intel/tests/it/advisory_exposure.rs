@@ -44,6 +44,7 @@ fn finding(digest: &str, advisory: &str) -> Finding {
         feed: "osv".to_owned(),
         advisory_id: advisory.to_owned(),
         severity: Some("HIGH".to_owned()),
+        score: None,
         fixed_version: None,
     }
 }

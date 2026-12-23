@@ -56,6 +56,7 @@ async fn an_advisory_found_in_a_deployed_maven_release_reaches_the_repository_ho
         feed: feed.clone(),
         advisory_id: "GHSA-ACME-APP".to_owned(),
         severity: Some("HIGH".to_owned()),
+        score: None,
         fixed_version: None,
     };
     let findings = PostgresFindings::new(pool.clone());

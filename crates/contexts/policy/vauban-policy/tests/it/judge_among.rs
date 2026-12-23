@@ -82,6 +82,7 @@ fn critical(advisory: &str) -> PublishedFinding {
         component: OPENSSL.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        score: None,
         fixed_version: None,
     }
 }

@@ -1,3 +1,4 @@
+use vauban_intel::contract::BaseScore;
 use vauban_intel::domain::{Advisory, AdvisoryRange, InvalidAdvisory, UpperBound};
 
 fn advisory(json: &str) -> Result<Advisory, InvalidAdvisory> {
@@ -173,4 +174,58 @@ fn a_withdrawn_record_keeps_no_affected_range() {
       }]
     }"#;
     assert_eq!(advisory(json).unwrap().ranges, vec![]);
+}
+
+fn scored(vectors: &[(&str, &str)]) -> String {
+    let severity: Vec<String> = vectors
+        .iter()
+        .map(|(kind, vector)| format!(r#"{{ "type": "{kind}", "score": "{vector}" }}"#))
+        .collect();
+    format!(
+        r#"{{ "id": "GHSA-0000-0000-0002", "modified": "2026-11-30T10:00:00Z",
+              "severity": [{}], "affected": [] }}"#,
+        severity.join(", ")
+    )
+}
+
+#[test]
+fn reads_the_base_score_of_a_cvss_v3_vector() {
+    let json = scored(&[("CVSS_V3", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")]);
+    assert_eq!(advisory(&json).unwrap().score, BaseScore::new(9.8));
+}
+
+#[test]
+fn reads_the_base_score_of_a_cvss_v2_vector() {
+    let json = scored(&[("CVSS_V2", "AV:N/AC:L/Au:N/C:P/I:P/A:P")]);
+    assert_eq!(advisory(&json).unwrap().score, BaseScore::new(7.5));
+}
+
+#[test]
+fn reads_the_base_score_of_a_cvss_v4_vector() {
+    let json = scored(&[(
+        "CVSS_V4",
+        "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+    )]);
+    assert_eq!(advisory(&json).unwrap().score, BaseScore::new(9.3));
+}
+
+#[test]
+fn keeps_the_highest_base_score_of_the_vectors_a_record_states() {
+    let json = scored(&[
+        ("CVSS_V2", "AV:N/AC:L/Au:N/C:P/I:P/A:P"),
+        ("CVSS_V3", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
+        ("CVSS_V3", "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"),
+    ]);
+    assert_eq!(advisory(&json).unwrap().score, BaseScore::new(9.8));
+}
+
+#[test]
+fn a_record_stating_no_vector_has_no_score() {
+    assert_eq!(advisory(ONE_FIXED_RANGE).unwrap().score, None);
+}
+
+#[test]
+fn a_vector_that_cannot_be_read_gives_no_score() {
+    let json = scored(&[("CVSS_V3", "CVSS:3.1/AV:N/garbled")]);
+    assert_eq!(advisory(&json).unwrap().score, None);
 }

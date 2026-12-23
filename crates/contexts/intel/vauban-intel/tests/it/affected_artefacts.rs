@@ -39,6 +39,7 @@ fn finding(digest: &str, advisory: &AdvisoryReference, component: &str) -> Findi
         feed: advisory.feed.clone(),
         advisory_id: advisory.id.clone(),
         severity: None,
+        score: None,
         fixed_version: None,
     }
 }

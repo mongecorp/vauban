@@ -40,6 +40,7 @@ pub(super) async fn affected_versions(
                 feed: filed.feed.clone(),
                 advisory_id: filed.advisory_id.clone(),
                 severity: filed.severity.clone(),
+                score: filed.score,
                 fixed_version: filed.range.upper.fixed_version().map(str::to_owned),
             });
         }

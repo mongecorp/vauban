@@ -15,9 +15,9 @@ use crate::application::port::{
     RegisterFilter, RegisterScope, RegisterTotal,
 };
 use crate::contract::{
-    AdvisoryRecords, ArtefactFindings, FINDINGS_CHANGED, FINDINGS_MATCHED, FindingsChanged,
-    FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions, Matching,
-    NamedRecord, PublishedFinding,
+    AdvisoryRecords, ArtefactFindings, BaseScore, FINDINGS_CHANGED, FINDINGS_MATCHED,
+    FindingsChanged, FindingsCount, FindingsMatched, FindingsUnavailable, MatchedFactsVersions,
+    Matching, NamedRecord, PublishedFinding,
 };
 use crate::domain::Finding;
 use crate::infrastructure::components_extracted::INTEL;
@@ -48,16 +48,27 @@ impl Findings for PostgresFindings {
         .await
         .map_err(unavailable)?;
         let before = advisories_of(&mut transaction, digest).await?;
-        let removed = sqlx::query_as!(
-            Finding,
+        let removed = sqlx::query!(
             "DELETE FROM finding WHERE artefact_digest = $1
-             RETURNING artefact_digest, component_purl, path, feed, advisory_id, severity,
+             RETURNING artefact_digest, component_purl, path, feed, advisory_id, severity, score,
                        fixed_version",
             digest
         )
         .fetch_all(&mut *transaction)
         .await
-        .map_err(unavailable)?;
+        .map_err(unavailable)?
+        .into_iter()
+        .map(|row| Finding {
+            artefact_digest: row.artefact_digest,
+            component_purl: row.component_purl,
+            path: row.path,
+            feed: row.feed,
+            advisory_id: row.advisory_id,
+            severity: row.severity,
+            score: row.score.and_then(BaseScore::new),
+            fixed_version: row.fixed_version,
+        })
+        .collect();
         insert(&mut transaction, findings).await?;
         let after = advisories_of(&mut transaction, digest).await?;
         count_in(&mut transaction, &missing_from(&after, &before)).await?;
@@ -149,6 +160,7 @@ async fn fan_out(
              feed          text   NOT NULL,
              advisory_id   text   NOT NULL,
              severity      text,
+             score         double precision,
              fixed_version text
          ) ON COMMIT DROP",
     )
@@ -157,7 +169,7 @@ async fn fan_out(
     .map_err(unavailable)?;
     let mut copy = transaction
         .copy_in_raw(
-            "COPY affected_version (component, feed, advisory_id, severity, fixed_version)
+            "COPY affected_version (component, feed, advisory_id, severity, score, fixed_version)
              FROM STDIN (FORMAT csv)",
         )
         .await
@@ -168,9 +180,9 @@ async fn fan_out(
     copy.finish().await.map_err(unavailable)?;
     sqlx::query(
         "INSERT INTO finding (artefact_digest, component_purl, path, feed, advisory_id, severity,
-                              fixed_version)
+                              score, fixed_version)
          SELECT occurrence.artefact_digest, occurrence.purl, occurrence.path, affected.feed,
-                affected.advisory_id, affected.severity, affected.fixed_version
+                affected.advisory_id, affected.severity, affected.score, affected.fixed_version
            FROM affected_version AS affected
            JOIN artefact_occurrence AS occurrence ON occurrence.component_id = affected.component",
     )
@@ -191,12 +203,12 @@ async fn settled(
     let changed: Vec<String> = sqlx::query_scalar(
         "WITH current AS (
            SELECT finding.artefact_digest, finding.component_purl, finding.path, finding.feed,
-                  finding.advisory_id, finding.severity, finding.fixed_version
+                  finding.advisory_id, finding.severity, finding.score, finding.fixed_version
              FROM finding
              JOIN unnest($1::text[], $2::text[]) AS changed (feed, id)
                ON finding.feed = changed.feed AND finding.advisory_id = changed.id
          ), replaced AS (
-           SELECT artefact_digest, component_purl, path, feed, advisory_id, severity,
+           SELECT artefact_digest, component_purl, path, feed, advisory_id, severity, score,
                   fixed_version
              FROM replaced_finding
          )
@@ -304,14 +316,15 @@ async fn insert(
         sqlx::query!(
             "INSERT INTO finding
                    (artefact_digest, component_purl, path, feed, advisory_id, severity,
-                    fixed_version)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                    score, fixed_version)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             finding.artefact_digest,
             finding.component_purl,
             finding.path,
             finding.feed,
             finding.advisory_id,
             finding.severity,
+            finding.score.map(BaseScore::value),
             finding.fixed_version,
         )
         .execute(&mut **transaction)
@@ -454,17 +467,28 @@ fn unavailable(error: sqlx::Error) -> MatchingError {
 
 impl ArtefactFindings for PostgresFindings {
     async fn of(&self, digest: &str) -> Result<Vec<PublishedFinding>, FindingsUnavailable> {
-        sqlx::query_as!(
-            PublishedFinding,
+        let rows = sqlx::query!(
             r#"SELECT advisory_id AS advisory, feed, component_purl AS component, path,
-                      severity, fixed_version
+                      severity, score, fixed_version
                FROM finding WHERE artefact_digest = $1
                ORDER BY component_purl, path, feed, advisory_id"#,
             digest,
         )
         .fetch_all(&self.pool)
         .await
-        .map_err(|error| FindingsUnavailable(Box::new(error)))
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| PublishedFinding {
+                advisory: row.advisory,
+                feed: row.feed,
+                component: row.component,
+                path: row.path,
+                severity: row.severity,
+                score: row.score.and_then(BaseScore::new),
+                fixed_version: row.fixed_version,
+            })
+            .collect())
     }
 
     async fn of_among(
@@ -473,7 +497,7 @@ impl ArtefactFindings for PostgresFindings {
     ) -> Result<HashMap<String, Vec<PublishedFinding>>, FindingsUnavailable> {
         let rows = sqlx::query!(
             r#"SELECT artefact_digest, advisory_id AS advisory, feed, component_purl AS component,
-                      path, severity, fixed_version
+                      path, severity, score, fixed_version
                FROM finding WHERE artefact_digest = ANY($1)
                ORDER BY artefact_digest, component_purl, path, feed, advisory_id"#,
             digests,
@@ -492,6 +516,7 @@ impl ArtefactFindings for PostgresFindings {
                     component: row.component,
                     path: row.path,
                     severity: row.severity,
+                    score: row.score.and_then(BaseScore::new),
                     fixed_version: row.fixed_version,
                 });
         }

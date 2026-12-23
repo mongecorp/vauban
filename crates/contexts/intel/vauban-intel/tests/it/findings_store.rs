@@ -3,7 +3,7 @@ use crate::THE_ADVISORY_SET;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, Findings, RangesByKey};
-use vauban_intel::contract::{ArtefactFindings, FindingsCount, PublishedFinding};
+use vauban_intel::contract::{ArtefactFindings, BaseScore, FindingsCount, PublishedFinding};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
@@ -41,6 +41,7 @@ fn finding(digest: &str, advisory_id: &str) -> Finding {
         feed: "npm".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("HIGH".to_owned()),
+        score: None,
         fixed_version: Some("1.0.1".to_owned()),
     }
 }
@@ -81,6 +82,32 @@ async fn a_range_is_found_under_its_key_with_its_advisory_feed_and_severity() {
             ))
             .collect::<Vec<_>>(),
         vec![(feed.as_str(), "GHSA-0000-0000-0001", Some("HIGH"))]
+    );
+}
+
+#[tokio::test]
+async fn a_range_is_found_under_its_key_with_the_score_its_advisory_states() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let package = unique("pkg");
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&advisory_on(&package).document).expect("the record as built");
+    record["severity"] = serde_json::json!([
+        { "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N" }
+    ]);
+    let scored = Advisory::from_osv(record.to_string().as_bytes()).expect("an OSV record");
+    let set = sets.open().await.unwrap();
+    sets.record(set, &unique("test"), &[scored]).await.unwrap();
+
+    let filed = PostgresAdvisoryRanges::new(pool)
+        .filed_under("npm", &package)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        filed.iter().map(|filed| filed.score).collect::<Vec<_>>(),
+        vec![BaseScore::new(5.4)]
     );
 }
 
@@ -133,6 +160,7 @@ async fn an_artefacts_findings_are_published_as_matching_kept_them() {
             component: "pkg:npm/left-pad@1.0.0".to_owned(),
             path: "/app/node_modules/left-pad/package.json".to_owned(),
             severity: Some("HIGH".to_owned()),
+            score: None,
             fixed_version: Some("1.0.1".to_owned()),
         }]
     );

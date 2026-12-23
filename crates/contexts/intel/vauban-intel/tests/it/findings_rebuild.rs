@@ -176,6 +176,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
                 feed: unique("feed"),
                 advisory_id: "GHSA-GONE".to_owned(),
                 severity: None,
+                score: None,
                 fixed_version: None,
             }],
         )

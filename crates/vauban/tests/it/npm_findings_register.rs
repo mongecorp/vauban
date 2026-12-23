@@ -56,6 +56,7 @@ async fn an_advisory_found_in_a_published_npm_version_reaches_the_repository_hol
         feed: feed.clone(),
         advisory_id: "GHSA-LEFT-PAD".to_owned(),
         severity: Some("HIGH".to_owned()),
+        score: None,
         fixed_version: None,
     };
     let findings = PostgresFindings::new(pool.clone());

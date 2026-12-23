@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT range.feed, range.advisory_id, advisory.severity,\n                    range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id\n             WHERE range.ecosystem = $1 AND range.package = $2",
+  "query": "SELECT range.feed, range.advisory_id, advisory.severity, advisory.score,\n                    range.ecosystem,\n                    range.package, range.introduced, range.fixed, range.last_affected\n             FROM advisory_range AS range\n             JOIN unnest($1::text[], $2::text[]) AS page (feed, id)\n               ON page.feed = range.feed AND page.id = range.advisory_id\n             JOIN advisory ON advisory.feed = range.feed AND advisory.id = range.advisory_id",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,39 @@
       },
       {
         "ordinal": 3,
+        "name": "score",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "advisory",
+            "name": "score"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "ecosystem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "ecosystem"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "package",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "advisory_range",
+            "name": "package"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "introduced",
         "type_info": "Text",
         "origin": {
@@ -48,7 +81,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 7,
         "name": "fixed",
         "type_info": "Text",
         "origin": {
@@ -59,7 +92,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "last_affected",
         "type_info": "Text",
         "origin": {
@@ -72,18 +105,21 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text"
+        "TextArray",
+        "TextArray"
       ]
     },
     "nullable": [
       false,
       false,
       true,
+      true,
+      false,
+      false,
       false,
       true,
       true
     ]
   },
-  "hash": "0a53aa6f93c2171b2ea2f2641e84fab62db4b0606f92460d3ef0bed66d9730e4"
+  "hash": "b82333e58d75f767c51573076f37f2761440a194927db72a51e173f385a8cf60"
 }

@@ -321,6 +321,7 @@ fn critical_finding() -> PublishedFinding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        score: None,
         fixed_version: None,
     }
 }

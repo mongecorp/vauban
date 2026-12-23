@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
 use crate::contract::{
-    ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
+    BaseScore, ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
     RepositoryExposurePage,
 };
 use vauban_registry::contract::ArtefactHoldings;
@@ -111,6 +111,7 @@ pub struct FiledRange {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
+    pub score: Option<BaseScore>,
     pub range: AdvisoryRange,
 }
 
@@ -256,6 +257,7 @@ pub struct AffectedVersion {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
+    pub score: Option<BaseScore>,
     pub fixed_version: Option<String>,
 }
 

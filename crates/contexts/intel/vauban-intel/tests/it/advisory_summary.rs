@@ -31,6 +31,7 @@ fn finding(digest: &str, advisory_id: &str, component: &str) -> Finding {
         feed: FEED.to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("HIGH".to_owned()),
+        score: None,
         fixed_version: Some("1.0.1".to_owned()),
     }
 }

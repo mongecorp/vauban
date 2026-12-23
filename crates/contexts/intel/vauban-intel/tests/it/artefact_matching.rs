@@ -109,6 +109,7 @@ fn filed(advisory_id: &str, fixed: &str) -> FiledRange {
         feed: "Debian".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("HIGH".to_owned()),
+        score: None,
         range: AdvisoryRange {
             ecosystem: "Debian:12".to_owned(),
             package: "openssl".to_owned(),
@@ -149,6 +150,7 @@ async fn a_finding_names_the_advisory_component_path_feed_severity_and_fix() {
             feed: "Debian".to_owned(),
             advisory_id: "DSA-5532-1".to_owned(),
             severity: Some("HIGH".to_owned()),
+            score: None,
             fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
         }]
     );

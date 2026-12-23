@@ -48,6 +48,7 @@ fn finding() -> PublishedFinding {
         component: COMPONENT.to_owned(),
         path: "app/node_modules/rxjs/package.json".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        score: None,
         fixed_version: None,
     }
 }

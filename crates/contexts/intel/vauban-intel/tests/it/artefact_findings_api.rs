@@ -37,6 +37,7 @@ fn finding(severity: Option<&str>, fixed_version: Option<&str>) -> PublishedFind
         component: "pkg:npm/rxjs@7.8.1".to_owned(),
         path: "app/node_modules/rxjs/package.json".to_owned(),
         severity: severity.map(str::to_owned),
+        score: None,
         fixed_version: fixed_version.map(str::to_owned),
     }
 }

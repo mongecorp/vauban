@@ -11,7 +11,26 @@ pub struct PublishedFinding {
     pub path: String,
     /// As the feed states it (`HIGH`, `MODERATE`), never inferred.
     pub severity: Option<String>,
+    /// The highest CVSS base score the advisory states.
+    pub score: Option<BaseScore>,
     pub fixed_version: Option<String>,
+}
+
+/// A CVSS base score, from 0.0 to 10.0, kept in the tenths every CVSS version rounds it to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BaseScore(u8);
+
+impl BaseScore {
+    /// `None` outside 0.0 to 10.0.
+    pub fn new(value: f64) -> Option<Self> {
+        (0.0..=10.0)
+            .contains(&value)
+            .then(|| Self((value * 10.0).round() as u8))
+    }
+
+    pub fn value(self) -> f64 {
+        f64::from(self.0) / 10.0
+    }
 }
 
 /// The findings matching keeps for an artefact, by manifest digest.
