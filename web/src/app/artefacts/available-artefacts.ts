@@ -70,6 +70,7 @@ export class AvailableArtefacts {
       filters.ecosystem && $localize`from ${ecosystemSaid(filters.ecosystem)}:ecosystem:`,
       filters.verdict && verdictFiltered(filters.verdict),
       filters.composition && $localize`of undetermined composition`,
+      filters.signed && $localize`with a signature that verifies`,
     ].filter(Boolean);
     const narrowing = said.join(', ');
     return said.length === 0
@@ -97,6 +98,10 @@ export class AvailableArtefacts {
       !!filters.composition && {
         filter: 'composition',
         label: $localize`Clear undetermined composition`,
+      },
+      !!filters.signed && {
+        filter: 'signed',
+        label: $localize`Clear “with a signature that verifies”`,
       },
     ];
     return clearings.filter((clearing) => clearing !== false);

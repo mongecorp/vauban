@@ -73,6 +73,11 @@
         - option "Not evaluated — served without a policy check"
         - option "Pending"
         - option "Attached to an image"
+    - group:
+      - text: Signature
+      - combobox "Signature":
+        - option "Any" [selected]
+        - option "With a signature that verifies"
     - button "Filter"
     - button "Clear"
   - paragraph: Showing every artefact you may read, newest push first.
