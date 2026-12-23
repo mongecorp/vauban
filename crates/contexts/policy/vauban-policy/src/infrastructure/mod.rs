@@ -19,6 +19,7 @@ mod released_judging;
 mod repository_trust_changed;
 mod standing_evidence;
 mod verdict_inputs_changed;
+mod verdicts_wanted;
 mod waiver_expiry_reached;
 
 pub use announced_progress::AnnouncedProgress;
@@ -40,4 +41,5 @@ pub use released_judging::ReleasedJudgingHandler;
 pub use repository_trust_changed::RepositoryTrustChangedHandler;
 pub use standing_evidence::StandingEvidence;
 pub use verdict_inputs_changed::VerdictInputsChangedHandler;
+pub use verdicts_wanted::VerdictsWantedHandler;
 pub use waiver_expiry_reached::WaiverExpiryReachedHandler;
