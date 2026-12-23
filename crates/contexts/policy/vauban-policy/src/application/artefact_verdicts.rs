@@ -9,7 +9,10 @@ use vauban_storage::contract::Digest;
 
 use super::JudgingError;
 use super::WaivableFinding;
-use super::port::{ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError};
+use super::port::{
+    Attachment, Attachments, AttachmentsUnavailable, ForeseeJudgement, Judgement, WaiverAccess,
+    WaiverAccessError,
+};
 use super::pull_enforcement::pull_decision;
 use crate::domain::{JudgedFinding, Verdict};
 
@@ -19,11 +22,15 @@ pub enum ArtefactVerdictsError {
     Placements(#[from] PlacementsError),
     #[error(transparent)]
     Judging(#[from] JudgingError),
+    #[error(transparent)]
+    Attachments(#[from] AttachmentsUnavailable),
 }
 
-/// What reading a verdict asks: judging, who may waive, and where the artefact may be promoted.
-pub struct VerdictReading<'a, J, A, T> {
+/// What reading a verdict asks: judging, what is an attachment, who may waive, and where the
+/// artefact may be promoted.
+pub struct VerdictReading<'a, J, B, A, T> {
     pub judging: &'a J,
+    pub attachments: &'a B,
     pub access: &'a A,
     pub targets: &'a T,
 }
@@ -45,19 +52,22 @@ pub struct RepositoryVerdict {
     pub waivable: Option<WaivableFinding>,
     /// The caller may promote it from there into some target, judged there by its own policy.
     pub is_promotable: bool,
+    /// The image it is served beside, not judged: the verdict is not to be read then.
+    pub attached_to: Option<Digest>,
 }
 
 /// One verdict per repository the caller may read that holds the artefact; none alike when it
 /// may read none of them and when none holds it.
-pub async fn artefact_verdicts<J, A, T>(
+pub async fn artefact_verdicts<J, B, A, T>(
     placements: &impl ArtefactPlacements,
-    reading: &VerdictReading<'_, J, A, T>,
+    reading: &VerdictReading<'_, J, B, A, T>,
     caller: &Caller,
     digest: &Digest,
     now: OffsetDateTime,
 ) -> Result<Option<Vec<RepositoryVerdict>>, ArtefactVerdictsError>
 where
     J: ForeseeJudgement,
+    B: Attachments,
     A: WaiverAccess,
     T: PromotionTargets,
 {
@@ -73,8 +83,8 @@ where
 }
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet.
-pub(super) async fn verdict_in<J, A, T>(
-    reading: &VerdictReading<'_, J, A, T>,
+pub(super) async fn verdict_in<J, B, A, T>(
+    reading: &VerdictReading<'_, J, B, A, T>,
     caller: &Caller,
     placement: Placement,
     digest: &Digest,
@@ -82,9 +92,14 @@ pub(super) async fn verdict_in<J, A, T>(
 ) -> Result<RepositoryVerdict, ArtefactVerdictsError>
 where
     J: ForeseeJudgement,
+    B: Attachments,
     A: WaiverAccess,
     T: PromotionTargets,
 {
+    let attachment = reading
+        .attachments
+        .standing(&placement.repository, digest)
+        .await?;
     let Judgement {
         verdict,
         findings,
@@ -100,6 +115,19 @@ where
             now,
         )
         .await?;
+    if let Attachment::BesideItsSubject(image) = attachment {
+        return Ok(RepositoryVerdict {
+            repository: placement.repository,
+            verdict,
+            decision: PullDecision::Serve,
+            findings: Vec::new(),
+            signature: None,
+            is_kept: false,
+            waivable: None,
+            is_promotable: false,
+            attached_to: Some(image),
+        });
+    }
     let waivable = waivable(reading.access, caller, &placement, &verdict, digest)
         .await
         .unwrap_or_else(|error| {
@@ -114,7 +142,12 @@ where
             tracing::warn!(%error, "a verdict offers no promotion: where it may go cannot be told");
             false
         });
-    let decision = pull_decision(verdict.clone().decision());
+    let decision = match pull_decision(verdict.clone().decision()) {
+        PullDecision::Refuse(_) if attachment == Attachment::NotReadYet => {
+            PullDecision::RefuseUnjudged
+        }
+        decision => decision,
+    };
     Ok(RepositoryVerdict {
         repository: placement.repository,
         verdict,
@@ -124,6 +157,7 @@ where
         is_kept,
         waivable,
         is_promotable,
+        attached_to: None,
     })
 }
 
