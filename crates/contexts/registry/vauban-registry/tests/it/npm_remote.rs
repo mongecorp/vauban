@@ -58,6 +58,9 @@ pub(crate) enum Serving {
     Gone,
     /// Every request failed.
     Failing,
+    /// Every request answered not found, saying when to ask again, as an upstream limiting an
+    /// address does.
+    Limiting,
 }
 
 pub(crate) fn sha512(bytes: &[u8]) -> String {
@@ -91,7 +94,7 @@ impl Upstream {
             Serving::Diverged => {
                 document["versions"]["1.0.0"]["dist"]["integrity"] = json!(sha512(b"rewritten"));
             }
-            Serving::First | Serving::Gone | Serving::Failing => {}
+            Serving::First | Serving::Gone | Serving::Failing | Serving::Limiting => {}
         }
         document
     }
@@ -137,6 +140,11 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
         .push(path.clone());
     match (upstream.serving(), path.as_str()) {
         (Serving::Failing, _) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        (Serving::Limiting, _) => (
+            StatusCode::NOT_FOUND,
+            [(axum::http::header::RETRY_AFTER, "80698")],
+        )
+            .into_response(),
         (Serving::Gone, "/left-pad") => StatusCode::NOT_FOUND.into_response(),
         (_, path) => answer_path(&upstream, path),
     }

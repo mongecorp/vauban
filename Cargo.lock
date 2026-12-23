@@ -6264,6 +6264,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "httpdate",
  "md-5",
  "reqwest 0.12.28",
  "serde",
