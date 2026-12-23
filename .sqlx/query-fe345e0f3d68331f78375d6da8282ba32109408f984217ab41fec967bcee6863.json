@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO verdict_wanted (repository, artefact_digest)\n               SELECT repository, digest FROM (\n                 SELECT asked.repository, asked.digest\n                   FROM unnest($1::text[], $2::text[]) WITH ORDINALITY\n                          AS asked(repository, digest, position)\n                  WHERE NOT EXISTS (\n                    SELECT 1 FROM verdict_wanted live\n                     WHERE live.repository = asked.repository AND live.artefact_digest = asked.digest\n                       AND live.asked_at >= now() - make_interval(secs => $3))\n                  ORDER BY asked.position\n                  LIMIT $4\n               ) AS next\n               ORDER BY repository, digest\n               ON CONFLICT (repository, artefact_digest) DO UPDATE SET asked_at = now()\n                 WHERE verdict_wanted.asked_at < now() - make_interval(secs => $3)\n               RETURNING repository, artefact_digest AS digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict_wanted",
+            "name": "repository"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict_wanted",
+            "name": "artefact_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Float8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fe345e0f3d68331f78375d6da8282ba32109408f984217ab41fec967bcee6863"
+}

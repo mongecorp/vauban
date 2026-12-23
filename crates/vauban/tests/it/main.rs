@@ -28,6 +28,7 @@ mod idle_uploads;
 mod install_administration;
 mod key_signatures_after_an_upgrade;
 mod lineage_reading;
+mod listed_as_on_its_page;
 mod listed_manifests_backfill;
 mod maintain_steps;
 mod maven_findings;

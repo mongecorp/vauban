@@ -6,6 +6,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
@@ -71,6 +73,7 @@ pub struct ServedRegistry {
     serve: Running,
     _work: Running,
     bearer: String,
+    session: String,
     pub database: OwnDatabase,
 }
 
@@ -89,7 +92,7 @@ impl ServedRegistry {
 
     async fn working_as(repositories: &[&str], configured: impl FnOnce(&mut Command)) -> Self {
         let database = OwnDatabase::migrated().await;
-        let bearer = holder_of(&database, repositories).await;
+        let (bearer, session) = holder_of(&database, repositories).await;
         let mut serve = database.vauban("serve");
         serve
             .env("VAUBAN_OCI_ENABLED", "true")
@@ -102,17 +105,35 @@ impl ServedRegistry {
             serve: running(serve),
             _work: running(work),
             bearer,
+            session,
             database,
         }
     }
 
     pub fn asks(&self, method: &str, path: &str, media_type: &str, body: &[u8]) -> Answer {
+        let credential = format!("Authorization: Bearer {}", self.bearer);
+        self.asks_with(&credential, method, path, media_type, body)
+    }
+
+    /// A `GET` of `path` as the holder signed in to the web interface asks it.
+    pub fn reads_signed_in(&self, path: &str) -> Answer {
+        let credential = format!("Cookie: __Host-vauban_session={}", self.session);
+        self.asks_with(&credential, "GET", path, "application/json", b"")
+    }
+
+    fn asks_with(
+        &self,
+        credential: &str,
+        method: &str,
+        path: &str,
+        media_type: &str,
+        body: &[u8],
+    ) -> Answer {
         let mut stream = TcpStream::connect(&self.serve.address).expect("serve accepts");
         write!(
             stream,
-            "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "{method} {path} HTTP/1.1\r\nHost: {}\r\n{credential}\r\nContent-Type: {media_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             self.serve.address,
-            self.bearer,
             body.len()
         )
         .and_then(|()| stream.write_all(body))
@@ -165,8 +186,9 @@ fn digest_of(content: &[u8]) -> String {
     format!("sha256:{hex}")
 }
 
-/// The bearer token of a principal who may do anything in `repositories`, kept for the spec.
-async fn holder_of(database: &OwnDatabase, repositories: &[&str]) -> String {
+/// The bearer token and the web session of a principal who may do anything in `repositories`,
+/// kept for the spec.
+async fn holder_of(database: &OwnDatabase, repositories: &[&str]) -> (String, String) {
     let pool = database.pool().await;
     let (principal, token) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO principal (id, name) VALUES ($1, 'holder')")
@@ -184,6 +206,15 @@ async fn holder_of(database: &OwnDatabase, repositories: &[&str]) -> String {
     .execute(&pool)
     .await
     .expect("a token is insertable");
+    let session = [7; 32];
+    sqlx::query(
+        "INSERT INTO session (identifier_hash, principal_id, second_step_at) VALUES ($1, $2, now())",
+    )
+    .bind(Sha256::digest(session).to_vec())
+    .bind(principal)
+    .execute(&pool)
+    .await
+    .expect("a session is insertable");
     for name in repositories {
         let repository = Uuid::now_v7();
         sqlx::query(
@@ -207,5 +238,8 @@ async fn holder_of(database: &OwnDatabase, repositories: &[&str]) -> String {
         .expect("the grants are declared");
     }
     let keys: SigningKeys = SIGNING_KEYS.parse().expect("signing keys");
-    keys.issue(PrincipalId::from_uuid(principal), Some(token))
+    (
+        keys.issue(PrincipalId::from_uuid(principal), Some(token)),
+        URL_SAFE_NO_PAD.encode(session),
+    )
 }
