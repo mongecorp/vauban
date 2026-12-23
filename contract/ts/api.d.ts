@@ -1850,6 +1850,7 @@ export interface components {
         DenialLinks: {
             consequence?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
+            trust?: components["schemas"]["Affordance"] | null;
             waive?: components["schemas"]["WaiveAffordance"] | null;
         };
         /**
@@ -1916,7 +1917,15 @@ export interface components {
             signature?: string | null;
             /** @description The identity of the untrusted signer, for a refusal `signed-by-untrusted`. */
             signedBy?: string | null;
+            /** @description The issuer that vouched for that identity: with it, the signer not trusted. */
+            signedByIssuer?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
+            /**
+             * @description The declared repository whose trust judged the signatures, for a refusal requiring one:
+             *     the repository judged, or the declared one above it.
+             * @example acme/releases
+             */
+            trustDeclaredBy?: string | null;
             /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
             waivable: boolean;
         };
