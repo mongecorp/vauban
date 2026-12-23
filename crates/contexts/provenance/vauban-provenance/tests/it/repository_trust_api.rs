@@ -547,7 +547,7 @@ async fn refuses_a_key_declared_beside_another_block_by_its_position_alone() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             &json!(
-                "The declaration is not a trust policy Vauban can keep: key 1 is not a public key a signature can be verified with."
+                "The declaration is not a trust policy Vauban can keep: key 2 is not a public key a signature can be verified with."
             ),
             None
         )
