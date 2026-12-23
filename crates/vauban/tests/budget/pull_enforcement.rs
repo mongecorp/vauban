@@ -33,8 +33,9 @@ use vauban_storage::contract::Digest;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PULL_PATH_BUDGET: Duration = Duration::from_millis(10);
-/// Each read, and the check sqlx makes of the connection it gives back.
-const SIX_READS: usize = 6 * 2;
+/// Each read, which indexes list the artefact among them, and the check sqlx makes of the
+/// connection it gives back.
+const SEVEN_READS: usize = 7 * 2;
 /// Rounds a pull has to show it once: other work on the machine only ever adds time to one.
 const ROUNDS: usize = 5;
 const JUDGED_WITHIN: Duration = Duration::from_millis(300);
@@ -167,7 +168,7 @@ async fn a_verdict_cached_for_another_repository_does_not_decide_this_one() {
 }
 
 #[tokio::test]
-async fn a_pull_answered_from_the_cache_takes_no_more_round_trips_than_its_six_reads_need() {
+async fn a_pull_answered_from_the_cache_takes_no_more_round_trips_than_its_seven_reads_need() {
     let relay = CountingRelay::start();
     let pool = pool_through(&relay).await;
     let digest = an_artefact(&pool).await;
@@ -180,7 +181,7 @@ async fn a_pull_answered_from_the_cache_takes_no_more_round_trips_than_its_six_r
         .on_pull("team/app", Uuid::nil(), &digest, &OffsetDateTime::now_utc())
         .await;
 
-    assert_eq!(relay.round_trips().await - before, SIX_READS);
+    assert_eq!(relay.round_trips().await - before, SEVEN_READS);
 }
 
 async fn p95_of_a_round(enforcement: &impl Enforcement, digest: &Digest) -> Duration {
