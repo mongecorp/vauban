@@ -82,9 +82,10 @@ describe('Repository, whom it trusts to sign', () => {
         },
         OK,
       );
-    answer(server.expectOne({ method: 'GET', url: TRUST }));
     await settled(fixture);
     server.expectOne({ method: 'GET', url: SELF.href }).flush(SETTINGS, OK);
+    await settled(fixture);
+    answer(server.expectOne({ method: 'GET', url: TRUST }));
     await settled(fixture);
     return fixture;
   }
@@ -127,6 +128,16 @@ describe('Repository, whom it trusts to sign', () => {
     );
     expect(shown.length).toBe(2);
     expect(shown[0].textContent).toContain('BEGIN PUBLIC KEY');
+  });
+
+  it('asks nothing of the trust of a repository no one declared', async () => {
+    const fixture = TestBed.createComponent(Repository);
+    fixture.componentRef.setInput('name', 'released/app');
+    fixture.detectChanges();
+    server.expectOne((request) => request.url === LIST.href).flush({ repositories: [] }, OK);
+    await settled(fixture);
+
+    server.expectNone({ method: 'GET', url: TRUST });
   });
 
   it('refuses in its own section when the trust policy cannot be read, and keeps the settings', async () => {

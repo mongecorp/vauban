@@ -260,7 +260,10 @@ export class Repository {
   }
 
   private async open(name: string, isPreviewing: boolean): Promise<void> {
-    await Promise.all([this.settings.load(name), this.signing.load(name)]);
+    await this.settings.load(name);
+    if (this.settings.repository()) {
+      await this.signing.load(name);
+    }
     if (isPreviewing) {
       await this.settings.previewEnforcement();
     }
