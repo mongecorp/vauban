@@ -3,6 +3,8 @@ mod artefact_judging;
 mod artefact_verdicts_api;
 mod artefact_waivers_api;
 mod artefacts_unjudged;
+mod attached;
+mod attached_states;
 mod attachments_read;
 mod attachments_served;
 mod changed_findings;
