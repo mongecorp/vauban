@@ -3,9 +3,11 @@ use std::sync::Arc;
 use tokio::io::AsyncReadExt;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::{Enforcement, PullDecision, Refusal, Undecided};
-use vauban_storage::contract::{Blob, BlobStore};
+use vauban_storage::contract::{Blob, BlobStore, BlobUploads};
 
-use super::port::{MavenFiles, Repositories, RepositoryAccess};
+use super::deploy_maven_file::LARGEST_MAVEN_FILE;
+use super::port::{MavenFiles, MavenUpstream, Repositories, RepositoryAccess};
+use super::pull_through_maven_file::{MavenPullThroughFailed, PulledFile, pull_through};
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
 use crate::domain::{
     ArtifactVersions, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
@@ -17,12 +19,14 @@ const LARGEST_POM_READ: u64 = 1 << 20;
 
 /// Downloads the Maven files the repositories hold, as far as a caller may read them and policy
 /// lets their release pass.
-pub struct MavenDownload<R, G, F, S, E> {
+pub struct MavenDownload<R, G, F, S, E, U> {
     pub repositories: R,
     pub access: G,
     pub files: F,
     pub store: Arc<S>,
     pub enforcement: E,
+    /// What a remote repository pulls a file it does not hold yet through.
+    pub upstream: U,
 }
 
 /// What a download of a Maven file comes to.
@@ -39,13 +43,14 @@ pub enum MavenDownloaded {
     NotKept,
 }
 
-impl<R, G, F, S, E> MavenDownload<R, G, F, S, E>
+impl<R, G, F, S, E, U> MavenDownload<R, G, F, S, E, U>
 where
     R: Repositories,
     G: RepositoryAccess,
     F: MavenFiles,
-    S: BlobStore,
+    S: BlobStore + BlobUploads,
     E: Enforcement,
+    U: MavenUpstream,
 {
     /// The file `coordinates` names in `repository`, served as far as policy lets its release
     /// pass where the repository enforces it.
@@ -59,7 +64,7 @@ where
         else {
             return Ok(MavenDownloaded::NotKept);
         };
-        let Some(file) = self.kept(repository, coordinates).await? else {
+        let Some(file) = self.held(&kept, coordinates).await? else {
             return Ok(MavenDownloaded::NotKept);
         };
         if let Some(stopped) = self.judged(&kept, coordinates).await? {
@@ -76,13 +81,11 @@ where
         repository: &RepositoryName,
         coordinates: &MavenCoordinates,
     ) -> Result<Option<KeptMavenFile>, PackageReadingUnavailable> {
-        if readable(&self.repositories, &self.access, caller, repository)
-            .await?
-            .is_none()
-        {
+        let Some(kept) = readable(&self.repositories, &self.access, caller, repository).await?
+        else {
             return Ok(None);
-        }
-        self.kept(repository, coordinates).await
+        };
+        self.held(&kept, coordinates).await
     }
 
     /// The checksum by `algorithm` of the file `coordinates` names in `repository`, served
@@ -117,6 +120,37 @@ where
             .versions(repository, group, artifact)
             .await
             .map_err(unavailable)
+    }
+
+    /// The file `coordinates` names as `repository` holds it; a remote's pulled through when it
+    /// holds none yet.
+    async fn held(
+        &self,
+        repository: &Repository,
+        coordinates: &MavenCoordinates,
+    ) -> Result<Option<KeptMavenFile>, PackageReadingUnavailable> {
+        let name = repository.name();
+        let held = self.kept(name, coordinates).await?;
+        if held.is_some() || repository.upstream().is_none() {
+            return Ok(held);
+        }
+        let pulled = pull_through(
+            &self.upstream,
+            self.store.as_ref(),
+            &self.files,
+            repository,
+            coordinates,
+            LARGEST_MAVEN_FILE,
+        )
+        .await
+        .map_err(|failed| match failed {
+            MavenPullThroughFailed::Kept(error) => PackageReadingUnavailable::Unavailable(error),
+            upstream => PackageReadingUnavailable::UpstreamFailed(Box::new(upstream)),
+        })?;
+        if pulled == PulledFile::NotUpstream {
+            return Ok(None);
+        }
+        self.kept(name, coordinates).await
     }
 
     async fn kept(

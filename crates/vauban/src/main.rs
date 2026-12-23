@@ -1466,7 +1466,7 @@ async fn oci_registry(
         Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
         None => HttpUpstream::new(),
     };
-    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
+    let downloads = UpstreamDownloads::new(upstream.clone(), settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
         PullEnforcement::new(
@@ -1513,6 +1513,7 @@ async fn oci_registry(
                 files: PostgresMavenFiles::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
+                upstream,
             }),
         )
         .behind(proxies),

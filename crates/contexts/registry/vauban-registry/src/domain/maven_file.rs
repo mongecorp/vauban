@@ -32,6 +32,18 @@ pub enum MavenChecksum {
     Sha512,
 }
 
+impl MavenChecksum {
+    /// The extension of the checksum file beside the file it digests.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Sha1 => "sha1",
+            Self::Md5 => "md5",
+            Self::Sha256 => "sha256",
+            Self::Sha512 => "sha512",
+        }
+    }
+}
+
 impl FileChecksums {
     /// The file's digest by `algorithm`.
     pub fn by(&self, algorithm: MavenChecksum) -> &str {
@@ -102,6 +114,20 @@ impl MavenCoordinates {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
     }
 
+    /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`.
+    pub fn path(&self) -> String {
+        let (artifact, version) = (&self.artifact, &self.version);
+        let classifier = self
+            .classifier
+            .as_ref()
+            .map_or(String::new(), |classifier| format!("-{classifier}"));
+        format!(
+            "{}/{artifact}/{version}/{artifact}-{version}{classifier}.{}",
+            self.group.replace('.', "/"),
+            self.extension
+        )
+    }
+
     /// The pom of the release this file belongs to.
     pub fn pom(&self) -> Self {
         Self {
@@ -167,5 +193,30 @@ mod tests {
         ];
 
         assert!(others.iter().all(|file| !file.is_pom_or_its_signature()));
+    }
+
+    #[test]
+    fn spells_a_file_s_path_as_a_maven_repository_lays_it_out() {
+        assert_eq!(
+            [file(None, "jar"), file(Some("sources"), "jar")].map(|file| file.path()),
+            [
+                "com/acme/app/1.0/app-1.0.jar",
+                "com/acme/app/1.0/app-1.0-sources.jar"
+            ]
+        );
+    }
+
+    #[test]
+    fn names_each_checksum_file_by_its_algorithm() {
+        assert_eq!(
+            [
+                MavenChecksum::Sha512,
+                MavenChecksum::Sha256,
+                MavenChecksum::Sha1,
+                MavenChecksum::Md5
+            ]
+            .map(MavenChecksum::extension),
+            ["sha512", "sha256", "sha1", "md5"]
+        );
     }
 }

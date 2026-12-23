@@ -859,6 +859,8 @@ pub struct Registry {
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
     pulled: std::sync::Arc<PulledManifests>,
+    /// What a remote Maven repository pulls its files through.
+    upstream: HttpUpstream,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -1004,6 +1006,15 @@ impl Registry {
         let client =
             HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    /// A registry declaring `declaration`, its Maven files pulled through signed in with a Docker
+    /// config's credentials.
+    pub async fn declaring_with_docker_config(declaration: &str, docker_config: &str) -> Self {
+        let mut registry = Self::declaring_all(&[declaration.to_owned()]).await;
+        registry.upstream =
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
+        registry
     }
 
     async fn declaring(name: String, declaration: &str) -> Self {
@@ -1362,6 +1373,7 @@ impl Registry {
             store,
             pool,
             pulled,
+            upstream: HttpUpstream::new(),
         }
     }
 
@@ -1785,14 +1797,21 @@ impl Registry {
     fn maven_download_by<E: Enforcement>(
         &self,
         enforcement: E,
-    ) -> MavenDownload<PostgresRepositories, DecidedAccess, PostgresMavenFiles, MemoryStore, E>
-    {
+    ) -> MavenDownload<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresMavenFiles,
+        MemoryStore,
+        E,
+        HttpUpstream,
+    > {
         MavenDownload {
             repositories: PostgresRepositories::new(self.pool.clone()),
             access: self.access.clone(),
             files: PostgresMavenFiles::new(self.pool.clone()),
             store: self.store.clone(),
             enforcement,
+            upstream: self.upstream.clone(),
         }
     }
 

@@ -1,0 +1,362 @@
+//! A remote Maven repository pulls a file through from its upstream on its first download: read
+//! as it streams, checked against the strongest checksum its upstream offers, and held.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use sha1::Sha1;
+use sha2::{Digest as _, Sha512};
+use tokio::io::AsyncReadExt;
+
+use crate::npm_remote::Unenforced;
+use crate::oci::Registry;
+use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
+use vauban_registry::domain::MavenCoordinates;
+
+const JAR_PATH: &str = "/maven2/com/acme/app/1.0/app-1.0.jar";
+
+/// What the fake upstream was asked: each path, and whether it came signed in.
+type Asked = Arc<Mutex<Vec<(String, bool)>>>;
+
+#[derive(Clone)]
+struct Upstream {
+    origin: String,
+    asked: Asked,
+    /// What it serves at each path.
+    served: Arc<Mutex<HashMap<String, Response<Vec<u8>>>>>,
+    /// The `user:password` it asks to sign in with, if any.
+    sign_in: Option<&'static str>,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn sha1_of(bytes: &[u8]) -> String {
+    hex(&Sha1::digest(bytes))
+}
+
+fn sha512_of(bytes: &[u8]) -> String {
+    hex(&Sha512::digest(bytes))
+}
+
+/// A jar's bytes, of this spec's own, so no other spec holds its blob.
+fn jar_bytes() -> Vec<u8> {
+    format!("a jar {}", uuid::Uuid::now_v7()).into_bytes()
+}
+
+fn jar() -> MavenCoordinates {
+    MavenCoordinates {
+        group: "com.acme".to_owned(),
+        artifact: "app".to_owned(),
+        version: "1.0".to_owned(),
+        classifier: None,
+        extension: "jar".to_owned(),
+    }
+}
+
+fn ok(body: impl Into<Vec<u8>>) -> Response<Vec<u8>> {
+    Response::new(body.into())
+}
+
+fn redirect_to(location: &str) -> Response<Vec<u8>> {
+    let mut response = Response::new(Vec::new());
+    *response.status_mut() = StatusCode::TEMPORARY_REDIRECT;
+    response.headers_mut().insert(
+        header::LOCATION,
+        location.parse().expect("a location header"),
+    );
+    response
+}
+
+impl Upstream {
+    fn serve(&self, path: &str, response: Response<Vec<u8>>) {
+        self.served
+            .lock()
+            .expect("the record is not poisoned")
+            .insert(path.to_owned(), response);
+    }
+
+    /// Serves `bytes` as the jar, with the checksums named beside it.
+    fn serve_jar(&self, bytes: &[u8], checksums: &[(&str, String)]) {
+        self.serve(JAR_PATH, ok(bytes));
+        for (extension, checksum) in checksums {
+            self.serve(&format!("{JAR_PATH}.{extension}"), ok(checksum.clone()));
+        }
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked_signed_in()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    fn asked_signed_in(&self) -> Vec<(String, bool)> {
+        self.asked
+            .lock()
+            .expect("the record is not poisoned")
+            .clone()
+    }
+
+    fn asked_for_the_jar(&self) -> usize {
+        self.asked().iter().filter(|path| *path == JAR_PATH).count()
+    }
+}
+
+async fn answer(State(upstream): State<Upstream>, request: Request) -> Response {
+    let path = request.uri().path().to_owned();
+    let authorization = request.headers().get(header::AUTHORIZATION).cloned();
+    upstream
+        .asked
+        .lock()
+        .expect("the record is not poisoned")
+        .push((path.clone(), authorization.is_some()));
+    if let Some(user_and_password) = upstream.sign_in {
+        use base64::Engine;
+        let expected = format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(user_and_password)
+        );
+        if authorization.is_none_or(|given| given != expected.as_str()) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Basic realm=\"maven\"")],
+            )
+                .into_response();
+        }
+    }
+    let served = upstream
+        .served
+        .lock()
+        .expect("the record is not poisoned")
+        .get(&path)
+        .map(|response| {
+            let mut copy = Response::new(response.body().clone());
+            *copy.status_mut() = response.status();
+            *copy.headers_mut() = response.headers().clone();
+            copy
+        });
+    match served {
+        Some(response) => response.map(axum::body::Body::from),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn an_upstream_signing_in(sign_in: Option<&'static str>) -> Upstream {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a local port");
+    let upstream = Upstream {
+        origin: format!("http://{}", listener.local_addr().expect("a bound address")),
+        asked: Arc::default(),
+        served: Arc::default(),
+        sign_in,
+    };
+    let router = Router::new().fallback(answer).with_state(upstream.clone());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    upstream
+}
+
+async fn an_upstream() -> Upstream {
+    an_upstream_signing_in(None).await
+}
+
+fn declaration(upstream: &Upstream) -> String {
+    let name = format!("central/{}", uuid::Uuid::now_v7().simple());
+    format!("{name}={}/maven2;ecosystem=maven", upstream.origin)
+}
+
+/// A registry declaring one remote Maven repository that pulls through from `upstream`.
+async fn mirroring(upstream: &Upstream) -> Registry {
+    Registry::declaring_all(&[declaration(upstream)]).await
+}
+
+async fn downloaded(registry: &Registry) -> Result<MavenDownloaded, PackageReadingUnavailable> {
+    registry.maven_download(None, &jar(), Unenforced).await
+}
+
+async fn served_bytes(registry: &Registry) -> Vec<u8> {
+    let Ok(MavenDownloaded::Served(blob)) = downloaded(registry).await else {
+        panic!("the jar is served");
+    };
+    let mut bytes = Vec::new();
+    let mut content = blob.content;
+    content
+        .read_to_end(&mut bytes)
+        .await
+        .expect("the blob reads");
+    bytes
+}
+
+fn is_upstream_failure(downloaded: &Result<MavenDownloaded, PackageReadingUnavailable>) -> bool {
+    matches!(
+        downloaded,
+        Err(PackageReadingUnavailable::UpstreamFailed(_))
+    )
+}
+
+#[tokio::test]
+async fn serves_a_file_its_upstream_holds_on_its_first_download() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+
+    assert_eq!(served_bytes(&registry).await, bytes);
+}
+
+#[tokio::test]
+async fn asks_its_upstream_for_a_file_once_however_often_it_is_downloaded() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+
+    served_bytes(&registry).await;
+    served_bytes(&registry).await;
+
+    assert_eq!(upstream.asked_for_the_jar(), 1);
+}
+
+#[tokio::test]
+async fn holds_nothing_for_a_file_its_upstream_does_not_hold() {
+    let upstream = an_upstream().await;
+    let registry = mirroring(&upstream).await;
+
+    assert!(matches!(
+        downloaded(&registry).await,
+        Ok(MavenDownloaded::NotKept)
+    ));
+}
+
+#[tokio::test]
+async fn refuses_a_file_that_does_not_match_the_strongest_checksum_its_upstream_offers() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(
+        &bytes,
+        &[
+            ("sha1", sha1_of(&bytes)),
+            ("sha512", sha512_of(b"other bytes")),
+        ],
+    );
+    let registry = mirroring(&upstream).await;
+
+    assert!(is_upstream_failure(&downloaded(&registry).await));
+}
+
+#[tokio::test]
+async fn keeps_nothing_of_a_file_that_does_not_match_its_checksum() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(b"other bytes"))]);
+    let registry = mirroring(&upstream).await;
+
+    downloaded(&registry).await.ok();
+    downloaded(&registry).await.ok();
+
+    assert_eq!(upstream.asked_for_the_jar(), 2);
+}
+
+#[tokio::test]
+async fn refuses_a_file_its_upstream_offers_no_checksum_for() {
+    let upstream = an_upstream().await;
+    upstream.serve_jar(&jar_bytes(), &[]);
+    let registry = mirroring(&upstream).await;
+
+    assert!(is_upstream_failure(&downloaded(&registry).await));
+}
+
+#[tokio::test]
+async fn reads_a_checksum_file_naming_the_file_after_its_digest() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(
+        &bytes,
+        &[("sha1", format!("{}  app-1.0.jar\n", sha1_of(&bytes)))],
+    );
+    let registry = mirroring(&upstream).await;
+
+    assert_eq!(served_bytes(&registry).await, bytes);
+}
+
+#[tokio::test]
+async fn answers_the_size_of_a_file_it_never_pulled_with_its_upstream_s() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+
+    let size = registry.maven_size(None, &jar(), Unenforced).await;
+
+    assert_eq!(size, Some(bytes.len() as u64));
+}
+
+#[tokio::test]
+async fn ingests_a_main_archive_it_pulls_through() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+
+    served_bytes(&registry).await;
+
+    let digest = format!("sha256:{}", hex(&sha2::Sha256::digest(&bytes)));
+    assert_eq!(registry.ingested(&digest).await.len(), 1);
+}
+
+#[tokio::test]
+async fn signs_in_to_its_upstream_with_the_credentials_kept_for_its_host() {
+    let upstream = an_upstream_signing_in(Some("robot:hunter2")).await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let host = upstream.origin.trim_start_matches("http://");
+    let auth = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode("robot:hunter2")
+    };
+    let docker_config = format!(r#"{{"auths":{{"{host}":{{"auth":"{auth}"}}}}}}"#);
+    let registry =
+        Registry::declaring_with_docker_config(&declaration(&upstream), &docker_config).await;
+
+    assert_eq!(served_bytes(&registry).await, bytes);
+}
+
+#[tokio::test]
+async fn follows_a_redirect_within_its_upstream() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve(
+        JAR_PATH,
+        redirect_to(&format!("{}/moved/app-1.0.jar", upstream.origin)),
+    );
+    upstream.serve("/moved/app-1.0.jar", ok(bytes.clone()));
+    upstream.serve(&format!("{JAR_PATH}.sha1"), ok(sha1_of(&bytes)));
+    let registry = mirroring(&upstream).await;
+
+    assert_eq!(served_bytes(&registry).await, bytes);
+}
+
+#[tokio::test]
+async fn refuses_a_redirect_to_a_loopback_address_on_another_origin_without_asking_it() {
+    let elsewhere = an_upstream().await;
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    elsewhere.serve("/app-1.0.jar", ok(bytes.clone()));
+    upstream.serve(
+        JAR_PATH,
+        redirect_to(&format!("{}/app-1.0.jar", elsewhere.origin)),
+    );
+    upstream.serve(&format!("{JAR_PATH}.sha1"), ok(sha1_of(&bytes)));
+    let registry = mirroring(&upstream).await;
+
+    let downloaded = downloaded(&registry).await;
+
+    assert!(is_upstream_failure(&downloaded));
+    assert!(elsewhere.asked_signed_in().is_empty());
+}

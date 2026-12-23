@@ -180,5 +180,12 @@ fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
 
 fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
     tracing::error!(%failed, "the Maven files failed a download");
-    plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
+    match failed {
+        MavenDownloadsUnavailable::UpstreamFailed(_) => {
+            plain(StatusCode::BAD_GATEWAY, "Bad gateway")
+        }
+        MavenDownloadsUnavailable::Unavailable(_) => {
+            plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
+        }
+    }
 }
