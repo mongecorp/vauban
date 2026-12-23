@@ -78,16 +78,27 @@ impl Candidate {
             .into_iter()
             .find(|(_, _, purl_type)| *purl_type == self.purl_type)?;
         let ecosystem = match ordering {
-            PackageEcosystem::Debian => format!("{family}:{}", self.release()?),
-            PackageEcosystem::Alpine => format!("{family}:v{}", major_minor(self.release()?)),
+            PackageEcosystem::Debian => format!("{family}:{}", self.release(ordering)?),
+            PackageEcosystem::Alpine => {
+                format!("{family}:v{}", major_minor(self.release(ordering)?))
+            }
             _ => family.to_owned(),
         };
         Some((ecosystem, package_name(ordering, self)))
     }
 
-    fn release(&self) -> Option<&str> {
-        let (_, version) = self.distro.as_deref()?.split_once('-')?;
-        Some(version)
+    /// The release its `distro` names, only where that distribution is the one `ordering` files
+    /// advisories for, and its release is a number: a package is compared with its own
+    /// distribution's advisories only.
+    fn release(&self, ordering: PackageEcosystem) -> Option<&str> {
+        let (family, release) = self.distro.as_deref()?.split_once('-')?;
+        let own = match ordering {
+            PackageEcosystem::Debian => "debian",
+            PackageEcosystem::Alpine => "alpine",
+            _ => return Some(release),
+        };
+        let is_numbered = release.starts_with(|first: char| first.is_ascii_digit());
+        (family == own && is_numbered).then_some(release)
     }
 }
 
@@ -194,8 +205,8 @@ fn release_as_keyed(purl_type: &str, namespace: Option<&str>, distro: &str) -> S
         _ => distro.to_owned(),
     };
     match distro.split_once('-') {
-        Some((family, release)) if purl_type == "deb" => {
-            format!("{family}-{}", release.split('.').next().unwrap_or(release))
+        Some(("debian", release)) if purl_type == "deb" => {
+            format!("debian-{}", release.split('.').next().unwrap_or(release))
         }
         _ => distro,
     }

@@ -123,3 +123,27 @@ fn a_claimed_version_carrying_its_epoch_takes_no_second_one() {
         Some("1:5.36.0-7".to_owned())
     );
 }
+
+#[test]
+fn a_claimed_ubuntu_package_is_keyed_under_no_debian_release() {
+    let claimed = Candidate::claimed(
+        "pkg:deb/ubuntu/libssl3@3.0.2-0ubuntu1?upstream=openssl&distro=ubuntu-22.04",
+    );
+
+    assert_eq!(claimed.and_then(|claimed| claimed.advisory_key()), None);
+}
+
+#[test]
+fn a_claimed_wolfi_package_is_keyed_under_no_alpine_release() {
+    let claimed =
+        Candidate::claimed("pkg:apk/wolfi/openssl@3.1.0-r0?upstream=openssl&distro=wolfi-20230201");
+
+    assert_eq!(claimed.and_then(|claimed| claimed.advisory_key()), None);
+}
+
+#[test]
+fn a_claimed_debian_release_named_by_its_codename_is_keyed_under_none() {
+    let claimed = Candidate::claimed("pkg:deb/debian/openssl@3.1.4-2?distro=debian-sid");
+
+    assert_eq!(claimed.and_then(|claimed| claimed.advisory_key()), None);
+}
