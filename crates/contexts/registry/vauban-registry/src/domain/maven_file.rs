@@ -1,7 +1,7 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
-use super::RepositoryName;
+use super::{RepositoryName, base_version_of};
 
 /// A file of a Maven release, by the coordinates its path spells.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +75,20 @@ pub struct ArtifactVersions {
     pub last_updated: time::OffsetDateTime,
 }
 
+impl ArtifactVersions {
+    /// The versions as the artifact's metadata lists them: each snapshot's builds once, under its
+    /// base version, where its first build was deployed.
+    pub fn listed(self) -> Self {
+        let mut versions: Vec<String> = Vec::new();
+        for version in self.versions.iter().map(|version| base_version_of(version)) {
+            if !versions.contains(&version) {
+                versions.push(version);
+            }
+        }
+        Self { versions, ..self }
+    }
+}
+
 /// A deployed file to hold: its bytes stored as the blob `digest`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldMavenFile {
@@ -114,7 +128,8 @@ impl MavenCoordinates {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
     }
 
-    /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`.
+    /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`, a
+    /// snapshot build's in its snapshot's directory.
     pub fn path(&self) -> String {
         let (artifact, version) = (&self.artifact, &self.version);
         let classifier = self
@@ -122,10 +137,17 @@ impl MavenCoordinates {
             .as_ref()
             .map_or(String::new(), |classifier| format!("-{classifier}"));
         format!(
-            "{}/{artifact}/{version}/{artifact}-{version}{classifier}.{}",
+            "{}/{artifact}/{}/{artifact}-{version}{classifier}.{}",
             self.group.replace('.', "/"),
+            base_version_of(version),
             self.extension
         )
+    }
+
+    /// Whether the file is named for a snapshot's base version, `1.0-SNAPSHOT`, rather than for one
+    /// of its builds or a release.
+    pub fn names_a_snapshot(&self) -> bool {
+        self.version.ends_with("-SNAPSHOT")
     }
 
     /// The pom of the release this file belongs to.
@@ -203,6 +225,19 @@ mod tests {
                 "com/acme/app/1.0/app-1.0.jar",
                 "com/acme/app/1.0/app-1.0-sources.jar"
             ]
+        );
+    }
+
+    #[test]
+    fn spells_a_snapshot_build_s_path_in_its_snapshot_s_directory() {
+        let build = MavenCoordinates {
+            version: "1.0-20261223.021500-1".to_owned(),
+            ..file(None, "jar")
+        };
+
+        assert_eq!(
+            build.path(),
+            "com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar"
         );
     }
 

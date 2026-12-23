@@ -35,7 +35,7 @@ What it does, by ecosystem:
 
 | | Container images | npm | Maven |
 | --- | --- | --- | --- |
-| Push or publish to a repository of your own | Yes | Yes | Yes, releases only: a SNAPSHOT is refused |
+| Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds |
 | Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Not yet |
 | One name over several repositories | Yes, your own images first | Yes, your own packages first | Not yet |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
@@ -66,7 +66,7 @@ And across them:
 What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
-- Maven proxy and virtual repositories, and SNAPSHOT versions.
+- Maven proxy and virtual repositories.
 - Promotion of npm packages and Maven artefacts.
 - Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
   provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
@@ -101,6 +101,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
 | `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
@@ -589,6 +590,13 @@ Promoting a multi-arch image judges every image its index lists, for the target:
 the whole. Out of a remote repository, the images it does not hold yet are fetched first. An
 attestation of a listed image, as buildkit adds, is copied without being judged once it is read as
 one. One larger than 256 MiB, or more than 1 GiB of them in one image, refuses the promotion.
+
+What is attached to a promoted image comes with it, for an index and for each image it lists: what
+refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.att` and `.sbom`), with
+no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
+when the target is immutable, or when what it points at carries something the source's does not.
+Signatures are kept by digest, so the target judges them under its own trust policy. Of what refers
+to one manifest, a promotion takes the first 64 by digest; `serve` logs how many it left behind.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

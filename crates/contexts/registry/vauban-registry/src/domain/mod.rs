@@ -1,6 +1,7 @@
 mod kept_manifest;
 mod maven_file;
 mod maven_packaging;
+mod maven_snapshot;
 mod package_version;
 mod promoted_image;
 mod pushed_manifest;
@@ -26,6 +27,9 @@ pub use maven_file::{
     UnjudgedRelease,
 };
 pub use maven_packaging::{archive_extension, packaging_of};
+pub use maven_snapshot::{
+    HeldSnapshotFile, SnapshotBuild, SnapshotVersions, base_version_of, newest_holding,
+};
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
 pub use promoted_image::{
     DEEPEST_INDEX, LARGEST_ATTESTATION, ListedManifest, MOST_ATTESTATION_READ,

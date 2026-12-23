@@ -421,3 +421,23 @@ async fn refuses_a_redirect_to_a_loopback_address_on_another_origin_without_aski
     assert!(is_upstream_failure(&downloaded));
     assert!(elsewhere.asked_signed_in().is_empty());
 }
+
+#[tokio::test]
+async fn asks_its_upstream_for_a_snapshot_build_in_its_snapshot_s_directory() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    let build = "/maven2/com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar";
+    upstream.serve(build, ok(bytes.clone()));
+    upstream.serve(&format!("{build}.sha1"), ok(sha1_of(&bytes)));
+    let registry = mirroring(&upstream).await;
+    let coordinates = MavenCoordinates {
+        version: "1.0-20261223.021500-1".to_owned(),
+        ..jar()
+    };
+
+    let downloaded = registry
+        .maven_download(None, &coordinates, Unenforced)
+        .await;
+
+    assert!(matches!(downloaded, Ok(MavenDownloaded::Served(_))));
+}
