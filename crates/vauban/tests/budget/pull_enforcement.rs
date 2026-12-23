@@ -62,6 +62,7 @@ fn keys(pool: &PgPool) -> impl VerdictKeys + use<> {
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )
