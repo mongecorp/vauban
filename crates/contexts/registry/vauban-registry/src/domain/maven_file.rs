@@ -128,7 +128,8 @@ impl MavenCoordinates {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
     }
 
-    /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`.
+    /// Where a Maven repository lays the file out: `com/acme/app/1.0/app-1.0-sources.jar`, a
+    /// snapshot build's in its snapshot's directory.
     pub fn path(&self) -> String {
         let (artifact, version) = (&self.artifact, &self.version);
         let classifier = self
@@ -136,8 +137,9 @@ impl MavenCoordinates {
             .as_ref()
             .map_or(String::new(), |classifier| format!("-{classifier}"));
         format!(
-            "{}/{artifact}/{version}/{artifact}-{version}{classifier}.{}",
+            "{}/{artifact}/{}/{artifact}-{version}{classifier}.{}",
             self.group.replace('.', "/"),
+            base_version_of(version),
             self.extension
         )
     }
@@ -223,6 +225,19 @@ mod tests {
                 "com/acme/app/1.0/app-1.0.jar",
                 "com/acme/app/1.0/app-1.0-sources.jar"
             ]
+        );
+    }
+
+    #[test]
+    fn spells_a_snapshot_build_s_path_in_its_snapshot_s_directory() {
+        let build = MavenCoordinates {
+            version: "1.0-20261223.021500-1".to_owned(),
+            ..file(None, "jar")
+        };
+
+        assert_eq!(
+            build.path(),
+            "com/acme/app/1.0-SNAPSHOT/app-1.0-20261223.021500-1.jar"
         );
     }
 
