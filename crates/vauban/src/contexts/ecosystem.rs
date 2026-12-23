@@ -114,6 +114,7 @@ pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: Publi
                     shared.upstream.clone(),
                     PostgresRemoteMavenVersions::new(pool.clone()),
                 ),
+                trail: shared.trail(),
             }),
         )
         .behind(proxies)

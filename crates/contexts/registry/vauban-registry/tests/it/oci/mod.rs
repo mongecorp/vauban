@@ -1895,6 +1895,7 @@ impl Registry {
         E,
         HttpUpstream,
         PostgresRemoteMavenVersions,
+        RecordingTrail,
     > {
         MavenDownload {
             repositories: PostgresRepositories::new(self.pool.clone()),
@@ -1903,6 +1904,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement,
             pull_through: self.pull_through.clone(),
+            trail: self.trail.clone(),
         }
     }
 
