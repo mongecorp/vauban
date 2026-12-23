@@ -1,5 +1,5 @@
 //! What Maven resolves from a repository: each file, as far as policy lets its release pass, the
-//! checksums beside it, and each artifact's `maven-metadata.xml`.
+//! checksums beside it, and each artifact's and each snapshot's `maven-metadata.xml`.
 
 use std::time::Duration;
 
@@ -11,9 +11,11 @@ use vauban_identity_contract::Caller;
 
 use super::maven::{malformed, not_found, plain};
 use crate::application::port::{
-    ArtifactVersions, MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepository,
+    MavenDownloads, MavenDownloadsUnavailable, MavenFileDownload, MavenRepository,
 };
-use crate::domain::{ChecksumAlgorithm, MavenPath, MavenWrite, artifact_metadata};
+use crate::domain::{
+    ChecksumAlgorithm, MavenPath, MavenWrite, artifact_metadata, version_metadata,
+};
 
 /// A GET, or a HEAD that answers the same without the bytes and without asking policy.
 pub(super) async fn download(
@@ -69,24 +71,39 @@ pub(super) async fn download(
                 .artifact_versions(caller, repository, &group, &artifact)
                 .await;
             match held {
-                Ok(Some(held)) => metadata(&group, &artifact, &held, checksum, is_head),
+                Ok(Some(held)) => metadata(
+                    artifact_metadata(&group, &artifact, &held.versions, held.last_updated),
+                    checksum,
+                    is_head,
+                ),
                 Ok(None) => not_found(),
                 Err(failed) => unavailable(&failed),
             }
         }
-        MavenWrite::VersionMetadata { .. } => not_found(),
+        MavenWrite::VersionMetadata {
+            group,
+            artifact,
+            version,
+            checksum,
+        } => {
+            let stated = downloads
+                .snapshot_versions(caller, repository, &group, &artifact, &version)
+                .await;
+            match stated {
+                Ok(Some(stated)) => metadata(
+                    version_metadata(&group, &artifact, &version, &stated),
+                    checksum,
+                    is_head,
+                ),
+                Ok(None) => not_found(),
+                Err(failed) => unavailable(&failed),
+            }
+        }
     }
 }
 
-/// The artifact's `maven-metadata.xml`, or its checksum by `checksum`.
-fn metadata(
-    group: &str,
-    artifact: &str,
-    held: &ArtifactVersions,
-    checksum: Option<ChecksumAlgorithm>,
-    is_head: bool,
-) -> Response {
-    let document = artifact_metadata(group, artifact, &held.versions, held.last_updated);
+/// A `maven-metadata.xml` document, or its checksum by `checksum`.
+fn metadata(document: String, checksum: Option<ChecksumAlgorithm>, is_head: bool) -> Response {
     let (content_type, text) = match checksum {
         Some(algorithm) => ("text/plain", algorithm.digest(document.as_bytes())),
         None => ("application/xml", document),

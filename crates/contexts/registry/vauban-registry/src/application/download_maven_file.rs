@@ -124,13 +124,15 @@ where
         Ok(held.map_err(unavailable)?.map(ArtifactVersions::listed))
     }
 
-    /// What the metadata of the snapshot `snapshot` names states of its builds in `repository`:
-    /// policy is not asked, as no file's bytes are served.
+    /// What the metadata of the snapshot `version` of `group`'s `artifact` states of its builds in
+    /// `repository`: policy is not asked, as no file's bytes are served.
     pub async fn snapshot_versions(
         &self,
         caller: &Caller,
         repository: &RepositoryName,
-        snapshot: &MavenCoordinates,
+        group: &str,
+        artifact: &str,
+        version: &str,
     ) -> Result<Option<SnapshotVersions>, PackageReadingUnavailable> {
         if readable(&self.repositories, &self.access, caller, repository)
             .await?
@@ -138,7 +140,7 @@ where
         {
             return Ok(None);
         }
-        let builds = self.builds_of(repository, snapshot).await?;
+        let builds = self.builds_of(repository, group, artifact, version).await?;
         Ok(SnapshotVersions::of(&builds))
     }
 
@@ -152,7 +154,13 @@ where
         if !coordinates.names_a_snapshot() {
             return Ok(Some(coordinates.clone()));
         }
-        let builds = self.builds_of(repository, coordinates).await?;
+        let MavenCoordinates {
+            group,
+            artifact,
+            version,
+            ..
+        } = coordinates;
+        let builds = self.builds_of(repository, group, artifact, version).await?;
         let classifier = coordinates.classifier.as_deref();
         let newest = newest_holding(&builds, classifier, &coordinates.extension);
         Ok(newest.map(|file| file.coordinates.clone()))
@@ -161,10 +169,12 @@ where
     async fn builds_of(
         &self,
         repository: &RepositoryName,
-        snapshot: &MavenCoordinates,
+        group: &str,
+        artifact: &str,
+        version: &str,
     ) -> Result<Vec<HeldSnapshotFile>, PackageReadingUnavailable> {
         self.files
-            .snapshot_files(repository, snapshot)
+            .snapshot_files(repository, group, artifact, version)
             .await
             .map_err(unavailable)
     }

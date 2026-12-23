@@ -148,9 +148,11 @@ impl MavenFiles for PostgresMavenFiles {
     async fn snapshot_files(
         &self,
         repository: &RepositoryName,
-        snapshot: &MavenCoordinates,
+        group: &str,
+        artifact: &str,
+        version: &str,
     ) -> Result<Vec<HeldSnapshotFile>, MavenFilesError> {
-        let Some(stem) = snapshot.version.strip_suffix("SNAPSHOT") else {
+        let Some(stem) = version.strip_suffix("SNAPSHOT") else {
             return Ok(Vec::new());
         };
         let rows = sqlx::query!(
@@ -159,8 +161,8 @@ impl MavenFiles for PostgresMavenFiles {
              WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3
                AND left(f.version, length($4)) = $4",
             repository.to_string(),
-            snapshot.group,
-            snapshot.artifact,
+            group,
+            artifact,
             stem,
         )
         .fetch_all(&self.pool)
@@ -168,13 +170,14 @@ impl MavenFiles for PostgresMavenFiles {
         .map_err(unavailable)?;
         Ok(rows
             .into_iter()
-            .filter(|row| base_version_of(&row.version) == snapshot.version)
+            .filter(|row| base_version_of(&row.version) == version)
             .map(|row| HeldSnapshotFile {
                 coordinates: MavenCoordinates {
+                    group: group.to_owned(),
+                    artifact: artifact.to_owned(),
                     version: row.version,
                     classifier: Some(row.classifier).filter(|classifier| !classifier.is_empty()),
                     extension: row.extension,
-                    ..snapshot.clone()
                 },
                 deployed_at: row.deployed_at,
             })

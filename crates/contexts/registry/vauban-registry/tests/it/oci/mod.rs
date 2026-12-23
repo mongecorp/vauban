@@ -1877,7 +1877,13 @@ impl Registry {
     ) -> Option<SnapshotVersions> {
         let caller = self.deployer(bearer).await;
         self.maven_download_by(enforcement)
-            .snapshot_versions(&caller, &self.repository(), coordinates)
+            .snapshot_versions(
+                &caller,
+                &self.repository(),
+                &coordinates.group,
+                &coordinates.artifact,
+                &coordinates.version,
+            )
             .await
             .expect("the Maven files answer")
     }

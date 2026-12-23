@@ -924,11 +924,14 @@ pub trait MavenFiles: Send + Sync {
         artifact: &str,
     ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
 
-    /// The files `repository` holds of the builds of the snapshot `snapshot` names.
+    /// The files `repository` holds of the builds of `group`'s `artifact` at the snapshot
+    /// `version`, `1.0-SNAPSHOT`.
     fn snapshot_files(
         &self,
         repository: &RepositoryName,
-        snapshot: &MavenCoordinates,
+        group: &str,
+        artifact: &str,
+        version: &str,
     ) -> impl Future<Output = Result<Vec<HeldSnapshotFile>, MavenFilesError>> + Send;
 
     /// The files `repository` holds of the release `file` belongs to.

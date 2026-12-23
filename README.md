@@ -35,7 +35,7 @@ What it does, by ecosystem:
 
 | | Container images | npm | Maven |
 | --- | --- | --- | --- |
-| Push or publish to a repository of your own | Yes | Yes | Yes, releases only: a SNAPSHOT is refused |
+| Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds |
 | Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Not yet |
 | One name over several repositories | Yes, your own images first | Yes, your own packages first | Not yet |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
@@ -66,7 +66,7 @@ And across them:
 What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
-- Maven proxy and virtual repositories, and SNAPSHOT versions.
+- Maven proxy and virtual repositories.
 - Promotion of npm packages and Maven artefacts.
 - Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
   provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
