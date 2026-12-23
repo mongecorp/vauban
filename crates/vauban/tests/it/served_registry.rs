@@ -2,6 +2,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use sha2::{Digest, Sha256};
@@ -61,6 +62,18 @@ pub struct ServedRegistry {
 
 impl ServedRegistry {
     pub async fn holding(repositories: &[&str]) -> Self {
+        Self::working_as(repositories, |_| {}).await
+    }
+
+    /// The same, `work` verifying signatures by the trusted root at `trusted_root`.
+    pub async fn trusting(repositories: &[&str], trusted_root: &Path) -> Self {
+        Self::working_as(repositories, |work| {
+            work.env("VAUBAN_TRUSTED_ROOT", trusted_root);
+        })
+        .await
+    }
+
+    async fn working_as(repositories: &[&str], configured: impl FnOnce(&mut Command)) -> Self {
         let database = OwnDatabase::migrated().await;
         let bearer = holder_of(&database, repositories).await;
         let mut serve = database.vauban("serve");
@@ -68,9 +81,11 @@ impl ServedRegistry {
             .env("VAUBAN_OCI_ENABLED", "true")
             .env("VAUBAN_TOKEN_SIGNING_KEYS", SIGNING_KEYS)
             .env_remove("VAUBAN_REPOSITORIES");
+        let mut work = database.vauban("work");
+        configured(&mut work);
         Self {
             serve: running(serve),
-            _work: running(database.vauban("work")),
+            _work: running(work),
             bearer,
             database,
         }

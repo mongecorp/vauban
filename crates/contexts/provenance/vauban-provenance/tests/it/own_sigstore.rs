@@ -137,7 +137,11 @@ impl OwnSigstore {
     /// `CERTIFIED_FROM` to `CERTIFIED_UNTIL`, its signature recorded in the log at `logged_at`,
     /// with the log's signed promise alone.
     pub fn signed_under_tag(&self, logged_at: i64) -> SignedUnderTag {
-        let image = digest_of(b"an image the specs sign");
+        self.image_signed_under_tag(digest_of(b"an image the specs sign"), logged_at)
+    }
+
+    /// `image` signed as [`Self::signed_under_tag`] signs one.
+    pub fn image_signed_under_tag(&self, image: Digest, logged_at: i64) -> SignedUnderTag {
         let payload = serde_json::to_vec(&json!({
             "critical": {
                 "identity": { "docker-reference": "registry.specs.example/app" },

@@ -5916,6 +5916,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde_json",
+ "serde_json_canonicalizer",
  "sha2 0.11.3",
  "socket2",
  "sqlx",
@@ -5947,6 +5948,7 @@ dependencies = [
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
+ "x509-cert",
  "zip",
 ]
 

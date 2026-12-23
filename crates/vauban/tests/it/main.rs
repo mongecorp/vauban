@@ -34,6 +34,9 @@ mod npm_judged;
 mod npm_protocol;
 mod operator_trusted_root;
 mod own_database;
+#[allow(dead_code)]
+#[path = "../../../contexts/provenance/vauban-provenance/tests/it/own_sigstore.rs"]
+mod own_sigstore;
 mod package_collection;
 mod preflight;
 mod progressing_connection;
@@ -44,6 +47,7 @@ mod registry_references;
 mod repository_reading;
 mod same_origin;
 mod served_registry;
+mod signed_before_promotion;
 mod stalled_connections;
 mod telemetry;
 mod termination;
