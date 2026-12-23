@@ -85,3 +85,41 @@ fn a_claim_naming_no_version_reads_as_no_candidate() {
 fn what_is_not_a_package_url_reads_as_no_candidate() {
     assert_eq!(Candidate::claimed("left-pad@1.3.0"), None);
 }
+
+#[test]
+fn a_claimed_alpine_release_stated_without_its_family_reads_as_alpine_s() {
+    let claimed = Candidate::claimed("pkg:apk/alpine/busybox@1.36.1-r15?arch=x86_64&distro=3.19.1");
+
+    assert_eq!(
+        claimed.and_then(|claimed| claimed.advisory_key()),
+        Some(("Alpine:v3.19".to_owned(), "busybox".to_owned()))
+    );
+}
+
+#[test]
+fn a_claimed_debian_point_release_reads_as_its_major_release() {
+    let claimed = Candidate::claimed("pkg:deb/debian/openssl@3.0.11-1~deb12u2?distro=debian-12.4");
+
+    assert_eq!(
+        claimed.and_then(|claimed| claimed.advisory_key()),
+        Some(("Debian:12".to_owned(), "openssl".to_owned()))
+    );
+}
+
+#[test]
+fn a_claimed_epoch_stated_as_a_qualifier_reads_before_the_version() {
+    assert_eq!(
+        Candidate::claimed("pkg:deb/debian/perl@5.36.0-7?epoch=1&distro=debian-12")
+            .map(|claimed| claimed.version),
+        Some("1:5.36.0-7".to_owned())
+    );
+}
+
+#[test]
+fn a_claimed_version_carrying_its_epoch_takes_no_second_one() {
+    assert_eq!(
+        Candidate::claimed("pkg:deb/debian/perl@1%3A5.36.0-7?epoch=1&distro=debian-12")
+            .map(|claimed| claimed.version),
+        Some("1:5.36.0-7".to_owned())
+    );
+}

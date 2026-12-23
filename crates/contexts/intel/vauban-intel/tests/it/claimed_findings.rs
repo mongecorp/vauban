@@ -327,3 +327,25 @@ async fn a_claim_compared_and_found_clean_is_not_named_as_not_compared() {
 
     assert_eq!((claimed.findings, claimed.uncompared), (vec![], vec![]));
 }
+
+#[tokio::test]
+async fn a_distribution_package_claimed_without_its_source_is_named_as_not_compared() {
+    let pool = pool().await;
+    let libssl = "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12".to_owned();
+
+    let claimed = claimed(&pool, std::slice::from_ref(&libssl)).await;
+
+    assert_eq!(claimed.uncompared, vec![libssl]);
+}
+
+#[tokio::test]
+async fn a_distribution_package_claimed_with_its_source_is_compared() {
+    let pool = pool().await;
+    let libssl =
+        "pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&upstream=openssl&distro=debian-12"
+            .to_owned();
+
+    let claimed = claimed(&pool, std::slice::from_ref(&libssl)).await;
+
+    assert_eq!(claimed.uncompared, Vec::<String>::new());
+}

@@ -22,7 +22,12 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
         let mut uncompared = Vec::new();
         for purl in purls {
             match comparable(purl) {
-                Some((candidate, key)) => claimed.push((purl, candidate, key)),
+                Some((candidate, key)) => {
+                    if candidate.is_without_its_source() {
+                        uncompared.push(purl.clone());
+                    }
+                    claimed.push((purl, candidate, key));
+                }
                 None => uncompared.push(purl.clone()),
             }
         }

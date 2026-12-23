@@ -17,6 +17,7 @@ pub trait ClaimedFindings: Send + Sync {
 pub struct FindingsOfClaims {
     pub advisory_set: i64,
     pub findings: Vec<PublishedFinding>,
-    /// What names no package and version, or a package of a type no ecosystem orders.
+    /// What names no package and version, or a package of a type no ecosystem orders; and a
+    /// distribution's package whose source is not stated, compared under its own name only.
     pub uncompared: Vec<String>,
 }

@@ -51,14 +51,25 @@ impl Candidate {
             let upstream = decoded(&upstream);
             upstream.split('@').next().unwrap_or_default().to_owned()
         });
+        let version = decoded(version);
+        let epoch =
+            qualifier(purl, "epoch").filter(|_| purl_type == "deb" && !version.contains(':'));
+        let distro = qualifier(purl, "distro")
+            .map(|distro| release_as_keyed(&purl_type, namespace.as_deref(), &decoded(&distro)));
         Some(Self {
+            version: epoch.map_or(version.clone(), |epoch| format!("{epoch}:{version}")),
             purl_type,
             namespace,
             name,
-            version: decoded(version),
-            distro: qualifier(purl, "distro").map(|distro| decoded(&distro)),
+            distro,
             source,
         })
+    }
+
+    /// Whether it is a distribution's binary package whose purl does not say which source package
+    /// it was built from, so the advisories filed under that source may be missed.
+    pub fn is_without_its_source(&self) -> bool {
+        matches!(self.purl_type.as_str(), "deb" | "apk") && self.source.is_none()
     }
 
     /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
@@ -173,6 +184,21 @@ fn qualifier(purl: &str, key: &str) -> Option<String> {
         .split('&')
         .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
         .map(str::to_owned)
+}
+
+/// A claimed `distro` as composition writes one: `<family>-<release>`, a Debian point release as its
+/// major release, an Alpine release stated alone as Alpine's.
+fn release_as_keyed(purl_type: &str, namespace: Option<&str>, distro: &str) -> String {
+    let distro = match (purl_type, namespace) {
+        ("apk", Some("alpine")) if !distro.contains('-') => format!("alpine-{distro}"),
+        _ => distro.to_owned(),
+    };
+    match distro.split_once('-') {
+        Some((family, release)) if purl_type == "deb" => {
+            format!("{family}-{}", release.split('.').next().unwrap_or(release))
+        }
+        _ => distro,
+    }
 }
 
 /// `text` with each `%XX` it holds read as the byte it stands for.
