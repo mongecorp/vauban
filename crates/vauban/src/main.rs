@@ -271,12 +271,14 @@ const EXPOSURES_CHECK_PERIOD: Duration = Duration::from_secs(600);
 mod database_pool;
 mod frame;
 mod home;
+mod maintain_steps;
 mod maven_repositories;
 mod migration_runs;
 mod migration_timings;
 mod npm_repositories;
 mod outbound;
 mod overview;
+mod rebuild_room;
 mod stalled_connections;
 
 #[derive(clap::Parser)]
@@ -334,6 +336,8 @@ enum Cmd {
         totp: TotpSettings,
         #[command(flatten)]
         advisories: AdvisorySettings,
+        #[command(flatten)]
+        storage: DatabaseStorage,
         /// Apply the repository declaration and exit, without the housekeeping: what a deployment
         /// runs once, so serve need not.
         #[arg(long)]
@@ -349,14 +353,8 @@ enum Cmd {
         database_url: String,
         #[command(flatten)]
         store: StoreSettings,
-        /// Bytes the PostgreSQL volume holds, as its operator declares them: checked for room for
-        /// a second `finding` table. Unset, no room is checked.
-        #[arg(
-            long,
-            env = "VAUBAN_DATABASE_STORAGE_BYTES",
-            value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
-        )]
-        database_storage_bytes: Option<NonZeroU64>,
+        #[command(flatten)]
+        storage: DatabaseStorage,
         /// Seconds the run may be kept waiting in all by transactions open on the tables it alters, a
         /// database backup's for instance, before it fails.
         #[arg(long, env = "VAUBAN_MIGRATION_PATIENCE_SECONDS", default_value_t = 40)]
@@ -625,6 +623,18 @@ impl LifetimeSettings {
                 .map_or(default.absolute, Duration::from_secs),
         }
     }
+}
+
+#[derive(clap::Args)]
+struct DatabaseStorage {
+    /// Bytes the PostgreSQL volume holds, as its operator declares them: checked for room for
+    /// a second `finding` table. Unset, no room is checked.
+    #[arg(
+        long,
+        env = "VAUBAN_DATABASE_STORAGE_BYTES",
+        value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
+    )]
+    database_storage_bytes: Option<NonZeroU64>,
 }
 
 /// The audit record's partitions, kept as the migration role — the only one holding DDL.
@@ -897,41 +907,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             lifetime,
             totp,
             advisories,
+            storage,
             ..
         } => {
-            let signatures = signatures.checks()?;
-            keep_audit_partitions(&audit).await?;
-            tidy_sign_in(&durable, &lifetime).await?;
-            reseal_totp(&durable, &totp).await?;
-            apply_repository_retention(&durable, &audit).await?;
-            lapse_expired_waivers(&durable, &audit).await?;
-            forget_old_unevaluated_pulls(&durable).await?;
-            forget_old_read_cache_signals(&durable).await?;
-            forget_old_policy_previews(&durable).await?;
-            forget_maven_artifacts_upstreams_lack(&durable).await?;
-            remove_verdicts_superseded(&durable).await?;
-            rebuild_findings_when_asked(&durable, &audit).await?;
-            compose_uncomposed_package_versions(&durable).await?;
-            compose_uncomposed_images(&durable).await?;
-            compose_uncomposed_maven_files(&durable).await?;
-            publish_what_versions_are_held_as_once(&durable).await?;
-            check_unknown_signatures_again(&durable, &signatures).await?;
-            check_key_signatures_kept_before(&durable, &signatures).await?;
-            raise_low_blob_counts(&durable).await?;
-            let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
-            let synced = sync_advisory_feeds(&durable, &advisories).await;
-            let read = read_what_was_attached_before(&durable, signatures).await;
-            let judged = judge_expired_verdicts_again(&durable).await;
-            collected.and(synced).and(read).and(judged)
+            let upkeep = maintain_steps::Upkeep {
+                durable,
+                audit,
+                lifetime,
+                totp,
+                signatures: signatures.checks()?,
+                advisories,
+                gc_grace: Duration::from_secs(gc_grace_seconds),
+                database_storage: storage.database_storage_bytes,
+            };
+            upkeep.run().await
         }
         Cmd::Migrate {
             database_url,
             store,
-            database_storage_bytes,
+            storage,
             patience_seconds,
         } => {
             let patience = Duration::from_secs(patience_seconds);
-            migrate(&database_url, store, database_storage_bytes, patience).await
+            migrate(
+                &database_url,
+                store,
+                storage.database_storage_bytes,
+                patience,
+            )
+            .await
         }
         Cmd::DumpOpenapi => dump_openapi(),
     }
@@ -2604,6 +2608,15 @@ async fn raise_low_blob_counts(
     Ok(())
 }
 
+/// One garbage collection, once the counts it goes by are corrected: without that, none.
+async fn collect_unreferenced_blobs(
+    durable: &DurableSettings,
+    grace: Duration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    raise_low_blob_counts(durable).await?;
+    maintain(durable, grace).await
+}
+
 /// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
 /// the CronJob's failure pages.
 async fn maintain(
@@ -2755,9 +2768,8 @@ const SIGNATURES_PER_BATCH: usize = 500;
 /// How many signatures made with a key are looked at a time.
 const KEY_SIGNATURES_PER_BATCH: usize = 500;
 
-/// Tells apart the bundles made with a key kept before as refused for another reason, then checks
-/// every signature made with a key against each key in force it was not checked against.
-async fn check_key_signatures_kept_before(
+/// Tells apart the bundles made with a key kept before as refused for another reason.
+async fn tell_apart_key_bundles_kept_before(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -2775,6 +2787,18 @@ async fn check_key_signatures_kept_before(
     )
     .await?;
     println!("vauban maintain: told apart {told_apart} bundles made with a key kept before");
+    Ok(())
+}
+
+/// Checks every signature made with a key against each key in force it was not checked against.
+async fn check_key_signatures_left(
+    durable: &DurableSettings,
+    signatures: &SigstoreSignatures,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let store = Arc::new(durable.store.clone().store()?);
+    let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
+    let records = PostgresProvenance::new(pool);
     let swept =
         check_unchecked_with_keys(&records, &documents, signatures, KEY_SIGNATURES_PER_BATCH)
             .await?;
@@ -2910,6 +2934,7 @@ async fn tidy_sign_in(
 async fn rebuild_findings_when_asked(
     durable: &DurableSettings,
     audit: &AuditSettings,
+    database_storage: Option<NonZeroU64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let migration = PgPoolOptions::new()
@@ -2917,10 +2942,11 @@ async fn rebuild_findings_when_asked(
         .connect(&audit.migration_database_url)
         .await?;
     let rebuilt = rebuild_findings(
-        &PostgresFindingsRebuilds::new(migration),
+        &PostgresFindingsRebuilds::new(migration.clone()),
         &PostgresAdvisoryRanges::new(pool.clone()),
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresMatchingTurns::new(pool),
+        &rebuild_room::DeclaredStorage::new(migration, database_storage),
     )
     .await?;
     if let Some(rebuilt) = rebuilt {

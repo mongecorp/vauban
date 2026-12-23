@@ -24,6 +24,7 @@ mod install_administration;
 mod key_signatures_after_an_upgrade;
 mod lineage_reading;
 mod listed_manifests_backfill;
+mod maintain_steps;
 mod maven_findings;
 mod maven_findings_register;
 mod maven_judged;
