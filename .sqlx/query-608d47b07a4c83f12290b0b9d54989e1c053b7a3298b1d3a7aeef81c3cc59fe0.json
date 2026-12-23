@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.version, f.classifier, f.extension, f.deployed_at FROM maven_file f\n             JOIN repository r ON r.id = f.repository_id\n             WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3\n               AND left(f.version, length($4)) = $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "classifier",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "classifier"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "extension",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "extension"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "deployed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "deployed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "608d47b07a4c83f12290b0b9d54989e1c053b7a3298b1d3a7aeef81c3cc59fe0"
+}

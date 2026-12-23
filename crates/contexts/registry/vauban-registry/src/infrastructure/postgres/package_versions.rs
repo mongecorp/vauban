@@ -4,6 +4,7 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
+use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{PackageVersions, PackageVersionsError};
 use crate::contract::{
@@ -61,6 +62,26 @@ impl PackageVersions for PostgresPackageVersions {
             published_at: row.published_at,
             deprecated: row.deprecated,
         }))
+    }
+
+    async fn is_held_in_any(
+        &self,
+        repositories: &[RepositoryName],
+        package: &str,
+    ) -> Result<bool, PackageVersionsError> {
+        let names: Vec<String> = repositories.iter().map(ToString::to_string).collect();
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM package_version
+                 JOIN repository ON repository.id = package_version.repository_id
+                 WHERE repository.name = ANY($1) AND package_version.package = $2
+             ) AS "is_held!""#,
+            &names,
+            package,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
     }
 
     async fn of(
@@ -199,7 +220,11 @@ impl PackageVersions for PostgresPackageVersions {
             .collect())
     }
 
-    async fn publish_held_as(&self, limit: u64) -> Result<u64, PackageVersionsError> {
+    async fn publish_held_as(
+        &self,
+        limit: u64,
+        due: OffsetDateTime,
+    ) -> Result<u64, PackageVersionsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let rows = sqlx::query!(
             "SELECT package_version.repository_id, package_version.package,
@@ -224,7 +249,7 @@ impl PackageVersions for PostgresPackageVersions {
                 media_type: NPM_TARBALL.to_owned(),
                 held_as: HeldAs::npm(&row.package, &row.version),
             };
-            vauban_outbox::enqueue(&mut transaction, ARTEFACT_HELD_AS, &held)
+            vauban_outbox::enqueue_at(&mut transaction, ARTEFACT_HELD_AS, &held, due)
                 .await
                 .map_err(unavailable)?;
             sqlx::query!(
@@ -357,6 +382,9 @@ async fn hold(
     {
         return Err(PackageVersionsError::QuotaExceeded);
     }
+    publish_holdings_changed(transaction, &tarball)
+        .await
+        .map_err(unavailable)?;
     for tag in &version.tags {
         set_tag(
             transaction,

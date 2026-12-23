@@ -1,7 +1,5 @@
 use time::OffsetDateTime;
-use vauban_composition::contract::{
-    ArtefactCompositions, CompositionQuality, Occurrence, ReadModelError,
-};
+use vauban_composition::contract::{FactsVersions, ReadModelError};
 use vauban_intel::contract::{
     AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable, MatchedFactsVersions,
 };
@@ -11,6 +9,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::VerdictKey;
 use vauban_provenance::contract::ProvenanceRevisions;
+use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
 const NEVER: &str = "the verdict key reads versions only";
@@ -21,29 +20,12 @@ fn digest() -> Digest {
         .expect("a well-formed digest")
 }
 
+/// The first artefact asked for at version 3, and each next one a version later.
 struct Compositions;
 
-impl ArtefactCompositions for Compositions {
-    async fn quality(&self, _: &str) -> Result<Option<CompositionQuality>, ReadModelError> {
-        unreachable!("{NEVER}")
-    }
-    async fn occurrences(&self, _: &str) -> Result<Vec<Occurrence>, ReadModelError> {
-        unreachable!("{NEVER}")
-    }
-    async fn facts_version(&self, _: &str) -> Result<i64, ReadModelError> {
-        Ok(3)
-    }
-    async fn quality_among(
-        &self,
-        _: &[String],
-    ) -> Result<std::collections::HashMap<String, CompositionQuality>, ReadModelError> {
-        unreachable!("a page of artefacts is not composed here")
-    }
-    async fn occurrences_among(
-        &self,
-        _: &[String],
-    ) -> Result<std::collections::HashMap<String, Vec<Occurrence>>, ReadModelError> {
-        unreachable!("a page of artefacts is not composed here")
+impl FactsVersions for Compositions {
+    async fn facts_versions(&self, digests: &[String]) -> Result<Vec<i64>, ReadModelError> {
+        Ok((3..).take(digests.len()).collect())
     }
 }
 
@@ -83,9 +65,9 @@ struct Provenance;
 impl ProvenanceRevisions for Provenance {
     async fn provenance_revisions(
         &self,
-        digests: &[String],
+        held: &[vauban_provenance::contract::HeldUnder],
     ) -> Result<Vec<i64>, vauban_provenance::contract::ReadModelError> {
-        Ok(vec![13; digests.len()])
+        Ok(vec![13; held.len()])
     }
 }
 
@@ -111,7 +93,9 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
         Versions,
     );
     assert_eq!(
-        keys.current("team/app", &digest()).await.unwrap(),
+        keys.current("team/app", uuid::Uuid::nil(), &digest())
+            .await
+            .unwrap(),
         VerdictKey {
             repository: "team/app".to_owned(),
             artefact_digest: digest().to_string(),
@@ -136,5 +120,35 @@ async fn the_key_cannot_be_read_while_an_input_is_unavailable() {
         },
         Versions,
     );
-    assert!(keys.current("team/app", &digest()).await.is_err());
+    assert!(
+        keys.current("team/app", uuid::Uuid::nil(), &digest())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_page_of_holdings_has_the_key_of_each_in_its_order() {
+    let keys = CurrentVerdictKeys::new(
+        Compositions,
+        Matched,
+        Provenance,
+        AdvisorySet { is_available: true },
+        Versions,
+    );
+    let page = ["team/app", "others/app"].map(|repository| Holding {
+        digest: digest(),
+        repository: repository.to_owned(),
+        authority: uuid::Uuid::from_u128(42),
+        is_released: false,
+        pushed_at: OffsetDateTime::UNIX_EPOCH,
+    });
+
+    let read = keys.current_among(&page).await.expect("every input is up");
+
+    let named: Vec<(&str, i64)> = read
+        .iter()
+        .map(|key| (key.repository.as_str(), key.artefact_facts_version))
+        .collect();
+    assert_eq!(named, vec![("team/app", 3), ("others/app", 4)]);
 }

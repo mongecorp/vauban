@@ -17,6 +17,11 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
+    /// How many blobs it holds.
+    pub fn held(&self) -> usize {
+        self.blobs.lock().expect("an unpoisoned lock").len()
+    }
+
     pub fn recording_into(pool: sqlx::PgPool) -> Self {
         Self {
             blobs: Mutex::default(),

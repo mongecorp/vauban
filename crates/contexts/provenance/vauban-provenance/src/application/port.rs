@@ -1,10 +1,11 @@
 use std::future::Future;
 
-use vauban_registry::contract::ArtefactIngested;
+use vauban_registry::contract::{ArtefactIngested, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
+use crate::contract::{HeldUnder, ReadModelError, SignatureStanding};
 use crate::domain::{
-    LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
+    Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -33,6 +34,46 @@ pub trait Attestations: Send + Sync {
         digest: &Digest,
         media_type: &str,
     ) -> impl Future<Output = Result<Option<AttachedBundle>, AttestationError>> + Send;
+
+    /// Each signature the manifest carries under a tag cosign 2 stores an image's signatures
+    /// under, for each such tag it has been pushed in `repository` under; none for any other.
+    fn signed_under_tags(
+        &self,
+        repository: &str,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Vec<TagSignature>, AttestationError>> + Send;
+}
+
+/// One signature cosign 2 stored under an image's tag, as its manifest carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagSignature {
+    /// The image the tag names: only a claim until the signature's payload names it too.
+    pub image: Digest,
+    /// The manifest the tag points at.
+    pub manifest: Digest,
+    /// What tells this signature apart from every other the manifest carries.
+    pub signature: Digest,
+    /// The manifest as pushed, and the payload its signatures sign.
+    pub manifest_content: Vec<u8>,
+    pub payload: Vec<u8>,
+}
+
+/// Reads a signature back from the document it was kept from.
+pub trait KeptDocuments: Send + Sync {
+    fn bundle(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Vec<u8>, AttestationError>> + Send;
+
+    /// The signature `signature` over `image` that `manifest`, pushed under the image's tag,
+    /// carries; none when it does not carry it.
+    fn signature_under_tag(
+        &self,
+        image: &Digest,
+        signature: &Digest,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<TagSignature>, AttestationError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,11 +91,16 @@ pub enum AttestationError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignatureCheck {
     pub trusted_root: String,
+    /// What the form the signature came in offers to vouch that it was logged.
+    pub assurance: Assurance,
     pub outcome: Result<VerifiedSignature, SignatureRefusal>,
 }
 
 /// Checks a signature bundle over an artefact against the trusted root alone, whoever signed.
 pub trait SignatureChecks: Send + Sync {
+    /// The digest of the trusted root signatures are checked against.
+    fn trusted_root(&self) -> &str;
+
     /// Who signed `subject`, or why the signature does not hold; none when the bundle is no
     /// signature at all. A verified signer is not yet trusted: that is policy's to decide.
     fn checked(
@@ -62,6 +108,12 @@ pub trait SignatureChecks: Send + Sync {
         bundle: &[u8],
         subject: &Digest,
     ) -> impl Future<Output = Option<SignatureCheck>> + Send;
+
+    /// What a signature cosign 2 stored under an image's tag comes to.
+    fn checked_under_tag(
+        &self,
+        signed: &TagSignature,
+    ) -> impl Future<Output = SignatureCheck> + Send;
 }
 
 /// Where claims are kept, with the revision they move.
@@ -95,6 +147,44 @@ pub trait SignatureRecords: Send + Sync {
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
+/// A signature kept as refused, the artefact it is over and the document it was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedSignature {
+    pub subject: Digest,
+    pub signature: Digest,
+    /// Its bundle, or the manifest pushed under its image's tag when it rests on the log's promise.
+    pub document: Digest,
+    pub assurance: Assurance,
+}
+
+/// Where the signatures an earlier trusted root refused are read, and judged again.
+pub trait RefusedSignatures: Send + Sync {
+    /// Up to `limit` signatures, those after `after`, that a root other than `trusted_root`
+    /// refused because it did not know their log or their authority.
+    fn refused_as_unknown(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedSignature>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<RefusedSignature>, RecordsError>> + Send;
+
+    /// Replaces what `refused` came to, moving the artefact's revision when that is not the same
+    /// refusal; whether it moved. One no longer refused as unknown is left alone.
+    fn judge_again(
+        &self,
+        refused: &RefusedSignature,
+        check: &SignatureCheck,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CheckedAgainError {
+    #[error(transparent)]
+    Document(#[from] AttestationError),
+    #[error(transparent)]
+    Records(#[from] RecordsError),
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("the provenance records are unavailable: {0}")]
 pub struct RecordsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
@@ -107,6 +197,8 @@ pub enum ProvenanceFailure {
     Attestation(#[from] AttestationError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+    #[error("which repositories hold the attestation cannot be read: {0}")]
+    Placements(#[from] PlacementsError),
 }
 
 impl ProvenanceFailure {
@@ -130,10 +222,12 @@ pub trait TrustPolicies: Send + Sync {
         repository: uuid::Uuid,
     ) -> impl Future<Output = Result<TrustPolicy, TrustPoliciesError>> + Send;
 
-    /// Keeps `policy` as the version after the one in force; superseded if that is not its version.
+    /// Keeps `policy` as the version after the one in force, and says the repository named
+    /// `repository` trusts anew; superseded if that is not its version.
     fn keep(
         &self,
         policy: &TrustPolicy,
+        repository: &str,
     ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
 }
 
@@ -143,6 +237,23 @@ pub enum TrustPoliciesError {
     Superseded,
     #[error("the trust policies are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// How an artefact's verified signatures stand under the trust a declared repository keeps.
+pub trait KeptSignatureStandings: Send + Sync {
+    fn kept_standing(
+        &self,
+        held: &HeldUnder,
+    ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+}
+
+/// The names of the repositories the registry declared.
+pub trait RepositoryNames: Send + Sync {
+    /// The name of the declared repository `authority`; none when none is declared under it.
+    fn name_of(
+        &self,
+        authority: uuid::Uuid,
+    ) -> impl Future<Output = Result<Option<String>, RepositoriesUnavailable>> + Send;
 }
 
 /// The repositories the registry declared, by name.

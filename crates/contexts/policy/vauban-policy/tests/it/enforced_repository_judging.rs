@@ -17,6 +17,8 @@ use vauban_policy_contract::{EnforcedRepositoryJudging, JudgedUpTo};
 use vauban_registry::contract::{EnforcedHoldings, Holding, HoldingCursor, HoldingsError};
 use vauban_storage::contract::Digest;
 
+use crate::judged_later::JudgedLater;
+
 const NOW: OffsetDateTime = datetime!(2026-12-11 12:00 UTC);
 const PUSHED_AT: OffsetDateTime = datetime!(2026-11-01 12:00 UTC);
 const ENFORCING: &str = "team/app";
@@ -146,12 +148,13 @@ impl EnforcedRepositoryPages for Pages {
     }
 }
 
-type Judging = NewlyEnforcedJudging<Held, Judge, Pages>;
+type Judging = NewlyEnforcedJudging<Held, Judge, JudgedLater, Pages>;
 
 fn judging(held: usize, judge: Judge) -> Judging {
     NewlyEnforcedJudging {
         holdings: Held((0..held).map(holding).collect()),
         judging: judge,
+        unjudged: JudgedLater::default(),
         pages: Pages::default(),
     }
 }
@@ -225,6 +228,7 @@ async fn the_next_page_is_of_the_enforcing_repository_when_the_last_was_reached_
     let judging = NewlyEnforcedJudging {
         holdings: Held((0..HOLDINGS_AT_A_TIME).map(reached_below).collect()),
         judging: Judge::default(),
+        unjudged: JudgedLater::default(),
         pages: Pages::default(),
     };
 

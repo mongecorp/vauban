@@ -1,7 +1,7 @@
 //! A pull `serve` holds while its artefact is still being evaluated is answered once `work` has
 //! evaluated it.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -44,19 +44,8 @@ fn running(mut command: Command) -> Running {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        let read = stdout.read_line(&mut line).expect("stdout reads");
-        assert!(read > 0, "the process exited");
-    }
-    std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
-    let address = line.trim().rsplit(' ').next().expect("an address");
-    Running {
-        address: address.to_owned(),
-        process,
-    }
+    let address = crate::announced::listening(&mut process);
+    Running { address, process }
 }
 
 fn serving(database: &OwnDatabase) -> Running {
@@ -207,6 +196,28 @@ async fn an_image_pulled_before_it_is_evaluated_is_decided_by_its_verdict_once_i
     let config_digest = digest_of(config);
     let manifest = format!(
         r#"{{"schemaVersion":2,"mediaType":"{IMAGE_MANIFEST}","config":{{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"{config_digest}","size":{}}},"layers":[]}}"#,
+        config.len()
+    );
+    let uploads = format!("/v2/{repository}/blobs/uploads/?digest={config_digest}");
+    docker.sends("POST", &uploads, "application/octet-stream", config);
+    let pulled = format!("/v2/{repository}/manifests/1.0.0");
+    docker.sends("PUT", &pulled, IMAGE_MANIFEST, &manifest);
+
+    let answer = docker.pulls_before_work_starts(&pulled, &database);
+
+    assert!(is_refused_by_the_default_policy(&answer), "{answer}");
+}
+
+#[tokio::test]
+async fn an_image_is_judged_and_its_pull_decided_whatever_its_config_declares() {
+    let database = OwnDatabase::migrated().await;
+    let serve = serving(&database);
+    let (repository, docker) = enforcing(&database, "oci", &serve).await;
+    let config =
+        r#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#;
+    let config_digest = digest_of(config);
+    let manifest = format!(
+        r#"{{"schemaVersion":2,"mediaType":"{IMAGE_MANIFEST}","config":{{"mediaType":"application/vnd.example.settings+json","digest":"{config_digest}","size":{}}},"layers":[]}}"#,
         config.len()
     );
     let uploads = format!("/v2/{repository}/blobs/uploads/?digest={config_digest}");

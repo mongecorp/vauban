@@ -3,6 +3,7 @@ mod advisory_id;
 mod exposure;
 mod finding;
 mod matching;
+mod unlisting;
 mod version;
 
 pub use advisory::{Advisory, AdvisoryRange, InvalidAdvisory, UpperBound};
@@ -10,4 +11,5 @@ pub use advisory_id::spelled_as_feeds_do;
 pub use exposure::{AdvisoryKey, ArtefactExposure, ExposureChange, FoundFacts, HeldCount};
 pub use finding::Finding;
 pub use matching::{Candidate, package_named};
+pub use unlisting::UnlistingLimit;
 pub use version::{PackageEcosystem, VersionOrdering};

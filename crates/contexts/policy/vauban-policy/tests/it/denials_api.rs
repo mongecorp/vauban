@@ -14,6 +14,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::{Denial, DenialRef, Judged, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
+use vauban_provenance::contract::SignatureShortfall;
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -100,6 +101,7 @@ impl VerdictKeys for Current {
     async fn current(
         &self,
         repository: &str,
+        _: uuid::Uuid,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
         Ok(VerdictKey {
@@ -120,7 +122,11 @@ impl VerdictCache for Current {
         Ok(self.verdict.map(|verdict| verdict(key.clone())))
     }
 
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        _: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
         panic!("reading a denial judges nothing, so it keeps no verdict");
     }
 }
@@ -688,4 +694,98 @@ async fn tells_any_reader_no_waiver_can_clear_a_refusal_naming_no_finding() {
     let reference = denial.reference.as_str().to_owned();
     let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
     assert_eq!(body["waivable"], serde_json::json!(false));
+}
+
+#[tokio::test]
+async fn a_reader_gets_why_no_signature_was_trusted_for_a_refusal_requiring_one() {
+    let denial = Denial {
+        signature: Some(SignatureShortfall::KeysNotVerified),
+        ..Denial::mint(
+            "signed".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(body["signature"], serde_json::json!("keys-not-verified"));
+}
+
+#[tokio::test]
+async fn a_reader_gets_the_untrusted_signer_and_the_repository_whose_trust_judged_it() {
+    let denial = Denial {
+        signature: Some(SignatureShortfall::SignedByUntrusted {
+            identity: "ci@example.com".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
+        }),
+        trusted_by: Some("acme/releases".to_owned()),
+        ..Denial::mint(
+            "signed".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(
+        (
+            &body["signature"],
+            &body["signedBy"],
+            &body["signedByIssuer"],
+            &body["trustDeclaredBy"],
+            &body["links"]["trust"],
+        ),
+        (
+            &serde_json::json!("signed-by-untrusted"),
+            &serde_json::json!("ci@example.com"),
+            &serde_json::json!("https://accounts.google.com"),
+            &serde_json::json!("acme/releases"),
+            &serde_json::json!({ "method": "GET", "href": "/api/repository-trust/acme/releases" }),
+        )
+    );
+}
+
+fn refused_for_its_signature() -> Denial {
+    Denial {
+        signature: Some(SignatureShortfall::Unsigned),
+        trusted_by: Some("acme/releases".to_owned()),
+        ..kept()
+    }
+}
+
+#[tokio::test]
+async fn offers_no_trust_link_to_whoever_reads_the_denial_without_signing_in() {
+    let denial = refused_for_its_signature();
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, None).await;
+
+    assert!(body["links"].get("trust").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn offers_no_trust_link_on_a_refusal_requiring_no_signature() {
+    let denial = Denial {
+        trusted_by: Some("acme/releases".to_owned()),
+        ..kept()
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert!(body["links"].get("trust").is_none(), "{body}");
+}
+
+#[tokio::test]
+async fn a_refusal_by_a_rule_requiring_no_signature_names_no_signature() {
+    let denial = kept();
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert!(body.get("signature").is_none(), "{body}");
 }

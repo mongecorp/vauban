@@ -2,24 +2,28 @@
 
 mod denials;
 mod enforced_repository_pages;
+mod expired_verdicts;
 mod policies;
 mod policy_previews;
 mod reevaluations;
 mod rejudging_pages;
 mod released_judging_pages;
 mod unevaluated_pulls;
+mod unjudged_artefacts;
 mod verdict_cache;
 mod versions_in_force;
 mod waivers;
 
 pub use denials::PostgresDenials;
 pub use enforced_repository_pages::PostgresEnforcedRepositoryPages;
+pub use expired_verdicts::PostgresExpiredVerdicts;
 pub use policies::PostgresPolicies;
 pub use policy_previews::PostgresPolicyPreviews;
 pub use reevaluations::PostgresReevaluations;
 pub use rejudging_pages::PostgresRejudgingPages;
 pub use released_judging_pages::PostgresReleasedJudgingPages;
 pub use unevaluated_pulls::PostgresUnevaluatedPulls;
+pub use unjudged_artefacts::PostgresUnjudgedArtefacts;
 pub use verdict_cache::PostgresVerdictCache;
 pub use versions_in_force::PostgresVersionsInForce;
 pub use waivers::PostgresWaivers;

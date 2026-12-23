@@ -12,6 +12,28 @@ use vauban_storage::contract::Digest;
 
 use crate::domain::{Advisory, AdvisoryRange, Finding};
 
+/// What a feed lists, as kept: a complete sync names every advisory the feed still lists.
+pub trait FeedListings: Send + Sync {
+    /// How many advisories `feed` listed when last read whole, still matched.
+    fn listed(&self, feed: &str) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
+
+    /// How many of those `listing`, every id the feed lists now, no longer names.
+    fn unlisted(
+        &self,
+        feed: &str,
+        listing: &[String],
+    ) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
+
+    /// Records in `set` the advisories of `feed` that `listing` no longer names: they are matched
+    /// by no range until the feed lists them again.
+    fn no_longer_listed(
+        &self,
+        set: i64,
+        feed: &str,
+        listing: &[String],
+    ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
+}
+
 /// Where advisories are kept, one advisory set after another: each sync commits one.
 pub trait AdvisorySets: Send + Sync {
     /// The last committed advisory set: 0 before the first.
@@ -434,11 +456,12 @@ pub trait AdvisoryResolution: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
 }
 
-/// A record an id names, and whether its feed withdrew it.
+/// A record an id names, and whether its feed withdrew it or no longer lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedAdvisory {
     pub advisory: AdvisoryReference,
     pub is_withdrawn: bool,
+    pub is_no_longer_listed: bool,
 }
 
 /// Who may ask what an advisory affects across the install: whoever administers it.

@@ -28,6 +28,8 @@ mod osv_normalisation;
 mod package_advisories;
 mod package_naming;
 mod rematching;
+mod unlisted_advisories;
+mod unlisting_limit;
 mod version_ordering;
 
 /// The advisory set is one for the whole install, so every test that opens one takes its turn.

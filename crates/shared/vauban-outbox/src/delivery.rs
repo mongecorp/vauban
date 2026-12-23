@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use sqlx::PgPool;
@@ -23,6 +23,15 @@ pub const PARKED_AFTER: i32 = 10;
 const FIRST_RETRY_AFTER: Duration = Duration::from_secs(10);
 const LONGEST_RETRY_WAIT: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(1);
+/// How often deliveries are opened while others go out: what a new event waits at most to be seen.
+const OPENED_EVERY: Duration = Duration::from_secs(1);
+const PARKED_EVERY: Duration = Duration::from_secs(60);
+/// Planned as it runs, and never event by event: statistics from an empty outbox outlive it.
+const READING_IT_ONCE: &str =
+    "BEGIN; SET LOCAL plan_cache_mode = force_custom_plan; SET LOCAL enable_nestloop = off";
+/// Planned as it runs, and never by sorting every delivery, for the same reason.
+const CLAIMING_IN_ORDER: &str =
+    "BEGIN; SET LOCAL plan_cache_mode = force_custom_plan; SET LOCAL enable_sort = off";
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
 /// How long an event waits for a subscriber before it is parked: longer than any rollout.
@@ -74,6 +83,33 @@ pub struct Worker {
     lease: Duration,
     handlers: HashMap<(String, &'static str), Arc<dyn Handler>>,
     unreachable: AtomicU64,
+    opening: Round,
+    parking: Round,
+}
+
+/// Work done every so often, however many deliveries go out meanwhile.
+struct Round {
+    every: Duration,
+    last: Mutex<Option<Instant>>,
+}
+
+impl Round {
+    fn new(every: Duration) -> Self {
+        Self {
+            every,
+            last: Mutex::new(None),
+        }
+    }
+
+    /// Whether it is time again, which starts the next wait.
+    fn is_due(&self) -> bool {
+        let mut last = self.last.lock().expect("no thread panics holding it");
+        let is_due = last.is_none_or(|last| last.elapsed() >= self.every);
+        if is_due {
+            *last = Some(Instant::now());
+        }
+        is_due
+    }
 }
 
 struct Claimed {
@@ -92,6 +128,8 @@ impl Worker {
             lease,
             handlers: HashMap::new(),
             unreachable: AtomicU64::new(0),
+            opening: Round::new(OPENED_EVERY),
+            parking: Round::new(PARKED_EVERY),
         }
     }
 
@@ -190,9 +228,18 @@ impl Worker {
         self.deliver_traced(&claimed).await.map(Some)
     }
 
+    /// Claims the delivery due first. The whole outbox is looked over only every so often or when
+    /// nothing is due, never for each delivery.
     async fn claim_next(&self) -> Result<Option<Claimed>, OutboxError> {
+        if self.parking.is_due() {
+            self.park_unsubscribed().await?;
+        }
+        if !self.opening.is_due()
+            && let Some(claimed) = self.claim().await?
+        {
+            return Ok(Some(claimed));
+        }
         self.open_deliveries().await?;
-        self.park_unsubscribed().await?;
         self.claim().await
     }
 
@@ -281,6 +328,7 @@ impl Worker {
     /// meanwhile needs none, and the next poll opens what is still missing.
     async fn open_deliveries(&self) -> Result<(), OutboxError> {
         let (topics, subscribers) = self.subscriptions();
+        let mut transaction = self.pool.begin_with(READING_IT_ONCE).await?;
         let opened = sqlx::query!(
             "INSERT INTO outbox_delivery
                  (event_id, subscriber, topic, attempts, available_at, parked_at, failure)
@@ -295,11 +343,12 @@ impl Worker {
             &topics,
             &subscribers,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await;
         match opened {
             Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => Ok(()),
-            opened => opened.map(|_| ()).map_err(OutboxError::from),
+            Err(error) => Err(error.into()),
+            Ok(_) => Ok(transaction.commit().await?),
         }
     }
 
@@ -307,6 +356,7 @@ impl Worker {
     /// worker's subscribers takes: kept, never pending, and found parked by a subscriber added later.
     async fn park_unsubscribed(&self) -> Result<(), OutboxError> {
         let (topics, _) = self.subscriptions();
+        let mut transaction = self.pool.begin_with(READING_IT_ONCE).await?;
         sqlx::query!(
             "UPDATE outbox o SET parked_at = now(), failure = 'no subscriber takes its topic'
              WHERE o.parked_at IS NULL
@@ -316,13 +366,14 @@ impl Worker {
             &topics,
             PARKED_UNSUBSCRIBED_AFTER.as_secs_f64(),
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
-        Ok(())
+        Ok(transaction.commit().await?)
     }
 
     async fn claim(&self) -> Result<Option<Claimed>, OutboxError> {
         let (topics, subscribers) = self.subscriptions();
+        let mut transaction = self.pool.begin_with(CLAIMING_IN_ORDER).await?;
         let claimed = sqlx::query_as!(
             Claimed,
             r#"UPDATE outbox_delivery d
@@ -343,14 +394,20 @@ impl Worker {
             &subscribers,
             self.lease.as_secs_f64(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         Ok(claimed)
     }
 
     /// Marks the delivery done, and removes the event once every subscriber of its topic has it.
     async fn complete(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
-        let (topics, subscribers) = self.subscriptions();
+        let subscribers: Vec<String> = self
+            .handlers
+            .keys()
+            .filter(|(topic, _)| *topic == claimed.topic)
+            .map(|(_, subscriber)| (*subscriber).to_owned())
+            .collect();
         let mut transaction = self.pool.begin().await?;
         sqlx::query!(
             "SELECT id FROM outbox WHERE id = $1 FOR UPDATE",
@@ -368,16 +425,11 @@ impl Worker {
         .execute(&mut *transaction)
         .await?;
         sqlx::query!(
-            "DELETE FROM outbox o WHERE o.id = $1 AND NOT EXISTS (
-                 SELECT 1 FROM unnest($2::text[], $3::text[]) AS s(topic, subscriber)
-                 WHERE s.topic = o.topic AND NOT EXISTS (
-                     SELECT 1 FROM outbox_delivery d
-                     WHERE d.event_id = o.id AND d.subscriber = s.subscriber
-                       AND d.delivered_at IS NOT NULL
-                 )
+            "DELETE FROM outbox WHERE id = $1 AND $2::text[] <@ ARRAY(
+                 SELECT subscriber FROM outbox_delivery
+                 WHERE event_id = $1 AND delivered_at IS NOT NULL
              )",
             claimed.event_id,
-            &topics,
             &subscribers,
         )
         .execute(&mut *transaction)

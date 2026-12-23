@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -158,6 +159,13 @@ impl ArtefactFindings for &Corpus {
         self.reads.count("matching_of");
         Ok(vauban_intel::contract::Matching::Settled)
     }
+
+    async fn matching_among(
+        &self,
+        _: &[String],
+    ) -> Result<HashMap<String, vauban_intel::contract::Matching>, FindingsUnavailable> {
+        unreachable!("a draft is decided on what was found so far")
+    }
 }
 
 impl CurrentAdvisorySet for &Corpus {
@@ -176,6 +184,7 @@ impl VerdictKeys for &Corpus {
     async fn current(
         &self,
         repository: &str,
+        _: uuid::Uuid,
         digest: &Digest,
     ) -> Result<VerdictKey, VerdictKeysError> {
         self.reads.count("key");
@@ -198,7 +207,11 @@ impl VerdictCache for Untouched {
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         unreachable!("a draft's decision is never cached")
     }
-    async fn keep(&self, _: &Verdict, _: Option<OffsetDateTime>) -> Result<(), VerdictCacheError> {
+    async fn keep(
+        &self,
+        _: &Verdict,
+        _: Option<OffsetDateTime>,
+    ) -> Result<Verdict, VerdictCacheError> {
         unreachable!("{NEVER}")
     }
 }
@@ -268,9 +281,10 @@ impl Waivers for InForce<'_> {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
-    async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
-            is_signature_verified: false,
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            trusted_by: None,
             provenance: None,
         })
     }
