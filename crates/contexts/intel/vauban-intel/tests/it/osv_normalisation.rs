@@ -210,6 +210,24 @@ fn reads_the_base_score_of_a_cvss_v4_vector() {
 }
 
 #[test]
+fn reads_the_base_score_of_a_cvss_v4_vector_that_states_a_threat_metric() {
+    let json = scored(&[(
+        "CVSS_V4",
+        "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:U",
+    )]);
+    assert_eq!(advisory(&json).unwrap().score, BaseScore::new(9.3));
+}
+
+#[test]
+fn reads_the_base_score_of_a_cvss_v3_vector_that_states_temporal_metrics() {
+    let json = scored(&[(
+        "CVSS_V3",
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O/RC:C",
+    )]);
+    assert_eq!(advisory(&json).unwrap().score, BaseScore::new(9.8));
+}
+
+#[test]
 fn keeps_the_highest_base_score_of_the_vectors_a_record_states() {
     let json = scored(&[
         ("CVSS_V2", "AV:N/AC:L/Au:N/C:P/I:P/A:P"),

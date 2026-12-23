@@ -146,9 +146,31 @@ fn highest_base_score(severity: &[OsvSeverity]) -> Option<BaseScore> {
     severity
         .iter()
         .filter(|stated| matches!(stated.kind.as_str(), "CVSS_V2" | "CVSS_V3" | "CVSS_V4"))
-        .filter_map(|stated| stated.score.parse::<cvss::Cvss>().ok())
+        .filter_map(|stated| base_metrics(&stated.score).parse::<cvss::Cvss>().ok())
         .filter_map(|vector| BaseScore::new(vector.score()))
         .max()
+}
+
+/// The metrics a CVSS v4 vector's base score is computed from, in the order the vector states them.
+const CVSS_V4_BASE_METRICS: [&str; 11] = [
+    "AV", "AC", "AT", "PR", "UI", "VC", "VI", "VA", "SC", "SI", "SA",
+];
+
+/// `vector` without the metrics a CVSS v4 score would also weigh: threat, environmental and
+/// supplemental ones. Earlier versions already score their base metrics alone.
+fn base_metrics(vector: &str) -> String {
+    let Some(metrics) = vector.strip_prefix("CVSS:4.0/") else {
+        return vector.to_owned();
+    };
+    let base = metrics.split('/').filter(|metric| {
+        metric
+            .split_once(':')
+            .is_some_and(|(name, _)| CVSS_V4_BASE_METRICS.contains(&name))
+    });
+    std::iter::once("CVSS:4.0")
+        .chain(base)
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Git ranges name commits, which no component carries, so only version ranges are kept.
