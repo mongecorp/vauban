@@ -221,6 +221,23 @@ async fn an_image_refused_unsigned_is_pulled_once_its_index_is_signed() {
     assert_eq!(answer.status, 200, "{}", answer.body);
 }
 
+#[tokio::test]
+async fn an_image_pulled_on_its_index_s_signature_is_refused_once_the_index_is_deleted() {
+    let signing = app_trusting(OwnSigstore::signer()).await;
+    let image = image(&signing.registry, APP);
+    let index = index_listing(&signing.registry, APP, &image);
+    signed(&signing, APP, &index).await;
+    let served = pulled(&signing.registry, &image);
+    assert_eq!(served.status, 200, "{}", served.body);
+    let path = format!("/v2/{APP}/manifests/{index}");
+    let deleted = signing.registry.asks("DELETE", &path, INDEX, b"");
+    assert_eq!(deleted.status, 202, "{}", deleted.body);
+
+    let answer = pulled(&signing.registry, &image);
+
+    assert_eq!(answer.status, 403, "{}", answer.body);
+}
+
 /// Pushes the same image into `repository`, so an index there may list it.
 fn image_held_in(registry: &ServedRegistry, repository: &str, image: &str) {
     let pushed = self::image(registry, repository);
