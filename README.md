@@ -544,17 +544,21 @@ holding them: through a virtual repository, a member they may read.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
-is judged again. An artefact refused for its age stays refused. One refused for old advisory data is
-judged again by the first pull five minutes later, so pulls resume at most five minutes after the
-feeds do.
+is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
+its age then starts anew. One refused for old advisory data is judged again by the first pull five
+minutes later, so pulls resume at most five minutes after the feeds do.
 
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
-for a pull; until then the artefact shows none. Refusals for old advisory data are left alone while the
+for a pull, once `work` is through with those of the run before; until then the artefact shows none. Refusals for old advisory data are left alone while the
 data is still too old, then judged again by the first run after the feeds are back.
 
 Verdicts kept by a release that did not record when they end are ended by the first `maintain` run after
 an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
 `vauban maintain` once after the upgrade.
+
+Until `work` is through with them, a pull of an artefact not judged again yet judges it there and then,
+in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
+One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
 
 Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
