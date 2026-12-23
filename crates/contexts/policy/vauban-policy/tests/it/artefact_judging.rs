@@ -389,6 +389,24 @@ async fn judges_the_artefact_by_its_findings_against_the_repository_s_policy() {
 }
 
 #[tokio::test]
+async fn a_fix_rule_refuses_a_finding_whose_version_was_not_compared_when_its_advisory_names_a_fix()
+{
+    let cache = Cache::default();
+    let uncompared = PublishedFinding {
+        fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
+        is_version_compared: false,
+        ..critical_finding()
+    };
+    let fix_available = only(Rule::FixAvailable {
+        minimum: Severity::Medium,
+    });
+
+    let verdict = judged(&judging(&cache, fix_available, vec![uncompared])).await;
+
+    assert_eq!(refusing_rule(&verdict), Some("the-rule"));
+}
+
+#[tokio::test]
 async fn keeps_the_verdict_it_computes_under_the_current_key() {
     let cache = Cache::default();
     let verdict = judged(&judging(&cache, above_high(), vec![])).await;
