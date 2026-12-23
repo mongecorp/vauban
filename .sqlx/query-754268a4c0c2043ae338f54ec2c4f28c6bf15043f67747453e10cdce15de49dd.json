@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT owed.digest AS \"digest!\", bool_or(owed.parked_at IS NULL) AS \"is_awaited!\"\n           FROM (\n             SELECT o.payload ->> 'digest' AS digest, d.delivered_at,\n                    CASE WHEN d.event_id IS NULL THEN o.parked_at ELSE d.parked_at END AS parked_at\n             FROM outbox o\n             LEFT JOIN LATERAL (\n               SELECT event_id, parked_at, delivered_at FROM outbox_delivery\n               WHERE event_id = o.id AND subscriber = $2\n               OFFSET 0\n             ) d ON true\n             WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3)\n           ) owed\n           WHERE owed.delivered_at IS NULL\n           GROUP BY owed.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_awaited!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "754268a4c0c2043ae338f54ec2c4f28c6bf15043f67747453e10cdce15de49dd"
+}

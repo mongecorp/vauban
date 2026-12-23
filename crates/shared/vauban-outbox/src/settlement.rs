@@ -37,23 +37,20 @@ pub async fn unsettled_among(
     digests: &[String],
 ) -> Result<HashMap<String, Settlement>, OutboxError> {
     let owed = sqlx::query!(
-        r#"WITH owed AS (
-             SELECT o.id, o.parked_at, o.payload ->> 'digest' AS digest FROM outbox o
+        r#"SELECT owed.digest AS "digest!", bool_or(owed.parked_at IS NULL) AS "is_awaited!"
+           FROM (
+             SELECT o.payload ->> 'digest' AS digest, d.delivered_at,
+                    CASE WHEN d.event_id IS NULL THEN o.parked_at ELSE d.parked_at END AS parked_at
+             FROM outbox o
+             LEFT JOIN LATERAL (
+               SELECT event_id, parked_at, delivered_at FROM outbox_delivery
+               WHERE event_id = o.id AND subscriber = $2
+               OFFSET 0
+             ) d ON true
              WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3)
-               AND NOT EXISTS (
-                 SELECT 1 FROM outbox_delivery d
-                 WHERE d.event_id = o.id AND d.subscriber = $2 AND d.delivered_at IS NOT NULL
-               )
-           ), opened AS (
-             SELECT d.event_id, d.parked_at FROM outbox_delivery d
-             WHERE d.subscriber = $2 AND d.event_id IN (SELECT id FROM owed)
-           ), standing AS (
-             SELECT owed.digest, opened.parked_at FROM owed JOIN opened ON opened.event_id = owed.id
-             UNION ALL
-             SELECT digest, parked_at FROM owed WHERE id NOT IN (SELECT event_id FROM opened)
-           )
-           SELECT digest AS "digest!", bool_or(parked_at IS NULL) AS "is_awaited!"
-           FROM standing GROUP BY digest"#,
+           ) owed
+           WHERE owed.delivered_at IS NULL
+           GROUP BY owed.digest"#,
         topic,
         subscriber,
         digests,
