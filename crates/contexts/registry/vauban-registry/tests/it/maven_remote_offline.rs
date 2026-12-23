@@ -279,3 +279,79 @@ async fn stands_serving_from_what_it_holds_once_its_upstream_failed() {
         UpstreamStanding::ServingFromCache { .. }
     ));
 }
+
+const PLUGINS_PATH: &str = "/maven2/org/apache/maven/plugins/maven-metadata.xml";
+
+fn group_metadata(prefix: &str, artifact: &str) -> Vec<u8> {
+    format!(
+        "<metadata><plugins><plugin><name>A plugin</name><prefix>{prefix}</prefix>\
+         <artifactId>{artifact}</artifactId></plugin></plugins></metadata>"
+    )
+    .into_bytes()
+}
+
+async fn plugins_listed(registry: &Registry) -> Vec<String> {
+    registry
+        .maven_versions_answer(None, "org.apache.maven", "plugins", Unenforced)
+        .await
+        .expect("the remote answers")
+        .map(|listed| {
+            listed
+                .plugins
+                .into_iter()
+                .map(|plugin| format!("{}={}", plugin.prefix, plugin.artifact_id))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn lists_the_plugins_its_upstream_maps_prefixes_to_for_a_group() {
+    let upstream = an_upstream().await;
+    upstream.serve(
+        PLUGINS_PATH,
+        ok(group_metadata("dependency", "maven-dependency-plugin")),
+    );
+    let registry = mirroring(&upstream).await;
+
+    assert_eq!(
+        plugins_listed(&registry).await,
+        ["dependency=maven-dependency-plugin"]
+    );
+}
+
+#[tokio::test]
+async fn lists_the_plugins_it_kept_for_a_group_past_the_bound_while_its_upstream_is_down() {
+    let upstream = an_upstream().await;
+    upstream.serve(
+        PLUGINS_PATH,
+        ok(group_metadata("dependency", "maven-dependency-plugin")),
+    );
+    let registry = mirroring(&upstream).await;
+    plugins_listed(&registry).await;
+    upstream.fail();
+    outdated(&registry).await;
+
+    assert_eq!(
+        plugins_listed(&registry).await,
+        ["dependency=maven-dependency-plugin"]
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_group_its_upstream_lists_plugins_of_and_no_version_after_a_while() {
+    let upstream = an_upstream().await;
+    upstream.serve(
+        PLUGINS_PATH,
+        ok(group_metadata("dependency", "maven-dependency-plugin")),
+    );
+    let registry = mirroring(&upstream).await;
+    plugins_listed(&registry).await;
+    outdated(&registry).await;
+
+    forget_artifacts_upstreams_lack(&PostgresRemoteMavenVersions::new(registry.pool()))
+        .await
+        .expect("the kept versions are forgotten");
+
+    assert_eq!(kept_artifacts(&registry).await, [("plugins".to_owned(), 0)]);
+}

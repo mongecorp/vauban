@@ -143,6 +143,7 @@ impl MavenFiles for PostgresMavenFiles {
         };
         Ok(Some(ArtifactVersions {
             versions: rows.into_iter().map(|row| row.version).collect(),
+            plugins: Vec::new(),
             last_updated,
         }))
     }

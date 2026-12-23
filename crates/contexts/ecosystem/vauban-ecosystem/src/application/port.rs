@@ -9,7 +9,8 @@ use vauban_identity_contract::Caller;
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
 use crate::domain::{
-    ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, SnapshotVersions, TagName,
+    ChecksumAlgorithm, Deprecation, MavenPath, MavenPlugin, NpmVersion, Publication,
+    SnapshotVersions, TagName,
 };
 
 /// A declared npm repository, by the name its requests address it under.
@@ -159,6 +160,8 @@ pub trait MavenDownloads: Send + Sync {
 /// The versions a repository holds of an artifact, in the order they were first deployed.
 pub struct ArtifactVersions {
     pub versions: Vec<String>,
+    /// For a group, the plugins its prefixes name.
+    pub plugins: Vec<MavenPlugin>,
     pub last_updated: OffsetDateTime,
 }
 

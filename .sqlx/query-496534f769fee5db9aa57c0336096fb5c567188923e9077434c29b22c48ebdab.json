@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM remote_maven_versions\n              WHERE versions = '{}' AND plugins = '[]' AND fetched_at < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "496534f769fee5db9aa57c0336096fb5c567188923e9077434c29b22c48ebdab"
+}

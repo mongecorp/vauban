@@ -267,7 +267,7 @@ async fn get_metadata(holding: Holding, file: &str) -> Download {
 
 fn held_metadata() -> String {
     let versions = HELD_VERSIONS.map(str::to_owned);
-    artifact_metadata("com.acme", "app", &versions, LAST_UPDATED)
+    artifact_metadata("com.acme", "app", &versions, &[], LAST_UPDATED)
 }
 
 #[tokio::test]

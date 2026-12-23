@@ -25,6 +25,14 @@ pub struct SnapshotFile {
     pub updated: OffsetDateTime,
 }
 
+/// A plugin a group's metadata maps a prefix to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MavenPlugin {
+    pub prefix: String,
+    pub artifact_id: String,
+    pub name: String,
+}
+
 /// The document for the snapshot `version` of `group`'s `artifact`.
 pub fn version_metadata(
     group: &str,
@@ -68,34 +76,64 @@ pub fn version_metadata(
     document
 }
 
-/// The document for `group`'s `artifact`, holding `versions` and last updated at `last_updated`.
+/// The document for `group`'s `artifact`, holding `versions` and last updated at `last_updated`,
+/// and for the group `group.artifact`, mapping prefixes to `plugins`.
 pub fn artifact_metadata(
     group: &str,
     artifact: &str,
     versions: &[String],
+    plugins: &[MavenPlugin],
     last_updated: OffsetDateTime,
 ) -> String {
     let mut document = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<metadata>\n");
-    element(&mut document, 1, "groupId", group);
-    element(&mut document, 1, "artifactId", artifact);
+    if !versions.is_empty() {
+        versioning(&mut document, group, artifact, versions, last_updated);
+    }
+    if !plugins.is_empty() {
+        plugin_prefixes(&mut document, plugins);
+    }
+    document.push_str("</metadata>\n");
+    document
+}
+
+fn versioning(
+    document: &mut String,
+    group: &str,
+    artifact: &str,
+    versions: &[String],
+    last_updated: OffsetDateTime,
+) {
+    element(document, 1, "groupId", group);
+    element(document, 1, "artifactId", artifact);
     document.push_str("  <versioning>\n");
     if let Some(last) = versions.last() {
-        element(&mut document, 2, "latest", last);
+        element(document, 2, "latest", last);
     }
     let release = versions
         .iter()
         .rfind(|version| !version.ends_with("-SNAPSHOT"));
     if let Some(release) = release {
-        element(&mut document, 2, "release", release);
+        element(document, 2, "release", release);
     }
     document.push_str("    <versions>\n");
     for version in versions {
-        element(&mut document, 3, "version", version);
+        element(document, 3, "version", version);
     }
     document.push_str("    </versions>\n");
-    element(&mut document, 2, "lastUpdated", &timestamp(last_updated));
-    document.push_str("  </versioning>\n</metadata>\n");
-    document
+    element(document, 2, "lastUpdated", &timestamp(last_updated));
+    document.push_str("  </versioning>\n");
+}
+
+fn plugin_prefixes(document: &mut String, plugins: &[MavenPlugin]) {
+    document.push_str("  <plugins>\n");
+    for plugin in plugins {
+        document.push_str("    <plugin>\n");
+        element(document, 3, "name", &plugin.name);
+        element(document, 3, "prefix", &plugin.prefix);
+        element(document, 3, "artifactId", &plugin.artifact_id);
+        document.push_str("    </plugin>\n");
+    }
+    document.push_str("  </plugins>\n");
 }
 
 fn element(document: &mut String, depth: usize, name: &str, text: &str) {
@@ -132,6 +170,7 @@ mod tests {
             "com.acme",
             "app",
             &versions,
+            &[],
             datetime!(2026-12-22 09:05:07 UTC),
         );
 
@@ -162,6 +201,7 @@ mod tests {
             "com.acme",
             "app",
             &versions,
+            &[],
             datetime!(2026-12-22 09:05:07 UTC),
         );
 
@@ -177,10 +217,42 @@ mod tests {
             "com.acme",
             "app",
             &["1.0-SNAPSHOT".to_owned()],
+            &[],
             datetime!(2026-12-22 09:05:07 UTC),
         );
 
         assert!(!document.contains("<release>"), "{document}");
+    }
+
+    #[test]
+    fn maps_each_prefix_of_a_group_to_its_plugin_with_the_name_escaped() {
+        let plugins = [MavenPlugin {
+            prefix: "dependency".to_owned(),
+            artifact_id: "maven-dependency-plugin".to_owned(),
+            name: "<Deps> & Co".to_owned(),
+        }];
+
+        let document = artifact_metadata(
+            "org.apache.maven",
+            "plugins",
+            &[],
+            &plugins,
+            datetime!(2026-12-22 09:05:07 UTC),
+        );
+
+        assert_eq!(
+            document,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <metadata>\n\
+             \x20 <plugins>\n\
+             \x20   <plugin>\n\
+             \x20     <name>&lt;Deps&gt; &amp; Co</name>\n\
+             \x20     <prefix>dependency</prefix>\n\
+             \x20     <artifactId>maven-dependency-plugin</artifactId>\n\
+             \x20   </plugin>\n\
+             \x20 </plugins>\n\
+             </metadata>\n"
+        );
     }
 
     #[test]
@@ -244,6 +316,7 @@ mod tests {
             "com.acme",
             "app",
             &["1.0&<2>".to_owned()],
+            &[],
             datetime!(2026-12-22 09:05:07 UTC),
         );
 

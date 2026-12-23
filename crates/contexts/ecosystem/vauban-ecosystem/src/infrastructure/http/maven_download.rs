@@ -72,7 +72,13 @@ pub(super) async fn download(
                 .await;
             match held {
                 Ok(Some(held)) => metadata(
-                    artifact_metadata(&group, &artifact, &held.versions, held.last_updated),
+                    artifact_metadata(
+                        &group,
+                        &artifact,
+                        &held.versions,
+                        &held.plugins,
+                        held.last_updated,
+                    ),
                     checksum,
                     is_head,
                 ),

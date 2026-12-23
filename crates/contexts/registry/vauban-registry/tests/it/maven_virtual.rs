@@ -383,3 +383,58 @@ async fn states_a_snapshot_s_builds_as_the_first_member_holding_one_holds_them()
         Some(1)
     );
 }
+
+const PLUGINS_PATH: &str = "/maven2/org/apache/maven/plugins/maven-metadata.xml";
+
+fn plugin_prefixes(plugins: &[(&str, &str)]) -> Vec<u8> {
+    let listed: String = plugins
+        .iter()
+        .map(|(prefix, artifact)| {
+            format!("<plugin><name>{artifact}</name><prefix>{prefix}</prefix><artifactId>{artifact}</artifactId></plugin>")
+        })
+        .collect();
+    format!("<metadata><plugins>{listed}</plugins></metadata>").into_bytes()
+}
+
+async fn plugins_listed(registry: &Registry) -> Vec<String> {
+    registry
+        .maven_versions_answer(None, "org.apache.maven", "plugins", Unenforced)
+        .await
+        .expect("listed")
+        .map(|listed| {
+            listed
+                .plugins
+                .into_iter()
+                .map(|plugin| format!("{}={}", plugin.prefix, plugin.artifact_id))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn maps_each_prefix_to_the_plugin_its_first_remote_member_names() {
+    let (first, second) = (an_upstream().await, an_upstream().await);
+    first.serve(
+        PLUGINS_PATH,
+        ok(plugin_prefixes(&[(
+            "dependency",
+            "maven-dependency-plugin",
+        )])),
+    );
+    second.serve(
+        PLUGINS_PATH,
+        ok(plugin_prefixes(&[
+            ("dependency", "other-dependency-plugin"),
+            ("compiler", "maven-compiler-plugin"),
+        ])),
+    );
+    let grouped = grouped(&first, &second).await;
+
+    assert_eq!(
+        plugins_listed(&grouped.registry).await,
+        [
+            "dependency=maven-dependency-plugin",
+            "compiler=maven-compiler-plugin"
+        ]
+    );
+}
