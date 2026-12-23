@@ -1,4 +1,5 @@
 mod attestation;
+mod declared_key;
 mod fields_named_once;
 mod levels_claim;
 mod provenance_claim;
@@ -9,6 +10,7 @@ mod trust_policy;
 pub use attestation::{
     Attestation, AttestationVerdict, InTotoStatement, LONGEST_SUBJECT_NAMED, MOST_SUBJECTS_NAMED,
 };
+pub use declared_key::{KeyDescription, declared_key, described};
 pub use fields_named_once::{names_each_field_once, names_each_field_once_in_either_spelling};
 pub use levels_claim::LevelsClaim;
 pub use provenance_claim::ProvenanceClaim;
