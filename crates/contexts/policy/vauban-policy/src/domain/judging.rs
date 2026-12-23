@@ -234,10 +234,29 @@ fn licensed_against<'a>(
         };
         let expression = Expression::parse(text).ok()?;
         refuses(&expression).then(|| {
-            let expression = text.clone();
+            let expression = kept_expression(text);
             Cause::Licence(occurrence, LicenceShortfall::NotAllowed { expression })
         })
     })
+}
+
+/// The most of a licence expression a denial keeps, in characters.
+pub const LONGEST_EXPRESSION_KEPT: usize = 200;
+
+/// A licence expression as a denial keeps it: on one line, its white space collapsed, and cut
+/// after [`LONGEST_EXPRESSION_KEPT`] characters, an ellipsis marking the cut.
+fn kept_expression(text: &str) -> String {
+    let collapsed = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(char::is_control, "");
+    if collapsed.chars().count() <= LONGEST_EXPRESSION_KEPT {
+        return collapsed;
+    }
+    let mut kept: String = collapsed.chars().take(LONGEST_EXPRESSION_KEPT).collect();
+    kept.push('…');
+    kept
 }
 
 fn readable(licence: &Licence) -> Option<Expression> {

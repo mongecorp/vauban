@@ -203,7 +203,7 @@ pub struct DenialView {
 }
 
 /// Why a licence rule refused the component: `not-allowed`, with the licence as read, or
-/// `undetermined`. A refusal kept before this was recorded reads `not-allowed`, without it.
+/// `undetermined`. Absent for a refusal kept before this was recorded.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LicenceShortfallView {
     #[schema(example = "not-allowed")]
@@ -215,21 +215,14 @@ pub struct LicenceShortfallView {
 
 impl LicenceShortfallView {
     pub(super) fn of(denial: &Denial) -> Option<Self> {
-        if denial.refusal_kind() != Some(RefusalKind::Licence) {
-            return None;
-        }
-        Some(match &denial.licence {
-            Some(LicenceShortfall::Undetermined) => Self {
+        Some(match denial.licence.as_ref()? {
+            LicenceShortfall::Undetermined => Self {
                 shortfall: "undetermined",
                 expression: None,
             },
-            Some(LicenceShortfall::NotAllowed { expression }) => Self {
+            LicenceShortfall::NotAllowed { expression } => Self {
                 shortfall: "not-allowed",
                 expression: Some(expression.clone()),
-            },
-            None => Self {
-                shortfall: "not-allowed",
-                expression: None,
             },
         })
     }

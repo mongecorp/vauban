@@ -286,7 +286,10 @@ fn licence_explanation(
              declared clears it, as does {refusing}'s policy accepting an undetermined licence."
         ),
         None => format!(
-            "{component} carries a licence {refusing}'s policy does not allow. {not_allowed_clears}"
+            "{component} was refused by {refusing}'s rule on licences. {NOT_A_VULNERABILITY} \
+             Replacing {component} with one under a licence {refusing} allows, or one whose \
+             licence is declared, clears it, as does {refusing}'s policy allowing its licence or \
+             accepting an undetermined one."
         ),
     }
 }
@@ -953,14 +956,14 @@ mod tests {
     }
 
     #[test]
-    fn explains_a_licence_refusal_kept_before_its_shortfall_as_a_licence_not_allowed() {
+    fn explains_a_licence_refusal_kept_before_its_shortfall_by_both_remedies() {
         assert_eq!(
             refused_for_licence(None).explanation().as_deref(),
             Some(
-                "pkg:npm/left-pad@1.3.0 carries a licence acme/releases's policy does not allow. \
-                 That is not a known vulnerability. Replacing pkg:npm/left-pad@1.3.0 with one \
-                 under a licence acme/releases allows clears it, as does acme/releases's policy \
-                 allowing this licence."
+                "pkg:npm/left-pad@1.3.0 was refused by acme/releases's rule on licences. That is \
+                 not a known vulnerability. Replacing pkg:npm/left-pad@1.3.0 with one under a \
+                 licence acme/releases allows, or one whose licence is declared, clears it, as \
+                 does acme/releases's policy allowing its licence or accepting an undetermined one."
             )
         );
     }

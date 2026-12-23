@@ -1034,10 +1034,10 @@ async fn a_reader_gets_a_licence_that_could_not_be_determined() {
 }
 
 #[tokio::test]
-async fn a_licence_refusal_kept_before_its_shortfall_reads_as_a_licence_not_allowed() {
+async fn a_licence_refusal_kept_before_its_shortfall_carries_no_licence() {
     let licence = licence_read(None).await;
 
-    assert_eq!(licence, serde_json::json!({ "shortfall": "not-allowed" }));
+    assert_eq!(licence, serde_json::Value::Null);
 }
 
 #[tokio::test]
