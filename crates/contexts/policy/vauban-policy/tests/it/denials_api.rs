@@ -714,11 +714,13 @@ async fn a_reader_gets_why_no_signature_was_trusted_for_a_refusal_requiring_one(
 }
 
 #[tokio::test]
-async fn a_reader_gets_the_untrusted_signer_a_refusal_names() {
+async fn a_reader_gets_the_untrusted_signer_and_the_repository_whose_trust_judged_it() {
     let denial = Denial {
         signature: Some(SignatureShortfall::SignedByUntrusted {
-            signer: "ci@example.com".to_owned(),
+            identity: "ci@example.com".to_owned(),
+            issuer: "https://accounts.google.com".to_owned(),
         }),
+        trusted_by: Some("acme/releases".to_owned()),
         ..Denial::mint(
             "signed".to_owned(),
             "alice".to_owned(),
@@ -730,12 +732,34 @@ async fn a_reader_gets_the_untrusted_signer_a_refusal_names() {
     let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
 
     assert_eq!(
-        (&body["signature"], &body["signedBy"]),
+        (
+            &body["signature"],
+            &body["signedBy"],
+            &body["signedByIssuer"],
+            &body["trustDeclaredBy"],
+            &body["links"]["trust"],
+        ),
         (
             &serde_json::json!("signed-by-untrusted"),
-            &serde_json::json!("ci@example.com")
+            &serde_json::json!("ci@example.com"),
+            &serde_json::json!("https://accounts.google.com"),
+            &serde_json::json!("acme/releases"),
+            &serde_json::json!({ "method": "GET", "href": "/api/repository-trust/acme/releases" }),
         )
     );
+}
+
+#[tokio::test]
+async fn offers_no_trust_link_on_a_refusal_requiring_no_signature() {
+    let denial = Denial {
+        trusted_by: Some("acme/releases".to_owned()),
+        ..kept()
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert!(body["links"].get("trust").is_none(), "{body}");
 }
 
 #[tokio::test]

@@ -8945,6 +8945,17 @@
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
+          "trust": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Whom the repository that judged the signatures trusts, for a refusal requiring one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waive": {
             "oneOf": [
               {
@@ -9122,6 +9133,13 @@
             ],
             "description": "The identity of the untrusted signer, for a refusal `signed-by-untrusted`."
           },
+          "signedByIssuer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issuer that vouched for that identity: with it, the signer not trusted."
+          },
           "standing": {
             "oneOf": [
               {
@@ -9131,6 +9149,14 @@
                 "type": "null"
               }
             ]
+          },
+          "trustDeclaredBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The declared repository whose trust judged the signatures, for a refusal requiring one:\nthe repository judged, or the declared one above it.",
+            "example": "acme/releases"
           },
           "waivable": {
             "type": "boolean",

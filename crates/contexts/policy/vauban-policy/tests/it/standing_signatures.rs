@@ -3,6 +3,7 @@ use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::StandingSignatures;
 use vauban_provenance::contract::{
     HeldUnder, ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings,
+    StandingUnderTrust,
 };
 use vauban_storage::contract::Digest;
 
@@ -12,8 +13,8 @@ const TRUSTING: Uuid = Uuid::from_u128(1);
 struct TrustedUnderOne;
 
 impl SignatureStandings for TrustedUnderOne {
-    async fn standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
-        Ok(if held.authority == TRUSTING {
+    async fn standing(&self, held: &HeldUnder) -> Result<StandingUnderTrust, ReadModelError> {
+        let standing = if held.authority == TRUSTING {
             SignatureStanding::Trusted {
                 identity: "release".to_owned(),
                 issuer: "https://token.actions.githubusercontent.com".to_owned(),
@@ -21,8 +22,13 @@ impl SignatureStandings for TrustedUnderOne {
             }
         } else {
             SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-                signer: "a stranger".to_owned(),
+                identity: "a stranger".to_owned(),
+                issuer: "https://accounts.google.com".to_owned(),
             })
+        };
+        Ok(StandingUnderTrust {
+            standing,
+            trusted_by: Some("released/app".to_owned()),
         })
     }
 }
@@ -44,8 +50,10 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
         evidence,
         Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-                signer: "a stranger".to_owned(),
+                identity: "a stranger".to_owned(),
+                issuer: "https://accounts.google.com".to_owned(),
             }),
+            trusted_by: Some("released/app".to_owned()),
             provenance: None,
         }
     );

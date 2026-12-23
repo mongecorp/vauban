@@ -66,6 +66,7 @@ fn clean_facts() -> ArtefactFacts {
         findings: vec![],
         occurrences: vec![],
         signature: signed_by_a_trusted_signer(),
+        trusted_by: None,
         provenance: Some(Provenance {
             builder: CI.to_owned(),
             source: SOURCE.to_owned(),
@@ -793,7 +794,8 @@ fn an_unsigned_artefact_is_refused_as_unsigned() {
 fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_as_such() {
     let facts = ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-            signer: "a stranger".to_owned(),
+            identity: "a stranger".to_owned(),
+            issuer: "https://accounts.google.com".to_owned(),
         }),
         ..clean_facts()
     };
@@ -803,7 +805,8 @@ fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_a
     assert_eq!(
         signature_shortfall(verdict),
         Some(SignatureShortfall::SignedByUntrusted {
-            signer: "a stranger".to_owned(),
+            identity: "a stranger".to_owned(),
+            issuer: "https://accounts.google.com".to_owned(),
         })
     );
 }
@@ -963,4 +966,21 @@ fn a_maximum_age_past_the_last_date_there_is_never_ends_a_verdict() {
     });
 
     assert_eq!(held_until(&policy, &pushed_ten_days_ago()), None);
+}
+
+#[test]
+fn a_signature_refusal_names_the_repository_whose_trust_judged_it() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        trusted_by: Some("acme/releases".to_owned()),
+        ..clean_facts()
+    };
+
+    let Verdict::NonCompliant { denial, .. } =
+        only(Rule::SignatureRequired).judge(key(), &facts, NOW)
+    else {
+        panic!("an unsigned artefact is refused where a signature is required");
+    };
+
+    assert_eq!(denial.trusted_by.as_deref(), Some("acme/releases"));
 }
