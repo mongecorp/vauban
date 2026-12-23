@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
-use vauban_identity_contract::{Audit, Authorisation};
+use vauban_identity_contract::{Audit, Authorisation, Reach};
 
 use super::never_stored::never_stored;
 use super::password_resets::IssuedResetLinkView;
@@ -16,13 +16,28 @@ use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::Problem;
 use super::{AccessApi, cookie};
 use crate::application::{
-    self, AccessError, FreshProofRequired, HeldSession, Passwords, PersonAccess, Sessions,
+    self, AccessError, FreshProofRequired, HeldSession, Passwords, PersonAccess,
+    RepositoryDirectory, Sessions,
 };
 
 pub const PATH: &str = "/api/principals/{name}/access";
 
 /// The access routes' state, as every request shares it.
-type Shared<S, X, H, Z, A> = State<Arc<AccessApi<S, X, H, Z, A>>>;
+type Shared<S, X, H, Z, A, D> = State<Arc<AccessApi<S, X, H, Z, A, D>>>;
+
+/// What ending a person's access would stop, for an administrator to read before ending it.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldAccessView {
+    /// Their live sessions, which end.
+    pub sessions: u64,
+    /// Their live tokens, which are revoked.
+    pub tokens: u64,
+    /// The declared repositories they administer, by name.
+    pub administered_repositories: Vec<String>,
+    /// Whether they sign in here with a password, rather than through the identity provider.
+    pub signs_in_with_a_password: bool,
+}
 
 /// A person given access again.
 #[derive(Serialize, ToSchema)]
@@ -34,7 +49,7 @@ pub struct RestoredAccessView {
     pub reset_link: Option<IssuedResetLinkView>,
 }
 
-impl<S: Sessions, X, H, Z, A> AccessApi<S, X, H, Z, A> {
+impl<S: Sessions, X, H, Z, A, D> AccessApi<S, X, H, Z, A, D> {
     async fn held_session(&self, headers: &HeaderMap) -> Result<HeldSession, Problem> {
         let Some(secret) = cookie::secret_of(headers) else {
             return Err(Problem::session_required());
@@ -44,6 +59,59 @@ impl<S: Sessions, X, H, Z, A> AccessApi<S, X, H, Z, A> {
             Ok(None) => Err(Problem::session_required()),
             Err(_) => Err(Problem::unavailable()),
         }
+    }
+}
+
+/// What ending a person's access would stop, and the repositories they administer.
+#[utoipa::path(
+    get,
+    path = PATH,
+    operation_id = "read_held_access",
+    tag = "principals",
+    params(("name" = String, Path, description = "The person whose access is read")),
+    responses(
+        (status = 200, description = "What their access holds", body = HeldAccessView),
+        (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "The caller does not administer the install", body = Problem,
+         content_type = "application/problem+json"),
+        (status = 404, description = "No person of that name", body = Problem,
+         content_type = "application/problem+json")
+    )
+)]
+pub async fn read<
+    S: Sessions,
+    X: PersonAccess,
+    H,
+    Z: Authorisation + Reach,
+    A,
+    D: RepositoryDirectory,
+>(
+    State(api): Shared<S, X, H, Z, A, D>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let session = match api.held_session(&headers).await {
+        Ok(session) => session,
+        Err(problem) => return problem.into_response(),
+    };
+    let at_stake = application::access_at_stake(
+        &api.access,
+        &api.directory,
+        &api.authorisation,
+        session.principal.id,
+        api.lifetime,
+        &name,
+    )
+    .await;
+    match at_stake {
+        Ok(at_stake) => Json(HeldAccessView {
+            sessions: at_stake.sessions,
+            tokens: at_stake.tokens,
+            administered_repositories: at_stake.administered_repositories,
+            signs_in_with_a_password: at_stake.signs_in_with_a_password,
+        })
+        .into_response(),
+        Err(error) => refused(error),
     }
 }
 
@@ -66,8 +134,8 @@ impl<S: Sessions, X, H, Z, A> AccessApi<S, X, H, Z, A> {
          content_type = "application/problem+json")
     )
 )]
-pub async fn end<S: Sessions, X: PersonAccess, H, Z: Authorisation, A: Audit>(
-    State(api): Shared<S, X, H, Z, A>,
+pub async fn end<S: Sessions, X: PersonAccess, H, Z: Authorisation, A: Audit, D>(
+    State(api): Shared<S, X, H, Z, A, D>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response {
@@ -102,8 +170,8 @@ pub async fn end<S: Sessions, X: PersonAccess, H, Z: Authorisation, A: Audit>(
          content_type = "application/problem+json")
     )
 )]
-pub async fn restore<S: Sessions, X: PersonAccess, H: Passwords, Z: Authorisation, A: Audit>(
-    State(api): Shared<S, X, H, Z, A>,
+pub async fn restore<S: Sessions, X: PersonAccess, H: Passwords, Z: Authorisation, A: Audit, D>(
+    State(api): Shared<S, X, H, Z, A, D>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response {
