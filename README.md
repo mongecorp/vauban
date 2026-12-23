@@ -325,10 +325,11 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
 | `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
+| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
-| `VaubanPullsUnavailable` | page | For over five of the last thirty minutes, pulls on a repository that enforces policy were refused with a 503 because `serve` could not ask policy; one brief failure does not page | Read `serve`'s log for the cause, most often a right or a migration missing on a table policy reads. The page stops at most half an hour after the last refusal. With PostgreSQL out altogether, pulls fail before policy is asked, and `VaubanOutboxUnreachable` pages instead |
+| `VaubanPullsUnavailable` | page | For over five of the last thirty minutes, pulls on a repository that enforces policy were refused with a 503 because `serve` could not ask policy; one brief failure does not page | Read `serve`'s log for the cause, most often a right or a migration missing on a table policy reads. The page stops at most half an hour after the last refusal. With PostgreSQL out altogether, pulls fail before policy is asked, and `VaubanServeFailing` pages instead |
 
 Nothing alerts on a full read cache or on its evictions: a full cache is a healthy one.
 
@@ -579,9 +580,10 @@ any of them holds it. The members are asked in order, and one that can't answer 
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
 member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
-group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
-pulled through a virtual repository is held in the remote member it came through, so that member's
-own trust, policy and retention apply to it there.
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down
+lists what it kept or holds, and never hides the others'. A file pulled through a virtual repository
+is held in the remote member it came through, so that member's own trust, policy and retention apply
+to it there.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
@@ -595,6 +597,10 @@ Where a repository enforces policy, it is enforced on an image's manifest, howev
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
 
+Where a rule requires a signature or provenance, an image is first judged once the signatures and
+attestations held with it have been read, and a pull waits for that as for the rest of its evaluation. One
+attached to an image already judged has it judged again, and the image keeps its verdict until then.
+
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
@@ -604,6 +610,18 @@ A policy may limit how old an artefact is (`artefact_staleness`) and how old the
 is judged again. An artefact refused for its age stays refused, unless it is deleted and pushed again:
 its age then starts anew. One refused for old advisory data is judged again by the first pull five
 minutes later, so pulls resume at most five minutes after the feeds do.
+
+An artefact's age is counted from:
+
+| | In a local repository | In a remote one |
+| --- | --- | --- |
+| An image | its push | the first time that repository fetched it, since its upstream gives no date |
+| An npm version | its publication | its publication upstream |
+| A Maven release | its deployment | the time that repository fetched it |
+
+A remote repository that fetches again an image removed from it still counts from the first fetch, unless
+the image was removed more than a year before. A promotion is judged by the age in the repository promoted
+from. A refusal for age says the date it counts from.
 
 Each run of `vauban maintain`, hourly by default, has verdicts that ended judged again without waiting
 for a pull, once `work` is through with those of the run before; until then the artefact shows none. Refusals for old advisory data are left alone while the
@@ -700,7 +718,8 @@ refers to it, and what cosign 2 stores under its tags (`sha256-<digest>.sig`, `.
 no byte copied. Where the target's tag of that kind already points elsewhere, it stays where it is
 when the target is immutable, or when what it points at carries something the source's does not.
 Signatures are kept by digest, so the target judges them under its own trust policy. Of what refers
-to one manifest, a promotion takes the first 64 by digest; `serve` logs how many it left behind.
+to one manifest, a promotion takes 64: the signatures first, then the attestations and SBOMs, then the
+rest, each kind by digest. `serve` logs how many it left behind.
 
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in

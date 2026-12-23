@@ -21,7 +21,7 @@ use crate::application::{
     ArtefactSignatures, AttachedSignature, NotVerifiedBecause, SignatureVerification,
     artefact_signatures,
 };
-use crate::domain::{Assurance, SignatureRefusal};
+use crate::domain::Assurance;
 
 pub const ARTEFACT_SIGNATURES: &str = "/api/artefacts/{digest}/signatures";
 
@@ -155,7 +155,11 @@ impl From<AttachedSignature> for SignatureView {
                     issuer: signer.issuer,
                 }),
                 signed_with_key: None,
-                logged_at: logged_at.format(&Rfc3339).ok(),
+                logged_at: Some(
+                    logged_at
+                        .format(&Rfc3339)
+                        .expect("a kept instant renders as RFC 3339"),
+                ),
                 proof: Some(match assurance {
                     Assurance::InclusionProof => LogProof::InclusionProof,
                     Assurance::SignedPromise => LogProof::SignedPromise,
@@ -187,32 +191,7 @@ fn sentence(why: &NotVerifiedBecause) -> &'static str {
         }
         NotVerifiedBecause::Refused(refusal) => refusal,
     };
-    match refusal {
-        SignatureRefusal::NotABundle(_) => "It is not a Sigstore bundle Vauban can read.",
-        SignatureRefusal::NotASignature | SignatureRefusal::NotAnAttestation => {
-            "It is not a signature over the artefact."
-        }
-        SignatureRefusal::NotInTheLog => "It is not in the transparency log.",
-        SignatureRefusal::UntimedEntry => {
-            "Its log entry carries no time the transparency log signed."
-        }
-        SignatureRefusal::UnknownLog => {
-            "It was logged by a transparency log the trusted root does not hold."
-        }
-        SignatureRefusal::UnknownAuthority => {
-            "Its certificate comes from an authority the trusted root does not hold."
-        }
-        SignatureRefusal::OverAnotherArtefact(_) => "It is about another artefact.",
-        SignatureRefusal::AmbiguousSigner => {
-            "Its certificate does not name exactly one identity and one issuer."
-        }
-        SignatureRefusal::UntrustedSigner(_) | SignatureRefusal::Invalid(_) => {
-            "It does not verify."
-        }
-        SignatureRefusal::SignedWithAKey => {
-            "It is signed with a key no repository you can read trusts."
-        }
-    }
+    refusal.reason()
 }
 
 impl From<ArtefactSignatures> for ArtefactSignaturesView {

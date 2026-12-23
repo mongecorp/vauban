@@ -38,7 +38,7 @@ where
                     &holding.repository,
                     holding.authority,
                     &holding.digest,
-                    holding.pushed_at,
+                    holding.aged_from,
                     now,
                 )
                 .await

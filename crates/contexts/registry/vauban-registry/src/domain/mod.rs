@@ -38,7 +38,7 @@ pub use promoted_image::{
     MOST_LISTED_MANIFESTS, Platform, PromotedImage, Unjudgeable, UnjudgeableReason,
 };
 pub use pushed_manifest::{LARGEST_MANIFEST, PushedManifest};
-pub use referrer::Referrer;
+pub use referrer::{Referrer, ReferrerKind};
 pub use repository::{Repository, RepositoryId, RepositoryKind};
 pub use repository_declaration::{
     DeclaredKind, InvalidDeclaration, RepositoryDeclaration, declarations,

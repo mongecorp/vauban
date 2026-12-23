@@ -19,10 +19,10 @@ use crate::application::port::{
     TrustPolicies,
 };
 use crate::contract::{
-    AttachedProvenance, AttachedTo, AttestationStanding, ClaimedLevels, ClaimedProvenance,
-    HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage, PROVENANCE_CHANGED,
-    ProvenanceAttachments, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions,
-    ReadModelError, SignatureStanding, VerifiedSignatures,
+    AttachedProvenance, AttachedTo, AttachmentsReading, AttestationStanding, ClaimedLevels,
+    ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
+    PROVENANCE_CHANGED, ProvenanceAttachments, ProvenanceChanged, ProvenanceClaims,
+    ProvenanceRevisions, ReadModelError, SignatureStanding, VerifiedSignatures,
 };
 use crate::domain::{
     Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
@@ -160,6 +160,22 @@ impl ProvenanceAttachments for PostgresProvenance {
             Settlement::Awaited => AttachedTo::NotReadYet,
             Settlement::Settled | Settlement::GivenUp => AttachedTo::Nothing,
         })
+    }
+}
+
+impl AttachmentsReading for PostgresProvenance {
+    async fn is_any_unread(&self, manifests: &[Digest]) -> Result<bool, ReadModelError> {
+        if manifests.is_empty() {
+            return Ok(false);
+        }
+        let manifests: Vec<String> = manifests.iter().map(Digest::to_string).collect();
+        let unsettled =
+            vauban_outbox::unsettled_among(&self.pool, ARTEFACT_INGESTED, PROVENANCE, &manifests)
+                .await
+                .map_err(unreadable)?;
+        Ok(unsettled
+            .values()
+            .any(|settlement| *settlement == Settlement::Awaited))
     }
 }
 
