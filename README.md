@@ -536,6 +536,11 @@ Verdicts kept by a release that did not record when they end are ended by the fi
 an upgrade, if the policy has one of these limits, and judged again. To not wait for it, run
 `vauban maintain` once after the upgrade.
 
+Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
+day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
+for as long as nothing supersedes it, as does the last one from before its latest advisory set, which
+tells whether it has become non-compliant. A recorded refusal is never removed.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
