@@ -10734,6 +10734,7 @@
           "outbox",
           "parkedDeliveries",
           "unevaluatedPulls",
+          "unavailablePulls",
           "degraded"
         ],
         "properties": {
@@ -10753,6 +10754,10 @@
           "parkedDeliveries": {
             "$ref": "#/components/schemas/OverviewCount",
             "description": "Deliveries of events given up on after failing every retry, which the outbox's age leaves\nout."
+          },
+          "unavailablePulls": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Pulls refused since yesterday because policy could not be asked, each time a client asked. A\nreplica that dies loses those of its last minute, or since the database went away."
           },
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",

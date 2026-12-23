@@ -559,8 +559,8 @@ A virtual Maven repository answers for an artifact the same way, from its local 
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
-member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
 pulled through a virtual repository is held in the remote member it came through, so that member's
 own trust, policy and retention apply to it there.
 
@@ -652,6 +652,9 @@ once every 10 minutes, and the versions it holds; while its upstream is down, or
 seconds, it answers with the versions it read last, however old, or with those it holds when it never
 read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
 after a while. A file it holds is served whether its upstream answers or not.
+A group's `maven-metadata.xml`, as `org/apache/maven/plugins/maven-metadata.xml`, lists the plugin
+prefixes its upstream maps, kept and read again the same way, so `mvn dependency:tree` resolves its
+plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
