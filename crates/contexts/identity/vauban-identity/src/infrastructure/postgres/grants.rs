@@ -36,6 +36,9 @@ impl Grants for PostgresGrants {
                    WHERE permission_grant.principal_id = asked.principal_id
                      AND permission_grant.action = asked.action
                      AND permission_grant.repository IS NOT DISTINCT FROM asked.repository
+                     AND NOT EXISTS (SELECT 1 FROM principal
+                                     WHERE principal.id = asked.principal_id
+                                       AND principal.state = 'ended')
                ) AS "is_held!"
                FROM unnest($1::uuid[], $2::text[], $3::uuid[])
                     WITH ORDINALITY AS asked (principal_id, action, repository, position)

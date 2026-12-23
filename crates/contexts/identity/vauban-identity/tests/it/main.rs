@@ -1,6 +1,7 @@
 use axum::Router;
 use axum::middleware;
 
+mod access;
 mod audit;
 mod audit_reading;
 mod audit_tally;
