@@ -3846,11 +3846,14 @@ export interface operations {
     list_artefacts: {
         parameters: {
             query?: {
-                /** @description Part of a repository's name, a tag, a digest or a package's `name@version`, in any case. */
+                /**
+                 * @description Part of a repository's name, a tag, a digest, a package's `name@version` or a Maven
+                 *     release's `group:artifact:version`, in any case.
+                 */
                 q?: string;
                 /** @description A repository's whole name. */
                 repository?: string;
-                /** @description `oci` or `npm`. */
+                /** @description `oci`, `npm` or `maven`. */
                 ecosystem?: string;
                 /**
                  * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
