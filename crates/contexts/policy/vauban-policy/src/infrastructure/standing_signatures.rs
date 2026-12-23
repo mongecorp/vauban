@@ -1,5 +1,5 @@
 use uuid::Uuid;
-use vauban_provenance::contract::{HeldUnder, SignatureStandings};
+use vauban_provenance::contract::{HeldUnder, ProvenanceRead, SignatureStandings};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceError};
@@ -26,7 +26,7 @@ impl<S: SignatureStandings> ProvenanceEvidence for StandingSignatures<S> {
         Ok(Evidence {
             signature: under_trust.standing,
             trusted_by: under_trust.trusted_by,
-            provenance: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         })
     }
 }

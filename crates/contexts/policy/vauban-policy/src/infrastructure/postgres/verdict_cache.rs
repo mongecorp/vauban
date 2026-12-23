@@ -558,6 +558,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             )
         }),
         trusted_by: row.signature_trusted_by,
+        provenance: None,
     }
 }
 

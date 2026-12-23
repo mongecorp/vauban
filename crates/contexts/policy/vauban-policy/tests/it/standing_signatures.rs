@@ -1,6 +1,7 @@
 use uuid::Uuid;
 use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::StandingSignatures;
+use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{
     HeldUnder, ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings,
     StandingUnderTrust,
@@ -54,7 +55,7 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
                 issuer: Some("https://accounts.google.com".to_owned()),
             }),
             trusted_by: Some("released/app".to_owned()),
-            provenance: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         }
     );
 }

@@ -46,6 +46,36 @@ pub struct Denial {
     pub signature: Option<SignatureShortfall>,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// Why no provenance the artefact carries counted for a refusal requiring one.
+    pub provenance: Option<ProvenanceShortfall>,
+}
+
+/// Why no SLSA provenance vouched for an artefact as a rule requiring one asks, naming the
+/// attestation that came closest.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "shortfall", rename_all = "kebab-case")]
+pub enum ProvenanceShortfall {
+    /// Vauban reads provenance for images alone.
+    NotReadForPackages,
+    NoneAttached,
+    /// Its signature does not hold against the trusted root, or was never checked.
+    Unverified {
+        attestation: String,
+        why: String,
+    },
+    SignedByUntrusted {
+        attestation: String,
+        identity: String,
+        issuer: String,
+    },
+    /// Vouched for by a trusted signer, yet naming another builder or source than required.
+    BuiltElsewhere {
+        attestation: String,
+        builder: String,
+        source: String,
+        required_builder: Option<String>,
+        required_source: Option<String>,
+    },
 }
 
 /// What a refusal was judged on: an artefact, for a repository, against one advisory set.
@@ -72,6 +102,7 @@ impl Denial {
             fixed_version: None,
             signature: None,
             trusted_by: None,
+            provenance: None,
         }
     }
 
