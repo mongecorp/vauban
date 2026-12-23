@@ -9,9 +9,9 @@ use vauban_storage::contract::{Blob, Digest, UploadId};
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     ArtifactVersions, HeldManifest, HeldMavenFile, HeldSnapshotFile, HeldVersion, KeptManifest,
-    KeptMavenFile, KeptVersion, ListedVersions, MavenCoordinates, PromotedImage, PushedManifest,
-    Referrer, Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName,
-    Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    KeptMavenFile, KeptVersion, ListedVersions, MavenCoordinates, MavenPlugin, PromotedImage,
+    PushedManifest, Referrer, Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove,
+    TagName, Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -935,6 +935,7 @@ pub trait RemoteMavenVersions: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptUpstreamVersions {
     pub versions: Vec<String>,
+    pub plugins: Vec<MavenPlugin>,
     pub last_updated: Option<OffsetDateTime>,
     pub fetched_at: OffsetDateTime,
 }

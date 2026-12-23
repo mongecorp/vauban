@@ -27,6 +27,11 @@ Signatures are read in the two forms cosign writes them: the Sigstore bundle cos
 image as a referrer, and the layers cosign 2 stores under the image's tag, `sha256-<digest>.sig`.
 A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
 promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
+In a repository that enforces policy, a manifest holding only signatures or attestations about an
+image that repository holds is served beside it, recognised by what it holds: each layer one whole
+cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
+in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
+`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
 
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
@@ -416,7 +421,11 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
 On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
-it and meets a verdict.
+it and meets a verdict. Under a trusted root the suite makes for itself, given by
+`VAUBAN_TRUSTED_ROOT`, `work` verifies the signature of an image signed by a signer it knows, and
+refuses one whose log the root does not name. Under a policy requiring a signature, from a
+repository trusting that signer, the signed image is compliant, and the one a stranger signed and
+an unsigned one are refused.
 
 ### Verifying what you install
 
@@ -550,8 +559,8 @@ A virtual Maven repository answers for an artifact the same way, from its local 
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
-member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
 pulled through a virtual repository is held in the remote member it came through, so that member's
 own trust, policy and retention apply to it there.
 
@@ -629,6 +638,9 @@ once every 10 minutes, and the versions it holds; while its upstream is down, or
 seconds, it answers with the versions it read last, however old, or with those it holds when it never
 read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
 after a while. A file it holds is served whether its upstream answers or not.
+A group's `maven-metadata.xml`, as `org/apache/maven/plugins/maven-metadata.xml`, lists the plugin
+prefixes its upstream maps, kept and read again the same way, so `mvn dependency:tree` resolves its
+plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

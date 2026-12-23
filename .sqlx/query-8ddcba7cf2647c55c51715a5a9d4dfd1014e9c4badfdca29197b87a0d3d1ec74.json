@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attached_to FROM attached_content WHERE manifest_digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attached_to",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attached_content",
+            "name": "attached_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "8ddcba7cf2647c55c51715a5a9d4dfd1014e9c4badfdca29197b87a0d3d1ec74"
+}

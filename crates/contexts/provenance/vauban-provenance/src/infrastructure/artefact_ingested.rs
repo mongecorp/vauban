@@ -12,6 +12,9 @@ use crate::application::port::{
     SignatureRecords,
 };
 
+/// The subscriber provenance reads `artefact.ingested` as.
+pub const PROVENANCE: &str = "provenance";
+
 pub struct ArtefactIngestedHandler<A, R, S, H> {
     recording: ProvenanceRecording<A, R, S, H>,
 }
