@@ -13,7 +13,7 @@ import {
 } from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
 import { ecosystemSaid } from '@shared/ecosystem';
-import { packageVersion } from '../named';
+import { packageVersion } from '@shared/named';
 import { verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];

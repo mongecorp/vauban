@@ -5,10 +5,9 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use crate::contract::{
-    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder,
-    Holding, HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity,
-    IngestActivityUnavailable, Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings,
-    RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Holding,
+    HoldingCursor, HoldingsByRepository, HoldingsError, IngestActivity, IngestActivityUnavailable,
+    Progress, ProgressUnavailable, RegistryProgress, ReleasedHoldings, RepositoryHoldings,
 };
 
 pub struct PostgresArtefactHoldings {
@@ -424,50 +423,29 @@ impl IngestActivity for PostgresArtefactHoldings {
 impl HeldUnder for PostgresArtefactHoldings {
     async fn held_under(
         &self,
-        authorities: &[uuid::Uuid],
-    ) -> Result<Vec<String>, HeldArtefactsUnavailable> {
-        sqlx::query_scalar!(
-            "SELECT a.digest FROM artefact a
-              WHERE a.id IN (SELECT h.artefact_id
-                               FROM holding h
-                               JOIN repository r ON r.id = h.repository_id
-                              WHERE coalesce(r.declared_by, r.id) = ANY($1)
-                                AND NOT EXISTS (SELECT 1 FROM referrer x
-                                                 WHERE x.repository_id = h.repository_id
-                                                   AND x.artefact_id = h.artefact_id)
-                                AND NOT EXISTS (
-                                      SELECT 1 FROM tag t
-                                       WHERE t.repository_id = h.repository_id
-                                         AND t.artefact_id = h.artefact_id
-                                         AND t.name ~ '\\.(sig|att)$'
-                                         AND EXISTS (
-                                               SELECT 1 FROM artefact subject
-                                                 JOIN manifest m ON m.artefact_id = subject.id
-                                                WHERE m.repository_id = t.repository_id
-                                                  AND subject.digest = regexp_replace(
-                                                        t.name, '^([^-]+)-(.*)\\.(sig|att)$', '\\1:\\2'))))",
+        authorities: Option<&[uuid::Uuid]>,
+    ) -> Result<Vec<HeldArtefact>, HeldArtefactsUnavailable> {
+        sqlx::query_as!(
+            HeldArtefact,
+            r#"WITH attached AS MATERIALIZED (
+                 SELECT repository_id, artefact_id FROM referrer
+                 UNION
+                 SELECT t.repository_id, t.artefact_id
+                   FROM tag t
+                   JOIN artefact subject
+                     ON subject.digest = replace(left(t.name, -4), '-', ':')
+                   JOIN manifest m ON m.artefact_id = subject.id
+                                  AND m.repository_id = t.repository_id
+                  WHERE t.name LIKE '%.sig' OR t.name LIKE '%.att'),
+               held AS (
+                 SELECT repository_id, artefact_id FROM holding EXCEPT TABLE attached)
+               SELECT a.digest, bool_or(r.is_immutable) AS "is_released!"
+                 FROM held
+                 JOIN repository r ON r.id = held.repository_id
+                 JOIN artefact a ON a.id = held.artefact_id
+                WHERE $1::uuid[] IS NULL OR coalesce(r.declared_by, r.id) = ANY($1)
+                GROUP BY a.id"#,
             authorities,
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))
-    }
-}
-
-impl HeldArtefacts for PostgresArtefactHoldings {
-    async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
-        let held =
-            sqlx::query_scalar!(r#"SELECT count(DISTINCT artefact_id) AS "held!" FROM holding"#)
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|error| HeldArtefactsUnavailable(Box::new(error)))?;
-        Ok(u64::try_from(held).expect("a count is never negative"))
-    }
-
-    async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
-        sqlx::query_scalar!(
-            "SELECT a.digest FROM artefact a
-              WHERE NOT EXISTS (SELECT 1 FROM holding m WHERE m.artefact_id = a.id)"
         )
         .fetch_all(&self.pool)
         .await

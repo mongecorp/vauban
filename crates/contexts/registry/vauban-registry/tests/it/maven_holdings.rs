@@ -5,8 +5,7 @@ use crate::oci::Registry;
 
 use sha2::{Digest as _, Sha256};
 use vauban_registry::contract::{
-    ArtefactHoldings, EnforcedHoldings, HeldArtefacts, Holding, HoldingsByRepository,
-    RepositoryHoldings,
+    ArtefactHoldings, EnforcedHoldings, Holding, HoldingsByRepository, RepositoryHoldings,
 };
 use vauban_registry::domain::MavenCoordinates;
 
@@ -139,19 +138,6 @@ async fn a_deployed_release_is_read_where_its_repository_enforces_policy() {
         .collect();
 
     assert_eq!(enforced, [registry.name.as_str()]);
-}
-
-#[tokio::test]
-async fn a_deployed_release_s_main_jar_is_not_unheld() {
-    let (registry, [jar, _, _]) = holding_a_release().await;
-
-    let unheld = registry
-        .holdings()
-        .unheld()
-        .await
-        .expect("the unheld artefacts are readable");
-
-    assert!(!unheld.contains(&jar));
 }
 
 /// The digests of `repository`'s holdings, read `limit` at a time from the first page to the last.

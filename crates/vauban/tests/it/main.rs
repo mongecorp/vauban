@@ -1,4 +1,5 @@
 mod advisory_feeds;
+mod affected_without_attachments;
 mod announced;
 mod announced_specs;
 mod announcements_heard;

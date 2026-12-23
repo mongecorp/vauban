@@ -333,7 +333,7 @@ describe('Findings', () => {
       return {
         digest,
         isReleased,
-        repositories,
+        placements: repositories.map((repository) => ({ repository, mediaType: '', tags: [] })),
         advisories: [{ feed: 'osv', id: 'CVE-2025-9902' }],
       };
     }
@@ -418,6 +418,14 @@ describe('Findings', () => {
         text(fixture).includes('Released, in released/app, mirror/app'),
         text(fixture).includes('Held, in team/app'),
       ]).toEqual([true, true]);
+    });
+
+    it('says once a repository that holds an artefact as two versions', async () => {
+      const fixture = await expanded(
+        affected([held(HELD_DIGEST, false, ['maven/team', 'maven/team'])]),
+      );
+
+      expect(text(fixture)).toMatch(/Held, in maven\/team(?!,)/);
     });
 
     it('reads more affected artefacts through the link the answer offers', async () => {

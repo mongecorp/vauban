@@ -14,7 +14,7 @@ use vauban_intel::infrastructure::postgres::{
     PostgresAdvisoryResolution, PostgresAdvisorySets, PostgresFindings,
 };
 use vauban_registry::contract::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
-use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
+use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
 use crate::percentile::p95;
 
@@ -24,9 +24,12 @@ const ANSWER_BUDGET: Duration = Duration::from_secs(2);
 const CVE: &str = "CVE-2099-0095";
 const FEED: &str = "budget-affected";
 const HELD: i64 = 100_000;
+/// The artefacts each of the two lists shows at once.
+const PAGE: usize = 50;
 const WIDELY_AFFECTED: i64 = 20_000;
 const RELEASED_ONE_IN: i64 = 10;
 const INCOMPLETE_ONE_IN: i64 = 10;
+const SIGNED_ONE_IN: i64 = 2;
 /// The repository holding every one of the [`HELD`] artefacts.
 const TEAM: Uuid = Uuid::from_u128(0x0190_e000_0000_7000_8000_0000_000a_f095);
 
@@ -55,10 +58,11 @@ async fn the_advisory(app: &PgPool) {
 }
 
 /// [`HELD`] artefacts in one repository, one in [`RELEASED_ONE_IN`] also in a repository declared
-/// immutable; one in [`INCOMPLETE_ONE_IN`] of partial or unknown composition, for one of three
-/// causes, and as many not yet analysed, the rest of complete composition; the advisory found
-/// in two components of each of the first [`WIDELY_AFFECTED`]. Kept once, and kept again after a
-/// findings rebuild drops its findings.
+/// immutable; one in [`SIGNED_ONE_IN`] with a signature held beside it under cosign's tag; one in
+/// [`INCOMPLETE_ONE_IN`] of partial or unknown composition, for one of three causes, and as many
+/// not yet analysed, the rest of complete composition; the advisory found in two components of
+/// each of the first [`WIDELY_AFFECTED`]. Kept once, and kept again after a findings rebuild drops
+/// its findings.
 async fn a_widely_found_advisory() {
     let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
     let (has_record, has_findings): (bool, bool) = sqlx::query_as(
@@ -96,6 +100,20 @@ async fn a_widely_found_advisory() {
          FROM artefact
          WHERE digest LIKE 'sha256:af95%' AND ('x' || right(digest, 8))::bit(32)::int % $3 = 0
          ON CONFLICT DO NOTHING",
+        "INSERT INTO artefact (id, digest)
+         SELECT gen_random_uuid(), format('sha256:af96%s', lpad(to_hex(n * $5), 60, '0'))
+         FROM generate_series(1, $1 / $5) AS n
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO manifest (repository_id, artefact_id, media_type, pushed_at)
+         SELECT '0190e000-0000-7000-8000-0000000af095', id,
+                'application/vnd.oci.image.manifest.v1+json', now()
+         FROM artefact WHERE digest LIKE 'sha256:af96%'
+         ON CONFLICT DO NOTHING",
+        "INSERT INTO tag (repository_id, name, artefact_id)
+         SELECT '0190e000-0000-7000-8000-0000000af095',
+                format('sha256-af95%s.sig', right(digest, 60)), id
+         FROM artefact WHERE digest LIKE 'sha256:af96%'
+         ON CONFLICT DO NOTHING",
         "INSERT INTO artefact_composition (artefact_digest, quality, reasons)
          SELECT digest,
                 CASE n % ($4 * 3) WHEN 0 THEN 'partial' ELSE 'unknown' END,
@@ -127,6 +145,7 @@ async fn a_widely_found_advisory() {
             .bind(WIDELY_AFFECTED)
             .bind(RELEASED_ONE_IN)
             .bind(INCOMPLETE_ONE_IN)
+            .bind(SIGNED_ONE_IN)
             .execute(&mut *transaction)
             .await
             .expect("the widely found advisory is kept");
@@ -135,7 +154,7 @@ async fn a_widely_found_advisory() {
         .commit()
         .await
         .expect("the widely found advisory is kept");
-    sqlx::query("ANALYZE artefact, manifest, finding, artefact_composition, advisory")
+    sqlx::query("ANALYZE artefact, manifest, tag, finding, artefact_composition, advisory")
         .execute(&migration)
         .await
         .expect("the planner learns the new rows");
@@ -169,7 +188,8 @@ async fn p95_of_answers_to(is_administrator: bool) -> (Duration, bool) {
         PostgresAdvisoryResolution::new(app.clone()),
         PostgresFindings::new(app.clone()),
         PostgresCompositionRecords::new(app.clone()),
-        PostgresArtefactHoldings::new(app),
+        PostgresArtefactHoldings::new(app.clone()),
+        PostgresPlacements::new(app),
     );
     let caller = Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)));
     let mut took = Vec::new();
@@ -184,6 +204,7 @@ async fn p95_of_answers_to(is_administrator: bool) -> (Duration, bool) {
         took.push(started.elapsed());
         assert_eq!(answer.affected.count, WIDELY_AFFECTED as u64);
         assert!(!answer.undetermined.artefacts.is_empty());
+        assert_eq!(answer.placements.len(), 2 * PAGE);
         is_first_released = answer.affected.artefacts[0].is_released;
     }
     (p95(took), is_first_released)

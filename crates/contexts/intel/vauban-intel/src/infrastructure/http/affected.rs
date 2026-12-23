@@ -1,6 +1,7 @@
 //! `/api/advisories/{id}/affected`: what an advisory affects across every held artefact —
 //! affected, undetermined, unaffected — for whoever administers the install.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -11,6 +12,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
+use vauban_registry::contract::Placement;
 
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::port::{AdvisoryReference, ResolvedAdvisory};
@@ -68,12 +70,35 @@ pub struct AffectedGroupView {
 pub struct AffectedArtefactView {
     #[schema(example = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]
     digest: String,
-    /// Each repository that holds it.
-    repositories: Vec<String>,
+    /// Each place that holds it, by repository.
+    placements: Vec<AffectedPlacementView>,
     /// Held by a repository declared immutable.
     is_released: bool,
     /// The records found in it.
     advisories: Vec<AdvisoryView>,
+}
+
+/// One repository holding the artefact, and what it is known as there.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AffectedPlacementView {
+    #[schema(example = "released/app")]
+    repository: String,
+    #[schema(example = "application/vnd.oci.image.manifest.v1+json")]
+    media_type: String,
+    /// The package version it is held as; absent for an image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    package: Option<AffectedPackageView>,
+    tags: Vec<String>,
+}
+
+/// A package's version, as its ecosystem names it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AffectedPackageView {
+    #[schema(example = "left-pad")]
+    name: String,
+    #[schema(example = "1.0.0")]
+    version: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -107,7 +132,7 @@ pub struct CauseCountView {
 pub struct UndeterminedArtefactView {
     #[schema(example = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")]
     digest: String,
-    repositories: Vec<String>,
+    placements: Vec<AffectedPlacementView>,
     is_released: bool,
     #[schema(example = "partial-composition")]
     cause: &'static str,
@@ -162,22 +187,47 @@ impl From<AdvisoryReference> for AdvisoryView {
     }
 }
 
-impl From<AffectedArtefact> for AffectedArtefactView {
-    fn from(artefact: AffectedArtefact) -> Self {
+impl From<&Placement> for AffectedPlacementView {
+    fn from(placement: &Placement) -> Self {
         Self {
+            repository: placement.repository.clone(),
+            media_type: placement.media_type.clone(),
+            package: placement
+                .package
+                .as_ref()
+                .map(|package| AffectedPackageView {
+                    name: package.name.clone(),
+                    version: package.version.clone(),
+                }),
+            tags: placement.tags.clone(),
+        }
+    }
+}
+
+/// Where each artefact listed is held, by digest.
+type Placements = HashMap<String, Vec<Placement>>;
+
+fn placed(digest: &str, placements: &Placements) -> Vec<AffectedPlacementView> {
+    let held = placements.get(digest).into_iter().flatten();
+    held.map(Into::into).collect()
+}
+
+impl AffectedArtefactView {
+    fn of(artefact: AffectedArtefact, placements: &Placements) -> Self {
+        Self {
+            placements: placed(&artefact.digest, placements),
             digest: artefact.digest,
-            repositories: artefact.repositories,
             is_released: artefact.is_released,
             advisories: artefact.advisories.into_iter().map(Into::into).collect(),
         }
     }
 }
 
-impl From<UndeterminedArtefact> for UndeterminedArtefactView {
-    fn from(artefact: UndeterminedArtefact) -> Self {
+impl UndeterminedArtefactView {
+    fn of(artefact: UndeterminedArtefact, placements: &Placements) -> Self {
         Self {
+            placements: placed(&artefact.digest, placements),
             digest: artefact.digest,
-            repositories: artefact.repositories,
             is_released: artefact.is_released,
             cause: cause_name(artefact.cause),
         }
@@ -273,10 +323,12 @@ fn nothing_known() -> AffectedAnswer {
             next: None,
         },
         unaffected: 0,
+        placements: HashMap::new(),
     }
 }
 
 fn view_of(id: &str, answer: AffectedAnswer) -> AffectedView {
+    let placements = &answer.placements;
     AffectedView {
         advisories: answer.advisories.into_iter().map(Into::into).collect(),
         affected: AffectedGroupView {
@@ -285,7 +337,7 @@ fn view_of(id: &str, answer: AffectedAnswer) -> AffectedView {
                 .affected
                 .artefacts
                 .into_iter()
-                .map(Into::into)
+                .map(|artefact| AffectedArtefactView::of(artefact, placements))
                 .collect(),
             links: next_link(id, "affectedAfter", answer.affected.next),
         },
@@ -301,7 +353,7 @@ fn view_of(id: &str, answer: AffectedAnswer) -> AffectedView {
                 .undetermined
                 .artefacts
                 .into_iter()
-                .map(Into::into)
+                .map(|artefact| UndeterminedArtefactView::of(artefact, placements))
                 .collect(),
             links: next_link(id, "undeterminedAfter", answer.undetermined.next),
         },

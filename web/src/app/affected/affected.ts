@@ -6,6 +6,7 @@ import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { AffectedAnswer, causeSaid } from './affected-answer';
 import { AdvisoryQuestion } from './components/advisory-question';
+import { HeldAs } from './components/held-as';
 
 /** Find affected: what an advisory affects across every held artefact the person reads. */
 @Component({
@@ -13,6 +14,7 @@ import { AdvisoryQuestion } from './components/advisory-question';
   imports: [
     AdvisoryQuestion,
     DegradedBanners,
+    HeldAs,
     HlmButtonImports,
     HlmSkeletonImports,
     Refusal,
@@ -102,7 +104,7 @@ import { AdvisoryQuestion } from './components/advisory-question';
               <ul class="flex flex-col divide-y rounded-md border">
                 @for (artefact of page.affected(); track artefact.digest) {
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
-                    <span class="font-medium">{{ artefact.repositories.join(', ') }}</span>
+                    <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>
                     }
@@ -141,7 +143,7 @@ import { AdvisoryQuestion } from './components/advisory-question';
               <ul class="flex flex-col divide-y rounded-md border">
                 @for (artefact of page.undetermined(); track artefact.digest) {
                   <li class="flex flex-wrap items-center gap-2 p-3 text-sm">
-                    <span class="font-medium">{{ artefact.repositories.join(', ') }}</span>
+                    <vb-held-as [placements]="artefact.placements" />
                     @if (artefact.isReleased) {
                       <span class="rounded border px-1.5 text-xs" i18n>Released</span>
                     }

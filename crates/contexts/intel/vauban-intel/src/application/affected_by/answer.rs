@@ -1,9 +1,10 @@
 //! The answer to what an advisory affects: three groups, the affected and the undetermined listed
 //! a page at a time, released first.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
+use vauban_registry::contract::Placement;
 
 use crate::application::port::{AdvisoryReference, ResolvedAdvisory};
 
@@ -17,6 +18,8 @@ pub struct AffectedAnswer {
     pub affected: AffectedGroup,
     pub undetermined: UndeterminedGroup,
     pub unaffected: u64,
+    /// Where each artefact listed is held, by digest, as far as the caller may read.
+    pub placements: HashMap<String, Vec<Placement>>,
 }
 
 /// The held artefacts any of the records is found in: how many, and a page of them.
@@ -31,8 +34,6 @@ pub struct AffectedGroup {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AffectedArtefact {
     pub digest: String,
-    /// Each repository that holds it, by name.
-    pub repositories: Vec<String>,
     /// Held by a repository declared `immutable`.
     pub is_released: bool,
     /// The records found in it.
@@ -53,7 +54,6 @@ pub struct UndeterminedGroup {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UndeterminedArtefact {
     pub digest: String,
-    pub repositories: Vec<String>,
     pub is_released: bool,
     pub cause: UndeterminedCause,
 }

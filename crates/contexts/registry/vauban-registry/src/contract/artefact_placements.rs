@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -14,6 +15,17 @@ pub trait ArtefactPlacements: Send + Sync {
         caller: &Caller,
         digest: &Digest,
     ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
+}
+
+/// Where artefacts are held, whoever asks: for a context that names them only to a caller it knows
+/// may read their authority.
+pub trait PlacementsAmong: Send + Sync {
+    /// The placements of each of `digests`, in order of repository; a digest no repository holds is
+    /// left out.
+    fn placements_among(
+        &self,
+        digests: &[Digest],
+    ) -> impl Future<Output = Result<HashMap<Digest, Vec<Placement>>, PlacementsError>> + Send;
 }
 
 /// What a pull reads, as far as a caller may read.
