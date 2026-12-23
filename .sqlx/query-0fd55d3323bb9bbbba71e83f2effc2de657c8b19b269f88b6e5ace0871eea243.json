@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE signature_fact SET refusal = 'signed-with-a-key', detail = NULL\n              WHERE artefact_digest = $1 AND signature_digest = $2 AND refusal = ANY($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0fd55d3323bb9bbbba71e83f2effc2de657c8b19b269f88b6e5ace0871eea243"
+}

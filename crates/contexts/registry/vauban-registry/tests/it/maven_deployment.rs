@@ -279,6 +279,29 @@ async fn ingests_a_release_s_main_jar_as_a_java_archive() {
 }
 
 #[tokio::test]
+async fn ingests_a_snapshot_build_s_main_jar_as_held_at_its_base_version() {
+    let jar_bytes = jar_bytes();
+    let registry = maven_registry().await;
+    let build = MavenCoordinates {
+        version: "1.0-20261223.021500-1".to_owned(),
+        ..jar()
+    };
+
+    registry.deployed(None, build, &jar_bytes).await.unwrap();
+
+    let ingested = registry
+        .ingested(&format!("sha256:{}", checksums_of(&jar_bytes).sha256))
+        .await;
+    assert_eq!(
+        ingested
+            .iter()
+            .map(|event| event["held_as"]["version"].clone())
+            .collect::<Vec<_>>(),
+        vec![serde_json::json!("1.0-SNAPSHOT")]
+    );
+}
+
+#[tokio::test]
 async fn ingests_a_release_s_main_war_ear_or_aar_as_a_java_archive() {
     let registry = maven_registry().await;
     let mut media_types = Vec::new();

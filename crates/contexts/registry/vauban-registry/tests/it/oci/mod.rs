@@ -23,16 +23,17 @@ use vauban_registry::application::port::{
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
-    MavenDeployment, MavenDownload, MavenDownloaded, PackageDeprecation, PackageDownload,
-    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
-    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, WITHDRAWAL_WINDOW,
-    apply_retention, declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
+    MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough, PackageDeprecation,
+    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
+    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, expire_idle_uploads, flush_pulls,
+    keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
     MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, Upstream,
+    RepositoryName, SnapshotVersions, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -41,7 +42,8 @@ use vauban_registry::infrastructure::http::{
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresMavenFiles, PostgresPackageVersions,
-    PostgresPlacements, PostgresPullLog, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresPlacements, PostgresPullLog, PostgresRemoteMavenVersions, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::contract::{
@@ -859,6 +861,8 @@ pub struct Registry {
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
     pulled: std::sync::Arc<PulledManifests>,
+    /// What a remote Maven repository pulls its files through, one pull of a file at a time.
+    pull_through: MavenPullThrough<HttpUpstream, PostgresRemoteMavenVersions>,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -1004,6 +1008,17 @@ impl Registry {
         let client =
             HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    /// A registry declaring `declaration`, its Maven files pulled through signed in with a Docker
+    /// config's credentials.
+    pub async fn declaring_with_docker_config(declaration: &str, docker_config: &str) -> Self {
+        let mut registry = Self::declaring_all(&[declaration.to_owned()]).await;
+        registry.pull_through = MavenPullThrough::new(
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config"),
+            PostgresRemoteMavenVersions::new(registry.pool.clone()),
+        );
+        registry
     }
 
     async fn declaring(name: String, declaration: &str) -> Self {
@@ -1210,6 +1225,7 @@ impl Registry {
             Promotions {
                 repositories: PostgresRepositories::new(self.pool.clone()),
                 manifests: PostgresManifests::new(self.pool.clone()),
+                documents: StoredJsonDocuments(self.store.clone()),
                 images: FetchedImages {
                     listed: ListedImages {
                         manifests: PostgresManifests::new(self.pool.clone()),
@@ -1354,6 +1370,10 @@ impl Registry {
             )
             .recording_pulls_in(pulled.clone()),
         );
+        let pull_through = MavenPullThrough::new(
+            HttpUpstream::new(),
+            PostgresRemoteMavenVersions::new(pool.clone()),
+        );
         Self {
             name,
             access,
@@ -1362,6 +1382,7 @@ impl Registry {
             store,
             pool,
             pulled,
+            pull_through,
         }
     }
 
@@ -1734,6 +1755,24 @@ impl Registry {
         caller
     }
 
+    /// Deploys `bytes` under `coordinates` into `repository`.
+    pub async fn deployed_into(
+        &self,
+        repository: &str,
+        coordinates: MavenCoordinates,
+        bytes: &[u8],
+    ) -> Result<Deployed, DeployRefused> {
+        let caller = self.deployer(None).await;
+        self.maven(u64::MAX, WITHDRAWAL_WINDOW)
+            .deploy(
+                &caller,
+                &repository.parse().expect("a repository name"),
+                coordinates,
+                bytes,
+            )
+            .await
+    }
+
     /// Deploys `bytes` under `coordinates`, taking files up to `largest` bytes.
     pub async fn deployed_at_most(
         &self,
@@ -1790,14 +1829,22 @@ impl Registry {
     fn maven_download_by<E: Enforcement>(
         &self,
         enforcement: E,
-    ) -> MavenDownload<PostgresRepositories, DecidedAccess, PostgresMavenFiles, MemoryStore, E>
-    {
+    ) -> MavenDownload<
+        PostgresRepositories,
+        DecidedAccess,
+        PostgresMavenFiles,
+        MemoryStore,
+        E,
+        HttpUpstream,
+        PostgresRemoteMavenVersions,
+    > {
         MavenDownload {
             repositories: PostgresRepositories::new(self.pool.clone()),
             access: self.access.clone(),
             files: PostgresMavenFiles::new(self.pool.clone()),
             store: self.store.clone(),
             enforcement,
+            pull_through: self.pull_through.clone(),
         }
     }
 
@@ -1858,6 +1905,20 @@ impl Registry {
 
     /// The versions of `group`'s `artifact` in this registry's repository, as its metadata lists
     /// them.
+    /// As [`Registry::maven_versions`], however the read comes out.
+    pub async fn maven_versions_answer(
+        &self,
+        bearer: Option<&str>,
+        group: &str,
+        artifact: &str,
+        enforcement: impl Enforcement,
+    ) -> Result<Option<ArtifactVersions>, PackageReadingUnavailable> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+    }
+
     pub async fn maven_versions(
         &self,
         bearer: Option<&str>,
@@ -1868,6 +1929,27 @@ impl Registry {
         let caller = self.deployer(bearer).await;
         self.maven_download_by(enforcement)
             .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// What the metadata of the snapshot `coordinates` names states of its builds in this
+    /// registry's repository.
+    pub async fn maven_snapshot_versions(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<SnapshotVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .snapshot_versions(
+                &caller,
+                &self.repository(),
+                &coordinates.group,
+                &coordinates.artifact,
+                &coordinates.version,
+            )
             .await
             .expect("the Maven files answer")
     }
@@ -2369,6 +2451,24 @@ impl Registry {
             },
         );
         serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves a registry that answers every request with `status`, and `retry_after` if any.
+    pub async fn serve_answering(&self, status: StatusCode, retry_after: Option<&str>) -> Served {
+        let retry_after = retry_after.map(str::to_owned);
+        let answering = Router::new().fallback(move || {
+            let retry_after = retry_after.clone();
+            async move {
+                let mut response = status.into_response();
+                if let Some(retry_after) = retry_after {
+                    response
+                        .headers_mut()
+                        .insert("retry-after", retry_after.parse().expect("a header value"));
+                }
+                response
+            }
+        });
+        serve(answering).await
     }
 
     /// Serves a registry that answers every request with 429 and `retry_after`.

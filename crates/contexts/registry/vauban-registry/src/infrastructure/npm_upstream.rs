@@ -4,6 +4,7 @@ use futures_util::StreamExt;
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{StatusCode, header};
 
+use super::upstream::retry_after_seconds;
 use crate::application::port::{PackageUpstream, PackageUpstreamError};
 use crate::domain::{Upstream, UpstreamPackument};
 
@@ -57,7 +58,20 @@ impl HttpPackageUpstream {
             request = request.bearer_auth(token);
         }
         let response = request.send().await.map_err(unreachable)?;
-        match response.status() {
+        let status = response.status();
+        let is_limiting = !status.is_success()
+            && (response.headers().contains_key(header::RETRY_AFTER)
+                || matches!(
+                    status,
+                    StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+                ));
+        if is_limiting {
+            let upstream = response.url().origin().ascii_serialization();
+            let retry_after = retry_after_seconds(response.headers());
+            tracing::warn!(%upstream, %status, retry_after_seconds = ?retry_after, "an upstream is limiting requests");
+            return Err(PackageUpstreamError::Refused(status.as_u16()));
+        }
+        match status {
             StatusCode::NOT_FOUND => Ok(None),
             status if status.is_success() => bounded(response, bound).await.map(Some),
             status => Err(PackageUpstreamError::Refused(status.as_u16())),

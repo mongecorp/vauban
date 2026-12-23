@@ -4,14 +4,14 @@ use std::future::Future;
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
-use vauban_storage::contract::{Digest, UploadId};
+use vauban_storage::contract::{Blob, Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    ArtifactVersions, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile,
-    KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream,
-    UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    ArtifactVersions, HeldManifest, HeldMavenFile, HeldSnapshotFile, HeldVersion, KeptManifest,
+    KeptMavenFile, KeptVersion, ListedVersions, MavenCoordinates, PromotedImage, PushedManifest,
+    Referrer, Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName,
+    Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -815,6 +815,20 @@ pub enum PackageUpstreamError {
     ElsewhereServed,
 }
 
+/// The Maven repository a remote one pulls its files through from.
+pub trait MavenUpstream: Send + Sync {
+    /// The file at `path` below `upstream`, as it streams; none when the upstream holds none.
+    fn file(
+        &self,
+        upstream: &Upstream,
+        path: &str,
+    ) -> impl Future<Output = Result<Option<Blob>, MavenUpstreamError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream failed: {0}")]
+pub struct MavenUpstreamError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// The package documents a remote repository keeps from its upstream.
 pub trait UpstreamPackuments: Send + Sync {
     /// The document kept for `package`; none when its upstream was never read for it.
@@ -890,6 +904,45 @@ pub struct KeptPackument {
 #[error("the upstream documents cannot be read: {0}")]
 pub struct UpstreamPackumentsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
+/// The versions a remote Maven repository read last from its upstream's metadata, by artifact.
+pub trait RemoteMavenVersions: Send + Sync {
+    /// What `repository` kept of its upstream's versions of `group`'s `artifact`; none when it
+    /// never read them.
+    fn kept(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+    ) -> impl Future<Output = Result<Option<KeptUpstreamVersions>, RemoteMavenVersionsError>> + Send;
+
+    /// Forgets the artifacts upstreams listed no version of, read before `before`; how many.
+    fn forget_listing_none_read_before(
+        &self,
+        before: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, RemoteMavenVersionsError>> + Send;
+
+    /// Keeps `versions` as read from the upstream now.
+    fn keep(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        versions: &ListedVersions,
+    ) -> impl Future<Output = Result<(), RemoteMavenVersionsError>> + Send;
+}
+
+/// The versions an upstream listed for an artifact, and when the remote read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptUpstreamVersions {
+    pub versions: Vec<String>,
+    pub last_updated: Option<OffsetDateTime>,
+    pub fetched_at: OffsetDateTime,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the upstream versions kept cannot be read or written: {0}")]
+pub struct RemoteMavenVersionsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// Where the Maven files a repository holds are kept, each with its blob counted.
 pub trait MavenFiles: Send + Sync {
     /// The file `coordinates` names in `repository`; none when it holds none.
@@ -923,6 +976,16 @@ pub trait MavenFiles: Send + Sync {
         group: &str,
         artifact: &str,
     ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
+
+    /// The files `repository` holds of the builds of `group`'s `artifact` at the snapshot
+    /// `version`, `1.0-SNAPSHOT`.
+    fn snapshot_files(
+        &self,
+        repository: &RepositoryName,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<Vec<HeldSnapshotFile>, MavenFilesError>> + Send;
 
     /// The files `repository` holds of the release `file` belongs to.
     fn release_files(

@@ -1,9 +1,10 @@
 use std::future::Future;
 
-use vauban_registry::contract::{ArtefactIngested, PlacementsError};
+use time::OffsetDateTime;
+use vauban_registry::contract::{ArtefactIngested, ManifestCursor, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::contract::{HeldUnder, ReadModelError, SignatureStanding};
+use crate::contract::{HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding};
 use crate::domain::{
     Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
 };
@@ -114,6 +115,95 @@ pub trait SignatureChecks: Send + Sync {
         &self,
         signed: &TagSignature,
     ) -> impl Future<Output = SignatureCheck> + Send;
+
+    /// Whether `signed` was made with the PEM public `key`.
+    fn is_signed_with(&self, signed: &KeySigned<'_>, key: &str) -> bool;
+}
+
+/// A signature made with a key, as the document it was read from carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySigned<'a> {
+    Bundle {
+        bundle: &'a [u8],
+        subject: &'a Digest,
+    },
+    UnderTag(&'a TagSignature),
+}
+
+/// What checking a signature made with a key against one declared key came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyCheck {
+    pub key_fingerprint: String,
+    pub is_verified: bool,
+}
+
+/// Where signatures made with a key are read, and what checking them against keys came to kept.
+pub trait KeySignatures: Send + Sync {
+    /// The PEM public keys the trust in force of any repository declares.
+    fn keys_in_force(&self) -> impl Future<Output = Result<Vec<String>, RecordsError>> + Send;
+
+    /// Up to `limit` signatures made with a key, those after `after`, not yet checked against
+    /// each key fingerprinted in `in_force`, each with the fingerprints it was checked against.
+    fn signed_with_a_key(
+        &self,
+        in_force: &[String],
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError>> + Send;
+
+    /// Keeps each check of the signature `signature` over `subject`, in one transaction, moving
+    /// the artefact's revision when one was not kept before; a check saying the key made it takes
+    /// the place of one saying it did not.
+    fn keep_key_checks(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        checks: &[KeyCheck],
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// How far `maintain` has read again the bundles kept before one made with a key was told apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyBundleReading {
+    pub began_at: OffsetDateTime,
+    pub pass: Pass,
+    /// The last signature looked at; none before the first.
+    pub after: Option<KeyCheckedUpTo>,
+    pub is_done: bool,
+}
+
+/// The bundles kept before one made with a key was told apart, refused for another reason.
+pub trait BundlesKeptBefore: Send + Sync {
+    fn key_bundle_reading(
+        &self,
+    ) -> impl Future<Output = Result<Option<KeyBundleReading>, RecordsError>> + Send;
+
+    fn keep_key_bundle_reading(
+        &self,
+        reading: &KeyBundleReading,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// Up to `limit` bundles, those after `after`, refused for a reason a bundle made with a key
+    /// was given before it was told apart.
+    fn refused_before(
+        &self,
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<RefusedSignature>, RecordsError>> + Send;
+
+    /// Keeps `refused` as made with a key, moving its artefact's revision; whether it changed.
+    fn tell_apart_as_made_with_a_key(
+        &self,
+        refused: &RefusedSignature,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
+}
+
+/// Asks for the next page of key checks, due once what was pushed meanwhile has gone first.
+pub trait KeyCheckPages: Send + Sync {
+    fn continue_after(
+        &self,
+        last: &KeyCheckedUpTo,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
 /// Where claims are kept, with the revision they move.
@@ -268,3 +358,34 @@ pub trait RepositoryAuthorities: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the repositories are unavailable: {0}")]
 pub struct RepositoriesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How far `maintain` has read what was attached to images before Vauban read it on its push.
+pub trait AttachedReadings: Send + Sync {
+    /// The reading under way or last done; none before the first.
+    fn reading(&self)
+    -> impl Future<Output = Result<Option<AttachedReading>, RecordsError>> + Send;
+
+    fn keep(
+        &self,
+        reading: &AttachedReading,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// One pass over every held manifest, and where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachedReading {
+    /// When the first pass began.
+    pub began_at: OffsetDateTime,
+    pub pass: Pass,
+    /// The last manifest looked at; none before the first.
+    pub after: Option<ManifestCursor>,
+    pub is_done: bool,
+}
+
+/// The first pass reads what was held before the upgrade; the second, what an older `work` still
+/// running beside it passed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    First,
+    Second,
+}

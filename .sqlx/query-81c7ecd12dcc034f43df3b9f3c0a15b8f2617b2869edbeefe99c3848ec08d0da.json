@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.versions, v.last_updated, v.fetched_at\n               FROM remote_maven_versions v\n               JOIN repository r ON r.id = v.repository_id\n              WHERE r.name = $1 AND v.group_id = $2 AND v.artifact_id = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "versions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "remote_maven_versions",
+            "name": "versions"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "last_updated",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "remote_maven_versions",
+            "name": "last_updated"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "fetched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "remote_maven_versions",
+            "name": "fetched_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "81c7ecd12dcc034f43df3b9f3c0a15b8f2617b2869edbeefe99c3848ec08d0da"
+}

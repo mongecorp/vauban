@@ -1,6 +1,8 @@
+mod attachment;
 mod kept_manifest;
 mod maven_file;
 mod maven_packaging;
+mod maven_snapshot;
 mod package_version;
 mod promoted_image;
 mod pushed_manifest;
@@ -16,15 +18,20 @@ mod tag_move;
 mod tag_name;
 mod upstream;
 mod upstream_integrity;
+mod upstream_maven_versions;
 mod upstream_outcome;
 mod upstream_packument;
 
+pub use attachment::Attachment;
 pub use kept_manifest::KeptManifest;
 pub use maven_file::{
     ArtifactVersions, FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates,
     UnjudgedRelease,
 };
 pub use maven_packaging::{archive_extension, packaging_of};
+pub use maven_snapshot::{
+    HeldSnapshotFile, SnapshotBuild, SnapshotVersions, base_version_of, newest_holding,
+};
 pub use package_version::{HeldVersion, KeptVersion, ListedVersion, PublishedVersion};
 pub use promoted_image::{
     DEEPEST_INDEX, LARGEST_ATTESTATION, ListedManifest, MOST_ATTESTATION_READ,
@@ -45,5 +52,6 @@ pub use tag_move::TagMove;
 pub use tag_name::{InvalidTagName, TagName};
 pub use upstream::{InvalidUpstream, Upstream};
 pub use upstream_integrity::{IntegrityRefused, UpstreamIntegrity};
+pub use upstream_maven_versions::{ListedVersions, MOST_KEPT_VERSIONS, versions_listed_in};
 pub use upstream_outcome::{UpstreamOutcome, UpstreamStanding};
 pub use upstream_packument::{UpstreamPackument, UpstreamVersion};

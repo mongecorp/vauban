@@ -246,8 +246,14 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
                 "repository": "acme/app",
                 "version": 1,
                 "signers": [releases()],
-                "keys": [KEY],
-                "areKeysVerified": false,
+                "keys": [{
+                    "key": KEY,
+                    "algorithm": "ecdsa-p256",
+                    "fingerprint":
+                        "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577",
+                    "isReadable": true,
+                }],
+                "areKeysVerified": true,
                 "links": { "self": { "method": "GET", "href": HERE } },
             })
         )
@@ -255,12 +261,12 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
 }
 
 #[tokio::test]
-async fn says_no_signature_made_with_a_declared_key_is_verified_yet() {
+async fn says_a_signature_made_with_a_declared_key_is_verified() {
     let install = Install::holding(declared_once(), &[Action::Read]);
 
     let (_, _, trust) = install.read(HERE, SESSION).await;
 
-    assert_eq!(trust["areKeysVerified"], json!(false));
+    assert_eq!(trust["areKeysVerified"], json!(true));
 }
 
 #[tokio::test]
@@ -474,5 +480,95 @@ async fn refuses_a_declaration_naming_a_field_it_does_not_know_and_keeps_nothing
     assert_eq!(
         (status, install.kept.of(acme_app())),
         (StatusCode::UNPROCESSABLE_ENTITY, None)
+    );
+}
+
+/// The trust declared once, keeping `keys` as they were kept.
+fn keeping(keys: &[&str]) -> TrustPolicy {
+    TrustPolicy {
+        keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+        ..declared_once()
+    }
+}
+
+#[tokio::test]
+async fn answers_a_key_kept_with_text_around_it_as_the_public_key_alone() {
+    let kept = format!("the release key\n{KEY}and another line\n");
+    let install = Install::holding(keeping(&[&kept]), &[Action::Read]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(
+        trust["keys"],
+        json!([{
+            "key": KEY,
+            "algorithm": "ecdsa-p256",
+            "fingerprint": "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577",
+            "isReadable": true,
+        }])
+    );
+}
+
+#[tokio::test]
+async fn answers_a_kept_key_no_signature_can_be_verified_with_as_unreadable_and_never_its_text() {
+    let install = Install::holding(keeping(&["kept before it was checked"]), &[Action::Read]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(trust["keys"], json!([{ "isReadable": false }]));
+}
+
+#[tokio::test]
+async fn keeps_the_public_key_alone_of_a_key_declared_with_text_around_it() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+    let named = format!("the release key\n{KEY}");
+
+    install
+        .declare(HERE, Some("\"0\""), json!({ "keys": [named] }))
+        .await;
+
+    assert_eq!(
+        install.kept.of(acme_app()).map(|policy| policy.keys),
+        Some(vec![KEY.to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn refuses_a_key_declared_beside_another_block_by_its_position_alone() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+    let two = format!("{KEY}{KEY}");
+
+    let (status, _, problem) = install
+        .declare(HERE, Some("\"0\""), json!({ "keys": [KEY, two] }))
+        .await;
+
+    assert_eq!(
+        (status, &problem["detail"], install.kept.of(acme_app())),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!(
+                "The declaration is not a trust policy Vauban can keep: key 1 is not a public key a signature can be verified with."
+            ),
+            None
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_keys_sent_as_one_text_without_repeating_what_was_sent() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, problem) = install
+        .declare(HERE, Some("\"0\""), json!({ "keys": KEY }))
+        .await;
+
+    assert_eq!(
+        (status, &problem["detail"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!(
+                "The declaration is not a trust policy Vauban can read: it names `signers`, each an `identity` and an `issuer`, and `keys`, a list of PEM public keys, and nothing else."
+            )
+        )
     );
 }
