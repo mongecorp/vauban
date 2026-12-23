@@ -133,7 +133,7 @@ pub struct PromotionPreviewView {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<ForeseenRefusalView>,
     /// Why it would be refused when it cannot be judged: `composition-unknown`,
-    /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+    /// `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
     /// `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
     /// `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
     /// `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,

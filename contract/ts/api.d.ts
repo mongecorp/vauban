@@ -2743,7 +2743,7 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
              *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
              *     `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,
@@ -2963,7 +2963,7 @@ export interface components {
             signature?: components["schemas"]["VerdictSignatureView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
              *     `policy-inputs-unavailable`.
              */

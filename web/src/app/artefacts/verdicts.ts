@@ -25,6 +25,7 @@ const unevaluableReasons = (): Readonly<Record<string, string>> => ({
   'composition-unknown': $localize`:@@unevaluable.composition-unknown:its composition is unknown`,
   'composition-not-recorded': $localize`:@@unevaluable.composition-not-recorded:its composition is not recorded yet`,
   'findings-not-matched': $localize`:@@unevaluable.findings-not-matched:it is not matched against the advisories yet`,
+  'attachments-not-read': $localize`:@@unevaluable.attachments-not-read:its signatures and attestations are not read yet`,
   'composition-given-up': $localize`:@@unevaluable.composition-given-up:reading its composition failed`,
   'matching-given-up': $localize`:@@unevaluable.matching-given-up:matching it against the advisories failed`,
   'composition-partial': $localize`:@@unevaluable.composition-partial:its composition was only partly read`,

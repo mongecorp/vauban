@@ -37,6 +37,14 @@ pub enum Rule {
 }
 
 impl Rule {
+    /// Whether judging under this rule reads the signatures or the provenance of an artefact.
+    pub fn judges_attachments(&self) -> bool {
+        matches!(
+            self,
+            Rule::SignatureRequired | Rule::ProvenanceRequired { .. }
+        )
+    }
+
     /// Whether judging under this rule reads the licences of an artefact's components.
     pub fn judges_licences(&self) -> bool {
         match self {

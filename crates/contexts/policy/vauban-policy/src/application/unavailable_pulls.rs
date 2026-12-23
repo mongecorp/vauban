@@ -40,8 +40,12 @@ impl UnavailablePulls {
     pub(super) fn record(&self, repository: &str, digest: &Digest, cause: &dyn Error) {
         self.refused.fetch_add(1, Ordering::Relaxed);
         self.by_hour.record_at(OffsetDateTime::now_utc());
-        let mut causes = self.causes.lock().expect("no holder of the causes panics");
-        if let Some(unlogged) = causes.log_at(Instant::now()) {
+        let unlogged = self
+            .causes
+            .lock()
+            .expect("no holder of the causes panics")
+            .log_at(Instant::now());
+        if let Some(unlogged) = unlogged {
             tracing::error!(
                 repository, %digest, %cause, unlogged,
                 "a pull was refused as policy cannot be asked"

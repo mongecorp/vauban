@@ -1729,6 +1729,8 @@ type Judging = ArtefactJudging<
     StandingEvidence<
         StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
         ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+        PostgresPlacements,
+        PostgresProvenance,
     >,
 >;
 
@@ -1868,6 +1870,8 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
                 kept: PostgresProvenance::new(pool.clone()),
                 held: PostgresPlacements::new(pool.clone()),
             },
+            attachments: PostgresPlacements::new(pool.clone()),
+            reading: PostgresProvenance::new(pool.clone()),
         },
     }
 }

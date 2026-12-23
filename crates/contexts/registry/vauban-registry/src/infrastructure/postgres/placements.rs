@@ -8,8 +8,9 @@ use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
 };
 use crate::contract::{
-    AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes, HeldPackage, MAVEN_JAR,
-    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+    ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
+    HeldPackage, MAVEN_JAR, MOST_ATTACHMENTS, ManifestCursor, ManifestTags, NPM_TARBALL, Placement,
+    PlacementsError, SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -77,6 +78,44 @@ impl ManifestTags for PostgresPlacements {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)
+    }
+}
+
+impl ArtefactAttachments for PostgresPlacements {
+    async fn attached_to(&self, digest: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        let encoded = digest.to_string().replace(':', "-");
+        let tags = ["sig", "att"].map(|kind| format!("{encoded}.{kind}"));
+        let kinds = SIGNED_KINDS.map(|kind| format!("{kind}%"));
+        let attached = sqlx::query_scalar!(
+            r#"SELECT artefact.digest
+                 FROM (SELECT referrer.artefact_id
+                         FROM artefact AS subject
+                         JOIN manifest ON manifest.artefact_id = subject.id
+                         JOIN referrer ON referrer.repository_id = manifest.repository_id
+                                      AND referrer.subject_digest = subject.digest
+                        WHERE subject.digest = $1 AND referrer.artifact_type LIKE ANY ($2)
+                       UNION
+                       SELECT tag.artefact_id
+                         FROM artefact AS subject
+                         JOIN manifest ON manifest.artefact_id = subject.id
+                         JOIN tag ON tag.repository_id = manifest.repository_id
+                                 AND tag.name = ANY ($3)
+                        WHERE subject.digest = $1) AS attached
+                 JOIN artefact ON artefact.id = attached.artefact_id
+                ORDER BY artefact.digest
+                LIMIT $4"#,
+            digest.to_string(),
+            &kinds as &[String],
+            &tags as &[String],
+            i64::try_from(MOST_ATTACHMENTS).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        attached
+            .iter()
+            .map(|digest| digest.parse().map_err(unavailable))
+            .collect()
     }
 }
 
