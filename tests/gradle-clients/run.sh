@@ -38,23 +38,30 @@ gradle() {
     --no-daemon --quiet --project-dir "${directory}" "$@"
 }
 
+# The repositories this run declares, comma-separated as VAUBAN_REPOSITORIES takes them.
+DECLARED=("${REPOSITORY};ecosystem=maven;read=${PRINCIPAL};write=${PRINCIPAL}")
+
 echo "→ serving on 127.0.0.1:${PORT}"
-serve_vauban "${PORT}" "${REPOSITORY};ecosystem=maven;read=${PRINCIPAL};write=${PRINCIPAL}"
-export VAUBAN_MAVEN="${BASE}/maven/${REPOSITORY}"
+serve_vauban "${PORT}" "$(IFS=,; echo "${DECLARED[*]}")"
+VAUBAN_MAVEN="${BASE}/maven/${REPOSITORY}"
 VAUBAN_TOKEN="$(mint_token)"
 export VAUBAN_TOKEN
 
-# How both builds reach the repository: plain HTTP is this test's alone.
-REPOSITORY_BLOCK='
+# How a build reaches the Maven repository at $1, with the run's token: plain HTTP is this test's
+# alone.
+maven_repository() {
+  cat <<GRADLE
     maven {
-        url = uri(System.getenv("VAUBAN_MAVEN"))
+        url = uri("$1")
         allowInsecureProtocol = true
         credentials(HttpHeaderCredentials) {
             name = "Authorization"
             value = "Bearer " + System.getenv("VAUBAN_TOKEN")
         }
         authentication { header(HttpHeaderAuthentication) }
-    }'
+    }
+GRADLE
+}
 
 echo "→ Gradle ${GRADLE_VERSION} publishes com.acme:lib:1.0, its main jar and its fast variant"
 library="${WORK}/library"
@@ -73,7 +80,8 @@ java {
 }
 publishing {
     publications { library(MavenPublication) { from components.java } }
-    repositories {${REPOSITORY_BLOCK}
+    repositories {
+$(maven_repository "${VAUBAN_MAVEN}")
     }
 }
 GRADLE
@@ -111,7 +119,8 @@ mkdir -p "${consumer}"
 echo 'rootProject.name = "consumer"' >"${consumer}/settings.gradle"
 cat >"${consumer}/build.gradle" <<GRADLE
 plugins { id "java-library" }
-repositories {${REPOSITORY_BLOCK}
+repositories {
+$(maven_repository "${VAUBAN_MAVEN}")
 }
 dependencies {
     implementation("com.acme:lib:1.0") {
