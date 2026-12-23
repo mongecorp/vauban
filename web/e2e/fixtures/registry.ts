@@ -251,9 +251,8 @@ export async function pulledManifest(
 const SIGNED = join(__dirname, '../../../tests/scenarios/signatures');
 const SIGSTORE_BUNDLE = 'application/vnd.dev.sigstore.bundle.v0.3+json';
 
-/** A signed image the scenarios push: one that verifies, one by a signer nobody trusts, and an
- * index signed on itself alone, as `cosign sign` signs a multi-platform image. */
-export type SignedImage = 'signed' | 'signed-by-a-stranger' | 'index';
+/** A signed image the scenarios push: one that verifies, and one by a signer nobody trusts. */
+export type SignedImage = 'signed' | 'signed-by-a-stranger';
 
 /** Who signed the images that verify, as their certificate names them. */
 export const SCENARIO_SIGNER = {
@@ -285,28 +284,15 @@ export async function pushedSigned(
     });
     expect(answer.status(), await answer.text()).toBe(201);
   };
-  const pushedImageManifest = async (name: string, reference?: string) => {
-    const manifest = signedFile(`${name}.manifest.json`);
-    const { config, layers } = JSON.parse(manifest.toString()) as {
-      config: { digest: string };
-      layers: { digest: string }[];
-    };
-    for (const { digest } of [config, ...layers]) {
-      await pushedBlob(request, bearer, repository, signedFile(`blobs/${digest.slice(7)}`));
-    }
-    await put(reference ?? digestOf(manifest), OCI_MANIFEST, manifest);
-    return manifest;
+  const manifest = signedFile(`${image}.manifest.json`);
+  const { config, layers } = JSON.parse(manifest.toString()) as {
+    config: { digest: string };
+    layers: { digest: string }[];
   };
-  let subject: { content: Buffer; mediaType: string };
-  if (image === 'index') {
-    await pushedImageManifest('index-amd64');
-    await pushedImageManifest('index-arm64');
-    const index = signedFile('index.manifest.json');
-    await put(tag, OCI_INDEX, index);
-    subject = { content: index, mediaType: OCI_INDEX };
-  } else {
-    subject = { content: await pushedImageManifest(image, tag), mediaType: OCI_MANIFEST };
+  for (const { digest } of [config, ...layers]) {
+    await pushedBlob(request, bearer, repository, signedFile(`blobs/${digest.slice(7)}`));
   }
+  await put(tag, OCI_MANIFEST, manifest);
   const bundle = signedFile(`${image}.bundle.json`);
   const empty = Buffer.from('{}');
   const [bundleDigest, emptyDigest] = [
@@ -324,14 +310,10 @@ export async function pushedSigned(
         size: empty.length,
       },
       layers: [{ mediaType: SIGSTORE_BUNDLE, digest: bundleDigest, size: bundle.length }],
-      subject: {
-        mediaType: subject.mediaType,
-        digest: digestOf(subject.content),
-        size: subject.content.length,
-      },
+      subject: { mediaType: OCI_MANIFEST, digest: digestOf(manifest), size: manifest.length },
     }),
   );
   await put(digestOf(signature), OCI_MANIFEST, signature);
   await request.dispose();
-  return digestOf(subject.content);
+  return digestOf(manifest);
 }

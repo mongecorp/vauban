@@ -31,7 +31,6 @@ as a referrer. It is one of the images in `tests/scenarios/signatures`:
 | ---------------------- | ------------------------------------------------------------------ |
 | `signed`               | by `SCENARIO_SIGNER`, who is trusted once a repository declares so |
 | `signed-by-a-stranger` | by a signer the scenarios' trusted root does not know              |
-| `index`                | over a two-platform index alone, as `cosign sign` signs one        |
 
 The scenarios' `serve`, `work` and `maintain` check signatures against
 `tests/scenarios/signatures/trusted_root.json` alone, which `tests/scenarios/run.sh` gives them as
