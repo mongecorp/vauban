@@ -487,7 +487,7 @@ describe('Denial', () => {
   }
 
   it('names the rule alone for a provenance shortfall it does not know yet', async () => {
-    const fixture = await opened(provenanceRefused({ shortfall: 'upstream-not-asked' }));
+    const fixture = await opened(provenanceRefused({ shortfall: 'a-shortfall-not-known-yet' }));
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('Refused by rule required.');
@@ -504,6 +504,17 @@ describe('Denial', () => {
     expect(remedy).toContain(
       'That is not a known vulnerability. Only team-a/api’s policy no longer requiring provenance clears it.',
     );
+  });
+
+  it('says the registry it comes from could not be asked for its provenance, never that none is attached', async () => {
+    const fixture = await opened(provenanceRefused({ shortfall: 'upstream-not-asked' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('The registry it comes from could not be asked for its provenance.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Attaching a provenance signed by a signer released/api trusts clears it.',
+    );
+    expect(remedy).not.toContain('No provenance is attached');
   });
 
   it('says no provenance is attached, and attaching one signed by a trusted signer clears it', async () => {

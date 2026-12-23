@@ -25,8 +25,12 @@ export function shortfallSaid(
         clears: $localize`Only ${refusing}:refusing:’s policy no longer requiring provenance clears it.`,
       };
     case 'none-attached':
+    case 'upstream-not-asked':
       return {
-        why: $localize`No provenance is attached to it.`,
+        why:
+          shortfall.shortfall === 'upstream-not-asked'
+            ? $localize`The registry it comes from could not be asked for its provenance.`
+            : $localize`No provenance is attached to it.`,
         clears: required
           ? $localize`Attaching a provenance signed by a signer ${trusting}:trusting: trusts${required}:required:, clears it.`
           : $localize`Attaching a provenance signed by a signer ${trusting}:trusting: trusts clears it.`,
