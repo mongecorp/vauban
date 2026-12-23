@@ -213,6 +213,7 @@ async fn held_long_ago_without_a_config(registry: &Registry) -> String {
         "schemaVersion": 2,
         "mediaType": "application/vnd.oci.image.manifest.v1+json",
         "layers": [],
+        "annotations": { "repository": registry.name.to_string() },
     })
     .to_string();
     let digest = registry.uploaded_blob_of(manifest.as_bytes()).await;
