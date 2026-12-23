@@ -273,6 +273,7 @@ test('a repository names each signer it trusts, with the issuer that vouches for
   page,
 }) => {
   await signedIn(page);
+  applyDeclaration(`${KEPT};read=${OPERATOR};set-policy=${OPERATOR}`);
   await declareTrust(page, KEPT, [RELEASE_SIGNER]);
   try {
     await opened(page, KEPT);
