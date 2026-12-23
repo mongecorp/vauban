@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT attestation_digest, builder, source, trusted_root, identity, issuer, refusal,\n                    detail\n               FROM provenance_claim\n              WHERE artefact_digest = $1\n              ORDER BY attestation_digest",
+  "query": "SELECT attestation_digest, builder, source, trusted_root, identity, issuer, refusal,\n                    detail, key_algorithm, log_algorithm\n               FROM provenance_claim\n              WHERE artefact_digest = $1\n              ORDER BY attestation_digest",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,28 @@
             "name": "detail"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "key_algorithm",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "key_algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "log_algorithm",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provenance_claim",
+            "name": "log_algorithm"
+          }
+        }
       }
     ],
     "parameters": {
@@ -105,8 +127,10 @@
       true,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "984cbb99e5329a8b4aaf1d1d7b09754a21d19db24979bfdb137cc1f74bd7e4a8"
+  "hash": "bba8f3dc710fd0a8a58260088a7061528a4ee45f7a6152dbbc4094fb7666b4b0"
 }

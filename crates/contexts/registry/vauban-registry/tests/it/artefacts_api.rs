@@ -1460,6 +1460,33 @@ async fn asks_no_signature_of_a_list_not_narrowed_by_it() {
 }
 
 #[tokio::test]
+async fn names_the_filter_it_refuses_beside_one_it_knows() {
+    let listed = list_signed(
+        Signed::default(),
+        "/api/artefacts?ecosystem=oci&verdict=foo",
+    )
+    .await;
+
+    assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
+    assert_eq!(listed["filters"], json!(["verdict"]));
+}
+
+#[tokio::test]
+async fn names_every_filter_it_refuses() {
+    let listed = list_signed(Signed::default(), "/api/artefacts?verdict=foo&signed=yes").await;
+
+    assert_eq!(listed["filters"], json!(["verdict", "signed"]));
+}
+
+#[tokio::test]
+async fn names_no_filter_when_refusing_a_page_it_did_not_offer() {
+    let listed = list_signed(Signed::default(), "/api/artefacts?after=nowhere").await;
+
+    assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
+    assert!(listed.get("filters").is_none());
+}
+
+#[tokio::test]
 async fn refuses_a_signed_narrowing_other_than_true() {
     let listed = list_signed(Signed::default(), "/api/artefacts?signed=yes").await;
 

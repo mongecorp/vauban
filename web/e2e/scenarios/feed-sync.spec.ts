@@ -5,6 +5,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  openedUntilShown,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
@@ -70,15 +71,7 @@ async function judgedCompliant(page: Page, packages: (typeof CLEAN)[]): Promise<
     `synced-${Date.now()}`,
     packages,
   );
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
-        return holding(page).innerText();
-      },
-      { timeout: 60_000 },
-    )
-    .toContain('Compliant');
+  await openedUntilShown(page, `/supply/artefacts/${digest}`, holding, 'Compliant');
   return digest;
 }
 

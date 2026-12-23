@@ -51,6 +51,7 @@ fn key(repository: &str) -> VerdictKey {
         policy_version: 7,
         advisory_set_version: 42,
         waiver_set_version: 3,
+        signing_indexes: String::new(),
     }
 }
 
@@ -141,6 +142,7 @@ impl ForeseeJudgement for Foresee {
             }],
             is_kept: false,
             signature: None,
+            signed_index: None,
         })
     }
 }

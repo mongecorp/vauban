@@ -21,6 +21,8 @@ pub struct ArtefactFacts {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// The index whose signature counts for the artefact, where its own does not.
+    pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
     pub aged_from: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,

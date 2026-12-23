@@ -21,10 +21,12 @@ use crate::contract::{
     AttachedProvenance, AttachedTo, AttachmentsReading, AttestationStanding, ClaimedLevels,
     ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
     PROVENANCE_CHANGED, ProvenanceAttachments, ProvenanceChanged, ProvenanceClaims,
-    ProvenanceRevisions, ReadModelError, SignatureStanding, VerifiedSignatures,
+    ProvenanceRevisions, ReadModelError, SignatureShortfall, SignatureStanding, VerifiedSignatures,
+    algorithm_said,
 };
 use crate::domain::{
-    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
+    Assurance, AttachedContent, KeptSigner, KeyChecks, LevelsClaim, ProvenanceClaim,
+    SignatureAlgorithms, SignatureRefusal, Signer,
 };
 
 pub struct PostgresProvenance {
@@ -764,6 +766,11 @@ fn unverified_because(refusal: Option<&str>, detail: Option<&str>) -> String {
     }
 }
 
+fn algorithms_kept(key: Option<String>, log: Option<String>) -> Option<SignatureAlgorithms> {
+    key.zip(log)
+        .map(|(key, log)| SignatureAlgorithms { key, log })
+}
+
 fn assurance_text(assurance: Assurance) -> &'static str {
     match assurance {
         Assurance::InclusionProof => "inclusion-proof",
@@ -873,7 +880,7 @@ impl KeptProvenances for PostgresProvenance {
     async fn kept(&self, artefact: &str) -> Result<Vec<KeptProvenance>, ReadModelError> {
         let rows = sqlx::query!(
             "SELECT attestation_digest, builder, source, trusted_root, identity, issuer, refusal,
-                    detail
+                    detail, key_algorithm, log_algorithm
                FROM provenance_claim
               WHERE artefact_digest = $1
               ORDER BY attestation_digest",
@@ -885,6 +892,7 @@ impl KeptProvenances for PostgresProvenance {
         Ok(rows
             .into_iter()
             .map(|row| KeptProvenance {
+                algorithms: algorithms_kept(row.key_algorithm, row.log_algorithm),
                 attestation_digest: row.attestation_digest,
                 builder: row.builder,
                 source: row.source,
@@ -918,10 +926,7 @@ impl KeptProvenanceStandings for PostgresProvenance {
             .map(|provenance| {
                 let standing = match provenance.signature {
                     ProvenanceSignature::Verified(signer) if trust.trusts(&signer) => {
-                        AttestationStanding::Trusted {
-                            identity: signer.identity,
-                            issuer: signer.issuer,
-                        }
+                        trusted_standing(signer, trust.unaccepted(provenance.algorithms.as_ref()))
                     }
                     ProvenanceSignature::Verified(signer) => {
                         AttestationStanding::SignedByUntrusted {
@@ -945,30 +950,66 @@ impl KeptProvenanceStandings for PostgresProvenance {
     }
 }
 
+fn trusted_standing(signer: Signer, unaccepted: Option<SignatureShortfall>) -> AttestationStanding {
+    let (why, is_yet_to_read) = match unaccepted {
+        None => {
+            return AttestationStanding::Trusted {
+                identity: signer.identity,
+                issuer: signer.issuer,
+            };
+        }
+        Some(SignatureShortfall::AlgorithmNotAccepted { algorithm }) => (
+            format!(
+                "it is signed with {}, which the repository does not accept",
+                algorithm_said(&algorithm)
+            ),
+            false,
+        ),
+        Some(SignatureShortfall::LogAlgorithmNotAccepted { algorithm }) => (
+            format!(
+                "the log that recorded its signature signs with {}, which the repository does not \
+                 accept",
+                algorithm_said(&algorithm)
+            ),
+            false,
+        ),
+        Some(_) => (
+            "which algorithm its signature was made with is not read yet".to_owned(),
+            true,
+        ),
+    };
+    AttestationStanding::Unaccepted {
+        why,
+        is_yet_to_read,
+    }
+}
+
 impl KeptSignatureStandings for PostgresProvenance {
     async fn kept_standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
-        let signed_by: Vec<(Signer, Assurance)> = sqlx::query!(
+        let signed_by: Vec<KeptSigner> = sqlx::query!(
             r#"SELECT DISTINCT identity AS "identity!", issuer AS "issuer!",
-                      assurance = 'signed-promise' AS "is_promised_only!"
+                      assurance = 'signed-promise' AS "is_promised_only!",
+                      key_algorithm, log_algorithm
                  FROM signature_fact
                 WHERE artefact_digest = $1 AND refusal IS NULL
-                ORDER BY 1, 2, 3"#,
+                ORDER BY 1, 2, 3, 4, 5"#,
             held.artefact,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unreadable)?
         .into_iter()
-        .map(|row| {
-            let signer = Signer {
+        .map(|row| KeptSigner {
+            signer: Signer {
                 identity: row.identity,
                 issuer: row.issuer,
-            };
-            if row.is_promised_only {
-                (signer, Assurance::SignedPromise)
+            },
+            assurance: if row.is_promised_only {
+                Assurance::SignedPromise
             } else {
-                (signer, Assurance::InclusionProof)
-            }
+                Assurance::InclusionProof
+            },
+            algorithms: algorithms_kept(row.key_algorithm, row.log_algorithm),
         })
         .collect();
         let keyed: Vec<KeyChecks> = sqlx::query!(

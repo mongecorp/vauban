@@ -17,7 +17,9 @@ use vauban_policy_contract::{VerdictState, VerdictStates, verdicts_of, waivers_o
 use vauban_storage::contract::Digest;
 
 use super::ecosystem::EcosystemView;
-use super::repositories::{Affordance, Problem, caller, problem, unavailable};
+use super::repositories::{
+    Affordance, ListRefusedProblem, Problem, caller, list_refused, problem, unavailable,
+};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use time::OffsetDateTime;
@@ -404,30 +406,42 @@ fn encoded(value: &str) -> String {
 }
 
 /// The query and page a list request names; none when a criterion names nothing known.
-fn list_query(query: &ListQuery) -> Option<(ArtefactQuery, Narrowing, Option<ListCursor>)> {
-    let ecosystem = match query.ecosystem.as_deref() {
-        None => None,
-        Some(text) => Some(ecosystem_from(text)?),
-    };
-    let verdict = match query.verdict.as_deref() {
-        None => None,
-        Some(text) => Some(verdict_from(text)?),
-    };
-    let is_composition_undetermined = match query.composition.as_deref() {
-        None => false,
-        Some("undetermined") => true,
-        Some(_) => return None,
-    };
-    let is_signed = match query.signed.as_deref() {
-        None => false,
-        Some("true") => true,
-        Some(_) => return None,
+/// Why a list was refused: filters it does not have, by name, or a page it did not offer.
+enum ListRefusal {
+    Filters(Vec<&'static str>),
+    Page,
+}
+
+fn list_query(
+    query: &ListQuery,
+) -> Result<(ArtefactQuery, Narrowing, Option<ListCursor>), ListRefusal> {
+    let ecosystem = known(query.ecosystem.as_deref(), ecosystem_from);
+    let verdict = known(query.verdict.as_deref(), verdict_from);
+    let composition = known(query.composition.as_deref(), |text| {
+        (text == "undetermined").then_some(())
+    });
+    let signed = known(query.signed.as_deref(), |text| {
+        (text == "true").then_some(())
+    });
+    let refused: Vec<&'static str> = [
+        ("ecosystem", ecosystem.is_none()),
+        ("verdict", verdict.is_none()),
+        ("composition", composition.is_none()),
+        ("signed", signed.is_none()),
+    ]
+    .into_iter()
+    .filter_map(|(name, is_refused)| is_refused.then_some(name))
+    .collect();
+    let (Some(ecosystem), Some(verdict), Some(composition), Some(signed)) =
+        (ecosystem, verdict, composition, signed)
+    else {
+        return Err(ListRefusal::Filters(refused));
     };
     let after = match query.after.as_deref() {
         None => None,
-        Some(text) => Some(cursor_from(text)?),
+        Some(text) => Some(cursor_from(text).ok_or(ListRefusal::Page)?),
     };
-    Some((
+    Ok((
         ArtefactQuery {
             text: query.q.clone().filter(|text| !text.is_empty()),
             repository: query.repository.clone(),
@@ -435,11 +449,19 @@ fn list_query(query: &ListQuery) -> Option<(ArtefactQuery, Narrowing, Option<Lis
         },
         Narrowing {
             verdict,
-            is_composition_undetermined,
-            is_signed,
+            is_composition_undetermined: composition.is_some(),
+            is_signed: signed.is_some(),
         },
         after,
     ))
+}
+
+/// A criterion left out admits everything; one given must name something known.
+fn known<T>(text: Option<&str>, parse: impl Fn(&str) -> Option<T>) -> Option<Option<T>> {
+    match text {
+        None => Some(None),
+        Some(text) => parse(text).map(Some),
+    }
 }
 
 fn verdict_text(verdict: Option<VerdictState>) -> &'static str {
@@ -474,7 +496,7 @@ fn verdict_from(text: &str) -> Option<VerdictState> {
     params(ListQuery),
     responses(
         (status = 200, description = "A page of the artefacts the caller may read, newest push first; narrowed by verdict, a page may hold fewer rows than a full one, or none, and still name a next", body = ArtefactsView),
-        (status = 400, description = "An ecosystem or verdict not known, or a page this did not offer", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "A filter not known, each named, or a page this did not offer", body = ListRefusedProblem, content_type = "application/problem+json"),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "Artefacts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
@@ -497,12 +519,19 @@ where
         Ok(caller) => caller,
         Err(refusal) => return refusal.into_response(),
     };
-    let Some((filter, wanted, after)) = list_query(&query) else {
-        return problem(
-            StatusCode::BAD_REQUEST,
-            "urn:vauban:problem:artefacts-query-invalid",
-            "Name a known ecosystem, verdict and composition, `signed=true` alone, and follow a next page as an answer named it.",
-        );
+    let (filter, wanted, after) = match list_query(&query) {
+        Ok(asked) => asked,
+        Err(refusal) => {
+            let filters = match refusal {
+                ListRefusal::Filters(refused) => Some(refused),
+                ListRefusal::Page => None,
+            };
+            return list_refused(
+                "urn:vauban:problem:artefacts-query-invalid",
+                "Name a known ecosystem, verdict and composition, `signed=true` alone, and follow a next page as an answer named it.",
+                filters,
+            );
+        }
     };
     let page = api
         .placements

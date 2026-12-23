@@ -17,7 +17,7 @@ use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
 use vauban_storage::contract::Digest;
 
-use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
+use super::denials::{Affordance, LicenceShortfallView, Problem, WaiveAffordance, caller, problem};
 use super::waivers::CONSEQUENCES;
 use crate::application::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
@@ -108,6 +108,9 @@ pub struct VerdictRefusalView {
     advisory: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     component: Option<String>,
+    /// Why the component's licence refused it, for a licence rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    licence: Option<LicenceShortfallView>,
 }
 
 /// The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
@@ -148,7 +151,8 @@ pub(super) struct RepositoryVerdictView {
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
 /// promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
 /// `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
-/// `check-under-way`, or `keys-not-verified` as an earlier version kept it.
+/// `check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or
+/// `keys-not-verified` as an earlier version kept it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictSignatureView {
@@ -166,6 +170,14 @@ pub struct VerdictSignatureView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577")]
     key_fingerprint: Option<String>,
+    /// Present when the standing is that of an index listing the artefact, not its own: that
+    /// index's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<String>,
+    /// The algorithm the repository does not accept, of the signature's key or of its log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "ecdsa-p256")]
+    algorithm: Option<String>,
 }
 
 impl From<SignatureStanding> for VerdictSignatureView {
@@ -181,6 +193,8 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 issuer: Some(issuer),
                 is_promised_only: Some(is_promised_only),
                 key_fingerprint: None,
+                index: None,
+                algorithm: None,
             },
             SignatureStanding::TrustedKey { fingerprint } => Self {
                 standing: "trusted-key",
@@ -188,6 +202,8 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 issuer: None,
                 is_promised_only: None,
                 key_fingerprint: Some(fingerprint),
+                index: None,
+                algorithm: None,
             },
             SignatureStanding::Untrusted(shortfall) => Self {
                 standing: shortfall.as_str(),
@@ -197,6 +213,8 @@ impl From<SignatureStanding> for VerdictSignatureView {
                     .and_then(|(_, issuer)| issuer.map(str::to_owned)),
                 is_promised_only: None,
                 key_fingerprint: None,
+                index: None,
+                algorithm: shortfall.algorithm().map(str::to_owned),
             },
         }
     }
@@ -259,6 +277,10 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                     rule: refusal.rule,
                     advisory: refusal.advisory,
                     component: refusal.component,
+                    licence: match &judged.verdict {
+                        Verdict::NonCompliant { denial, .. } => LicenceShortfallView::of(denial),
+                        _ => None,
+                    },
                 }),
                 None,
             ),
@@ -284,7 +306,10 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .into_iter()
                 .map(VerdictFindingView::from)
                 .collect(),
-            signature: judged.signature.map(VerdictSignatureView::from),
+            signature: judged.signature.map(|standing| VerdictSignatureView {
+                index: judged.signed_index,
+                ..VerdictSignatureView::from(standing)
+            }),
             affordances: VerdictAffordances {
                 consequence: judged.waivable.is_some().then(|| Affordance {
                     method: "POST",

@@ -1,7 +1,7 @@
 use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
-use vauban_provenance::contract::SignatureShortfall;
+use vauban_provenance::contract::{SignatureShortfall, algorithm_said};
 
 use super::{Rule, Severity};
 
@@ -52,6 +52,19 @@ pub struct Denial {
     pub provenance: Option<ProvenanceShortfall>,
     /// The kind of rule that refused; `None` for a denial kept before it was recorded.
     pub kind: Option<RefusalKind>,
+    /// Why a component's licence refused it, for a refusal by a licence rule; `None` for one kept
+    /// before it was recorded.
+    pub licence: Option<LicenceShortfall>,
+}
+
+/// Why a licence rule refused a component.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "shortfall", rename_all = "kebab-case")]
+pub enum LicenceShortfall {
+    /// Its licence, as read, is one the policy does not allow.
+    NotAllowed { expression: String },
+    /// Its licence could not be determined, or not read as an expression.
+    Undetermined,
 }
 
 /// The kind of rule a refusal comes from, which says what to look at to clear it.
@@ -129,10 +142,14 @@ pub enum ProvenanceShortfall {
         #[serde(default)]
         required_source: Option<String>,
     },
-    /// Its signature does not hold against the trusted root, or was never checked.
+    /// Its signature does not hold against the trusted root, was never checked, or rests on an
+    /// algorithm the repository does not accept.
     Unverified {
         attestation: String,
         why: String,
+        /// Whether that is only because the signature's algorithm is not read yet.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_yet_to_read: bool,
         #[serde(default)]
         required_builder: Option<String>,
         #[serde(default)]
@@ -180,6 +197,7 @@ impl Denial {
             age_counted_from: None,
             provenance: None,
             kind: None,
+            licence: None,
         }
     }
 
@@ -209,16 +227,26 @@ impl Denial {
         self.signature.is_some() || (self.provenance.is_some() && !is_unread)
     }
 
-    /// Whether it is refused only for what its upstream could not be asked for.
-    pub fn is_awaiting_its_upstream(&self) -> bool {
-        let is_unasked_for_provenance = matches!(
+    /// Whether it is refused only for what is not read yet: what its upstream could not be asked
+    /// for, or the algorithm of a signature.
+    pub fn is_awaiting_what_is_not_read(&self) -> bool {
+        let is_provenance_yet_to_read = matches!(
             self.provenance,
-            Some(ProvenanceShortfall::NoneAttached {
-                is_upstream_to_ask: true,
-                ..
-            })
+            Some(
+                ProvenanceShortfall::NoneAttached {
+                    is_upstream_to_ask: true,
+                    ..
+                } | ProvenanceShortfall::Unverified {
+                    is_yet_to_read: true,
+                    ..
+                }
+            )
         );
-        self.signature == Some(SignatureShortfall::UpstreamNotAsked) || is_unasked_for_provenance
+        is_provenance_yet_to_read
+            || matches!(
+                self.signature,
+                Some(SignatureShortfall::UpstreamNotAsked | SignatureShortfall::AlgorithmNotKnown)
+            )
     }
 
     /// Whether a waiver can clear it: only a refusal naming a finding, since only findings are
@@ -227,8 +255,9 @@ impl Denial {
         self.advisory.is_some() && self.component.is_some()
     }
 
-    /// What a client is told of a refusal for its signature, its provenance or its age, and what
-    /// clears it, naming the repository that refused; none for another refusal.
+    /// What a client is told of a refusal for its signature, its provenance, its age or a
+    /// component's licence, and what clears it, naming the repository that refused; none for
+    /// another refusal.
     pub fn explanation(&self) -> Option<String> {
         let refusing = self
             .judged
@@ -240,13 +269,46 @@ impl Denial {
         if let Some(counted_from) = self.age_counted_from {
             return Some(age_explanation(counted_from, refusing));
         }
-        self.provenance
-            .as_ref()
-            .map(|shortfall| provenance_explanation(shortfall, refusing))
+        if let Some(shortfall) = &self.provenance {
+            return Some(provenance_explanation(shortfall, refusing));
+        }
+        let component = self.component.as_deref()?;
+        (self.refusal_kind() == Some(RefusalKind::Licence))
+            .then(|| licence_explanation(self.licence.as_ref(), component, refusing))
     }
 }
 
 const NOT_A_VULNERABILITY: &str = "That is not a known vulnerability.";
+
+fn licence_explanation(
+    shortfall: Option<&LicenceShortfall>,
+    component: &str,
+    refusing: &str,
+) -> String {
+    let not_allowed_clears = format!(
+        "{NOT_A_VULNERABILITY} Replacing {component} with one under a licence {refusing} allows \
+         clears it, as does {refusing}'s policy allowing this licence."
+    );
+    match shortfall {
+        Some(LicenceShortfall::NotAllowed { expression }) => format!(
+            "{component} is licensed under {expression}, which {refusing}'s policy does not allow. \
+             {not_allowed_clears}"
+        ),
+        Some(LicenceShortfall::Undetermined) => format!(
+            "Vauban could not determine the licence of {component}, and {refusing}'s policy \
+             refuses what it cannot tell. {NOT_A_VULNERABILITY} A version of {component} that \
+             declares its licence clears it, as does {refusing}'s policy accepting an \
+             undetermined licence."
+        ),
+        None => format!(
+            "{component} was refused by {refusing}'s policy on licences. {NOT_A_VULNERABILITY} \
+             If its licence is not allowed, replacing {component} with one under a licence \
+             {refusing} allows clears it, as does {refusing}'s policy allowing that licence. If \
+             its licence could not be determined, a version that declares it clears it, as does \
+             {refusing}'s policy accepting an undetermined licence."
+        ),
+    }
+}
 
 fn age_explanation(counted_from: OffsetDateTime, refusing: &str) -> String {
     let date = counted_from.to_offset(UtcOffset::UTC).date();
@@ -289,6 +351,27 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
         SignatureShortfall::CheckUnderWay => format!(
             "{trusting} has just declared a key, and checking this digest's signatures \
              against it is still under way. {not_a_vulnerability} Retry shortly."
+        ),
+        SignatureShortfall::AlgorithmNotAccepted { algorithm } => {
+            let algorithm = algorithm_said(algorithm);
+            format!(
+                "It is signed with {algorithm}, which {trusting} does not accept. \
+                 {not_a_vulnerability} Signing this digest again with an algorithm {trusting} \
+                 accepts clears it. So does {trusting}'s trust policy accepting {algorithm}."
+            )
+        }
+        SignatureShortfall::LogAlgorithmNotAccepted { algorithm } => {
+            let algorithm = algorithm_said(algorithm);
+            format!(
+                "The log that recorded its signature signs with {algorithm}, which {trusting} does \
+                 not accept. {not_a_vulnerability} Signing this digest with a key {trusting} trusts \
+                 clears it, as does {trusting}'s trust policy accepting {algorithm}."
+            )
+        }
+        SignatureShortfall::AlgorithmNotKnown => format!(
+            "Which algorithm its signature was made with is not read yet. {not_a_vulnerability} \
+             Vauban reads it within a day of its upgrade; pull it again then. Signing this digest \
+             again with an algorithm {trusting} accepts clears it at once."
         ),
         SignatureShortfall::KeysNotVerified => format!(
             "It was refused when Vauban did not verify signatures made with a key. \
@@ -575,6 +658,55 @@ mod tests {
     }
 
     #[test]
+    fn explains_an_algorithm_not_accepted_naming_it_and_that_signing_again_clears_it() {
+        let shortfall = SignatureShortfall::AlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        };
+
+        assert_eq!(
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "It is signed with ECDSA P-256, which acme/releases-mirror does not accept. That \
+                 is not a known vulnerability. Signing this digest again with an algorithm \
+                 acme/releases-mirror accepts clears it. So does acme/releases-mirror's trust \
+                 policy accepting ECDSA P-256."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_log_s_algorithm_not_accepted_offering_a_trusted_key() {
+        let shortfall = SignatureShortfall::LogAlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        };
+
+        assert_eq!(
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "The log that recorded its signature signs with ECDSA P-256, which \
+                 acme/releases-mirror does not accept. That is not a known vulnerability. \
+                 Signing this digest with a key acme/releases-mirror trusts clears it, as does \
+                 acme/releases-mirror's trust policy accepting ECDSA P-256."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_that_an_algorithm_not_read_yet_is_read_after_the_upgrade() {
+        assert_eq!(
+            refused_for(SignatureShortfall::AlgorithmNotKnown)
+                .explanation()
+                .as_deref(),
+            Some(
+                "Which algorithm its signature was made with is not read yet. That is not a known \
+                 vulnerability. Vauban reads it within a day of its upgrade; pull it again then. \
+                 Signing this digest again with an algorithm acme/releases-mirror accepts clears \
+                 it at once."
+            )
+        );
+    }
+
+    #[test]
     fn explains_a_refusal_of_an_artefact_with_no_provenance_attached() {
         let shortfall = ProvenanceShortfall::NoneAttached {
             is_upstream_to_ask: false,
@@ -612,6 +744,7 @@ mod tests {
     #[test]
     fn explains_a_refusal_for_provenance_that_does_not_verify_saying_why_in_a_sentence() {
         let shortfall = ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
             required_builder: None,
@@ -851,6 +984,75 @@ mod tests {
                 "It is older than acme/releases-mirror allows: its age is counted from 2026-11-02. \
                  That is not a known vulnerability. Moving to a newer build clears it, as does \
                  acme/releases-mirror's policy allowing an older one."
+            )
+        );
+    }
+
+    const LEFT_PAD: &str = "pkg:npm/left-pad@1.3.0";
+
+    fn refused_for_licence(licence: Option<LicenceShortfall>) -> Denial {
+        Denial {
+            component: Some(LEFT_PAD.to_owned()),
+            path: Some("/app/node_modules/left-pad/package.json".to_owned()),
+            licence,
+            kind: Some(RefusalKind::Licence),
+            judged: Some(Judged {
+                repository: "acme/releases".to_owned(),
+                artefact: "sha256:aaaa".to_owned(),
+                advisory_set: 1,
+            }),
+            ..Denial::mint(
+                "licences".to_owned(),
+                "alice".to_owned(),
+                datetime!(2026-12-01 09:00 UTC),
+            )
+        }
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_licence_the_policy_does_not_allow_naming_it() {
+        let shortfall = LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only".to_owned(),
+        };
+        assert_eq!(
+            refused_for_licence(Some(shortfall))
+                .explanation()
+                .as_deref(),
+            Some(
+                "pkg:npm/left-pad@1.3.0 is licensed under GPL-3.0-only, which acme/releases's \
+                 policy does not allow. That is not a known vulnerability. Replacing \
+                 pkg:npm/left-pad@1.3.0 with one under a licence acme/releases allows clears it, \
+                 as does acme/releases's policy allowing this licence."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_licence_that_could_not_be_determined() {
+        assert_eq!(
+            refused_for_licence(Some(LicenceShortfall::Undetermined))
+                .explanation()
+                .as_deref(),
+            Some(
+                "Vauban could not determine the licence of pkg:npm/left-pad@1.3.0, and \
+                 acme/releases's policy refuses what it cannot tell. That is not a known \
+                 vulnerability. A version of pkg:npm/left-pad@1.3.0 that declares its licence \
+                 clears it, as does acme/releases's policy accepting an undetermined licence."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_a_licence_refusal_kept_before_its_shortfall_by_both_remedies() {
+        assert_eq!(
+            refused_for_licence(None).explanation().as_deref(),
+            Some(
+                "pkg:npm/left-pad@1.3.0 was refused by acme/releases's policy on licences. That \
+                 is not a known vulnerability. If its licence is not allowed, replacing \
+                 pkg:npm/left-pad@1.3.0 with one under a licence acme/releases allows clears it, \
+                 as does acme/releases's policy allowing that licence. If its licence could not \
+                 be determined, a version that declares it clears it, as does acme/releases's \
+                 policy accepting an undetermined licence."
             )
         );
     }

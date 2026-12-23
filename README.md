@@ -167,13 +167,31 @@ cargo run --bin vauban -- work --listen 127.0.0.1:0 &
 until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
 VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
   cargo run --bin vauban -- maintain --apply-declaration
+VAUBAN_ADVISORY_FEEDS=Alpine VAUBAN_ADVISORY_MIRROR="$(mktemp -d)" \
+  VAUBAN_ADVISORY_SOURCE=https://osv-vulnerabilities.storage.googleapis.com \
+  cargo run --bin vauban -- maintain
 (cd web && pnpm install && pnpm start)
 ```
 
+With nothing cached, that takes about five minutes on four cores and a fast connection, downloads
+about 450 MB beside the Rust toolchain, and fills 5 GB of disk. Alpine's advisories are 10 MB of
+that download and under two of those minutes.
+
 Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
-and `docker push` work as shown. The development server forwards the API, `/v2`, `/npm` and
-`/maven` to `serve`, as the chart's edge does. These values are for your machine only;
-[Installing](#installing) covers an install others use.
+works as shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB, in
+another terminal:
+
+```bash
+docker pull alpine:3.18.0
+docker tag alpine:3.18.0 localhost:4200/released:3.18.0
+docker push localhost:4200/released:3.18.0
+```
+
+Findings then lists the advisories that affect it, and which have a fix.
+
+The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
+does. These values are for your machine only; [Installing](#installing) covers an install others
+use.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
@@ -502,6 +520,59 @@ name. Under a policy requiring a signature and a provenance from a given builder
 repositories trusting that signer, the signed image is compliant and is promoted, while the one a
 stranger signed and an unsigned one are refused, and the unsigned one's promotion with them.
 
+### Through a proxy
+
+On a network that goes out through a proxy, or that signs TLS again with a company's own certificate
+authority, the chart takes both:
+
+```sh
+kubectl -n vauban create configmap company-ca --from-file=ca.crt=company-ca.pem
+```
+
+```yaml
+outbound:
+  proxy:
+    url: http://proxy.example.com:3128
+    exceptions: [login.example.com, 10.0.0.0/8]
+  certificateAuthorityConfigMap:
+    name: company-ca
+```
+
+Create the ConfigMap before installing or upgrading: the migrate hook mounts it first. The proxy is
+used for everything outside the cluster but the exceptions, each without a port: a host, a domain with
+all below it, or a CIDR block, which matches only an address written as one in a setting. Never through it, whatever
+the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
+address is kept in clear in the pods, so it holds no password.
+
+A Service in the cluster is reached directly when it is written with its `.svc` name, such as
+`http://nexus.tools.svc:8081`, or named in the exceptions: a short name such as `nexus.tools` goes
+through the proxy.
+
+The proxy itself must refuse loopback, private, link-local and unique-local destinations, and its
+own address.
+
+The authority is trusted beside the public ones, for every TLS connection Vauban opens: PostgreSQL's
+with `sslmode=verify-full` and the store's too. Each command reads it when it starts, so restart `serve` and `work` after
+a change of the ConfigMap:
+
+```sh
+kubectl -n vauban rollout restart deployment/vauban-serve deployment/vauban-work
+```
+
+Without the chart, every command but `vauban-web` reads the same from its environment. Name the
+store's host in `NO_PROXY` when it is not outside:
+
+```sh
+HTTPS_PROXY=http://proxy.example.com:3128
+HTTP_PROXY=http://proxy.example.com:3128
+NO_PROXY=localhost,127.0.0.1,s3.example.com
+SSL_CERT_FILE=/etc/vauban/ca.crt
+SSL_CERT_DIR=/etc/ssl/certs
+```
+
+`SSL_CERT_FILE` is the authority's PEM file, mounted into the container. Set alone, it replaces the
+public authorities; `SSL_CERT_DIR` keeps those of the image.
+
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
@@ -730,6 +801,33 @@ curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
 rm session headers
 ```
 
+Beside `signers` and `keys`, `algorithms` names the only signature algorithms the repository accepts:
+
+```text
+"algorithms": ["ecdsa-p384", "ed25519"]
+```
+
+- **It may only narrow** what Vauban verifies: `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and
+  `rsa`. Left out, all five are accepted.
+- **It holds for the key that signed and, for a keyless signature, for the transparency log that
+  vouched for it.** Sigstore's public log signs with ECDSA P-256, as `cosign` does by default: a list
+  without `ecdsa-p256` accepts no signature made through it.
+- **An algorithm left out of a new declaration is withdrawn at once.** What the repository holds is
+  judged again, and a rule requiring a signature or a provenance refuses what rests on that algorithm
+  alone, naming it. Signing the artefact again with accepted algorithms clears it; a second trusted
+  signature with one keeps it accepted all along.
+- **A trusted key of an algorithm left out stays declared.** The declaration is taken, so an old key
+  never holds a withdrawal back, and nothing signed with that key is accepted.
+- **After an upgrade from a release that kept no algorithm,** a repository with such a list refuses a
+  signature until `maintain` has read its algorithm: on its first run after the upgrade, or a day
+  later for what an older `work` still kept meanwhile.
+
+Vauban itself stops verifying an algorithm when Sigstore no longer issues or logs with it, when a
+published, practical attack breaks what it gives a signature, or when national guidance deprecates it
+for new signatures. That comes in a release whose notes name it, never silently in a patch. From that
+upgrade a signature made with it no longer counts anywhere, in a repository whose own list still names
+it too; a declared list is never changed otherwise.
+
 A 204 puts it in force, and what the repository holds is judged again under it. The key of a
 `cosign.pub` goes in a string with its line breaks written `\n`: `jq -Rs . cosign.pub` writes it
 so. The answer to a read gives each key's algorithm and fingerprint.
@@ -751,6 +849,12 @@ signed before it gets there, by a signer the repository's trust policy names, or
 - **An image pushed straight to the repository after the rule is on:** push it again to a repository
   that does not require a signature, sign it there, and promote it. A refusal for a missing signature
   cannot be waived: a waiver names a finding, and this refusal has none.
+- **A multi-platform image:** sign its index, as `cosign sign` does by default. In a repository
+  holding the index, a signature on it by a signer the repository trusts counts for each image the
+  index lists, and the verdict names the index. Promoting the index counts its signature the same
+  way for the images it brings, before any of them is served there. An image held or promoted
+  without that index counts only its own signatures: `cosign sign --recursive` signs each image as
+  well.
 
 ### S3 compatibility
 
