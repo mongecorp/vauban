@@ -12,6 +12,7 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
+use vauban_provenance::contract::SignatureShortfall;
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
@@ -476,6 +477,25 @@ async fn a_refusal_names_the_finding_behind_it() {
             Some("/var/lib/dpkg/status")
         )
     );
+}
+
+#[tokio::test]
+async fn a_refusal_for_its_signature_tells_the_client_why_and_what_clears_it() {
+    let refused_unsigned = Denial {
+        signature: Some(SignatureShortfall::Unsigned),
+        ..denial()
+    };
+    let explanation = refused_unsigned.explanation();
+    let cache = Cache::holding(Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(refused_unsigned),
+    });
+
+    let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
+        panic!("a non-compliant verdict refuses the pull");
+    };
+
+    assert_eq!(refusal.explanation.as_deref(), explanation.as_deref());
 }
 
 #[tokio::test]

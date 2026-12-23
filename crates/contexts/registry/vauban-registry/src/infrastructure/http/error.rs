@@ -191,11 +191,7 @@ impl IntoResponse for OciError {
         let body = match &self {
             Self::RefusedByPolicy { refusal, address } => serde_json::json!({ "errors": [{
                 "code": code,
-                "message": format!(
-                    "{message}: rule `{}`, denial {}",
-                    refusal.rule,
-                    address.as_deref().unwrap_or(refusal.reference.as_str())
-                ),
+                "message": refused_message(message, refusal, address.as_deref()),
                 "detail": detail(refusal, address.as_deref()),
             }] }),
             _ => serde_json::json!({ "errors": [{ "code": code, "message": message }] }),
@@ -232,6 +228,16 @@ fn seconds(undecided: Undecided) -> Option<String> {
     undecided
         .retry_after()
         .map(|retry_after| retry_after.as_secs().to_string())
+}
+
+/// What a refused pull tells the client: the rule and the denial, then what policy words more.
+fn refused_message(message: &str, refusal: &Refusal, address: Option<&str>) -> String {
+    let denial = address.unwrap_or(refusal.reference.as_str());
+    let refused = format!("{message}: rule `{}`, denial {denial}", refusal.rule);
+    match &refusal.explanation {
+        Some(explanation) => format!("{refused}. {explanation}"),
+        None => refused,
+    }
 }
 
 /// Why policy refused, for a client to act on.

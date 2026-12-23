@@ -2,6 +2,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
 use vauban_policy::domain::{ArtefactFacts, AuthoredRule, Policy, Rule, Verdict, VerdictKey};
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
 
@@ -27,7 +28,7 @@ fn unsigned_facts() -> ArtefactFacts {
         composition: CompositionQuality::Complete,
         findings: vec![],
         occurrences: vec![],
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         provenance: None,
         pushed_at: NOW,
         advisories_refreshed_at: NOW,
@@ -73,7 +74,7 @@ fn the_default_policy_refuses_unknown_composition() {
         composition: CompositionQuality::Unknown {
             reason: UnknownReason::NoPackageDatabase,
         },
-        is_signature_verified: true,
+        signature: signed_by_a_trusted_signer(),
         ..unsigned_facts()
     };
     assert!(is_refused(Policy::default().judge(key(), &facts, NOW)));
@@ -83,11 +84,20 @@ fn the_default_policy_refuses_unknown_composition() {
 fn the_default_policy_judges_partial_composition_on_what_is_known() {
     let facts = ArtefactFacts {
         composition: CompositionQuality::Partial { reasons: vec![] },
-        is_signature_verified: true,
+        signature: signed_by_a_trusted_signer(),
         ..unsigned_facts()
     };
     assert!(matches!(
         Policy::default().judge(key(), &facts, NOW),
         Verdict::Compliant { .. }
     ));
+}
+
+fn signed_by_a_trusted_signer() -> SignatureStanding {
+    SignatureStanding::Trusted {
+        identity: "https://github.com/example/app/.github/workflows/release.yml@refs/heads/main"
+            .to_owned(),
+        issuer: "https://token.actions.githubusercontent.com".to_owned(),
+        is_promised_only: false,
+    }
 }

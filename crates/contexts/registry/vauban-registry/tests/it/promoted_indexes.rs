@@ -160,6 +160,7 @@ fn refusal() -> PromotionDecision {
         advisory: None,
         component: None,
         path: None,
+        explanation: None,
     })
 }
 

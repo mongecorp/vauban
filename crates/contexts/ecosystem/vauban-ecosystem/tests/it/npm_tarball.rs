@@ -121,6 +121,23 @@ async fn serves_the_tarball_s_bytes() {
 }
 
 #[tokio::test]
+async fn refuses_a_tarball_for_its_signature_telling_why_and_what_clears_it() {
+    let download = download(
+        npm(holding_left_pad(Answering::RefusedForItsSignature)),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        error_of(&download),
+        "the download is refused by policy: rule `signed`, denial dn_0000. It is unsigned. That \
+         is not a known vulnerability."
+            .to_owned()
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_tarball_policy_refuses_naming_the_rule_and_the_denial() {
     let download = download(
         npm(holding_left_pad(Answering::RefusedByPolicy)),

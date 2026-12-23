@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
+use vauban_provenance::contract::SignatureStanding;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -259,7 +260,7 @@ pub enum WaiversError {
 /// What is verified about where an artefact came from: its signature and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
-    pub is_signature_verified: bool,
+    pub signature: SignatureStanding,
     pub provenance: Option<Provenance>,
 }
 
@@ -268,6 +269,7 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 }
 
@@ -518,6 +520,8 @@ pub struct Judgement {
     pub verdict: Verdict,
     pub findings: Vec<JudgedFinding>,
     pub is_kept: bool,
+    /// How its signatures stood when judged; none when nothing was judged of it.
+    pub signature: Option<SignatureStanding>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a

@@ -43,7 +43,7 @@ impl PageFacts {
             composition,
             findings: findings.cloned().map(judged_finding).collect(),
             occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
-            is_signature_verified: evidence.is_signature_verified,
+            signature: evidence.signature,
             provenance: evidence.provenance,
             pushed_at: holding.pushed_at,
             advisories_refreshed_at: self.advisories_refreshed_at,
@@ -142,7 +142,11 @@ where
                     continue;
                 }
             };
-            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let evidence = self
+                .provenance
+                .of(&holding.digest, holding.authority)
+                .await
+                .map_err(failed)?;
             let facts = read.of(holding, composition, evidence);
             let key = VerdictKey {
                 policy_version,

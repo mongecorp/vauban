@@ -63,6 +63,7 @@ fn refused() -> PullDecision {
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
         path: Some("/var/lib/dpkg/status".to_owned()),
+        explanation: None,
     })
 }
 
@@ -216,6 +217,34 @@ async fn a_refused_pull_names_the_rule_and_the_denial_in_its_message() {
         .map(str::to_owned)
         .unwrap_or_default();
     assert!(message.contains("no-critical") && message.contains("dn_0000"));
+}
+
+#[tokio::test]
+async fn a_pull_refused_for_its_signature_tells_why_and_what_clears_it_in_its_message() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let PullDecision::Refuse(refusal) = refused() else {
+        unreachable!("refused() refuses");
+    };
+    let for_its_signature = PullDecision::Refuse(Refusal {
+        rule: "signed".to_owned(),
+        advisory: None,
+        component: None,
+        path: None,
+        explanation: Some("It is unsigned. That is not a known vulnerability.".into()),
+        ..refusal
+    });
+    let registry = registry
+        .enforced_by(Deciding::always(for_its_signature))
+        .await;
+
+    let message = pull(&registry, Method::GET).await.json()["errors"][0]["message"].clone();
+
+    assert_eq!(
+        message,
+        "the pull is refused by policy: rule `signed`, denial dn_0000. It is unsigned. That is not a \
+         known vulnerability."
+    );
 }
 
 #[tokio::test]

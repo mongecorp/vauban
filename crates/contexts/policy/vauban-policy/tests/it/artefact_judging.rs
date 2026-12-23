@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -277,9 +278,9 @@ impl Waivers for Register {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
-    async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
-            is_signature_verified: false,
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             provenance: None,
         })
     }
@@ -890,6 +891,7 @@ async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_w
                 waived_by: None,
             }],
             is_kept: true,
+            signature: Some(SignatureStanding::Untrusted(SignatureShortfall::Unsigned)),
         }
     );
 }

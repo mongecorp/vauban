@@ -3,6 +3,7 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::PullDecision;
+use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
 use vauban_storage::contract::Digest;
 
@@ -36,6 +37,8 @@ pub struct RepositoryVerdict {
     pub decision: PullDecision,
     /// The findings it was judged on.
     pub findings: Vec<JudgedFinding>,
+    /// How its signatures stood when judged.
+    pub signature: Option<SignatureStanding>,
     /// Kept, so a refusal's denial resolves at its reference.
     pub is_kept: bool,
     /// The refusal's finding, where the caller may waive it there.
@@ -86,6 +89,7 @@ where
         verdict,
         findings,
         is_kept,
+        signature,
     } = reading
         .judging
         .foresee_judgement(
@@ -116,6 +120,7 @@ where
         verdict,
         decision,
         findings,
+        signature,
         is_kept,
         waivable,
         is_promotable,

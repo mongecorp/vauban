@@ -14,6 +14,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::{Denial, DenialRef, Judged, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
+use vauban_provenance::contract::SignatureShortfall;
 use vauban_storage::contract::Digest;
 
 const SESSION: &str = "vauban_session=a-live-session";
@@ -693,4 +694,56 @@ async fn tells_any_reader_no_waiver_can_clear_a_refusal_naming_no_finding() {
     let reference = denial.reference.as_str().to_owned();
     let (_, body) = get(denial, waivers(), &reference, Some(SESSION)).await;
     assert_eq!(body["waivable"], serde_json::json!(false));
+}
+
+#[tokio::test]
+async fn a_reader_gets_why_no_signature_was_trusted_for_a_refusal_requiring_one() {
+    let denial = Denial {
+        signature: Some(SignatureShortfall::KeysNotVerified),
+        ..Denial::mint(
+            "signed".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(body["signature"], serde_json::json!("keys-not-verified"));
+}
+
+#[tokio::test]
+async fn a_reader_gets_the_untrusted_signer_a_refusal_names() {
+    let denial = Denial {
+        signature: Some(SignatureShortfall::SignedByUntrusted {
+            signer: "ci@example.com".to_owned(),
+        }),
+        ..Denial::mint(
+            "signed".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(
+        (&body["signature"], &body["signedBy"]),
+        (
+            &serde_json::json!("signed-by-untrusted"),
+            &serde_json::json!("ci@example.com")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_refusal_by_a_rule_requiring_no_signature_names_no_signature() {
+    let denial = kept();
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert!(body.get("signature").is_none(), "{body}");
 }

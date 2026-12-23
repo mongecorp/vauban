@@ -119,6 +119,18 @@ async fn answers_a_file_it_does_not_keep_as_not_found() {
 }
 
 #[tokio::test]
+async fn refuses_a_file_for_its_signature_telling_why_and_what_clears_it() {
+    let download = get(Holding::RefusedForItsSignature, "app-1.0.jar").await;
+
+    assert_eq!(
+        download.text(),
+        "The download is refused by policy: rule `signed`, denial dn_0000. It is unsigned. That \
+         is not a known vulnerability.\n"
+            .to_owned()
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_file_policy_refuses_naming_the_rule_and_the_denial() {
     let download = get(Holding::Refused, "app-1.0.jar").await;
 

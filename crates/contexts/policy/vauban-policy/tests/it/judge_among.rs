@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
@@ -378,9 +379,9 @@ impl Waivers for &Install {
 }
 
 impl ProvenanceEvidence for &Install {
-    async fn of(&self, _: &Digest) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
-            is_signature_verified: false,
+            signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             provenance: None,
         })
     }

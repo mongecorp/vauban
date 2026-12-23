@@ -346,6 +346,7 @@ impl Enforcement for RefusingEvery {
             advisory: None,
             component: None,
             path: None,
+            explanation: None,
         })
     }
 }
