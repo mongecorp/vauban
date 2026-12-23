@@ -246,6 +246,7 @@ fixtures="$traces/fixtures"
 mkdir -p "$fixtures"
 BUILDER=https://ci.airgap.example/builder
 SOURCE=git+https://git.airgap.example/app@refs/heads/main
+ELSEWHERE=https://ci.elsewhere.example/builder
 signer=$(cargo test --quiet -p vauban-provenance --test airgap-fixtures -- \
   "$fixtures" "$traces/by-the-suite.manifest" "$traces/by-a-stranger.manifest" "$BUILDER" "$SOURCE")
 export VAUBAN_TRUSTED_ROOT="$fixtures/trusted_root.json"
@@ -268,6 +269,7 @@ attach_bundle() {
 }
 attach_bundle "$signed_image" "$fixtures/signed.bundle.json" by-the-suite
 attach_bundle "$signed_image" "$fixtures/provenance.bundle.json" by-the-suite
+provenance_attestation="sha256:$(sha256sum "$traces/provenance.bundle.json.referrer" | cut -d' ' -f1)"
 attach_bundle "$stranger_image" "$fixtures/signed-by-a-stranger.bundle.json" by-a-stranger
 stop_serving
 check serve
@@ -355,7 +357,8 @@ trusting_the_suite() {
 }
 trusting_the_suite airgap/local
 trusting_the_suite airgap/released
-put_policy '[[rules]]
+requiring_provenance_from() {
+  put_policy '[[rules]]
 id = "airgap-signed"
 author = "airgap"
 modified_at = "2026-12-23T00:00:00Z"
@@ -370,9 +373,11 @@ modified_at = "2026-12-23T00:00:00Z"
 
 [rules.rule]
 kind = "provenance_required"
-builder = "'"$BUILDER"'"
+builder = "'"$1"'"
 source = "'"$SOURCE"'"
 '
+}
+requiring_provenance_from "$BUILDER"
 judged() {
   curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$1/verdicts" |
     jq -r '.verdicts[] | select(.repository == "airgap/local") | "\(.verdict) \(.signature.standing // "none") \(.refusal.rule // "-")"'
@@ -388,12 +393,19 @@ provenance_read() {
 provenance_signed=$(provenance_read "$signed_image" || true)
 provenance_unsigned=$(provenance_read "$image" || true)
 promoted() {
-  curl -s -o "$traces/promotion" -w '%{http_code}' "${signed_in[@]}" -H "content-type: application/json" \
+  curl -s -o "$traces/promotion-$2" -w '%{http_code}' "${signed_in[@]}" -H "content-type: application/json" \
     -d "$(jq -cn --arg digest "$1" --arg tag "$2" '{source: "airgap/local", target: "airgap/released", digest: $digest, tag: $tag}')" \
     "$base/api/promotions" || true
 }
+refused_by() { jq -r '.rule // "-"' "$traces/promotion-$1" 2>/dev/null || echo -; }
 promotion_signed=$(promoted "$signed_image" signed)
-promotion_unsigned="$(promoted "$image" unsigned) $(jq -r '.rule // "-"' "$traces/promotion" 2>/dev/null || echo -)"
+promotion_unsigned="$(promoted "$image" unsigned) $(refused_by unsigned)"
+# The same policy requiring another builder: the signed image's provenance no longer counts.
+requiring_provenance_from "$ELSEWHERE"
+judged_elsewhere=$(judged "$signed_image" || true)
+promotion_elsewhere="$(promoted "$signed_image" built-elsewhere) $(refused_by built-elsewhere)"
+denial_elsewhere=$(curl -sf -H "cookie: ${cookie}" "$base/api/denials/$(jq -r .reference "$traces/promotion-built-elsewhere")" |
+  jq -r '"\(.kind) \(.provenance.shortfall) \(.provenance.attestation // "none")"' || true)
 put_policy "$policy_before"
 stop_serving
 check serve-reading-a-verdict
@@ -437,13 +449,31 @@ fi
 if [[ $promotion_signed == 201 ]]; then
   echo "  the signed image with its provenance is promoted into airgap/released"
 else
-  echo "FAIL: promoting the signed image answered $promotion_signed: $(cat "$traces/promotion" 2>/dev/null)" >&2
+  echo "FAIL: promoting the signed image answered $promotion_signed: $(cat "$traces/promotion-signed" 2>/dev/null)" >&2
   failures=$((failures + 1))
 fi
 if [[ $promotion_unsigned == "403 airgap-signed" ]]; then
   echo "  the unsigned image is refused promotion by the signature rule"
 else
   echo "FAIL: promoting the unsigned image answered '$promotion_unsigned', not refused by the signature rule" >&2
+  failures=$((failures + 1))
+fi
+if [[ $judged_elsewhere == "non-compliant trusted airgap-built" ]]; then
+  echo "  the signed image is refused by the provenance rule once it requires another builder"
+else
+  echo "FAIL: requiring another builder, the signed image was judged '$judged_elsewhere', not refused by the provenance rule" >&2
+  failures=$((failures + 1))
+fi
+if [[ $promotion_elsewhere == "403 airgap-built" ]]; then
+  echo "  its promotion is then refused by the provenance rule"
+else
+  echo "FAIL: requiring another builder, promoting the signed image answered '$promotion_elsewhere'" >&2
+  failures=$((failures + 1))
+fi
+if [[ $denial_elsewhere == "provenance built-elsewhere $provenance_attestation" ]]; then
+  echo "  the denial says the provenance names another builder, and names the attestation"
+else
+  echo "FAIL: the denial reads '$denial_elsewhere', not built elsewhere by the attestation $provenance_attestation" >&2
   failures=$((failures + 1))
 fi
 
