@@ -7,6 +7,7 @@ use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Judged, Policy, Provenance, Rule, Severity,
     UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
+use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
 const AUTHORITY: uuid::Uuid = uuid::Uuid::from_u128(42);
@@ -64,7 +65,8 @@ fn clean_facts() -> ArtefactFacts {
         composition: CompositionQuality::Complete,
         findings: vec![],
         occurrences: vec![],
-        is_signature_verified: true,
+        signature: signed_by_a_trusted_signer(),
+        trusted_by: None,
         provenance: Some(Provenance {
             builder: CI.to_owned(),
             source: SOURCE.to_owned(),
@@ -274,7 +276,7 @@ fn unknown_composition_no_rule_refuses_is_unevaluable_rather_than_compliant() {
 #[test]
 fn refuses_an_unsigned_artefact_when_a_signature_is_required() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -412,7 +414,7 @@ fn the_denial_names_the_first_rule_that_fires_in_policy_order() {
 #[test]
 fn the_denial_names_the_author_and_last_change_of_the_rule() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let Verdict::NonCompliant { denial, .. } =
@@ -662,7 +664,7 @@ fn a_licence_refusal_names_the_component_and_its_path_without_an_advisory() {
 #[test]
 fn a_signature_refusal_names_no_finding() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -672,7 +674,7 @@ fn a_signature_refusal_names_no_finding() {
 #[test]
 fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -685,7 +687,7 @@ fn a_denial_names_the_authority_of_the_repository_it_was_made_in() {
 #[test]
 fn a_denial_names_the_repository_the_artefact_and_the_advisory_set_it_was_judged_on() {
     let facts = ArtefactFacts {
-        is_signature_verified: false,
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         ..clean_facts()
     };
     let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
@@ -755,4 +757,244 @@ fn a_waiver_that_covers_none_of_its_findings_does_not_bound_it() {
     };
 
     assert_eq!(facts.waived_until(NOW), None);
+}
+
+fn signed_by_a_trusted_signer() -> SignatureStanding {
+    SignatureStanding::Trusted {
+        identity: "https://github.com/example/app/.github/workflows/release.yml@refs/heads/main"
+            .to_owned(),
+        issuer: "https://token.actions.githubusercontent.com".to_owned(),
+        is_promised_only: false,
+    }
+}
+
+fn signature_shortfall(verdict: Verdict) -> Option<SignatureShortfall> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.signature,
+        _ => None,
+    }
+}
+
+#[test]
+fn an_unsigned_artefact_is_refused_as_unsigned() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        signature_shortfall(verdict),
+        Some(SignatureShortfall::Unsigned)
+    );
+}
+
+#[test]
+fn an_artefact_signed_only_by_signers_its_repository_does_not_trust_is_refused_as_such() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
+            identity: "a stranger".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
+        }),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        signature_shortfall(verdict),
+        Some(SignatureShortfall::SignedByUntrusted {
+            identity: "a stranger".to_owned(),
+            issuer: Some("https://accounts.google.com".to_owned()),
+        })
+    );
+}
+
+#[test]
+fn an_artefact_held_where_only_keys_are_trusted_is_refused_as_not_verified_by_key() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::KeysNotVerified),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        signature_shortfall(verdict),
+        Some(SignatureShortfall::KeysNotVerified)
+    );
+}
+
+#[test]
+fn an_artefact_signed_by_a_signer_its_repository_trusts_passes_a_rule_requiring_a_signature() {
+    let verdict = only(Rule::SignatureRequired).judge(key(), &clean_facts(), NOW);
+
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_refusal_by_another_rule_names_no_signature_shortfall() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        provenance: None,
+        ..clean_facts()
+    };
+    let rule = Rule::ProvenanceRequired {
+        builder: None,
+        source: None,
+    };
+
+    let verdict = only(rule).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        (refusing_rule(verdict.clone()), signature_shortfall(verdict)),
+        (Some("the-rule".to_owned()), None)
+    );
+}
+
+fn held_until(policy: &Policy, facts: &ArtefactFacts) -> Option<OffsetDateTime> {
+    let verdict = policy.judge(key(), facts, NOW);
+    policy.holds_until(&verdict, facts, NOW)
+}
+
+fn pushed_ten_days_ago() -> ArtefactFacts {
+    ArtefactFacts {
+        pushed_at: NOW - Duration::days(10),
+        ..clean_facts()
+    }
+}
+
+#[test]
+fn a_verdict_holds_until_the_artefact_reaches_its_maximum_age() {
+    let policy = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    });
+
+    let held_until = held_until(&policy, &pushed_ten_days_ago());
+
+    assert_eq!(held_until, Some(NOW + Duration::days(20)));
+}
+
+#[test]
+fn a_verdict_holds_until_the_advisory_data_reaches_its_maximum_age() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(1),
+        ..clean_facts()
+    };
+    let policy = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    });
+
+    assert_eq!(held_until(&policy, &facts), Some(NOW + Duration::hours(23)));
+}
+
+#[test]
+fn a_verdict_holds_until_the_earliest_of_its_waivers_and_time_rules() {
+    let facts = ArtefactFacts {
+        waivers: vec![waived_until(NOW + Duration::days(7))],
+        findings: vec![finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)],
+        ..pushed_ten_days_ago()
+    };
+    let aged_out_after = |maximum_age_days| only(Rule::ArtefactStaleness { maximum_age_days });
+
+    assert_eq!(
+        [
+            held_until(&aged_out_after(12), &facts),
+            held_until(&aged_out_after(30), &facts)
+        ],
+        [Some(NOW + Duration::days(2)), Some(NOW + Duration::days(7))]
+    );
+}
+
+#[test]
+fn a_verdict_under_no_time_rule_holds_until_its_inputs_change() {
+    assert_eq!(
+        held_until(&only(Rule::SignatureRequired), &pushed_ten_days_ago()),
+        None
+    );
+}
+
+#[test]
+fn an_artefact_refused_for_its_age_stays_refused() {
+    let policy = only(Rule::ArtefactStaleness {
+        maximum_age_days: 5,
+    });
+
+    assert_eq!(held_until(&policy, &pushed_ten_days_ago()), None);
+}
+
+#[test]
+fn a_refusal_for_stale_advisory_data_is_judged_again_after_five_minutes() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(25),
+        ..clean_facts()
+    };
+    let policy = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    });
+
+    assert_eq!(
+        held_until(&policy, &facts),
+        Some(NOW + Duration::minutes(5))
+    );
+}
+
+#[test]
+fn a_time_rule_after_the_one_that_refuses_does_not_bound_the_verdict() {
+    let policy = policy_of(vec![
+        authored("signed", Rule::SignatureRequired),
+        authored(
+            "recent",
+            Rule::ArtefactStaleness {
+                maximum_age_days: 30,
+            },
+        ),
+    ]);
+    let unsigned = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..pushed_ten_days_ago()
+    };
+
+    assert_eq!(held_until(&policy, &unsigned), None);
+}
+
+#[test]
+fn a_maximum_age_past_the_last_date_there_is_never_ends_a_verdict() {
+    let policy = only(Rule::ArtefactStaleness {
+        maximum_age_days: u32::MAX,
+    });
+
+    assert_eq!(held_until(&policy, &pushed_ten_days_ago()), None);
+}
+
+#[test]
+fn a_rule_refuses_for_old_advisory_data_only_past_its_maximum_age() {
+    let within = |maximum_age_hours| Rule::AdvisoryDataStaleness { maximum_age_hours };
+    let policy = policy_of(vec![
+        authored("within-a-day", within(24)),
+        authored("within-two-days", within(48)),
+        authored("signed", Rule::SignatureRequired),
+    ]);
+
+    let refusing = policy.refusing_for_old_advisory_data(NOW - Duration::hours(25), NOW);
+
+    assert_eq!(refusing, ["within-a-day"]);
+}
+
+#[test]
+fn a_signature_refusal_names_the_repository_whose_trust_judged_it() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        trusted_by: Some("acme/releases".to_owned()),
+        ..clean_facts()
+    };
+
+    let Verdict::NonCompliant { denial, .. } =
+        only(Rule::SignatureRequired).judge(key(), &facts, NOW)
+    else {
+        panic!("an unsigned artefact is refused where a signature is required");
+    };
+
+    assert_eq!(denial.trusted_by.as_deref(), Some("acme/releases"));
 }

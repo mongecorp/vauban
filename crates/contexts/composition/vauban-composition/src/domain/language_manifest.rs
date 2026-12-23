@@ -28,6 +28,22 @@ impl LanguageManifest {
         (path == PACKED_PACKAGE_JSON || is_installed_package_json(path)).then_some(Self::NpmPackage)
     }
 
+    /// Why a manifest of this kind larger than its limit is not read.
+    pub fn too_large(self) -> &'static str {
+        match self {
+            Self::NpmPackage => "a file larger than the package database size limit is not read",
+            Self::JavaArchive => "a jar larger than the Java archive size limit is not read",
+        }
+    }
+
+    /// Whether `contents` open as this kind of manifest at all.
+    pub fn opens(self, contents: &[u8]) -> bool {
+        match self {
+            Self::NpmPackage => true,
+            Self::JavaArchive => java_archive::opens(contents),
+        }
+    }
+
     pub fn read(self, path: &str, contents: &[u8], inflated_limit: u64) -> Reading {
         match self {
             Self::NpmPackage => npm_package::read(path, contents),

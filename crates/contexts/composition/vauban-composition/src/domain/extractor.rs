@@ -29,6 +29,22 @@ impl<T: LayerTraversal, S: RpmSqlite> ExtractComposition for Extractor<T, S> {
         };
         Ok(compose(&databases, &self.sqlite, layers))
     }
+
+    async fn extract_java_archive(&self, archive: &Digest) -> Result<Composition, ExtractionError> {
+        let layers = std::slice::from_ref(archive);
+        match self.traversal.read_java_archive(archive).await {
+            Ok(databases) => Ok(compose(&databases, &self.sqlite, layers)),
+            Err(error) => refused(error, layers).map(Composition::unknown),
+        }
+    }
+
+    async fn extract_npm_tarball(&self, tarball: &Digest) -> Result<Composition, ExtractionError> {
+        let layers = std::slice::from_ref(tarball);
+        match self.traversal.read_npm_tarball(tarball).await {
+            Ok(databases) => Ok(compose(&databases, &self.sqlite, layers)),
+            Err(error) => refused(error, layers).map(Composition::unknown),
+        }
+    }
 }
 
 /// A traversal the layers refused is a composition; one the store failed is retried.

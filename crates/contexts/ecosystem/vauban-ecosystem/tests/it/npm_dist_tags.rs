@@ -225,3 +225,17 @@ async fn a_dist_tag_the_package_does_not_have_is_not_found() {
 
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn the_dist_tags_of_a_package_with_no_version_are_not_found() {
+    let answer = request(
+        &Packages::answering(Answering::Kept),
+        Method::GET,
+        "/npm/team/js/-/package/left-pad/dist-tags",
+        Some(TOKEN),
+        None,
+    )
+    .await;
+
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+}

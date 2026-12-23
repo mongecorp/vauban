@@ -1,8 +1,7 @@
 //! A Java archive's Maven coordinates, from each `pom.properties` it carries or else from its
-//! manifest, and those of the
-//! jars nested inside it, one level down as Spring Boot packs them. Entries inflate within the
-//! size limit, and the archive within its entry count and inflated budget: it comes from an
-//! attacker-controlled layer.
+//! manifest, and those of the jars nested inside it, one level down as Spring Boot packs them.
+//! Entries inflate within the size limit, and the archive within its entry count and inflated
+//! budget: it comes from a pushed layer or a deployed file.
 
 use std::io::{Cursor, Read};
 
@@ -34,6 +33,11 @@ impl ArchiveLimits {
             inflated_bytes: entry_bytes.saturating_mul(INFLATED_BUDGET_FACTOR),
         }
     }
+}
+
+/// Whether `contents` open as a Java archive at all.
+pub fn opens(contents: &[u8]) -> bool {
+    zip::ZipArchive::new(Cursor::new(contents)).is_ok()
 }
 
 pub fn read(path: &str, contents: &[u8], limits: ArchiveLimits) -> Reading {
@@ -76,7 +80,7 @@ impl Inflated {
         match self {
             Self::Unreadable => "an entry is not readable",
             Self::PastTheEntryLimit | Self::Read(_) => {
-                "an entry inflates past the package database size limit"
+                "an entry inflates past the Java archive size limit"
             }
         }
     }

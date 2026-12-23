@@ -16,6 +16,29 @@ pub trait ArtefactPlacements: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Placement>, PlacementsError>> + Send;
 }
 
+/// What a pull reads, as far as a caller may read.
+pub trait PulledPlacements: Send + Sync {
+    /// What a pull of `reference`, a tag or a digest, from `repository` reads; none alike when
+    /// nothing answers and when the caller may not read what does.
+    fn pulled(
+        &self,
+        caller: &Caller,
+        repository: &str,
+        reference: &str,
+    ) -> impl Future<Output = Result<Option<Pulled>, PlacementsError>> + Send;
+}
+
+/// The digest a pull reads, where it reads it, and where policy is enforced on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pulled {
+    pub digest: Digest,
+    /// Where the pull reads it, named and authorised as the repository asked.
+    pub named: Placement,
+    /// Where policy is enforced on the pull, in the order it is asked: the repository asked, then
+    /// the member answering through a virtual repository, each while it enforces policy.
+    pub enforced_in: Vec<Placement>,
+}
+
 /// What an artefact is held as, whoever asks: for a context deciding about it, never for an answer
 /// to a caller.
 pub trait HeldMediaTypes: Send + Sync {
@@ -53,6 +76,11 @@ impl Placement {
     /// Held as an OCI manifest, the only artefact a promotion moves.
     pub fn is_manifest(&self) -> bool {
         super::OCI_MANIFEST_TYPES.contains(&self.media_type.as_str())
+    }
+
+    /// Held as an OCI or Docker index, which lists images rather than being one.
+    pub fn is_index(&self) -> bool {
+        super::OCI_INDEX_TYPES.contains(&self.media_type.as_str())
     }
 }
 

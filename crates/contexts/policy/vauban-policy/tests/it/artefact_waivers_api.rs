@@ -103,6 +103,16 @@ impl ArtefactFindings for Found {
     ) -> Result<vauban_intel::contract::Matching, FindingsUnavailable> {
         Ok(vauban_intel::contract::Matching::Settled)
     }
+
+    async fn matching_among(
+        &self,
+        _: &[String],
+    ) -> Result<
+        std::collections::HashMap<String, vauban_intel::contract::Matching>,
+        FindingsUnavailable,
+    > {
+        unreachable!("a page of artefacts is not matched here")
+    }
 }
 
 /// The waivers in force, as the test says.

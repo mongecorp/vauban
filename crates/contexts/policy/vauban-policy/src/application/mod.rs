@@ -6,11 +6,13 @@ mod author_names;
 mod denial_reading;
 mod draft_preview;
 mod enforcement_preview;
+mod expired_judging;
 mod held_rejudging;
 mod impact_tally;
 mod live_waivers;
 mod named_refusals;
 mod newly_enforced_judging;
+mod page_judging;
 mod page_verdicts;
 mod policy_change;
 mod policy_text;
@@ -45,10 +47,12 @@ pub use draft_preview::{
     DraftImpact, DraftPreview, DraftPreviewError, PreviewCount, PreviewProgress,
 };
 pub use enforcement_preview::EnforcementPreview;
+pub use expired_judging::judge_expired_again;
 pub use held_rejudging::{HOLDINGS_AT_A_TIME, HeldRejudging, Rejudged, RejudgingError};
 pub use live_waivers::LiveWaivers;
 pub use named_refusals::NamedRefusals;
 pub use newly_enforced_judging::NewlyEnforcedJudging;
+pub use page_judging::JUDGED_AT_ONCE;
 pub use page_verdicts::PageVerdicts;
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
@@ -57,9 +61,7 @@ pub use policy_text::{ImportError, export_policy, import_policy};
 pub use preview_pages::{FIRST_PREVIEW_PAGE, PREVIEW_PAGE, PreviewPages};
 pub use pull_enforcement::{PULLS_WAITING_AT_ONCE, PullEnforcement, PullLimits};
 pub use rebuilt_released_judging::RebuiltReleasedJudging;
-pub use released_reevaluation::{
-    Reevaluated, ReleasedArtefact, ReleasedReevaluation, reevaluate_released,
-};
+pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
 pub use unevaluated_pulls::{
     UnevaluatedPulls, flush_unevaluated_pulls, keep_flushing_unevaluated_pulls,
 };

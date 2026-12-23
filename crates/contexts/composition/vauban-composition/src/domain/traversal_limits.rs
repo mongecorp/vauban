@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use super::LanguageManifest;
+
 /// The hard limits on one image's traversal; crossing any of them ends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TraversalLimits {
@@ -12,6 +14,25 @@ pub struct TraversalLimits {
     pub duration: Duration,
 }
 
+/// The largest Java archive read whole, deployed or found in a layer, so a reading stays within
+/// `work`'s memory.
+const LARGEST_JAVA_ARCHIVE: u64 = 128 << 20;
+
+impl TraversalLimits {
+    /// The largest Java archive read whole, and the largest jar inside it.
+    pub fn java_archive_bytes(&self) -> u64 {
+        self.package_database_bytes.min(LARGEST_JAVA_ARCHIVE)
+    }
+
+    /// The largest `manifest` found in a layer that is read whole.
+    pub fn language_manifest_bytes(&self, manifest: LanguageManifest) -> u64 {
+        match manifest {
+            LanguageManifest::JavaArchive => self.java_archive_bytes(),
+            LanguageManifest::NpmPackage => self.package_database_bytes,
+        }
+    }
+}
+
 impl Default for TraversalLimits {
     fn default() -> Self {
         Self {
@@ -22,5 +43,45 @@ impl Default for TraversalLimits {
             package_database_bytes: 512 << 20,
             duration: Duration::from_secs(120),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_deployed_jar_whole_up_to_128_mib() {
+        assert_eq!(TraversalLimits::default().java_archive_bytes(), 128 << 20);
+    }
+
+    #[test]
+    fn reads_a_jar_in_a_layer_under_the_same_limit_as_a_deployed_one() {
+        let limits = TraversalLimits::default();
+
+        assert_eq!(
+            limits.language_manifest_bytes(LanguageManifest::JavaArchive),
+            limits.java_archive_bytes()
+        );
+    }
+
+    #[test]
+    fn reads_an_npm_manifest_in_a_layer_under_the_package_database_limit() {
+        let limits = TraversalLimits::default();
+
+        assert_eq!(
+            limits.language_manifest_bytes(LanguageManifest::NpmPackage),
+            limits.package_database_bytes
+        );
+    }
+
+    #[test]
+    fn reads_a_deployed_jar_no_larger_than_any_file_read_whole() {
+        let limits = TraversalLimits {
+            package_database_bytes: 1 << 20,
+            ..TraversalLimits::default()
+        };
+
+        assert_eq!(limits.java_archive_bytes(), 1 << 20);
     }
 }

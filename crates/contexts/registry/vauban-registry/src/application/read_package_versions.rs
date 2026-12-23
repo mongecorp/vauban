@@ -28,14 +28,14 @@ pub enum PackageReadingUnavailable {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// The upstream a remote repository pulls through from failed it.
     #[error("the upstream failed: {0}")]
-    UpstreamFailed(#[source] PullThroughFailed),
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl From<PullThroughFailed> for PackageReadingUnavailable {
     fn from(failed: PullThroughFailed) -> Self {
         match failed {
             PullThroughFailed::Kept(error) => Self::Unavailable(error),
-            upstream => Self::UpstreamFailed(upstream),
+            upstream => Self::UpstreamFailed(Box::new(upstream)),
         }
     }
 }
@@ -197,8 +197,9 @@ fn listed_upstream(upstream: &KeptPackument, held: Vec<KeptVersion>) -> Vec<List
 }
 
 /// The members of the virtual `group` that answer for `package` to `caller`, in resolution
-/// order: those of npm it may read, only the local ones once any of those holds the package;
-/// unavailable when whether it may read one cannot be decided.
+/// order: those of npm it may read, only the local ones once any local member holds the package,
+/// whether the caller may read it or not; unavailable when whether it may read one cannot be
+/// decided.
 pub(super) async fn answering(
     repositories: &impl Repositories,
     access: &impl RepositoryAccess,
@@ -207,40 +208,52 @@ pub(super) async fn answering(
     group: &Repository,
     package: &str,
 ) -> Result<Vec<Repository>, PackageReadingUnavailable> {
-    let mut candidates = Vec::new();
+    let mut members = Vec::new();
+    let mut readable = Vec::new();
     for name in group.members() {
         let Some(member) = repositories.find(name).await.map_err(unavailable)? else {
             continue;
         };
-        match access.decide(caller, Action::Read, &member).await {
-            Access::Granted if member.ecosystem() == Ecosystem::Npm => candidates.push(member),
-            Access::Granted | Access::Refused => {}
+        let is_granted = match access.decide(caller, Action::Read, &member).await {
+            Access::Granted => true,
+            Access::Refused => false,
             Access::Undecidable => return Err(unavailable(Undecidable)),
-        }
-    }
-    let order = ResolutionOrder::new(candidates);
-    for member in order.repositories() {
-        if member.kind() != RepositoryKind::Local {
+        };
+        if member.ecosystem() != Ecosystem::Npm {
             continue;
         }
-        let held = versions
-            .of(member.name(), package)
-            .await
-            .map_err(unavailable)?;
-        if !held.is_empty() {
-            return Ok(locals(order));
+        if is_granted {
+            readable.push(member.name().clone());
         }
+        members.push(member);
     }
-    Ok(order.repositories().to_vec())
+    let order = ResolutionOrder::new(members);
+    let is_held_locally = is_held_locally(versions, &order, package).await?;
+    Ok(order
+        .repositories()
+        .iter()
+        .filter(|member| readable.contains(member.name()))
+        .filter(|member| !is_held_locally || member.kind() == RepositoryKind::Local)
+        .cloned()
+        .collect())
 }
 
-fn locals(order: ResolutionOrder) -> Vec<Repository> {
-    order
+/// Whether any local member of `order` holds `package`, asked once for all of them.
+async fn is_held_locally(
+    versions: &impl PackageVersions,
+    order: &ResolutionOrder,
+    package: &str,
+) -> Result<bool, PackageReadingUnavailable> {
+    let locals: Vec<RepositoryName> = order
         .repositories()
         .iter()
         .filter(|member| member.kind() == RepositoryKind::Local)
-        .cloned()
-        .collect()
+        .map(|member| member.name().clone())
+        .collect();
+    versions
+        .is_held_in_any(&locals, package)
+        .await
+        .map_err(unavailable)
 }
 
 /// The repository `caller` reads `repository` as; none alike when nobody declared it and when

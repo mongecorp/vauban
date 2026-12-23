@@ -126,6 +126,13 @@ registry:
   npmUpstreamCredentialsSecret:
     name: ""
     key: .npmrc
+  # Sigstore's trusted root signatures are checked against, a `trusted_root.json` in an existing
+  # ConfigMap, in place of the one built in: a newer one than this release has, or a private
+  # Sigstore's. Mounted read-only into work and maintain, which refuse to start on one they cannot
+  # use. Empty, the one built in.
+  trustedRootConfigMap:
+    name: ""
+    key: trusted_root.json
   # Seconds a remote npm repository answers from a package's kept upstream document before work
   # reads it again; serve answers at once from the kept one meanwhile.
   npmPackumentRefreshSeconds: 600
@@ -216,6 +223,11 @@ maintain:
     # Empty: the install has no egress for feeds, and imports mirrorClaim.
     source: ""
     downloadSize: 2Gi
+    # The share of a feed's advisories, in percent, one complete sync may find it no longer
+    # lists. A sync finding more drops none of them and logs the feed and both counts; raise it
+    # once for a removal the feed really made. A feed may always drop up to 10, so 0 does not
+    # turn this off.
+    unlistedPercent: 10
 
 migrate:
   # The migration role's URL, `vauban_migration`, owner of the schema. The migrations grant to

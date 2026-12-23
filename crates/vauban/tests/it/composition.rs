@@ -57,7 +57,7 @@ fn store_settings() -> [(&'static str, String); 5] {
     .map(|(name, local)| (name, setting(name, local)))
 }
 
-fn store() -> S3BlobStore {
+pub(crate) fn store() -> S3BlobStore {
     let [endpoint, region, bucket, access_key_id, secret_access_key] =
         store_settings().map(|(_, value)| value);
     S3BlobStore::connect(S3Settings {
@@ -255,6 +255,44 @@ async fn work_records_the_composition_of_an_ingested_image() {
     let layer = dpkg_layer();
     let layer_digest = put(&store, &layer).await;
     let manifest = put(&store, &image_manifest(&layer_digest, layer.len())).await;
+    ingest(&pool, &manifest).await;
+
+    let _work = start_work();
+
+    assert_eq!(
+        recorded_quality(&pool, &manifest).await,
+        CompositionQuality::Complete
+    );
+}
+
+#[tokio::test]
+async fn work_records_the_composition_of_an_image_whatever_its_config_declares() {
+    let pool = PgPool::connect(&setting("DATABASE_URL", LOCAL_DATABASE))
+        .await
+        .expect("the migrated database `just up` starts");
+    let store = store();
+    let layer = dpkg_layer();
+    let layer_digest = put(&store, &layer).await;
+    let config =
+        br#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#;
+    let config_digest = put(&store, config).await;
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "config": {
+            "mediaType": "application/vnd.example.settings+json",
+            "digest": config_digest.to_string(),
+            "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": "application/vnd.oci.image.layer.v1.tar",
+            "digest": layer_digest.to_string(),
+            "size": layer.len(),
+        }],
+        "annotations": {"test": uuid::Uuid::now_v7().to_string()},
+    }))
+    .expect("a JSON manifest");
+    let manifest = put(&store, &manifest).await;
     ingest(&pool, &manifest).await;
 
     let _work = start_work();

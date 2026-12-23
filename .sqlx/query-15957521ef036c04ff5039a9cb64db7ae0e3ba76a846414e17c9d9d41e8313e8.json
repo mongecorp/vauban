@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.sha1, f.md5, a.digest, f.size, f.sha512, f.deployed_by, f.deployed_at\n               FROM maven_file f\n               JOIN repository r ON r.id = f.repository_id\n               JOIN artefact a ON a.id = f.artefact_id\n               WHERE r.name = $1 AND f.group_id = $2 AND f.artifact_id = $3 AND f.version = $4\n                 AND f.classifier = $5 AND f.extension = $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sha1",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "sha1"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "md5",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "md5"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sha512",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "sha512"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "deployed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "deployed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "deployed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "maven_file",
+            "name": "deployed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "15957521ef036c04ff5039a9cb64db7ae0e3ba76a846414e17c9d9d41e8313e8"
+}

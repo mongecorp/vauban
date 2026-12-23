@@ -607,6 +607,77 @@
         }
       }
     },
+    "/api/artefacts/{digest}/images": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_indexed_images",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The multi-arch image's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The images it lists, and where each is held",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndexedImagesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No multi-arch image the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The images cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/promotion-preview": {
       "get": {
         "tags": [
@@ -8118,6 +8189,17 @@
               }
             ]
           },
+          "images": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The images it lists, offered by a multi-arch image."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -8863,6 +8945,17 @@
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
+          "trust": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Whom the repository that judged the signatures trusts, for a refusal requiring one, offered\nto whoever is signed in, as only they may read it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "waive": {
             "oneOf": [
               {
@@ -9025,6 +9118,28 @@
             ],
             "example": "critical"
           },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\nor `keys-not-verified` where the repository trusts keys alone.",
+            "example": "signed-by-untrusted"
+          },
+          "signedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity of the untrusted signer, for a refusal `signed-by-untrusted`."
+          },
+          "signedByIssuer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issuer that vouched for that identity: with it, the signer not trusted."
+          },
           "standing": {
             "oneOf": [
               {
@@ -9034,6 +9149,14 @@
                 "type": "null"
               }
             ]
+          },
+          "trustDeclaredBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The declared repository whose trust judged the signatures, for a refusal requiring one:\nthe repository judged, or the declared one above it.",
+            "example": "acme/releases"
           },
           "waivable": {
             "type": "boolean",
@@ -9849,6 +9972,77 @@
           }
         }
       },
+      "IndexedImageLinks": {
+        "type": "object",
+        "properties": {
+          "self": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The image itself; absent while no repository the caller may read holds it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "IndexedImageView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ListedImageView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "heldIn",
+              "notHeldIn",
+              "links"
+            ],
+            "properties": {
+              "heldIn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The repositories the caller may read that hold it, by name."
+              },
+              "links": {
+                "$ref": "#/components/schemas/IndexedImageLinks"
+              },
+              "notHeldIn": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LackingView"
+                },
+                "description": "Those that hold the multi-arch image without it."
+              }
+            }
+          }
+        ]
+      },
+      "IndexedImagesView": {
+        "type": "object",
+        "description": "The images a multi-arch image lists, in its order, its attestations left out: the first 1,000\nwhen it lists more.",
+        "required": [
+          "count",
+          "images"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "How many it lists, shown here or not.",
+            "minimum": 0
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IndexedImageView"
+            }
+          }
+        }
+      },
       "InheritedRulesView": {
         "type": "object",
         "description": "The rules of the policy in force a repository inherits.",
@@ -10013,6 +10207,23 @@
           },
           "secret": {
             "type": "string"
+          }
+        }
+      },
+      "LackingView": {
+        "type": "object",
+        "required": [
+          "repository",
+          "isDownloadedWhenPulled"
+        ],
+        "properties": {
+          "isDownloadedWhenPulled": {
+            "type": "boolean",
+            "description": "The repository downloads it from its upstream once it is pulled."
+          },
+          "repository": {
+            "type": "string",
+            "example": "dockerhub/library/nginx"
           }
         }
       },
@@ -11622,6 +11833,7 @@
           "isEnforcementEnabled",
           "isRetired",
           "resolutionOrder",
+          "withheldMembers",
           "links"
         ],
         "properties": {
@@ -11651,7 +11863,7 @@
             "items": {
               "type": "string"
             },
-            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+            "description": "A virtual repository's members the caller may read, locals before remotes, as a pull\nresolves through them."
           },
           "upstream": {
             "type": [
@@ -11671,6 +11883,11 @@
                 "type": "null"
               }
             ]
+          },
+          "withheldMembers": {
+            "type": "integer",
+            "description": "How many of a virtual repository's members the caller may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },
@@ -11704,15 +11921,20 @@
           "version",
           "signers",
           "keys",
+          "areKeysVerified",
           "links"
         ],
         "properties": {
+          "areKeysVerified": {
+            "type": "boolean",
+            "description": "Whether a signature made with a declared key is verified: not yet, so a repository trusting\nkeys alone has every artefact it holds refused where a signature is required."
+          },
           "keys": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "PEM public keys, kept as declared; none yet trusts a signature."
+            "description": "PEM public keys, kept as declared."
           },
           "links": {
             "$ref": "#/components/schemas/RepositoryTrustLinks"
@@ -11772,6 +11994,17 @@
             "type": "string",
             "example": "released/app"
           },
+          "signature": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VerdictSignatureView",
+                "description": "How its signatures stood under the trust of the repository holding it; absent when nothing\nwas judged of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unevaluable": {
             "type": [
               "string",
@@ -11799,6 +12032,7 @@
           "isImmutable",
           "retention",
           "resolutionOrder",
+          "withheldMembers",
           "links"
         ],
         "properties": {
@@ -11857,7 +12091,7 @@
             "items": {
               "type": "string"
             },
-            "description": "A virtual repository's members, locals before remotes, as a pull resolves through them."
+            "description": "A virtual repository's members the caller may read, locals before remotes, as a pull\nresolves through them."
           },
           "retention": {
             "$ref": "#/components/schemas/RepositoryRetentionView"
@@ -11880,6 +12114,11 @@
                 "type": "null"
               }
             ]
+          },
+          "withheldMembers": {
+            "type": "integer",
+            "description": "How many of a virtual repository's members the caller may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },
@@ -12003,7 +12242,8 @@
         "required": [
           "feed",
           "id",
-          "isWithdrawn"
+          "isWithdrawn",
+          "isNoLongerListed"
         ],
         "properties": {
           "feed": {
@@ -12013,6 +12253,10 @@
           "id": {
             "type": "string",
             "example": "GHSA-7fh5-64p2-3v2j"
+          },
+          "isNoLongerListed": {
+            "type": "boolean",
+            "description": "Its feed no longer lists it: it is matched by no range until the feed lists it again."
           },
           "isWithdrawn": {
             "type": "boolean"
@@ -13117,6 +13361,38 @@
           "rule": {
             "type": "string",
             "example": "no-critical"
+          }
+        }
+      },
+      "VerdictSignatureView": {
+        "type": "object",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or\n`keys-not-verified`.",
+        "required": [
+          "standing"
+        ],
+        "properties": {
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isPromisedOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Present for a trusted signature: true when no proof of its inclusion in the log was kept,\nonly the log's signed promise."
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "standing": {
+            "type": "string",
+            "example": "trusted"
           }
         }
       },

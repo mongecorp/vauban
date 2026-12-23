@@ -8,6 +8,7 @@ import { TrailName } from '../shell/trail-name';
 import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
 import { ArtefactFindings } from './components/artefact-findings';
+import { ArtefactImages } from './components/artefact-images';
 import { ArtefactPromotion } from './components/artefact-promotion';
 import { ArtefactQuality } from './components/artefact-quality';
 import { ArtefactRepositories } from './components/artefact-repositories';
@@ -21,6 +22,7 @@ import { mediaTypeSaid } from './named';
   imports: [
     ArtefactComposition,
     ArtefactFindings,
+    ArtefactImages,
     ArtefactPromotion,
     ArtefactQuality,
     ArtefactRepositories,
@@ -42,6 +44,7 @@ import { mediaTypeSaid } from './named';
             <ng-container i18n>Artefact</ng-container>
           }
         </h1>
+        <p role="status" class="sr-only">{{ page.title() }}</p>
         <div class="flex flex-wrap items-center gap-3">
           <p class="text-muted-foreground font-mono text-sm break-all">{{ digest() }}</p>
           <button hlmBtn variant="outline" size="sm" type="button" (click)="copyDigest()" i18n>
@@ -65,6 +68,9 @@ import { mediaTypeSaid } from './named';
           <vb-artefact-quality [composition]="composition" />
         }
         <vb-artefact-repositories [holdings]="page.holdings()" />
+        @if (page.images(); as listed) {
+          <vb-artefact-images [images]="listed.images" [count]="listed.count" />
+        }
         <hlm-tabs [tab]="'composition'">
           <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
             <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>

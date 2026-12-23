@@ -292,6 +292,7 @@ fn refusal() -> Refusal {
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:npm/rxjs@7.8.1".to_owned()),
         path: Some("app/node_modules/rxjs/package.json".to_owned()),
+        explanation: None,
     }
 }
 

@@ -25,6 +25,7 @@ const WAIVER_SET: i64 = 3;
 fn held(repository: &str, digest: &str) -> HeldArtefact {
     HeldArtefact {
         repository: repository.to_owned(),
+        authority: uuid::Uuid::nil(),
         digest: digest.to_owned(),
     }
 }
@@ -168,14 +169,14 @@ struct Provenance(Vec<(&'static str, i64)>);
 impl ProvenanceRevisions for &Provenance {
     async fn provenance_revisions(
         &self,
-        digests: &[String],
+        held: &[vauban_provenance::contract::HeldUnder],
     ) -> Result<Vec<i64>, vauban_provenance::contract::ReadModelError> {
-        Ok(digests
+        Ok(held
             .iter()
-            .map(|digest| {
+            .map(|held| {
                 self.0
                     .iter()
-                    .find(|(changed, _)| changed == digest)
+                    .find(|(changed, _)| *changed == held.artefact)
                     .map_or(0, |(_, revision)| *revision)
             })
             .collect())
