@@ -2,7 +2,7 @@
 //! cosign 2 stores them under.
 
 use axum::http::{Method, StatusCode};
-use vauban_registry::contract::{ArtefactAttachments, MOST_ATTACHMENTS};
+use vauban_registry::contract::{ArtefactAttachments, HeldReferrers, MOST_ATTACHMENTS};
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 use crate::oci::Registry;
@@ -73,4 +73,28 @@ async fn an_image_nothing_refers_to_has_no_attachment() {
     let (_, digest) = registry.pushed_manifest("v1").await;
 
     assert!(attached_to(&registry, &digest).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_manifest_that_refers_to_another_is_a_referrer_where_it_is_held_and_nowhere_else() {
+    let registry = Registry::start().await;
+    let (image, digest) = registry.pushed_manifest("v1").await;
+    let (_, sbom) = registry
+        .pushed_referrer(&image, &digest, "application/spdx+json")
+        .await;
+    let (image, sbom) = (
+        digest.parse().expect("a digest"),
+        sbom.parse().expect("a digest"),
+    );
+
+    let are_referrers = PostgresPlacements::new(registry.pool())
+        .are_referrers(&[
+            (&registry.name, &image),
+            (&registry.name, &sbom),
+            ("nowhere/declared", &sbom),
+        ])
+        .await
+        .expect("the referrers are readable");
+
+    assert_eq!(are_referrers, [false, true, false]);
 }

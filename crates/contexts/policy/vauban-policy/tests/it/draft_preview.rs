@@ -483,7 +483,7 @@ async fn each_holding_is_decided_under_the_draft_read_over_the_policy_in_force()
 }
 
 #[tokio::test]
-async fn a_signature_beside_its_image_is_held_and_not_refused() {
+async fn what_is_attached_to_an_image_is_counted_nowhere() {
     let judging = refusing_everything(&["a".to_owned(), "c".to_owned()]);
     let (signature, judged) = (holding(HUB, "a", false), holding(HUB, "c", false));
     let attached = Attached(Some((signature.digest.clone(), judged.digest.clone())));
@@ -493,7 +493,7 @@ async fn a_signature_beside_its_image_is_held_and_not_refused() {
 
     assert_eq!(
         (previewed.counted.judged, previewed.counted.refused),
-        (2, 1)
+        (1, 1)
     );
 }
 

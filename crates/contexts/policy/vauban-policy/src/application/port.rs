@@ -880,7 +880,7 @@ pub trait Attachments: Send + Sync {
     ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
 }
 
-/// Which of many held artefacts are attachments, served beside their image and not judged.
+/// Which of many held artefacts are attached to an image, and so count nowhere on their own.
 pub trait HeldAttachments: Send + Sync {
     /// Whether each of `held`, a repository's name and a digest, is one, in the order asked.
     fn are_attached(

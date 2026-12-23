@@ -85,8 +85,8 @@ where
     H: Send + Sync,
     B: HeldAttachments,
 {
-    /// What the preview counted, with `held` judged under its draft; a holding under a repository
-    /// no longer declared is not judged.
+    /// What the preview counted, with `held` judged under its draft; neither a holding under a
+    /// repository no longer declared nor what is attached to an image is judged.
     async fn counted(
         &self,
         preview: &PreviewProgress,
@@ -104,25 +104,23 @@ where
             .map_err(unavailable)?
             .into_iter()
             .collect();
+        let attached = attached_among(&self.attachments, held).await?;
         let declared: Vec<Holding> = held
             .iter()
-            .filter(|holding| names.contains_key(&holding.authority))
-            .cloned()
+            .zip(attached)
+            .filter(|(holding, is_attached)| !is_attached && names.contains_key(&holding.authority))
+            .map(|(holding, _)| holding.clone())
             .collect();
         let decisions = self
             .judging
             .decide_among(&draft, &declared, now)
             .await
             .map_err(unavailable)?;
-        let attached = attached_among(&self.attachments, &declared).await?;
         let mut counted = preview.counted.clone();
-        for (authority, decided) in by_authority(&declared, decisions, attached) {
+        for (authority, decided) in by_authority(&declared, decisions) {
             let mut tally = Tally::default();
             for (holding, decision) in decided {
-                match decision {
-                    Some(decision) => tally.count(holding, decision),
-                    None => tally.count_attached(),
-                }
+                tally.count(holding, decision);
             }
             let page = tally.impact(preview.advisory_set, &self.pulls, now).await;
             counted.add(&names[&authority], page);
@@ -131,19 +129,17 @@ where
     }
 }
 
-/// What each repository holds of `held`, with what a pull would decide of it; none decided of an
-/// attachment.
+/// What each repository holds of `held`, with what a pull would decide of it.
 fn by_authority(
     held: &[Holding],
     decisions: Vec<Decision>,
-    attached: Vec<bool>,
-) -> BTreeMap<Uuid, Vec<(&Holding, Option<Decision>)>> {
+) -> BTreeMap<Uuid, Vec<(&Holding, Decision)>> {
     let mut by_authority = BTreeMap::<Uuid, Vec<_>>::new();
-    for ((holding, decision), is_attached) in held.iter().zip(decisions).zip(attached) {
+    for (holding, decision) in held.iter().zip(decisions) {
         by_authority
             .entry(holding.authority)
             .or_default()
-            .push((holding, (!is_attached).then_some(decision)));
+            .push((holding, decision));
     }
     by_authority
 }
