@@ -1908,6 +1908,14 @@ export interface components {
             ruleModifiedAt: string;
             /** @example critical */
             severity?: string | null;
+            /**
+             * @description Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
+             *     or `keys-not-verified` where the repository trusts keys alone.
+             * @example signed-by-untrusted
+             */
+            signature?: string | null;
+            /** @description The identity of the untrusted signer, for a refusal `signed-by-untrusted`. */
+            signedBy?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
             /** @description Whether a waiver can clear the refusal: only one naming a finding can. */
             waivable: boolean;
@@ -2836,7 +2844,12 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
-            /** @description PEM public keys, kept as declared; none yet trusts a signature. */
+            /**
+             * @description Whether a signature made with a declared key is verified: not yet, so a repository trusting
+             *     keys alone has every artefact it holds refused where a signature is required.
+             */
+            areKeysVerified: boolean;
+            /** @description PEM public keys, kept as declared. */
             keys: string[];
             links: components["schemas"]["RepositoryTrustLinks"];
             /** @example acme/app */
@@ -2857,6 +2870,7 @@ export interface components {
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;
+            signature?: components["schemas"]["VerdictSignatureView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
              *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
@@ -3309,6 +3323,22 @@ export interface components {
             reference?: string | null;
             /** @example no-critical */
             rule: string;
+        };
+        /**
+         * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
+         *     promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
+         *     `keys-not-verified`.
+         */
+        VerdictSignatureView: {
+            identity?: string | null;
+            /**
+             * @description Present for a trusted signature: true when no proof of its inclusion in the log was kept,
+             *     only the log's signed promise.
+             */
+            isPromisedOnly?: boolean | null;
+            issuer?: string | null;
+            /** @example trusted */
+            standing: string;
         };
         /** @description `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when. */
         WaiveAffordance: {

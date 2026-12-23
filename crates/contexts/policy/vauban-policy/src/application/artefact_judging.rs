@@ -4,6 +4,7 @@ use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
 };
 use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
+use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -24,6 +25,7 @@ struct Reached {
     verdict: Verdict,
     valid_until: Option<OffsetDateTime>,
     findings: Vec<JudgedFinding>,
+    signature: Option<SignatureStanding>,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -69,7 +71,7 @@ where
     ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
@@ -82,13 +84,10 @@ where
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
-        if !verdict.is_provisional() {
-            self.cache
-                .keep(&verdict, valid_until)
-                .await
-                .map_err(failed)?;
+        if verdict.is_provisional() {
+            return Ok(verdict);
         }
-        Ok(verdict)
+        self.cache.keep(&verdict, valid_until).await.map_err(failed)
     }
 
     async fn judged(
@@ -107,6 +106,7 @@ where
                     verdict: Verdict::Unevaluable { key, reason },
                     valid_until: None,
                     findings: Vec::new(),
+                    signature: None,
                 });
             }
         };
@@ -129,10 +129,12 @@ where
                 pushed_at,
             )
             .await?;
+        let verdict = inherited.judge(key, &facts, now);
         Ok(Reached {
-            verdict: inherited.judge(key, &facts, now),
-            valid_until: facts.waived_until(now),
+            valid_until: inherited.holds_until(&verdict, &facts, now),
+            verdict,
             findings: facts.judged_findings(now),
+            signature: Some(facts.signature),
         })
     }
 
@@ -188,7 +190,11 @@ where
         } else {
             Vec::new()
         };
-        let evidence = self.provenance.of(digest).await.map_err(failed)?;
+        let evidence = self
+            .provenance
+            .of(digest, authority)
+            .await
+            .map_err(failed)?;
         Ok(ArtefactFacts {
             repository: repository.to_owned(),
             authority,
@@ -203,7 +209,7 @@ where
                 .map(judged_finding)
                 .collect(),
             occurrences,
-            is_signature_verified: evidence.is_signature_verified,
+            signature: evidence.signature,
             provenance: evidence.provenance,
             pushed_at,
             advisories_refreshed_at: self
@@ -298,7 +304,7 @@ where
     ) -> Result<Verdict, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         if let Some(cached) = self.cache.find(&key).await.map_err(failed)? {
@@ -333,12 +339,15 @@ where
     ) -> Result<Judgement, JudgingError> {
         let key = self
             .keys
-            .current(repository, digest)
+            .current(repository, authority, digest)
             .await
             .map_err(failed)?;
         let kept = self.cache.find(&key).await.map_err(failed)?;
         let Reached {
-            verdict, findings, ..
+            verdict,
+            findings,
+            signature,
+            ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
             .await?;
@@ -347,11 +356,13 @@ where
                 verdict: kept,
                 findings,
                 is_kept: true,
+                signature,
             },
             None => Judgement {
                 verdict,
                 findings,
                 is_kept: false,
+                signature,
             },
         })
     }
@@ -417,7 +428,11 @@ where
                 decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
                 continue;
             };
-            let evidence = self.provenance.of(&holding.digest).await.map_err(failed)?;
+            let evidence = self
+                .provenance
+                .of(&holding.digest, holding.authority)
+                .await
+                .map_err(failed)?;
             let facts = read.of(holding, composition.clone(), evidence);
             let judged = Judged {
                 repository: holding.repository.clone(),

@@ -100,7 +100,7 @@ where
         }
         let composition = match ingested.media_type.as_str() {
             MAVEN_JAR => self.extractor.extract_java_archive(digest).await?,
-            NPM_TARBALL => self.extractor.extract(std::slice::from_ref(digest)).await?,
+            NPM_TARBALL => self.extractor.extract_npm_tarball(digest).await?,
             media_type => match self.manifests.layers(digest, media_type).await? {
                 Some(layers) => self.extractor.extract(&layers).await?,
                 None => return Ok(()),
@@ -160,7 +160,20 @@ fn held_as_occurrence(held_as: &HeldAs, digest: &Digest) -> Occurrence {
     };
     Occurrence {
         component: Component::of(package, None),
-        path: digest.to_string(),
+        path: held_path(held_as),
         layer: digest.clone(),
+    }
+}
+
+/// Where the client put the bytes in their repository, the path the identity was read from.
+fn held_path(held_as: &HeldAs) -> String {
+    let (name, version) = (&held_as.name, &held_as.version);
+    match (held_as.ecosystem, &held_as.namespace) {
+        (HeldEcosystem::Maven, group) => {
+            let group = group.as_deref().unwrap_or_default().replace('.', "/");
+            format!("{group}/{name}/{version}/{name}-{version}.jar")
+        }
+        (HeldEcosystem::Npm, Some(scope)) => format!("{scope}/{name}/-/{name}-{version}.tgz"),
+        (HeldEcosystem::Npm, None) => format!("{name}/-/{name}-{version}.tgz"),
     }
 }

@@ -9107,6 +9107,21 @@
             ],
             "example": "critical"
           },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\nor `keys-not-verified` where the repository trusts keys alone.",
+            "example": "signed-by-untrusted"
+          },
+          "signedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity of the untrusted signer, for a refusal `signed-by-untrusted`."
+          },
           "standing": {
             "oneOf": [
               {
@@ -11850,15 +11865,20 @@
           "version",
           "signers",
           "keys",
+          "areKeysVerified",
           "links"
         ],
         "properties": {
+          "areKeysVerified": {
+            "type": "boolean",
+            "description": "Whether a signature made with a declared key is verified: not yet, so a repository trusting\nkeys alone has every artefact it holds refused where a signature is required."
+          },
           "keys": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "PEM public keys, kept as declared; none yet trusts a signature."
+            "description": "PEM public keys, kept as declared."
           },
           "links": {
             "$ref": "#/components/schemas/RepositoryTrustLinks"
@@ -11917,6 +11937,17 @@
           "repository": {
             "type": "string",
             "example": "released/app"
+          },
+          "signature": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VerdictSignatureView",
+                "description": "How its signatures stood under the trust of the repository holding it; absent when nothing\nwas judged of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "unevaluable": {
             "type": [
@@ -13274,6 +13305,38 @@
           "rule": {
             "type": "string",
             "example": "no-critical"
+          }
+        }
+      },
+      "VerdictSignatureView": {
+        "type": "object",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or\n`keys-not-verified`.",
+        "required": [
+          "standing"
+        ],
+        "properties": {
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isPromisedOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Present for a trusted signature: true when no proof of its inclusion in the log was kept,\nonly the log's signed promise."
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "standing": {
+            "type": "string",
+            "example": "trusted"
           }
         }
       },
