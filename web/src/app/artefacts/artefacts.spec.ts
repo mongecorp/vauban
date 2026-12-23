@@ -142,7 +142,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       '@acme/ui@2.3.1',
-      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-released2026-12-01 09:00 UTCCompliant',
+      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -151,7 +151,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       'com.acme:billing-core:2.4.0',
-      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releases2026-12-01 09:00 UTCCompliant',
+      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
