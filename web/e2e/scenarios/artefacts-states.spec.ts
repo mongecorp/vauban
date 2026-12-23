@@ -58,16 +58,15 @@ test('an address asking for a filter the list does not have says so, and clears 
   await expect(page).not.toHaveURL(/verdict=/);
 });
 
-test('a person who may read nothing is told nothing they may read was pushed, and how to', async ({
+test('a person who may read nothing is told nothing they may read was pushed, and not to push', async ({
   page,
   browser,
 }) => {
   await joined(browser, page);
   await page.goto('/supply/artefacts');
 
-  await expect(
-    page.getByText('Nothing you may read has been pushed yet. Log in, then push an image:'),
-  ).toBeVisible();
+  await expect(page.getByText('Nothing you may read has been pushed yet.')).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText('docker');
   await expectAccessible(page, 'Artefacts, nothing pushed yet');
 });
 

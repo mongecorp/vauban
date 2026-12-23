@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { components } from '@contract';
+import { Confirmation } from '@shared/confirmation';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
@@ -12,7 +13,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A token: live with its revocation, or revoked and kept for audit. */
 @Component({
   selector: 'vb-token-row',
-  imports: [HlmButtonImports, Refusal],
+  imports: [Confirmation, HlmButtonImports, Refusal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 p-3">
@@ -39,11 +40,21 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
             size="sm"
             type="button"
             [attr.aria-label]="revokeLabel()"
-            (click)="revoke()"
+            (click)="isAskingToRevoke.set(true)"
             i18n
           >
-            Revoke
+            Revoke…
           </button>
+          <vb-confirmation
+            [question]="revokeQuestion()"
+            consequence="Anything still using it is refused from its next request."
+            i18n-consequence
+            action="Revoke"
+            i18n-action
+            [isAsking]="isAskingToRevoke()"
+            (confirmed)="revoke()"
+            (cancelled)="isAskingToRevoke.set(false)"
+          />
         }
       </div>
       @if (refusal(); as refusal) {
@@ -60,6 +71,7 @@ export class TokenRow {
   public readonly revoking = input.required<(token: TokenView) => Promise<Problem | undefined>>();
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
+  protected readonly isAskingToRevoke = signal(false);
 
   protected hasExpired(): boolean {
     return this.timeLeft() <= 0;
@@ -75,7 +87,11 @@ export class TokenRow {
   }
 
   protected revokeLabel(): string {
-    return $localize`Revoke ${this.token().name}:name:`;
+    return $localize`Revoke ${this.token().name}:name:…`;
+  }
+
+  protected revokeQuestion(): string {
+    return $localize`Revoke the token ${this.token().name}:name:?`;
   }
 
   protected day(instant: string): string {
@@ -93,6 +109,7 @@ export class TokenRow {
   }
 
   protected async revoke() {
+    this.isAskingToRevoke.set(false);
     this.refusal.set(await this.revoking()(this.token()));
   }
 }

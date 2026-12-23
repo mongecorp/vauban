@@ -121,6 +121,8 @@ export class AvailableArtefacts {
     return clearings.filter((clearing) => clearing !== false);
   });
 
+  /** Whether the server offers Get started, whose steps include pushing a first image. */
+  readonly isPushOffered = computed(() => Boolean(this.home.affordances().gettingStarted));
   readonly login = computed(() => `docker login ${this.registry()}`);
   readonly push = computed(() => `docker push ${this.registry()}/<repository>:<tag>`);
 

@@ -764,10 +764,11 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain('docker push vauban.example/<repository>:<tag>');
   });
 
-  it('names a placeholder registry when Get started is not offered', async () => {
+  it('invites no push when Get started is not offered', async () => {
     const fixture = await opened(page({ artefacts: [] }));
 
-    expect(text(fixture)).toContain('docker login <registry>');
+    expect(text(fixture)).toContain('Nothing you may read has been pushed yet.');
+    expect(text(fixture)).not.toContain('docker');
   });
 
   it('shows the server’s refusal in place', async () => {

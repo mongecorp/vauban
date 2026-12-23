@@ -99,9 +99,13 @@ import { ArtefactRows } from './components/artefact-rows';
             />
           } @else {
             <div class="flex max-w-2xl flex-col gap-3">
-              <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
-              <vb-snippet [text]="available.login()" names="the login command" i18n-names />
-              <vb-snippet [text]="available.push()" names="the push command" i18n-names />
+              @if (available.isPushOffered()) {
+                <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
+                <vb-snippet [text]="available.login()" names="the login command" i18n-names />
+                <vb-snippet [text]="available.push()" names="the push command" i18n-names />
+              } @else {
+                <p i18n>Nothing you may read has been pushed yet.</p>
+              }
             </div>
           }
           @if (available.more()) {
