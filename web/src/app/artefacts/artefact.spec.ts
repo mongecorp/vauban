@@ -65,11 +65,15 @@ describe('Artefact', () => {
     fixture.detectChanges();
   }
 
-  /** Opens the page; each placement's promotion targets are answered from `targets`, or none. */
+  /**
+   * Opens the page; each placement's promotion targets are answered from `targets`, or none, with
+   * the server's explanation from `explanations`, if any.
+   */
   async function opened(
     answer: object = artefact(),
     status = OK,
     targets: Record<string, object[]> = {},
+    explanations: Record<string, string> = {},
   ) {
     const fixture = TestBed.createComponent(Artefact);
     fixture.componentRef.setInput('digest', DIGEST);
@@ -81,7 +85,7 @@ describe('Artefact', () => {
       if (links.promotionTargets) {
         server
           .expectOne({ method: 'GET', url: links.promotionTargets.href })
-          .flush({ targets: targets[repository] ?? [] }, OK);
+          .flush({ targets: targets[repository] ?? [], explanation: explanations[repository] }, OK);
       }
     }
     await settled(fixture);
@@ -283,6 +287,35 @@ describe('Artefact', () => {
     expect([
       page(fixture).includes('npm package tarball'),
       page(fixture).includes('application/vnd.vauban.npm.tarball+gzip'),
+    ]).toEqual([true, false]);
+  });
+
+  /** A Maven release's main jar: no promotion moves it either. */
+  function mainJar() {
+    return artefact({
+      mediaType: 'application/java-archive',
+      placements: [
+        placement('maven-releases', {
+          tags: [],
+          package: { name: 'com.acme:billing-core', version: '2.4.0' },
+          links: {},
+        }),
+      ],
+    });
+  }
+
+  it('is titled by group, artifact and version when it is a Maven release', async () => {
+    const fixture = await opened(mainJar());
+
+    expect(heading(fixture)).toBe('com.acme:billing-core:2.4.0');
+  });
+
+  it('says in words that a Maven release is a Maven archive', async () => {
+    const fixture = await opened(mainJar());
+
+    expect([
+      page(fixture).includes('Maven archive'),
+      page(fixture).includes('application/java-archive'),
     ]).toEqual([true, false]);
   });
 
@@ -700,6 +733,139 @@ describe('Artefact', () => {
     expect(composition(fixture)).toContain('zlib');
   });
 
+  const PROVENANCE = { method: 'GET', href: `/api/artefacts/${DIGEST}/provenance` };
+  const BUILDER = 'https://github.com/acme/workflows/.github/workflows/build.yml@refs/tags/v3';
+  const SOURCE = 'git+https://github.com/acme/app@refs/heads/main';
+
+  function attestation(overrides: object = {}) {
+    return {
+      digest: `sha256:${'9b8a7c6d'.repeat(8)}`,
+      builder: { name: BUILDER, href: BUILDER },
+      source: { name: SOURCE },
+      verifies: true,
+      signedBy: {
+        identity: 'ci@acme.example',
+        issuer: 'https://token.actions.githubusercontent.com',
+      },
+      ...overrides,
+    };
+  }
+
+  async function provenanceOf(answer: object) {
+    const fixture = await read({ provenance: PROVENANCE }, [[PROVENANCE.href, answer]]);
+    tab(fixture, 'Provenance')?.click();
+    await settled(fixture);
+    return fixture;
+  }
+
+  function stated(fixture: ComponentFixture<Artefact>, term: string) {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('dt'))
+      .find((candidate) => candidate.textContent?.trim() === term)
+      ?.nextElementSibling?.textContent?.trim();
+  }
+
+  function linkNamed(fixture: ComponentFixture<Artefact>, name: string) {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === name,
+    );
+  }
+
+  it('sets provenance apart as a tab between composition and findings, when it is offered', async () => {
+    const fixture = await read({ provenance: PROVENANCE }, [
+      [PROVENANCE.href, { reading: 'not-read-yet', attestations: [] }],
+    ]);
+
+    expect(
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('[role="tab"]'), (each) =>
+        each.textContent?.replace(/\s+/g, ' ').trim(),
+      ),
+    ).toEqual(['Composition', 'Provenance', 'Findings', 'Waivers']);
+  });
+
+  it('claims nothing of a provenance not read yet', async () => {
+    const fixture = await provenanceOf({ reading: 'not-read-yet', attestations: [] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Provenance is not read yet. Nothing is claimed until it is.',
+    );
+  });
+
+  it('says Vauban does not read provenance for an artefact of this kind', async () => {
+    const fixture = await provenanceOf({ reading: 'never-read-for-this-kind', attestations: [] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Vauban does not read provenance for this kind of artefact.',
+    );
+  });
+
+  it('says no provenance is attached when it was read and none was found', async () => {
+    const fixture = await provenanceOf({ reading: 'read', attestations: [] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'No provenance attestation is attached to this digest.',
+    );
+  });
+
+  it('names the builder and the source in full, linked only where the server offers a link', async () => {
+    const fixture = await provenanceOf({ reading: 'read', attestations: [attestation()] });
+
+    expect(stated(fixture, 'Built by')).toBe(BUILDER);
+    expect(stated(fixture, 'From')).toBe(SOURCE);
+    expect(linkNamed(fixture, BUILDER)?.getAttribute('href')).toBe(BUILDER);
+    expect(linkNamed(fixture, SOURCE)).toBeUndefined();
+  });
+
+  it('says who signed a provenance that verifies, and that verifying is not a repository trusting them', async () => {
+    const fixture = await provenanceOf({ reading: 'read', attestations: [attestation()] });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Its attestation verifies, signed by ci@acme.example, identity issued by https://token.actions.githubusercontent.com.',
+    );
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Verifying says who signed it, not that a repository trusts them.',
+    );
+    expect(panel(fixture, 'Provenance')).not.toContain('trusted');
+  });
+
+  it('keeps the builder, the source and the reason a provenance does not verify from turning the text around them', async () => {
+    const fixture = await provenanceOf({
+      reading: 'read',
+      attestations: [
+        attestation({
+          builder: { name: BUILDER },
+          verifies: false,
+          signedBy: null,
+          notVerifiedBecause: 'It is about another artefact.',
+        }),
+      ],
+    });
+
+    const isolated = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[role="tabpanel"] bdi'),
+      (element) => element.textContent?.trim(),
+    );
+    expect(isolated).toEqual([BUILDER, SOURCE, 'It is about another artefact.']);
+  });
+
+  it('marks a provenance that does not verify in words, why, and keeps what it states as stated', async () => {
+    const fixture = await provenanceOf({
+      reading: 'read',
+      attestations: [
+        attestation({
+          builder: { name: BUILDER },
+          verifies: false,
+          signedBy: null,
+          notVerifiedBecause: 'It is about another artefact.',
+        }),
+      ],
+    });
+
+    expect(panel(fixture, 'Provenance')).toContain(
+      'Not verified: It is about another artefact. What it states is kept as stated until it verifies.',
+    );
+    expect(linkNamed(fixture, BUILDER)).toBeUndefined();
+  });
+
   it('names each waiver that covers it, in the repository that granted it, why and until when', async () => {
     const fixture = await read({ waivers: WAIVERS }, [
       [
@@ -993,6 +1159,26 @@ describe('Artefact', () => {
     expect(section(fixture, 'promotion')).toContain(
       'would be refused: it lists an image that team/app does not hold. Missing: linux/arm64.',
     );
+  });
+
+  it('says nowhere may be promoted into when the server explains nothing', async () => {
+    const fixture = await opened(artefact({ placements: [placement('team/app')] }));
+
+    expect(section(fixture, 'promotion')).toContain('Nowhere you may promote into.');
+  });
+
+  it('says what a repository needs to be promoted into, as the server explains it', async () => {
+    const explanation =
+      'Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.';
+
+    const fixture = await opened(
+      artefact({ placements: [placement('team/app')] }),
+      OK,
+      {},
+      { 'team/app': explanation },
+    );
+
+    expect(section(fixture, 'promotion')).toContain(explanation);
   });
 
   it('offers no promotion while the server offers none', async () => {

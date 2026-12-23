@@ -37,6 +37,16 @@ pub enum Foreseen {
     Unjudgeable(Unjudgeable),
 }
 
+/// Where a caller may promote an artefact.
+#[derive(Debug)]
+pub struct Reach {
+    /// The released repositories, the only ones a promotion may go into.
+    pub targets: Vec<Repository>,
+    /// Whether the caller may promote into another repository, one that is not released; asked
+    /// only when no released repository is a target.
+    pub has_unreleased: bool,
+}
+
 /// What previewing a promotion reads: where the caller may read the artefact, the declared
 /// repositories, where the caller may promote, and policy's preview.
 pub struct PromotionPreviews<L, R, M, I, G> {
@@ -55,18 +65,23 @@ where
     I: PromotedImages,
     G: PromotionPreview,
 {
-    /// The released repositories the caller may promote `digest` into from `source`; none when
-    /// it may not read the artefact there.
+    /// Where the caller may promote `digest` into from `source`; none when it may not read the
+    /// artefact there.
     pub async fn targets(
         &self,
         caller: &Caller,
         digest: &Digest,
         source: &str,
-    ) -> Result<Option<Vec<Repository>>, PromotionPreviewError> {
+    ) -> Result<Option<Reach>, PromotionPreviewError> {
         if self.source(caller, digest, source).await?.is_none() {
             return Ok(None);
         }
-        Ok(Some(self.released_targets(caller, source).await?))
+        let targets = self.released_targets(caller, source).await?;
+        let has_unreleased = targets.is_empty() && self.has_unreleased(caller, source).await?;
+        Ok(Some(Reach {
+            targets,
+            has_unreleased,
+        }))
     }
 
     /// What policy would decide of promoting `digest` from `source` into `target`, judged as of
@@ -151,6 +166,27 @@ where
             }
         }
         Ok(targets)
+    }
+
+    /// Whether the caller may promote into a repository other than `source` that is not released.
+    async fn has_unreleased(
+        &self,
+        caller: &Caller,
+        source: &str,
+    ) -> Result<bool, PromotionPreviewError> {
+        for repository in self.repositories.listed().await? {
+            let is_candidate =
+                !repository.rules().is_immutable && repository.name().to_string() != source;
+            if is_candidate
+                && self
+                    .promoting
+                    .may_promote(caller, repository.authority())
+                    .await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

@@ -1,3 +1,4 @@
+pub mod attachments_wanted_events;
 pub mod audit_trail;
 pub mod authorised_reading;
 mod bounded_json;

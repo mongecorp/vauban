@@ -1827,6 +1827,8 @@ export interface components {
             /** @example https://github.com/acme/app */
             name: string;
         };
+        /** @enum {string} */
+        ClientEcosystemView: "oci" | "npm" | "maven";
         /** @description A component at one path of the artefact; one per path, never merged. */
         ComponentView: {
             /** @description The layer that wrote it, by digest. */
@@ -1931,7 +1933,8 @@ export interface components {
         /**
          * @description Whether the refusal still stands, refused alike under its current verdict, or the outcome has
          *     since changed.
-         *     `unknown`: no verdict is cached for the artefact now.
+         *     `unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged
+         *     for now.
          */
         DenialStandingView: {
             current: components["schemas"]["DenialCurrentVerdictView"];
@@ -2271,6 +2274,7 @@ export interface components {
             policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
+            repositoryTrust?: components["schemas"]["AffordanceTemplate"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;
@@ -2845,6 +2849,11 @@ export interface components {
             repository: string;
         };
         PromotionTargetsView: {
+            /**
+             * @description Why none is a target, when the caller may promote only into repositories that cannot be.
+             * @example Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.
+             */
+            explanation?: string | null;
             targets: components["schemas"]["PromotionTargetView"][];
         };
         ProofAffordances: {
@@ -2902,8 +2911,20 @@ export interface components {
         };
         ReachableView: {
             actions: components["schemas"]["ScopeAction"][];
+            /**
+             * @description Where this ecosystem's client is pointed at for the repository, from the install's public
+             *     URL; null for OCI, whose clients log in to `registry`, or when the install names none.
+             * @example https://vauban.example/npm/team-a/
+             */
+            clientUrl?: string | null;
+            ecosystem: components["schemas"]["ClientEcosystemView"];
+            kind: components["schemas"]["RepositoryKindView"];
             /** @example team-a/api */
             repository: string;
+            /** @description A virtual repository's members its owner may read and the token would not. */
+            unreachedMembers?: string[] | null;
+            /** @description How many of a virtual repository's members its owner may not read, and so are not named. */
+            withheldMembers?: number | null;
         };
         RegisteredAdvisoryLinks: {
             affected?: components["schemas"]["Affordance"] | null;
@@ -2953,6 +2974,8 @@ export interface components {
         RepositoriesView: {
             repositories: components["schemas"]["RepositorySummaryView"][];
         };
+        /** @enum {string} */
+        RepositoryKindView: "local" | "remote" | "virtual";
         RepositoryLinks: {
             adjustPolicy?: components["schemas"]["Affordance"] | null;
             disableEnforcement?: components["schemas"]["Affordance"] | null;
@@ -3824,11 +3847,14 @@ export interface operations {
     list_artefacts: {
         parameters: {
             query?: {
-                /** @description Part of a repository's name, a tag, a digest or a package's `name@version`, in any case. */
+                /**
+                 * @description Part of a repository's name, a tag, a digest, a package's `name@version` or a Maven
+                 *     release's `group:artifact:version`, in any case.
+                 */
                 q?: string;
                 /** @description A repository's whole name. */
                 repository?: string;
-                /** @description `oci` or `npm`. */
+                /** @description `oci`, `npm` or `maven`. */
                 ecosystem?: string;
                 /**
                  * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
@@ -3841,6 +3867,12 @@ export interface operations {
                  *     bounded per request as `verdict` is.
                  */
                 composition?: string;
+                /**
+                 * @description `true`, for the artefacts with at least one signature that verifies, whoever signed it:
+                 *     keyless, or with a key the trust of the repository holding it declares. Bounded per request
+                 *     as `verdict` is.
+                 */
+                signed?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };

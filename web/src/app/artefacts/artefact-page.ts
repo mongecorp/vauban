@@ -10,11 +10,13 @@ import { packageVersion } from './named';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
+type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
 type ArtefactView = components['schemas']['ArtefactView'];
 type FindingView = components['schemas']['FindingView'];
 type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
+type PromotionTargetsView = components['schemas']['PromotionTargetsView'];
 type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 type Problem = components['schemas']['Problem'];
@@ -37,6 +39,7 @@ export class ArtefactPage {
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly verdicts = signal<RepositoryVerdictView[] | undefined>(undefined);
   readonly composition = signal<ArtefactCompositionView | undefined>(undefined);
+  readonly provenance = signal<ArtefactProvenanceView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
   /** The images it lists, once read; undefined for what lists nothing. */
   readonly images = signal<IndexedImagesView | undefined>(undefined);
@@ -54,7 +57,7 @@ export class ArtefactPage {
   });
   readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
   /** Where it could be promoted, by the repository it would be promoted from. */
-  readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
+  readonly targets = signal<Readonly<Record<string, PromotionTargetsView>>>({});
   /** What policy said of each promotion previewed, by its source, then its target. */
   readonly previews = signal<Readonly<Record<string, Record<string, PromotionPreviewView>>>>({});
   /** The promotion being asked about, until it is made or dismissed. */
@@ -65,12 +68,13 @@ export class ArtefactPage {
 
   /** Its package and version, or an image's first tag after its repository's last segment. */
   readonly title = computed(() => {
-    const held = this.artefact()?.placements[0];
+    const artefact = this.artefact();
+    const held = artefact?.placements[0];
     if (!held) {
       return undefined;
     }
     if (held.package) {
-      return packageVersion(held.package);
+      return packageVersion(held.package, artefact.mediaType);
     }
     const name = held.repository.split('/').at(-1) ?? held.repository;
     const tag = held.tags[0];
@@ -108,6 +112,7 @@ export class ArtefactPage {
       await Promise.all([
         this.judge(artefact.links.verdicts),
         this.compose(artefact.links.composition),
+        this.attest(artefact.links.provenance),
         this.find(artefact.links.findings),
         this.cover(artefact.links.waivers),
         this.list(artefact.links.images),
@@ -130,6 +135,7 @@ export class ArtefactPage {
     this.refusal.set(undefined);
     this.verdicts.set(undefined);
     this.composition.set(undefined);
+    this.provenance.set(undefined);
     this.findings.set(undefined);
     this.images.set(undefined);
     this.isShowingAllComponents.set(false);
@@ -149,6 +155,12 @@ export class ArtefactPage {
   private async compose(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
       this.composition.set(await this.answer(this.server.composition(offered)));
+    }
+  }
+
+  private async attest(offered: Affordance | null | undefined): Promise<void> {
+    if (offered) {
+      this.provenance.set(await this.answer(this.server.provenance(offered)));
     }
   }
 
@@ -209,8 +221,8 @@ export class ArtefactPage {
     if (!offered) {
       return;
     }
-    const { targets } = await this.answer(this.server.promotionTargets(offered));
-    this.targets.update((reached) => ({ ...reached, [from]: targets }));
+    const reached = await this.answer(this.server.promotionTargets(offered));
+    this.targets.update((all) => ({ ...all, [from]: reached }));
   }
 
   private async find(offered: Affordance | null | undefined): Promise<void> {
