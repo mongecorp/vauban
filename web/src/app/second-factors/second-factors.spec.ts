@@ -163,6 +163,12 @@ describe('SecondFactors', () => {
     await settled(fixture);
   }
 
+  function codesShown(fixture: ComponentFixture<SecondFactors>) {
+    return Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('ol li')).map(
+      (item) => item.textContent?.trim(),
+    );
+  }
+
   function dialog() {
     return document.querySelector('[role="dialog"]');
   }
@@ -258,6 +264,102 @@ describe('SecondFactors', () => {
     expect(text(fixture)).toContain('Security key');
   });
 
+  const NONE = { ...FACTORS, totp: [], passkeys: [], recoveryCodesLeft: 0 };
+
+  /** Adds an authenticator app the server answers `confirmed` for, then holds `held`. */
+  async function addAnAuthenticatorApp(
+    fixture: ComponentFixture<SecondFactors>,
+    confirmed: object,
+    held: object,
+  ) {
+    control('Add an authenticator app')!.click();
+    answer(
+      { method: 'POST', url: '/offered/totp' },
+      {
+        id: LAPTOP.id,
+        secret: 'JBSWY3DPEHPK3PXP',
+        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
+        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
+      },
+      CREATED,
+    );
+    await settled(fixture);
+    type('Name of the authenticator app (required)', 'Laptop');
+    type('Code from your authenticator app (required)', '123456');
+    control('Confirm')!.click();
+    await settled(fixture);
+    answer({ method: 'POST', url: '/offered/totp/a2/confirmation' }, confirmed, CREATED);
+    await settled(fixture);
+    await reread(fixture, held);
+    answer({ method: 'PUT', url: LAPTOP.rename.href }, null, NO_CONTENT);
+    await settled(fixture);
+    await reread(fixture, held);
+    await sessionReread(fixture);
+  }
+
+  it('shows the recovery codes issued with a first authenticator app this once', async () => {
+    const fixture = await opened(NONE);
+
+    await addAnAuthenticatorApp(
+      fixture,
+      { recoveryCodes: NEW_RECOVERY_CODES },
+      { ...NONE, totp: [LAPTOP], recoveryCodesLeft: 10 },
+    );
+
+    expect(codesShown(fixture)).toEqual(NEW_RECOVERY_CODES);
+    expect(text(fixture)).toContain('Your recovery codes — shown once, here, now');
+    expect(text(fixture)).toContain('10 of 10 left');
+  });
+
+  it('shows no recovery codes when a further factor is added', async () => {
+    const fixture = await opened();
+
+    await addAnAuthenticatorApp(
+      fixture,
+      { recoveryCodes: null },
+      { ...FACTORS, totp: [PHONE, LAPTOP] },
+    );
+
+    expect(codesShown(fixture)).toEqual([]);
+    expect(text(fixture)).toContain('8 of 10 left');
+  });
+
+  it('shows the recovery codes issued with a first passkey, even when naming it is refused', async () => {
+    const fixture = await opened(NONE);
+    passkeys.create.mockResolvedValue({ id: 'created-credential' });
+
+    control('Add a passkey')!.click();
+    await settled(fixture);
+    type('Name of the passkey (required)', 'Security key');
+    control('Create the passkey')!.click();
+    await settled(fixture);
+    answer(
+      { method: 'POST', url: '/offered/passkeys' },
+      {
+        options: { publicKey: { challenge: 'offered' } },
+        finish: { method: 'POST', href: '/offered/passkeys/registration' },
+      },
+      OK,
+    );
+    await settled(fixture);
+    answer(
+      { method: 'POST', url: '/offered/passkeys/registration' },
+      { id: SECURITY_KEY.id, recoveryCodes: NEW_RECOVERY_CODES },
+      CREATED,
+    );
+    await settled(fixture);
+    await reread(fixture, { ...NONE, passkeys: [SECURITY_KEY], recoveryCodesLeft: 10 });
+    answer(
+      { method: 'PUT', url: SECURITY_KEY.rename.href },
+      { type: 'about:blank', detail: 'That name is too long.', status: 409 },
+      CONFLICT,
+    );
+    await settled(fixture);
+    await sessionReread(fixture);
+
+    expect(codesShown(fixture)).toEqual(NEW_RECOVERY_CODES);
+  });
+
   it('renames a factor through the rename it offers', async () => {
     const fixture = await opened();
 
@@ -297,10 +399,7 @@ describe('SecondFactors', () => {
     await settled(fixture);
     await reread(fixture, { ...FACTORS, recoveryCodesLeft: 10 });
 
-    const shown = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('ol li')).map(
-      (item) => item.textContent?.trim(),
-    );
-    expect(shown).toEqual(NEW_RECOVERY_CODES);
+    expect(codesShown(fixture)).toEqual(NEW_RECOVERY_CODES);
     expect(text(fixture)).toContain('Your previous ten no longer work.');
     expect(text(fixture)).toContain('10 of 10 left');
   });

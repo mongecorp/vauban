@@ -7,6 +7,7 @@ mod fresh_session;
 mod invitations;
 mod no_second_factors;
 mod own_credentials;
+mod own_enrolment;
 mod passkey_enrolment;
 mod password_choice;
 mod password_resets;
@@ -47,9 +48,12 @@ pub use invitations::{
 };
 pub use no_second_factors::NoSecondFactors;
 pub use own_credentials::{OwnCredentials, OwnCredentialsError};
+pub use own_enrolment::{
+    EnrolledPasskey, confirm_own_totp_enrolment, finish_own_passkey_enrolment,
+};
 pub use passkey_enrolment::{
     PasskeyCeremony, PasskeyEnrolmentError, begin_passkey_enrolment,
-    close_ended_passkey_ceremonies, finish_passkey_enrolment, remove_passkey, rename_passkey,
+    close_ended_passkey_ceremonies, remove_passkey, rename_passkey,
 };
 pub use password_choice::{ChoiceError, PasswordChoice};
 pub use password_resets::{

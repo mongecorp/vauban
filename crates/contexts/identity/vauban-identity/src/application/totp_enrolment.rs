@@ -5,7 +5,8 @@ use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 use super::second_factor_policy::is_last_required_factor;
 use super::{
     EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
-    OwnCredentialsError, Passkeys, ProofError, SecondFactorPolicy, SignInThrottle, TotpFactors,
+    OwnCredentialsError, Passkeys, ProofError, RecoveryCodesError, SecondFactorPolicy,
+    SignInThrottle, TotpFactors,
 };
 use crate::domain::{FactorName, NoTotpKey, TotpKeyring, TotpSecret};
 
@@ -36,6 +37,8 @@ pub enum TotpEnrolmentError {
     OwnCredentials(#[from] OwnCredentialsError),
     #[error(transparent)]
     Proof(#[from] ProofError),
+    #[error(transparent)]
+    RecoveryCodes(#[from] RecoveryCodesError),
 }
 
 /// Starts enrolling a TOTP factor for the session's principal, given a fresh proof of any factor

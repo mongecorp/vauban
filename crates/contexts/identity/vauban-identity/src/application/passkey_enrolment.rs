@@ -4,7 +4,7 @@ use super::second_factor_policy::is_last_required_factor;
 use super::{
     FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
     OwnCredentialsError, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, ProofError,
-    SecondFactorPolicy, SignInThrottle, SignedInPrincipal, TotpFactors,
+    RecoveryCodesError, SecondFactorPolicy, SignInThrottle, SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, FactorName, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused,
@@ -43,6 +43,8 @@ pub enum PasskeyEnrolmentError {
     OwnCredentials(#[from] OwnCredentialsError),
     #[error(transparent)]
     Proof(#[from] ProofError),
+    #[error(transparent)]
+    RecoveryCodes(#[from] RecoveryCodesError),
 }
 
 fn state_error(error: serde_json::Error) -> IdentityStoreError {
@@ -94,17 +96,6 @@ pub(super) async fn begin_registration(
         )
         .await?;
     Ok(options)
-}
-
-/// Enrols the passkey that answers the session's registration in flight, which it uses up.
-pub async fn finish_passkey_enrolment(
-    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
-    passkeys: &impl Passkeys,
-    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
-    session: &HeldSession,
-    credential: &RegisterPublicKeyCredential,
-) -> Result<uuid::Uuid, PasskeyEnrolmentError> {
-    enrol_answered_passkey(ceremony, passkeys, own, session.principal.id, credential).await
 }
 
 /// Enrols for the principal the passkey that answers the ceremony session's registration in

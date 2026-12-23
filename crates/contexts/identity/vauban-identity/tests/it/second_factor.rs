@@ -258,6 +258,22 @@ fn code_for_the_step_after(secret: &str, now: SystemTime) -> String {
 struct Enrolled {
     factor: String,
     secret: String,
+    confirmed: Value,
+}
+
+impl Enrolled {
+    fn recovery_codes(&self) -> Vec<String> {
+        shown_in(&self.confirmed["recoveryCodes"])
+    }
+}
+
+fn shown_in(codes: &Value) -> Vec<String> {
+    codes
+        .as_array()
+        .expect("recovery codes are shown")
+        .iter()
+        .map(|code| code.as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// Enrols a TOTP factor for the principal the session cookie belongs to.
@@ -281,15 +297,11 @@ async fn enrol(install: &Install, session: &str) -> Enrolled {
         ),
     )
     .await;
-    assert_eq!(
-        confirmed.status,
-        StatusCode::NO_CONTENT,
-        "{}",
-        confirmed.body
-    );
+    assert_eq!(confirmed.status, StatusCode::CREATED, "{}", confirmed.body);
     Enrolled {
         factor: begun.body["id"].as_str().unwrap().to_owned(),
         secret,
+        confirmed: confirmed.body,
     }
 }
 
@@ -755,7 +767,10 @@ async fn enrolling_a_factor_is_audited_as_the_principal_writing_its_own_credenti
     let (name, _) = principal_with_totp(&install).await;
     assert_eq!(
         audited(&install, &name).await,
-        [written_by_itself("totp_enrolled")]
+        [
+            written_by_itself("totp_enrolled"),
+            written_by_itself("recovery_codes_issued")
+        ]
     );
 }
 
@@ -770,6 +785,7 @@ async fn removing_a_factor_is_audited_as_the_principal_writing_its_own_credentia
         audited(&install, &name).await,
         [
             written_by_itself("totp_enrolled"),
+            written_by_itself("recovery_codes_issued"),
             written_by_itself("totp_removed")
         ]
     );
@@ -789,12 +805,7 @@ async fn issue_recovery_codes(install: &Install, session: &str) -> Answer {
 }
 
 fn codes_in(issued: &Answer) -> Vec<String> {
-    issued.body["codes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|code| code.as_str().unwrap().to_owned())
-        .collect()
+    shown_in(&issued.body["codes"])
 }
 
 async fn list_factors(install: &Install, session: &str) -> Answer {
@@ -861,6 +872,67 @@ async fn recovery_codes_are_kept_as_hashes_never_in_the_clear() {
 }
 
 #[tokio::test]
+async fn enrolling_a_first_one_time_code_factor_issues_ten_recovery_codes() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let enrolled = enrol(&install, &session).await;
+    assert_eq!(enrolled.recovery_codes().len(), 10);
+}
+
+#[tokio::test]
+async fn enrolling_a_first_passkey_issues_ten_recovery_codes() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    let enrolled = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    assert_eq!(shown_in(&enrolled.body["recoveryCodes"]).len(), 10);
+}
+
+#[tokio::test]
+async fn a_recovery_code_issued_with_the_first_factor_signs_in() {
+    let install = install().await;
+    let (name, codes) = principal_with_recovery_codes(&install).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = recover(&install, &pending, &codes[0]).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+}
+
+#[tokio::test]
+async fn the_codes_issued_with_the_first_factor_replace_any_issued_before_it() {
+    let install = install().await;
+    let name = principal(&install).await;
+    let session = signed_in(&install, &name).await;
+    let before = codes_in(&issue_recovery_codes(&install, &session).await);
+    enrol(&install, &session).await;
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let refused = recover(&install, &pending, &before[0]).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn enrolling_a_passkey_beside_a_first_factor_leaves_its_recovery_codes_valid() {
+    let install = install().await;
+    let (name, first) = principal_with_totp(&install).await;
+    let session = signed_in_through_totp(&install, &name, &first).await;
+    let further = enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    assert_eq!(
+        (further.status, &further.body["recoveryCodes"]),
+        (StatusCode::CREATED, &Value::Null)
+    );
+    let pending = sign_in(&install, &name).await.cookie.unwrap();
+    let completed = recover(&install, &pending, &first.recovery_codes()[0]).await;
+    assert_eq!(completed.status, StatusCode::CREATED, "{}", completed.body);
+}
+
+#[tokio::test]
+async fn enrolling_a_one_time_code_factor_beside_a_passkey_issues_no_recovery_codes() {
+    let install = install().await;
+    let session = signed_in(&install, &principal(&install).await).await;
+    enrol_passkey(&install, &session, &SoftPasskey::counting()).await;
+    let further = enrol(&install, &session).await;
+    assert_eq!(further.confirmed, json!({ "recoveryCodes": null }));
+}
+
+#[tokio::test]
 async fn issuing_recovery_codes_takes_a_session() {
     let install = install().await;
     let issued = send(
@@ -887,9 +959,8 @@ async fn issuing_recovery_codes_is_audited_as_the_principal_writing_its_own_cred
 async fn principal_with_recovery_codes(install: &Install) -> (String, Vec<String>) {
     let name = principal(install).await;
     let session = signed_in(install, &name).await;
-    let codes = codes_in(&issue_recovery_codes(install, &session).await);
-    enrol(install, &session).await;
-    (name, codes)
+    let enrolled = enrol(install, &session).await;
+    (name, enrolled.recovery_codes())
 }
 
 async fn recover(install: &Install, pending: &str, code: &str) -> Answer {
@@ -948,11 +1019,10 @@ async fn a_used_recovery_code_is_no_longer_counted() {
 #[tokio::test]
 async fn a_code_from_the_set_before_is_refused() {
     let install = install().await;
-    let name = principal(&install).await;
-    let session = signed_in(&install, &name).await;
-    let before = codes_in(&issue_recovery_codes(&install, &session).await);
+    let (name, enrolled) = principal_with_totp(&install).await;
+    let before = enrolled.recovery_codes();
+    let session = signed_in_through_totp(&install, &name, &enrolled).await;
     issue_recovery_codes(&install, &session).await;
-    enrol(&install, &session).await;
     let pending = sign_in(&install, &name).await.cookie.unwrap();
     let refused = recover(&install, &pending, &before[0]).await;
     assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
@@ -1026,8 +1096,8 @@ async fn using_a_recovery_code_is_audited_as_the_principal_writing_its_own_crede
     assert_eq!(
         audited(&install, &name).await,
         [
-            written_by_itself("recovery_codes_issued"),
             written_by_itself("totp_enrolled"),
+            written_by_itself("recovery_codes_issued"),
             written_by_itself("recovery_code_used")
         ]
     );
@@ -1304,12 +1374,12 @@ async fn past_five_minutes_after_the_second_step_proof_is_asked_again() {
 async fn within_five_minutes_of_a_recovery_code_sign_in_the_lost_factor_is_removed_and_codes_reissued()
  {
     let install = install().await;
-    let name = principal(&install).await;
-    let first = signed_in(&install, &name).await;
-    let codes = codes_in(&issue_recovery_codes(&install, &first).await);
-    let lost = enrol(&install, &first).await;
+    let (name, lost) = principal_with_totp(&install).await;
     let pending = sign_in(&install, &name).await.cookie.unwrap();
-    let session = recover(&install, &pending, &codes[0]).await.cookie.unwrap();
+    let session = recover(&install, &pending, &lost.recovery_codes()[0])
+        .await
+        .cookie
+        .unwrap();
     let removed = remove_unproven(&install, &session, &lost).await;
     let reissued = issue_recovery_codes(&install, &session).await;
     assert_eq!(
@@ -1634,7 +1704,10 @@ async fn enrolling_a_passkey_is_audited_as_the_principal_writing_its_own_credent
     let (name, _, _) = principal_with_passkey(&install).await;
     assert_eq!(
         audited(&install, &name).await,
-        [written_by_itself("passkey_enrolled")]
+        [
+            written_by_itself("passkey_enrolled"),
+            written_by_itself("recovery_codes_issued")
+        ]
     );
 }
 
@@ -1951,6 +2024,7 @@ async fn signing_in_with_a_passkey_is_audited_as_the_principal_writing_its_own_c
         audited(&install, &name).await,
         [
             written_by_itself("passkey_enrolled"),
+            written_by_itself("recovery_codes_issued"),
             written_by_itself("passkey_used")
         ]
     );
@@ -2130,6 +2204,7 @@ async fn proving_with_a_passkey_is_audited_as_the_principal_writing_its_own_cred
         recorded,
         [
             written_by_itself("passkey_enrolled"),
+            written_by_itself("recovery_codes_issued"),
             written_by_itself("passkey_used"),
             written_by_itself("passkey_used")
         ]
