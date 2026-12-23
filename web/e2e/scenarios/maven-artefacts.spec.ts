@@ -85,3 +85,23 @@ test('a release that holds only a pom is said to leave nothing to judge, on its 
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expectAccessible(page, 'Artefact, a release that holds only a pom');
 });
+
+test('Get set up offers the Maven repositories a token reads, and an address one is read at', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const artifact = `set-up-${Date.now()}`;
+  await deployed(page, artifact, '1.0', 'jar');
+  const token = await vaubanToken(page);
+  await page.goto('/supply/settings/tokens');
+
+  await expect(page.getByLabel('Maven repository')).toHaveText(`${REPOSITORY} — local`);
+  await expectAccessible(page, 'Get set up, Maven and Gradle');
+  const settings = await page.getByText(/^<settings>/).textContent();
+  const address = /<mirrorOf>\*<\/mirrorOf>\s*<url>(.*)<\/url>/.exec(settings ?? '')?.[1];
+  const read = await page.request.get(`${address}/com/acme/${artifact}/1.0/${artifact}-1.0.jar`, {
+    headers: { authorization: `Basic ${btoa(`${OPERATOR}:${token}`)}` },
+  });
+
+  expect(read.status(), await read.text()).toBe(200);
+});

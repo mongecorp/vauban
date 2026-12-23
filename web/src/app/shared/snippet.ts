@@ -2,6 +2,7 @@ import { Clipboard } from '@angular/cdk/clipboard';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   ElementRef,
   inject,
   input,
@@ -17,7 +18,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 rounded-md border p-3">
-      <code class="font-mono text-sm break-all">{{ text() }}</code>
+      <code class="font-mono text-sm break-all whitespace-pre-wrap">{{ text() }}</code>
       <div class="flex items-center gap-3">
         <button #copying hlmBtn variant="outline" size="sm" type="button" (click)="copy()" i18n>
           Copy {{ names() }}
@@ -39,13 +40,14 @@ export class Snippet {
   /** What the copy button copies, as it reads after "Copy". */
   public readonly names = input.required<string>();
 
-  protected readonly hasCopied = signal(false);
+  private readonly copied = signal<string | undefined>(undefined);
+  protected readonly hasCopied = computed(() => this.copied() === this.text());
 
   public focusCopy() {
     this.copying().nativeElement.focus();
   }
 
   protected copy() {
-    this.hasCopied.set(this.clipboard.copy(this.text()));
+    this.copied.set(this.clipboard.copy(this.text()) ? this.text() : undefined);
   }
 }

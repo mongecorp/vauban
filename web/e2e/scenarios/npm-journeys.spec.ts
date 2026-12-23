@@ -463,6 +463,35 @@ test('a developer whose .npmrc holds only a Vauban token is named by npm whoami'
   expect(named.printed.trim()).toBe(OPERATOR);
 });
 
+test('npm signs in with the .npmrc lines Get set up gives, the token in VAUBAN_TOKEN', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const token = await vaubanToken(page);
+  await page.goto('/supply/settings/tokens');
+  await expect(
+    page.getByText(
+      `npm, pnpm and Yarn read through ${VIRTUAL}, the one virtual npm repository this token reaches.`,
+    ),
+  ).toBeVisible();
+  await expectAccessible(page, 'Get set up, npm');
+  const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
+  writeFileSync(npmrc, (await page.getByText(/^registry=/).textContent()) ?? '');
+
+  const named = spawnSync('npm', ['whoami'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      npm_config_userconfig: npmrc,
+      npm_config_noproxy: '*',
+      VAUBAN_TOKEN: token,
+    },
+  });
+
+  expect(named.status, named.stderr).toBe(0);
+  expect(named.stdout.trim()).toBe(OPERATOR);
+});
+
 test('a token Vauban does not know is refused in npm’s form', async ({ page }) => {
   await signedIn(page);
   const npm = await developersNpm(page, { credential: 'not-a-token-vauban-issued' });
