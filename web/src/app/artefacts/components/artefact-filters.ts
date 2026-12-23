@@ -17,7 +17,7 @@ import { verdictSaid } from '../verdicts';
 /** The verdicts a list may be narrowed to, as the server names them. */
 const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attached'] as const;
 
-/** Narrows the list by name, tag or digest, and by repository, ecosystem and verdict. */
+/** Narrows the list by name, tag or digest, and by repository, ecosystem, verdict and signature. */
 @Component({
   selector: 'vb-artefact-filters',
   imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports],
@@ -29,7 +29,7 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
       role="search"
       aria-label="Filter artefacts"
       i18n-aria-label
-      class="grid grid-cols-2 items-end gap-3 lg:grid-cols-5"
+      class="grid grid-cols-2 items-end gap-3 lg:grid-cols-6"
     >
       <hlm-field class="col-span-2">
         <label hlmFieldLabel for="artefacts-search" i18n>Search</label>
@@ -72,7 +72,14 @@ const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attac
           }
         </select>
       </hlm-field>
-      <div class="col-span-2 flex gap-2 lg:col-span-5">
+      <hlm-field>
+        <label hlmFieldLabel for="artefacts-signed" i18n>Signature</label>
+        <select hlmInput id="artefacts-signed" [formField]="filterForm.signed">
+          <option value="" i18n>Any</option>
+          <option value="true" i18n>With a signature that verifies</option>
+        </select>
+      </hlm-field>
+      <div class="col-span-2 flex gap-2 lg:col-span-6">
         <button hlmBtn type="submit" i18n>Filter</button>
         <button hlmBtn variant="outline" type="button" (click)="clear()" i18n>Clear</button>
       </div>
