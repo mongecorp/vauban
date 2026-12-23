@@ -9405,6 +9405,17 @@
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
             "example": "provenance"
           },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenceShortfallView",
+                "description": "Why the component's licence refused it, for a licence rule."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
           },
@@ -10620,6 +10631,26 @@
           "repository": {
             "type": "string",
             "example": "dockerhub/library/nginx"
+          }
+        }
+      },
+      "LicenceShortfallView": {
+        "type": "object",
+        "description": "Why a licence rule refused the component: `not-allowed`, with the licence as read, or\n`undetermined`. Absent for a refusal kept before this was recorded.",
+        "required": [
+          "shortfall"
+        ],
+        "properties": {
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "GPL-3.0-only"
+          },
+          "shortfall": {
+            "type": "string",
+            "example": "not-allowed"
           }
         }
       },
@@ -14098,6 +14129,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenceShortfallView",
+                "description": "Why the component's licence refused it, for a licence rule."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "reference": {
