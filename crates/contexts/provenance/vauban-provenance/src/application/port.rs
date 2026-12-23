@@ -109,6 +109,14 @@ pub trait SignatureChecks: Send + Sync {
         subject: &Digest,
     ) -> impl Future<Output = Option<SignatureCheck>> + Send;
 
+    /// Who signed the attestation `bundle` holds about `subject`, or why its signature does not
+    /// hold. A verified signer is not yet trusted: that is policy's to decide.
+    fn checked_attestation(
+        &self,
+        bundle: &[u8],
+        subject: &Digest,
+    ) -> impl Future<Output = SignatureCheck> + Send;
+
     /// What a signature cosign 2 stored under an image's tag comes to.
     fn checked_under_tag(
         &self,

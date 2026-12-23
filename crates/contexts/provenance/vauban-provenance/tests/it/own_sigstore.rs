@@ -11,6 +11,7 @@ use rcgen::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use sigstore_protobuf_specs::io::intoto::Envelope;
 use vauban_provenance::domain::Signer;
 use vauban_storage::contract::Digest;
 use x509_cert::der::asn1::OctetString;
@@ -28,6 +29,7 @@ const EMBEDDED_TIMESTAMPS: &[u64] = &[1, 3, 6, 1, 4, 1, 11129, 2, 4, 2];
 const LOG_ORIGIN: &str = "transparency.specs.example";
 const SIMPLE_SIGNING: &str = "application/vnd.dev.cosign.simplesigning.v1+json";
 const IN_FORCE_SINCE: &str = "2020-01-01T00:00:00Z";
+const IN_TOTO: &str = "application/vnd.in-toto+json";
 
 pub struct OwnSigstore {
     authority: CertifiedIssuer<'static, KeyPair>,
@@ -180,6 +182,54 @@ impl OwnSigstore {
         }
     }
 
+    /// `statement`, an in-toto statement, signed in a DSSE envelope with a certificate valid from
+    /// `CERTIFIED_FROM` to `CERTIFIED_UNTIL`, logged at `logged_at` with the log's proof of
+    /// inclusion: the Sigstore bundle cosign attests with.
+    pub fn attested(&self, statement: &[u8], logged_at: i64) -> Vec<u8> {
+        let (key, certificate) = self.certified();
+        let signature = key
+            .sign(&pre_authenticated(IN_TOTO, statement))
+            .expect("the signer signs");
+        let envelope = json!({
+            "payload": STANDARD.encode(statement),
+            "payloadType": IN_TOTO,
+            "signatures": [{ "sig": STANDARD.encode(&signature) }],
+        });
+        let as_logged: Envelope =
+            serde_json::from_value(envelope.clone()).expect("a DSSE envelope");
+        let envelope_bytes = serde_json::to_vec(&as_logged).expect("an envelope serialises");
+        let body = json!({
+            "apiVersion": "0.0.1",
+            "kind": "dsse",
+            "spec": {
+                "envelopeHash": { "algorithm": "sha256", "value": hex(&Sha256::digest(&envelope_bytes)) },
+                "payloadHash": { "algorithm": "sha256", "value": hex(&Sha256::digest(statement)) },
+                "signatures": [{
+                    "signature": STANDARD.encode(&signature),
+                    "verifier": STANDARD.encode(pem(&certificate)),
+                }],
+            },
+        });
+        let entry = self.logged(&body, logged_at);
+        let bundle = json!({
+            "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "verificationMaterial": {
+                "certificate": { "rawBytes": STANDARD.encode(&certificate) },
+                "tlogEntries": [{
+                    "logIndex": "0",
+                    "logId": { "keyId": STANDARD.encode(log_id(&self.transparency_log)) },
+                    "kindVersion": { "kind": "dsse", "version": "0.0.1" },
+                    "integratedTime": entry.integrated_time.to_string(),
+                    "inclusionPromise": { "signedEntryTimestamp": STANDARD.encode(&entry.signed_entry_timestamp) },
+                    "inclusionProof": self.inclusion_proof(&entry.body),
+                    "canonicalizedBody": STANDARD.encode(&entry.body),
+                }],
+            },
+            "dsseEnvelope": envelope,
+        });
+        serde_json::to_vec(&bundle).expect("a bundle serialises")
+    }
+
     /// A signer's key, and the certificate the authority issued for it, its issuance timestamped by
     /// the certificate log.
     fn certified(&self) -> (KeyPair, Vec<u8>) {
@@ -256,7 +306,7 @@ impl OwnSigstore {
         signed: &[u8],
         logged_at: i64,
     ) -> LogEntry {
-        let body = serde_json::to_vec(&json!({
+        let body = json!({
             "apiVersion": "0.0.1",
             "kind": "hashedrekord",
             "spec": {
@@ -266,8 +316,14 @@ impl OwnSigstore {
                     "publicKey": { "content": STANDARD.encode(pem(certificate)) },
                 },
             },
-        }))
-        .expect("a log entry serialises");
+        });
+        self.logged(&body, logged_at)
+    }
+
+    /// The entry the transparency log records as `body` at `logged_at`, and its signed promise to
+    /// include it.
+    fn logged(&self, body: &Value, logged_at: i64) -> LogEntry {
+        let body = serde_json::to_vec(body).expect("a log entry serialises");
         let promised: Value = json!({
             "body": STANDARD.encode(&body),
             "integratedTime": logged_at,
@@ -302,6 +358,35 @@ impl OwnSigstore {
             "checkpoint": { "envelope": format!("{note}\n\u{2014} {LOG_ORIGIN} {}\n", STANDARD.encode(hinted)) },
         })
     }
+}
+
+/// A SLSA v1 provenance about `subject`: `builder` built it from `source`.
+pub fn slsa_provenance(subject: &Digest, builder: &str, source: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "name": "app", "digest": { "sha256": subject.encoded() } }],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {
+            "buildDefinition": {
+                "buildType": "https://example.org/build/v1",
+                "resolvedDependencies": [{ "uri": source }],
+            },
+            "runDetails": { "builder": { "id": builder } },
+        },
+    }))
+    .expect("a statement serialises")
+}
+
+/// What DSSE signs: the payload's type and the payload, each with its length.
+fn pre_authenticated(payload_type: &str, payload: &[u8]) -> Vec<u8> {
+    let mut signed = format!(
+        "DSSEv1 {} {payload_type} {} ",
+        payload_type.len(),
+        payload.len()
+    )
+    .into_bytes();
+    signed.extend_from_slice(payload);
+    signed
 }
 
 /// A P-256 key, the one curve a certificate log's key may use.

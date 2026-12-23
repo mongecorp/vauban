@@ -4,6 +4,7 @@ mod certificate_validity;
 mod claimed_levels;
 mod own_sigstore;
 mod provenance_claims;
+mod provenance_verification;
 mod repository_trust_api;
 mod signature_standings;
 mod signature_verification;
