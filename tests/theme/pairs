@@ -23,3 +23,4 @@ primary                       background         3
 ring                          background         3
 input                         background         3
 sidebar-ring                  sidebar            3
+ring                          popover            3
