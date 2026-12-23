@@ -1657,6 +1657,8 @@ async fn oci_registry(
     );
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
+    let unavailable = enforcement.unavailable();
+    let enforcement = AttachmentsBeside::new(attachments, enforcement, unavailable);
     let signalled = cache.clone();
     let signals: ObservedCache = Arc::new(move || {
         let statistics = signalled.statistics();
@@ -1676,7 +1678,7 @@ async fn oci_registry(
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {
             prefix: oci::PREFIX,
-            router: oci::router(oci.enforcing(AttachmentsBeside::new(attachments, enforcement))),
+            router: oci::router(oci.enforcing(enforcement)),
         },
         vauban_api::ProtocolRoutes {
             prefix: npm::PREFIX,
@@ -2991,7 +2993,7 @@ async fn rebuild_findings_when_asked(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let migration = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(2)
         .connect(&audit.migration_database_url)
         .await?;
     let rebuilt = rebuild_findings(

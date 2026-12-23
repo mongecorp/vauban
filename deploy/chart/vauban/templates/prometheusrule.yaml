@@ -82,4 +82,13 @@ spec:
           annotations:
             summary: Pulls on enforcing repositories are served without a verdict, failing open.
             runbook_url: {{ $runbook }}
+        # Minutes that saw such a refusal, not refusals: few pulls are asked of a quiet install.
+        - alert: VaubanPullsUnavailable
+          expr: |
+            count_over_time(
+              (sum(increase(vauban_pulls_refused_unavailable_total{ {{- $scraped -}} }[4m])) > 0)[30m:1m]) > 5
+          labels: { severity: page }
+          annotations:
+            summary: Pulls that policy guards are refused, because serve cannot ask policy.
+            runbook_url: {{ $runbook }}
 {{- end }}
