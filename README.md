@@ -620,6 +620,13 @@ the one its keyless certificate names, or a `workflow`, trusted when it runs for
 and its exact identity is declared. So a release workflow is declared once, not again for each
 version: name it by its address, without the `@` and the ref that follow it.
 
+Trusting a workflow trusts whoever can have it run for a version tag, so on GitHub:
+
+- **Name a workflow that only your own repository runs.** The certificate names the workflow that ran,
+  not the repository that called it: a reusable workflow that others may call signs for them too.
+- **Protect the repository's version tags** with a tag ruleset, as the branch you release from. Whoever
+  may push such a tag may sign as the workflow.
+
 A repository that names nobody trusts nobody, so a rule requiring a signature or a provenance refuses
 all it holds. No screen declares it: whoever may set the repository's policy does, through
 `/api/repository-trust/<repository>`, with a session signed in as
