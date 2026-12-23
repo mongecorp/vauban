@@ -725,6 +725,12 @@ describe('Artefacts', () => {
     expect(rows()[0]).toContain('Compliant61 not compared');
   });
 
+  it('says under a row’s verdict that one of its components was not compared', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, uncompared: 1 }] }));
+
+    expect(rows()[0]).toContain('Compliant1 not compared');
+  });
+
   it('says nothing more under a row’s verdict when every component was compared', async () => {
     await opened(page({ artefacts: [RELEASED] }));
 
