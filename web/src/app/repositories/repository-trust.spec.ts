@@ -225,6 +225,30 @@ describe("A repository's trust, read again for another repository", () => {
 
   afterEach(() => server.verify());
 
+  it('keeps the open repository’s answer when the previous one’s arrives late', async () => {
+    const reader = TestBed.inject(RepositoryTrust);
+    const first = reader.load('released/app');
+    const asked = server.expectOne(TRUST);
+    const second = reader.load('released/other');
+    server.expectOne('/api/repository-trust/released/other').flush(
+      {
+        type: 'urn:vauban:problem:trust-unavailable',
+        detail: 'The trust policy cannot be read for now.',
+        status: 503,
+      },
+      UNAVAILABLE,
+    );
+    await second;
+
+    asked.flush(trust(), OK);
+    await first;
+
+    expect([reader.trust(), reader.refusal()?.detail]).toEqual([
+      undefined,
+      'The trust policy cannot be read for now.',
+    ]);
+  });
+
   it('forgets the trust it read before when the next one is refused', async () => {
     const reader = TestBed.inject(RepositoryTrust);
     const first = reader.load('released/app');
