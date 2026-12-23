@@ -243,6 +243,37 @@ pub trait FindingsRebuilds: Send + Sync {
     fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
+/// An advisory kept without a score, with the record it was kept from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnscoredAdvisory {
+    pub advisory: AdvisoryReference,
+    pub document: Vec<u8>,
+}
+
+/// The scoring of the advisories kept before they were scored: requested, then answered.
+pub trait AdvisoryScoring: Send + Sync {
+    /// The latest scoring requested and not yet answered.
+    fn requested(&self) -> impl Future<Output = Result<Option<i64>, MatchingError>> + Send;
+
+    /// Those after `after`, in key order, kept without a score though their record states a CVSS
+    /// vector.
+    fn unscored_following(
+        &self,
+        after: Option<&AdvisoryReference>,
+        advisories: i64,
+    ) -> impl Future<Output = Result<Vec<UnscoredAdvisory>, MatchingError>> + Send;
+
+    /// Keeps each score on an advisory still without one, asking for the findings to be rebuilt
+    /// when any is; answers how many are.
+    fn keep(
+        &self,
+        scores: &[(AdvisoryReference, BaseScore)],
+    ) -> impl Future<Output = Result<usize, MatchingError>> + Send;
+
+    /// Answers every request up to `request`.
+    fn answer(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
 /// The room a rebuild of the finding projection has beside the one in use.
 pub trait RoomToRebuild: Send + Sync {
     /// Refuses a rebuild that would fill the disk with [`MatchingError::NoRoomToRebuild`].

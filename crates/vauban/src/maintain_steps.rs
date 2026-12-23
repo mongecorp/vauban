@@ -23,8 +23,9 @@ pub struct Upkeep {
 }
 
 impl Upkeep {
-    /// Retention goes before the collection of blobs, which frees what it let go of; the feeds'
-    /// sync before the verdicts that ended, judged again on what it brought.
+    /// Retention goes before the collection of blobs, which frees what it let go of; the scoring of
+    /// advisories before the findings rebuild it asks for; the feeds' sync before the verdicts that
+    /// ended, judged again on what it brought.
     pub async fn run(self) -> Result<(), Box<dyn Error>> {
         let Self {
             durable,
@@ -61,6 +62,10 @@ impl Upkeep {
         steps.run("the clean-up of removed images", step).await;
         let step = crate::remove_verdicts_superseded(&durable);
         steps.run("the removal of superseded verdicts", step).await;
+        let step = crate::score_advisories_when_asked(&audit);
+        steps
+            .run("the scoring of advisories kept before", step)
+            .await;
         let step = crate::rebuild_findings_when_asked(&durable, &audit, database_storage);
         steps.run("the findings rebuild", step).await;
         let step = crate::compose_uncomposed_package_versions(&durable);

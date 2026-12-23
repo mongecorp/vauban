@@ -12,11 +12,13 @@ use vauban_composition::contract::{
 use vauban_intel::application::port::{
     AdvisorySets, Findings, MatchArtefact, MatchingError, RoomToRebuild,
 };
-use vauban_intel::application::{ArtefactMatching, Rebuilt, rebuild_findings};
+use vauban_intel::application::{
+    ArtefactMatching, Rebuilt, rebuild_findings, score_advisories_kept_before,
+};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresFindingsRebuilds,
-    PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryScoring, PostgresAdvisorySets, PostgresFindings,
+    PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -801,4 +803,131 @@ async fn two_versions_alike_in_what_is_ordered_are_found_apart_each_under_its_ow
         ),
         (vec![first.purl], vec![second.purl])
     );
+}
+
+/// Commits `id` of a feed of its own on `package`, affecting every version before 1.0.1 and
+/// stating a CVSS v3 vector scored 9.8, as a release that kept no score left it; answers its
+/// feed.
+async fn kept_unscored_affecting(
+    app: &PgPool,
+    migration: &PgPool,
+    id: &str,
+    package: &str,
+) -> String {
+    let feed = unique("feed");
+    let json = format!(
+        r#"{{ "id": "{id}", "modified": "2026-12-01T00:00:00Z",
+              "severity": [{{ "type": "CVSS_V3",
+                              "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }}],
+              "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                              "ranges": [{{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.1" }}] }}] }}] }}"#
+    );
+    let sets = PostgresAdvisorySets::new(app.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.record(
+        set,
+        &feed,
+        &[Advisory::from_osv(json.as_bytes()).expect("an OSV record")],
+    )
+    .await
+    .expect("the advisory is kept");
+    sets.commit(set).await.expect("the set commits");
+    sqlx::query("UPDATE advisory SET score = NULL WHERE feed = $1")
+        .bind(&feed)
+        .execute(migration)
+        .await
+        .expect("the score is left out");
+    feed
+}
+
+async fn score_of(pool: &PgPool, feed: &str) -> Option<f64> {
+    sqlx::query_scalar("SELECT score FROM advisory WHERE feed = $1")
+        .bind(feed)
+        .fetch_one(pool)
+        .await
+        .expect("the advisory is readable")
+}
+
+/// Asks for the advisories kept before they were scored to be scored, as the migration does.
+async fn scoring_requested(migration: &PgPool) {
+    sqlx::query("INSERT INTO advisory_scoring DEFAULT VALUES")
+        .execute(migration)
+        .await
+        .expect("a scoring is requested");
+}
+
+async fn scored(migration: &PgPool) -> usize {
+    score_advisories_kept_before(&PostgresAdvisoryScoring::new(migration.clone()))
+        .await
+        .expect("the advisories are readable")
+}
+
+/// The latest rebuild requested and not answered yet.
+async fn latest_request(migration: &PgPool) -> Option<i64> {
+    sqlx::query_scalar("SELECT max(id) FROM findings_rebuild WHERE rebuilt_at IS NULL")
+        .fetch_one(migration)
+        .await
+        .expect("the requests are readable")
+}
+
+#[tokio::test]
+async fn an_advisory_kept_before_it_was_scored_is_scored_from_its_record() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let feed = kept_unscored_affecting(&app, &migration, "GHSA-1", &unique("pkg")).await;
+    scoring_requested(&migration).await;
+
+    scored(&migration).await;
+
+    assert_eq!(score_of(&app, &feed).await, Some(9.8));
+}
+
+#[tokio::test]
+async fn scoring_an_advisory_kept_before_asks_for_the_findings_to_be_rebuilt() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    none_requested(&migration).await;
+    kept_unscored_affecting(&app, &migration, "GHSA-1", &unique("pkg")).await;
+    scoring_requested(&migration).await;
+
+    scored(&migration).await;
+
+    assert!(latest_request(&migration).await.is_some());
+}
+
+#[tokio::test]
+async fn a_scoring_run_again_once_answered_scores_nothing_and_asks_for_no_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    kept_unscored_affecting(&app, &migration, "GHSA-1", &unique("pkg")).await;
+    scoring_requested(&migration).await;
+    scored(&migration).await;
+    none_requested(&migration).await;
+
+    let scored_again = scored(&migration).await;
+
+    assert_eq!((scored_again, latest_request(&migration).await), (0, None));
+}
+
+#[tokio::test]
+async fn the_rebuild_a_scoring_asks_for_carries_the_score_into_the_findings() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let artefact = recorded(&app, &package).await;
+    kept_unscored_affecting(&app, &migration, "GHSA-1", &package).await;
+    none_requested(&migration).await;
+    scoring_requested(&migration).await;
+    scored(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    let found: Vec<Option<f64>> =
+        sqlx::query_scalar("SELECT score FROM finding WHERE artefact_digest = $1")
+            .bind(&artefact)
+            .fetch_all(&app)
+            .await
+            .expect("findings are readable");
+    assert_eq!(found, vec![Some(9.8)]);
 }

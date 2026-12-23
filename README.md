@@ -782,12 +782,18 @@ A refusal concerns what is pulled from then on. A machine that already holds the
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
 
-A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A finding's
-score is the highest CVSS base score of the v2, v3 and v4 vectors its advisory states, as the feed
-publishes them. A finding whose advisory states none, or none that can be read, counts as 10.0, so every
-score rule refuses it, as a finding without a severity counts as critical under `severity_threshold`. A
-refusal names the advisory and its score, and an artefact is judged again when the score of one of its
-findings changes.
+A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A
+finding's score is the highest CVSS base score of the v2, v3 and v4 vectors its advisory states, as
+the feed publishes them. A finding whose advisory states none, or none that can be read, counts as
+10.0, so every score rule refuses it, as a finding without a severity counts as critical under
+`severity_threshold`. A refusal names the advisory and its score, and an artefact is judged again
+when the score of one of its findings changes.
+
+The advisories kept by a release that did not score them are scored, from the records kept, by the
+first `maintain` run after an upgrade, which then rebuilds the findings so they carry their scores,
+and every artefact is judged again; the rebuild needs the room
+[above](#how-much-disk-postgresql-needs). Until then a finding kept before counts as 10.0. To not
+wait for it, run `vauban maintain` once after the upgrade.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull

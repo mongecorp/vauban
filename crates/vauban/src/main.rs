@@ -69,7 +69,8 @@ use vauban_identity_contract::{Action, Caller, Identity, IdentityError, Resource
 use vauban_intel::application::port::Exposures;
 use vauban_intel::application::{
     ADVISORIES_PER_PAGE, AdvisoriesAffecting, AffectedBy, ArtefactMatching, ExposurePages,
-    ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, sync_advisories,
+    ExposureRefresh, feed_age, rebuild_findings, rematch_advisories, score_advisories_kept_before,
+    sync_advisories,
 };
 use vauban_intel::contract::{
     EXPOSURE_REBUILD_REQUESTED, FINDINGS_CHANGED, FINDINGS_MATCHED, FINDINGS_REBUILT,
@@ -86,9 +87,9 @@ use vauban_intel::infrastructure::http::{self as intel_http, AdvisoryFeedsApi};
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::osv_download::OsvDownload;
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisorySets,
-    PostgresExposurePages, PostgresExposures, PostgresFiledAdvisories, PostgresFindings,
-    PostgresFindingsRebuilds, PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryResolution, PostgresAdvisoryScoring,
+    PostgresAdvisorySets, PostgresExposurePages, PostgresExposures, PostgresFiledAdvisories,
+    PostgresFindings, PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 use vauban_outbox::{Announcements, Worker};
 use vauban_policy::application::port::{
@@ -3134,6 +3135,20 @@ async fn tidy_sign_in(
          returned from, forgot {forgotten} quiet sign-in keys, {expired} expired invitations, \
          {unused} expired reset links and {unreviewed} unreviewed sign-up requests"
     );
+    Ok(())
+}
+
+/// Scores the advisories kept before they were scored, once asked, as the migration role, which
+/// alone may ask for the findings to be rebuilt with their scores.
+async fn score_advisories_when_asked(
+    audit: &AuditSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let migration = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&audit.migration_database_url)
+        .await?;
+    let scored = score_advisories_kept_before(&PostgresAdvisoryScoring::new(migration)).await?;
+    println!("vauban maintain: scored {scored} advisories kept before");
     Ok(())
 }
 
