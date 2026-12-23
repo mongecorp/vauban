@@ -114,6 +114,9 @@ fn keep_plugin(listed: &mut ListedVersions, plugin: PluginRead) {
         listed.dropped += 1;
         return;
     }
+    if listed.plugins.iter().any(|kept| kept.prefix == prefix) {
+        return;
+    }
     let name = shown(&plugin.name.unwrap_or_default());
     listed.plugins.push(MavenPlugin {
         prefix,
@@ -282,6 +285,16 @@ mod tests {
                 "maven-dependency-plugin"
             )]
         );
+    }
+
+    #[test]
+    fn keeps_a_prefix_listed_twice_as_first_listed() {
+        let listed = versions_listed_in(&group_metadata(&[
+            ("A", "a", "a-plugin"),
+            ("B", "a", "other-plugin"),
+        ]))
+        .expect("metadata");
+        assert_eq!(listed.plugins, [plugin("A", "a", "a-plugin")]);
     }
 
     #[test]
