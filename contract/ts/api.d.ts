@@ -3137,6 +3137,11 @@ export interface components {
             attachedTo?: string | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
+            /**
+             * @description Present when the provenance judged is that of an index listing the artefact, not its own:
+             *     that index's digest.
+             */
+            provenanceIndex?: string | null;
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
             /** @example released/app */
             repository: string;

@@ -17,24 +17,37 @@ use vauban_provenance::infrastructure::PostgresTrustPolicies;
 use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore};
 use crate::served_registry::{Answer, ServedRegistry};
 
-const APP: &str = "team/app";
-const OTHER: &str = "team/other";
-const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
-const INDEX: &str = "application/vnd.oci.image.index.v1+json";
+pub const APP: &str = "team/app";
+pub const OTHER: &str = "team/other";
+pub const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 
-/// The registry, where [`APP`] enforces a rule requiring a signature by whom it trusts.
-struct RequiringASignature {
-    registry: ServedRegistry,
-    sigstore: OwnSigstore,
+/// The registry, where [`APP`] enforces one rule on what whom it trusts signs.
+pub struct RequiringWhatIsSigned {
+    pub registry: ServedRegistry,
+    pub sigstore: OwnSigstore,
     _trusted_root: NamedTempFile,
 }
 
-async fn app_trusting(signer: Signer) -> RequiringASignature {
+async fn app_trusting(signer: Signer) -> RequiringWhatIsSigned {
     app_trusting_with(signer, None).await
 }
 
 /// [`APP`] trusting `signer`, with only `algorithms` accepted where it names some.
-async fn app_trusting_with(signer: Signer, algorithms: Option<Vec<String>>) -> RequiringASignature {
+async fn app_trusting_with(
+    signer: Signer,
+    algorithms: Option<Vec<String>>,
+) -> RequiringWhatIsSigned {
+    app_requiring("signed", Rule::SignatureRequired, signer, algorithms).await
+}
+
+/// [`APP`] enforcing `rule`, named `id`, and trusting `signer` as [`app_trusting_with`] does.
+pub async fn app_requiring(
+    id: &str,
+    rule: Rule,
+    signer: Signer,
+    algorithms: Option<Vec<String>>,
+) -> RequiringWhatIsSigned {
     let sigstore = OwnSigstore::new();
     let mut trusted_root = NamedTempFile::new().expect("a temporary file");
     trusted_root
@@ -42,15 +55,15 @@ async fn app_trusting_with(signer: Signer, algorithms: Option<Vec<String>>) -> R
         .expect("the trusted root is written");
     let registry = ServedRegistry::trusting(&[APP, OTHER], trusted_root.path()).await;
     let pool = registry.database.pool().await;
-    let signed = AuthoredRule {
-        id: "signed".to_owned(),
+    let authored = AuthoredRule {
+        id: id.to_owned(),
         author: "operator".to_owned(),
         modified_at: OffsetDateTime::now_utc(),
         disabled_for: vec![],
-        rule: Rule::SignatureRequired,
+        rule,
     };
     PostgresPolicies::new(pool.clone())
-        .supersede(0, &Policy::new(vec![signed]).expect("one rule"))
+        .supersede(0, &Policy::new(vec![authored]).expect("one rule"))
         .await
         .expect("the policy is kept");
     let app = sqlx::query_scalar("SELECT id FROM repository WHERE name = $1")
@@ -75,14 +88,14 @@ async fn app_trusting_with(signer: Signer, algorithms: Option<Vec<String>>) -> R
         .execute(&pool)
         .await
         .expect("the repository enforces policy");
-    RequiringASignature {
+    RequiringWhatIsSigned {
         registry,
         sigstore,
         _trusted_root: trusted_root,
     }
 }
 
-fn stranger() -> Signer {
+pub fn stranger() -> Signer {
     Signer {
         identity: "https://git.example/stranger/.github/workflows/release.yml@refs/heads/main"
             .to_owned(),
@@ -111,7 +124,7 @@ fn debian_layer() -> Vec<u8> {
 }
 
 /// Pushes an image of one Debian package into `repository`, and answers its digest.
-fn image(registry: &ServedRegistry, repository: &str) -> String {
+pub fn image(registry: &ServedRegistry, repository: &str) -> String {
     let config =
         br#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#;
     let layer = debian_layer();
@@ -130,7 +143,7 @@ fn image(registry: &ServedRegistry, repository: &str) -> String {
 }
 
 /// Pushes into `repository` an index listing `image` and its size, and answers its digest.
-fn index_listing(registry: &ServedRegistry, repository: &str, image: &str) -> String {
+pub fn index_listing(registry: &ServedRegistry, repository: &str, image: &str) -> String {
     release_listing(registry, repository, image, "1.0")
 }
 
@@ -153,7 +166,7 @@ fn release_listing(
 }
 
 /// Signs `index` in `repository` as cosign 2 does, and waits for `work` to have verified it.
-async fn signed(signing: &RequiringASignature, repository: &str, index: &str) {
+async fn signed(signing: &RequiringWhatIsSigned, repository: &str, index: &str) {
     let signed = signing
         .sigstore
         .image_signed_under_tag(index.parse().expect("a digest"), CERTIFIED_FROM + 60);
@@ -182,7 +195,7 @@ async fn signed(signing: &RequiringASignature, repository: &str, index: &str) {
 }
 
 /// What a pull of `image` from [`APP`] is answered once it is judged.
-fn pulled(registry: &ServedRegistry, image: &str) -> Answer {
+pub fn pulled(registry: &ServedRegistry, image: &str) -> Answer {
     let path = format!("/v2/{APP}/manifests/{image}");
     let asked = Instant::now();
     loop {
@@ -195,7 +208,7 @@ fn pulled(registry: &ServedRegistry, image: &str) -> Answer {
 }
 
 /// What a pull of `image` from [`APP`] is answered once it is no longer `refused`.
-fn pulled_once_judged_again(registry: &ServedRegistry, image: &str) -> Answer {
+pub fn pulled_once_judged_again(registry: &ServedRegistry, image: &str) -> Answer {
     let asked = Instant::now();
     loop {
         let answer = pulled(registry, image);
@@ -292,13 +305,13 @@ async fn an_image_two_signed_indexes_list_is_still_pulled_once_one_of_them_is_de
 }
 
 /// Pushes the same image into `repository`, so an index there may list it.
-fn image_held_in(registry: &ServedRegistry, repository: &str, image: &str) {
+pub fn image_held_in(registry: &ServedRegistry, repository: &str, image: &str) {
     let pushed = self::image(registry, repository);
     assert_eq!(pushed, image, "the same image is pushed alike");
 }
 
 /// What promoting `digest` from [`OTHER`] into [`APP`] is answered once what it lists is judged.
-fn promoted(registry: &ServedRegistry, digest: &str) -> Answer {
+pub fn promoted(registry: &ServedRegistry, digest: &str) -> Answer {
     let promotion = json!({ "source": OTHER, "target": APP, "digest": digest, "tag": "1.0" });
     let asked = Instant::now();
     loop {
@@ -317,7 +330,7 @@ fn promoted(registry: &ServedRegistry, digest: &str) -> Answer {
 }
 
 /// The rule a refused promotion names, with its status.
-fn refused_by(answer: &Answer) -> (u16, Option<String>) {
+pub fn refused_by(answer: &Answer) -> (u16, Option<String>) {
     let body: serde_json::Value = serde_json::from_str(&answer.body).unwrap_or_default();
     (answer.status, body["rule"].as_str().map(str::to_owned))
 }

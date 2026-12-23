@@ -1023,6 +1023,11 @@ why it did not count: none attached, its signature not holding, its signer not t
 builder or source than required. Vauban reads provenance for images only, so the rule refuses every
 npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
 
+In a repository holding an index, a provenance attached to the index that names the required builder
+and source counts for every image the index lists, whoever built that image. It counts where none of
+the image's own does, and the verdict then names the index. Promoting the index counts its provenance
+the same way for the images it brings; an image held or promoted without it counts only its own.
+
 A provenance kept by a release that did not check its signature counts as unverified until it is read
 again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To
 not wait for them, push the attestation again.

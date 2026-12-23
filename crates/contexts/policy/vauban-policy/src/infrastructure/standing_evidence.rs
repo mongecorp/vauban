@@ -7,10 +7,12 @@ use vauban_registry::contract::{ArtefactAttachments, ListingIndexes};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceError};
+use crate::domain::IndexProvenances;
 
 /// Signatures and provenances as they stand under the trust of the repository holding the
 /// artefact, and how far reading what is attached to it is; an artefact not signed by whom it
-/// trusts stands as signed by an index that repository holds listing it, signed by whom it trusts.
+/// trusts stands as signed by an index that repository holds listing it, signed by whom it trusts,
+/// and the provenances of each such index are read beside its own.
 pub struct StandingEvidence<S, P, L, A, R> {
     pub signatures: S,
     pub provenances: P,
@@ -53,8 +55,9 @@ where
         repository: &str,
     ) -> Result<bool, ProvenanceEvidenceError> {
         let mut attached = Vec::new();
-        for manifest in self.with_listing_indexes(digest, repository, None).await? {
-            let attached_to = self.attachments.attached_to(&manifest).await;
+        let listing = listing(&self.indexes, digest, repository, None).await?;
+        for manifest in std::iter::once(digest).chain(&listing) {
+            let attached_to = self.attachments.attached_to(manifest).await;
             attached.extend(attached_to.map_err(unavailable)?);
         }
         self.reading
@@ -90,11 +93,11 @@ where
             .provenances(&held)
             .await
             .map_err(unavailable)?;
+        let listing = listing(&self.indexes, digest, repository, arriving_with).await?;
         let listed = if is_trusted(&under_trust.standing) {
             ListedStanding::Uncounted
         } else {
-            let listed = self.listed_standing(digest, repository, authority, arriving_with);
-            listed.await?
+            self.listed_standing(&listing, authority).await?
         };
         let (signature, signed_index) = match listed {
             ListedStanding::Trusted(index, standing) => (standing, Some(index.to_string())),
@@ -117,11 +120,10 @@ where
             trusted_by: under_trust.trusted_by,
             signed_index,
             provenance,
+            index_provenances: self.index_provenances(&listing, authority).await?,
         };
         let are_to_ask = (is_unsigned(&evidence) || has_no_provenance(&evidence))
-            && self
-                .is_any_to_ask(&evidence, digest, repository, authority, arriving_with)
-                .await?;
+            && self.is_any_to_ask(digest, &listing, authority).await?;
         Ok(if are_to_ask {
             still_to_ask(evidence)
         } else {
@@ -130,36 +132,17 @@ where
     }
 }
 
-impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, L, A, R> {
-    /// `digest`, then each index `repository` holds listing it.
-    async fn with_listing_indexes(
-        &self,
-        digest: &Digest,
-        repository: &str,
-        arriving_with: Option<&Digest>,
-    ) -> Result<Vec<Digest>, ProvenanceEvidenceError> {
-        let listing = listing(&self.indexes, digest, repository, arriving_with).await?;
-        Ok(std::iter::once(digest.clone()).chain(listing).collect())
-    }
-
-    /// Whether an upstream could not be asked what is attached to the artefact, or, for its
-    /// signatures, to an index `repository` holds listing it.
+impl<S, P, L, A: ArtefactAttachments, R> StandingEvidence<S, P, L, A, R> {
+    /// Whether an upstream could not be asked what is attached to the artefact, or to an index
+    /// listing it.
     async fn is_any_to_ask(
         &self,
-        evidence: &Evidence,
         digest: &Digest,
-        repository: &str,
+        listing: &[Digest],
         authority: Uuid,
-        arriving_with: Option<&Digest>,
     ) -> Result<bool, ProvenanceEvidenceError> {
-        let asked = if is_unsigned(evidence) {
-            self.with_listing_indexes(digest, repository, arriving_with)
-                .await?
-        } else {
-            vec![digest.clone()]
-        };
-        for manifest in asked {
-            let is_to_ask = self.attachments.are_to_ask(&manifest, authority).await;
+        for manifest in std::iter::once(digest).chain(listing) {
+            let is_to_ask = self.attachments.are_to_ask(manifest, authority).await;
             if is_to_ask.map_err(unavailable)? {
                 return Ok(true);
             }
@@ -168,19 +151,40 @@ impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, 
     }
 }
 
-impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L, A, R> {
-    /// The first index `repository` holds listing `digest` whose signer it trusts, and how its
-    /// signatures stand; else whether one awaits the reading of its signature's algorithm; else
+impl<S, P: ProvenanceStandings, L, A, R> StandingEvidence<S, P, L, A, R> {
+    /// The provenances of each index listing the artefact, under the trust judging the artefact.
+    async fn index_provenances(
+        &self,
+        listing: &[Digest],
+        authority: Uuid,
+    ) -> Result<Vec<IndexProvenances>, ProvenanceEvidenceError> {
+        let mut read = Vec::with_capacity(listing.len());
+        for index in listing {
+            let held = HeldUnder {
+                artefact: index.to_string(),
+                authority,
+            };
+            let provenance = self.provenances.provenances(&held).await;
+            read.push(IndexProvenances {
+                index: held.artefact,
+                provenance: provenance.map_err(unavailable)?,
+            });
+        }
+        Ok(read)
+    }
+}
+
+impl<S: SignatureStandings, P, L, A, R> StandingEvidence<S, P, L, A, R> {
+    /// The first index `listing` the artefact whose signer is trusted, and how its signatures
+    /// stand; else whether one awaits the reading of its signature's algorithm; else
     /// the first signed by whom it trusts with an algorithm it does not accept.
     async fn listed_standing(
         &self,
-        digest: &Digest,
-        repository: &str,
+        listing: &[Digest],
         authority: Uuid,
-        arriving_with: Option<&Digest>,
     ) -> Result<ListedStanding, ProvenanceEvidenceError> {
         let mut listed = ListedStanding::Uncounted;
-        for index in listing(&self.indexes, digest, repository, arriving_with).await? {
+        for index in listing {
             let held = HeldUnder {
                 artefact: index.to_string(),
                 authority,
@@ -194,10 +198,10 @@ impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L
                     shortfall @ (SignatureShortfall::AlgorithmNotAccepted { .. }
                     | SignatureShortfall::LogAlgorithmNotAccepted { .. }),
                 ) if matches!(listed, ListedStanding::Uncounted) => {
-                    listed = ListedStanding::NotAccepted(index, shortfall);
+                    listed = ListedStanding::NotAccepted(index.clone(), shortfall);
                 }
                 SignatureStanding::Untrusted(_) => {}
-                trusted => return Ok(ListedStanding::Trusted(index, trusted)),
+                trusted => return Ok(ListedStanding::Trusted(index.clone(), trusted)),
             }
         }
         Ok(listed)
