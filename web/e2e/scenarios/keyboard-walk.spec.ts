@@ -57,7 +57,7 @@ function markActionsShown(page: Page): Promise<number> {
   }, COMPOSITES);
 }
 
-/** The actions marked that Tab never reached, nor any other action of the widget they move within. */
+/** The actions marked that the walks never reached, nor any other action of the widget they move within. */
 function actionsNeverReached(page: Page, reached: (string | undefined)[]): Promise<string[]> {
   return page.evaluate((reached) => {
     const marked = [...document.querySelectorAll<HTMLElement>('[data-walk]')];
@@ -165,9 +165,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(
         await actionsNeverReached(
           page,
-          forward.map((stop) => stop.mark),
+          [...forward, ...backward].map((stop) => stop.mark),
         ),
-        'actions Tab never reaches',
+        'actions neither Tab nor Shift+Tab reaches',
       ).toEqual([]);
       expect(
         await page.locator('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])').count(),
