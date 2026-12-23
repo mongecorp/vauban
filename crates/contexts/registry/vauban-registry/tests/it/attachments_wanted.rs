@@ -125,6 +125,35 @@ async fn a_pull_refused_for_want_of_a_signature_has_the_upstream_asked_again() {
 }
 
 #[tokio::test]
+async fn a_pull_refused_for_want_of_a_signature_has_the_upstream_asked_again_of_the_index_listing_it()
+ {
+    let upstream = Registry::start().await;
+    let (image, digest) = upstream.pushed_manifest("v1").await;
+    let index = json!({
+        "schemaVersion": 2,
+        "mediaType": oci::OCI_INDEX,
+        "manifests": [{ "mediaType": oci::OCI_MANIFEST, "digest": digest, "size": image.len() }],
+    })
+    .to_string();
+    upstream.pushed_index("multi", index.as_bytes()).await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+    let fetched = mirror.manifest("multi").await;
+    assert_eq!(fetched.status, StatusCode::OK);
+    let listing = fetched
+        .header("docker-content-digest")
+        .expect("the index's digest is answered")
+        .to_owned();
+    let refusing = Deciding::always(PullDecision::Refuse(refusal(RefusalKind::Unattested)));
+    let mirror = mirror.enforced_by(refusing).await;
+
+    let pulled = mirror.manifest(&digest).await;
+
+    assert_eq!(pulled.status, StatusCode::FORBIDDEN);
+    assert_eq!(wanted(&mirror, &mirror.name).await, [digest, listing]);
+}
+
+#[tokio::test]
 async fn a_pull_refused_through_a_virtual_repository_has_its_remote_member_s_upstream_asked() {
     let upstream = Registry::start().await;
     let (_, digest) = upstream.pushed_manifest("v1").await;
@@ -209,7 +238,8 @@ async fn a_promotion_refused_for_want_of_a_signature_has_its_source_s_upstream_a
 }
 
 #[tokio::test]
-async fn a_promotion_refused_for_an_image_an_index_lists_has_its_upstream_asked_about_that_image() {
+async fn a_promotion_refused_for_an_image_an_index_lists_has_its_upstream_asked_about_that_image_and_the_index()
+ {
     let upstream = Registry::start().await;
     let (platform, platform_digest) = upstream.pushed_manifest("amd64").await;
     let index = oci::image_index(&[(&platform, &platform_digest)]);
@@ -228,7 +258,7 @@ async fn a_promotion_refused_for_an_image_an_index_lists_has_its_upstream_asked_
     let digest = oci::blob_digest(&index);
     mirror.promote(&target, &digest, "1.0", None).await;
 
-    assert_eq!(wanted(&mirror, &source).await, [platform_digest]);
+    assert_eq!(wanted(&mirror, &source).await, [platform_digest, digest]);
 }
 
 #[tokio::test]
