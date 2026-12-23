@@ -36,12 +36,12 @@ pub async fn apply_repository_declaration(
         .await?;
     declare_repositories(&repositories, &trail, declared).await?;
     let retirements = retire_undeclared_repositories(&repositories, &trail, declared).await?;
+    say_applied(declared, &retirements);
     let principals = PostgresPrincipals::new(pool.clone());
     for repository in declared {
         declare_grants(&repositories, &principals, &grants, repository).await?;
     }
     drop(turn);
-    say_applied(declared, &retirements);
     Ok(())
 }
 

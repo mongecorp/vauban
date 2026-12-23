@@ -237,3 +237,29 @@ async fn maintain_names_a_repository_it_retired_and_one_it_returned_to_service()
         )
     );
 }
+
+#[tokio::test]
+async fn maintain_names_a_repository_it_retired_when_a_grant_then_fails() {
+    let database = OwnDatabase::migrated().await;
+    said_applying(&database, "released");
+    database
+        .as_superuser("REVOKE SELECT ON vauban.permission_grant FROM vauban_app")
+        .await;
+
+    let output = database
+        .vauban("maintain")
+        .arg("--apply-declaration")
+        .env("VAUBAN_REPOSITORIES", "packages")
+        .output()
+        .expect("vauban maintain runs");
+
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        (
+            output.status.success(),
+            said.contains("vauban: retired `released`")
+        ),
+        (false, true),
+        "{output:?}"
+    );
+}
