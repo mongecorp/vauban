@@ -74,32 +74,37 @@ impl Candidate {
 
     /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
     pub fn advisory_key(&self) -> Option<(String, String)> {
-        let (family, ordering, _) = ECOSYSTEMS
-            .into_iter()
-            .find(|(_, _, purl_type)| *purl_type == self.purl_type)?;
-        let ecosystem = match ordering {
-            PackageEcosystem::Debian => format!("{family}:{}", self.release(ordering)?),
-            PackageEcosystem::Alpine => {
-                format!("{family}:v{}", major_minor(self.release(ordering)?))
-            }
-            _ => family.to_owned(),
-        };
+        let (_, ordering, _) = ordered(&self.purl_type)?;
+        let ecosystem = ecosystem_of(&self.purl_type, self.distro.as_deref())?;
         Some((ecosystem, package_name(ordering, self)))
     }
+}
 
-    /// The release its `distro` names, only where that distribution is the one `ordering` files
-    /// advisories for, and its release is a number: a package is compared with its own
-    /// distribution's advisories only.
-    fn release(&self, ordering: PackageEcosystem) -> Option<&str> {
-        let (family, release) = self.distro.as_deref()?.split_once('-')?;
-        let own = match ordering {
-            PackageEcosystem::Debian => "debian",
-            PackageEcosystem::Alpine => "alpine",
-            _ => return Some(release),
-        };
-        let is_numbered = release.starts_with(|first: char| first.is_ascii_digit());
-        (family == own && is_numbered).then_some(release)
-    }
+/// The ecosystem OSV files a package's advisories under, by its purl's type and `distro`: none
+/// where no comparator orders it, or for another distribution than the one they are filed for.
+pub fn ecosystem_of(purl_type: &str, distro: Option<&str>) -> Option<String> {
+    let (family, ordering, _) = ordered(purl_type)?;
+    Some(match ordering {
+        PackageEcosystem::Debian => format!("{family}:{}", release_of("debian", distro?)?),
+        PackageEcosystem::Alpine => {
+            format!("{family}:v{}", major_minor(release_of("alpine", distro?)?))
+        }
+        _ => family.to_owned(),
+    })
+}
+
+fn ordered(purl_type: &str) -> Option<(&'static str, PackageEcosystem, &'static str)> {
+    ECOSYSTEMS
+        .into_iter()
+        .find(|(_, _, named)| *named == purl_type)
+}
+
+/// The release `distro` names, only where it is a number and of `distribution`.
+fn release_of<'a>(distribution: &str, distro: &'a str) -> Option<&'a str> {
+    let release = distro.strip_prefix(distribution)?.strip_prefix('-')?;
+    release
+        .starts_with(|first: char| first.is_ascii_digit())
+        .then_some(release)
 }
 
 impl AdvisoryRange {
@@ -149,7 +154,7 @@ impl AdvisoryRange {
 }
 
 /// Alpine names a release `v<major>.<minor>`; its os-release says `3.19.1`.
-fn major_minor(version: &str) -> String {
+pub(super) fn major_minor(version: &str) -> String {
     version.splitn(3, '.').take(2).collect::<Vec<_>>().join(".")
 }
 

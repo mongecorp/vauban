@@ -1628,6 +1628,7 @@ export interface components {
             unknown?: components["schemas"]["UnknownCompositionView"] | null;
         };
         ArtefactFindingsView: {
+            comparison?: components["schemas"]["ComparisonView"] | null;
             findings: components["schemas"]["FindingView"][];
         };
         /**
@@ -1838,6 +1839,29 @@ export interface components {
         };
         /** @enum {string} */
         ClientEcosystemView: "oci" | "npm" | "maven";
+        /**
+         * @description How many components the artefact holds, each at each path, and how many of them were not compared
+         *     with any advisory: the install holds none for their ecosystem, or for their distribution's release.
+         */
+        ComparisonView: {
+            /**
+             * Format: int64
+             * @example 101
+             */
+            components: number;
+            /**
+             * Format: int64
+             * @example 101
+             */
+            uncompared: number;
+            /**
+             * @description What those come from, as people name it, where Vauban knows a name for it.
+             * @example [
+             *       "Ubuntu"
+             *     ]
+             */
+            uncomparedSystems: string[];
+        };
         /** @description A component at one path of the artefact; one per path, never merged. */
         ComponentView: {
             /** @description The layer that wrote it, by digest. */
@@ -3140,6 +3164,7 @@ export interface components {
              * @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
              */
             attachedTo?: string | null;
+            comparison?: components["schemas"]["ComparisonView"] | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
