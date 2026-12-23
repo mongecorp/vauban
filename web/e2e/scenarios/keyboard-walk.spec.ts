@@ -57,7 +57,7 @@ function markActionsShown(page: Page): Promise<number> {
   }, COMPOSITES);
 }
 
-/** The actions marked that the walks never reached, nor any other action of the widget they move within. */
+/** The actions marked that Tab never reached, nor any other action of the widget they move within. */
 function actionsNeverReached(page: Page, reached: (string | undefined)[]): Promise<string[]> {
   return page.evaluate((reached) => {
     const marked = [...document.querySelectorAll<HTMLElement>('[data-walk]')];
@@ -133,6 +133,17 @@ async function opened(page: Page, route: string): Promise<void> {
   await page.waitForLoadState('networkidle');
 }
 
+/** Brings focus back to the top of the document, whatever the page focused when it opened. */
+async function fromTheTop(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const start = document.createElement('span');
+    start.tabIndex = -1;
+    document.body.prepend(start);
+    start.focus();
+    start.remove();
+  });
+}
+
 for (const colorScheme of ['light', 'dark'] as const) {
   for (const route of ROUTES) {
     test(`${route} is walked by keyboard alone in the ${colorScheme} theme`, async ({
@@ -147,6 +158,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await opened(page, route);
       const most = STOPS_PER_ACTION * (await markActionsShown(page)) + 1;
 
+      await fromTheTop(page);
       const forward = await walked(page, 'Tab', most);
       await testInfo.attach(`focus order, ${colorScheme}`, {
         body: forward.map((stop) => stop.said).join('\n'),
@@ -165,9 +177,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(
         await actionsNeverReached(
           page,
-          [...forward, ...backward].map((stop) => stop.mark),
+          forward.map((stop) => stop.mark),
         ),
-        'actions neither Tab nor Shift+Tab reaches',
+        'actions Tab never reaches',
       ).toEqual([]);
       expect(
         await page.locator('[tabindex]:not([tabindex="-1"]):not([tabindex="0"])').count(),

@@ -58,7 +58,7 @@ test('an address asking for a filter the list does not have says so, and clears 
   await expect(page).not.toHaveURL(/verdict=/);
 });
 
-test('a person who may read nothing is told nothing they may read was pushed, and not to push', async ({
+test('a person who may read nothing is told nothing they may read was pushed, and where to get set up', async ({
   page,
   browser,
 }) => {
@@ -67,6 +67,10 @@ test('a person who may read nothing is told nothing they may read was pushed, an
 
   await expect(page.getByText('Nothing you may read has been pushed yet.')).toBeVisible();
   await expect(page.getByRole('main')).not.toContainText('docker');
+  await expect(page.getByRole('main').getByRole('link', { name: 'Get set up' })).toHaveAttribute(
+    'href',
+    '/supply/settings/tokens',
+  );
   await expectAccessible(page, 'Artefacts, nothing pushed yet');
 });
 

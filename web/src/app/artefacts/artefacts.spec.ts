@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { Session } from '@core/session/session';
 import { ApiHome } from '@core/api-home/api-home';
 import { Artefacts } from './artefacts';
 import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
@@ -762,6 +763,37 @@ describe('Artefacts', () => {
 
     expect(text(fixture)).toContain('docker login vauban.example');
     expect(text(fixture)).toContain('docker push vauban.example/<repository>:<tag>');
+  });
+
+  async function signedIn(affordances: object) {
+    const loading = TestBed.inject(Session).load();
+    server
+      .expectOne('/api/session')
+      .flush(
+        { principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' }, affordances },
+        OK,
+      );
+    await loading;
+  }
+
+  it('points to Get set up when nothing is pushed and the session offers tokens', async () => {
+    await signedIn({ tokens: { method: 'GET', href: '/api/tokens' } });
+    const fixture = await opened(page({ artefacts: [] }));
+
+    const pointer = Array.from(document.querySelectorAll('main a, a')).find((link) =>
+      link.textContent?.includes('Get set up'),
+    );
+    expect(text(fixture)).toContain(
+      'Get set up shows how to point Docker, npm and Maven at Vauban.',
+    );
+    expect(pointer?.getAttribute('href')).toBe('/supply/settings/tokens');
+  });
+
+  it('points nowhere when nothing is pushed and the session offers no tokens', async () => {
+    await signedIn({});
+    const fixture = await opened(page({ artefacts: [] }));
+
+    expect(text(fixture)).not.toContain('Get set up');
   });
 
   it('invites no push when Get started is not offered', async () => {

@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { components } from '@contract';
 import { Confirmation } from '@shared/confirmation';
 import { Refusal } from '@shared/refusal';
@@ -20,7 +28,7 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>
-          <span class="text-muted-foreground text-sm" i18n>
+          <span #state tabindex="-1" class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
               revoked {{ day(revokedAt) }} · kept for audit
             } @else if (hasExpired()) {
@@ -72,6 +80,19 @@ export class TokenRow {
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
   protected readonly isAskingToRevoke = signal(false);
+  private readonly state = viewChild.required<ElementRef<HTMLElement>>('state');
+  /** Whether this row revoked its token and keeps focus until the row says so. */
+  private isRevoking = false;
+
+  constructor() {
+    afterRenderEffect(() => {
+      const isRevoked = Boolean(this.token().revokedAt);
+      if (isRevoked && this.isRevoking) {
+        this.isRevoking = false;
+        this.state().nativeElement.focus();
+      }
+    });
+  }
 
   protected hasExpired(): boolean {
     return this.timeLeft() <= 0;
@@ -110,6 +131,11 @@ export class TokenRow {
 
   protected async revoke() {
     this.isAskingToRevoke.set(false);
-    this.refusal.set(await this.revoking()(this.token()));
+    this.isRevoking = true;
+    const refusal = await this.revoking()(this.token());
+    if (refusal) {
+      this.isRevoking = false;
+    }
+    this.refusal.set(refusal);
   }
 }
