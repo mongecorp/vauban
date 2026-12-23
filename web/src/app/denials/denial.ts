@@ -112,7 +112,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     <p class="font-semibold" i18n>
                       It was refused when Vauban did not verify signatures made with a key.
                     </p>
-                    <p i18n>That is not a known vulnerability. It does now: pull it again.</p>
+                    <p i18n>That is not a known vulnerability. Vauban does now: pull it again.</p>
                   }
                   @case ('signed-with-untrusted-key') {
                     <p class="font-semibold" i18n>

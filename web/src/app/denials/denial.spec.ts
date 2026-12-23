@@ -384,7 +384,7 @@ describe('Denial', () => {
     expect(remedy).toContain(
       'It was refused when Vauban did not verify signatures made with a key.',
     );
-    expect(remedy).toContain('That is not a known vulnerability. It does now: pull it again.');
+    expect(remedy).toContain('That is not a known vulnerability. Vauban does now: pull it again.');
   });
 
   it('says a refused signature made with a key the repository does not trust, and what clears it', async () => {
