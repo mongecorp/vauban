@@ -1,6 +1,6 @@
 //! Every unsafe route of Vauban's own API refuses a browser's request from another origin.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
@@ -34,21 +34,7 @@ fn serving() -> Serving {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        assert!(
-            stdout.read_line(&mut line).expect("stdout reads") > 0,
-            "serve exited"
-        );
-    }
-    let address = line
-        .trim()
-        .rsplit(' ')
-        .next()
-        .expect("an address")
-        .to_owned();
+    let address = crate::announced::listening(&mut process);
     Serving { process, address }
 }
 

@@ -1,6 +1,5 @@
 //! How the processes Kubernetes runs stop when the kubelet asks them to.
 
-use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -20,12 +19,7 @@ fn started(mut command: Command) -> Child {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let stdout = process.stdout.take().expect("stdout is piped");
-    let mut announcement = String::new();
-    BufReader::new(stdout)
-        .read_line(&mut announcement)
-        .expect("the process announces where it listens");
-    assert!(announcement.contains("listening"), "{announcement}");
+    crate::announced::listening(&mut process);
     process
 }
 

@@ -1,4 +1,6 @@
 mod advisory_feeds;
+mod announced;
+mod announced_specs;
 mod announcements_heard;
 mod api_home;
 mod audited_registry;

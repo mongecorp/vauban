@@ -37,21 +37,7 @@ fn serving_with(settings: &[(&str, &str)]) -> Serving {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut stdout = BufReader::new(process.stdout.take().expect("stdout is piped"));
-    let mut line = String::new();
-    while !line.contains("listening on") {
-        line.clear();
-        assert!(
-            stdout.read_line(&mut line).expect("stdout reads") > 0,
-            "serve exited"
-        );
-    }
-    let address = line
-        .trim()
-        .rsplit(' ')
-        .next()
-        .expect("an address")
-        .to_owned();
+    let (address, stdout) = crate::announced::announced(&mut process);
     Serving {
         process,
         address,
