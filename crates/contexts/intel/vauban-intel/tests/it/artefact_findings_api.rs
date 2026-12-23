@@ -8,8 +8,10 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_intel::contract::Scoring;
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use vauban_intel::contract::{
+    ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
+    Scoring,
+};
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
@@ -92,6 +94,15 @@ impl ArtefactFindings for Kept {
     }
 }
 
+/// How many components were not compared with any advisory, as the test says.
+struct Compared(Option<Comparison>);
+
+impl ComparedComponents for Compared {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        Ok(self.0.clone())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -106,9 +117,19 @@ async fn get(
     kept: Vec<PublishedFinding>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    get_compared(readable, kept, None, digest).await
+}
+
+async fn get_compared(
+    readable: Vec<Placement>,
+    kept: Vec<PublishedFinding>,
+    comparison: Option<Comparison>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_findings_router(ArtefactFindingsApi::new(
         Readable(readable),
         Kept(kept),
+        Compared(comparison),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/findings"))
@@ -187,4 +208,29 @@ async fn answers_an_artefact_the_caller_may_read_nowhere_as_it_answers_an_unknow
 
     assert_eq!(unreadable, unknown);
     assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn says_how_many_components_were_not_compared_beside_the_findings() {
+    let comparison = Comparison {
+        components: 101,
+        uncompared: 40,
+        uncompared_systems: vec!["Go".to_owned()],
+    };
+
+    let answer = get_compared(
+        vec![placement("released/app")],
+        Vec::new(),
+        Some(comparison),
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        answer,
+        (
+            StatusCode::OK,
+            json!({ "comparison": { "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] }, "findings": [] })
+        )
+    );
 }
