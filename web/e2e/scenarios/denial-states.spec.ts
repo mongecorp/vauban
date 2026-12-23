@@ -10,6 +10,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  openedUntilShown,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
@@ -186,16 +187,12 @@ test('a refusal the policy no longer makes says it is superseded, and what the a
   const denial = await refusedForItsComposition(page);
   await whileCompositionIsNotAskedFor(page, async () => {
     await untilVerdictInputChangesAreJudged();
-    await expect
-      .poll(
-        async () => {
-          await page.goto(denial);
-          await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-          return page.getByRole('main').innerText();
-        },
-        { timeout: 60_000 },
-      )
-      .toMatch(/Superseded: against advisory set \d+ the artefact is now/);
+    await openedUntilShown(
+      page,
+      denial,
+      (opened) => opened.getByRole('main'),
+      /Superseded: against advisory set \d+ the artefact is now/,
+    );
     await expectAccessible(page, 'Denial, superseded');
   });
 });
