@@ -1068,6 +1068,35 @@ fn pushed_ten_days_ago() -> ArtefactFacts {
 }
 
 #[test]
+fn a_refusal_for_what_an_upstream_could_not_be_asked_for_holds_five_minutes() {
+    let unasked = SignatureStanding::Untrusted(SignatureShortfall::UpstreamNotAsked);
+    let without_signature = ArtefactFacts {
+        signature: unasked,
+        ..clean_facts()
+    };
+    let without_provenance = ArtefactFacts {
+        provenance: ProvenanceRead::UpstreamNotAsked,
+        ..clean_facts()
+    };
+
+    let until = Some(NOW + Duration::minutes(5));
+    let signed = only(Rule::SignatureRequired);
+    assert_eq!(held_until(&signed, &without_signature), until);
+    let vouched_for = required(None, None);
+    assert_eq!(held_until(&vouched_for, &without_provenance), until);
+}
+
+#[test]
+fn a_refusal_of_an_unsigned_artefact_holds_until_its_inputs_change() {
+    let unsigned = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..clean_facts()
+    };
+
+    assert_eq!(held_until(&only(Rule::SignatureRequired), &unsigned), None);
+}
+
+#[test]
 fn a_verdict_holds_until_the_artefact_reaches_its_maximum_age() {
     let policy = only(Rule::ArtefactStaleness {
         maximum_age_days: 30,

@@ -265,6 +265,168 @@ describe('Denial', () => {
     expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
   });
 
+  function signatureDenial(overrides: object = {}) {
+    return denial({
+      rule: 'signed-only',
+      advisory: null,
+      severity: null,
+      component: null,
+      path: null,
+      fixedVersion: null,
+      waivable: false,
+      repository: 'team-a/api',
+      trustDeclaredBy: 'released/api',
+      signature: 'unsigned',
+      links: {
+        self: { method: 'GET', href: `/api/denials/${REFERENCE}` },
+        trust: { method: 'GET', href: '/api/repository-trust/released/api' },
+      },
+      ...overrides,
+    });
+  }
+
+  it('explains an unsigned artefact by the trust of the repository that declared it, and how signing clears it', async () => {
+    const fixture = await opened(signatureDenial());
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is unsigned.');
+    expect(remedy).toContain(
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts, and pushing the signature, clears it.',
+    );
+    expect(remedy).not.toContain('composition');
+  });
+
+  it('names the untrusted signer with the issuer that vouched for it', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'signed-by-untrusted',
+        signedBy: 'https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main',
+        signedByIssuer: 'https://token.actions.githubusercontent.com',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'It is signed only by https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main, identity issued by https://token.actions.githubusercontent.com, a signer released/api does not trust.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+    );
+  });
+
+  it('names the untrusted signer alone for a refusal kept without its issuer', async () => {
+    const fixture = await opened(
+      signatureDenial({ signature: 'signed-by-untrusted', signedBy: 'release@acme.example' }),
+    );
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'It is signed only by release@acme.example, a signer released/api does not trust.',
+    );
+  });
+
+  it('names the repository that refused as the trusting one for a denial kept without it', async () => {
+    const fixture = await opened(signatureDenial({ trustDeclaredBy: null }));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'team-a/api serves only what a signer it trusts has signed.',
+    );
+  });
+
+  it('names both the repository that refused and the one whose trust judged, when they differ', async () => {
+    const fixture = await opened(signatureDenial());
+
+    expect(fact(fixture, 'Repository')).toBe('team-a/api');
+    expect(fact(fixture, 'Trust declared by')).toBe('released/api');
+  });
+
+  it('says nothing more of the trust when the repository that refused declared it', async () => {
+    const fixture = await opened(signatureDenial({ trustDeclaredBy: 'team-a/api' }));
+
+    expect(fact(fixture, 'Trust declared by')).toBeUndefined();
+  });
+
+  it('keeps the untrusted signer’s identity and issuer from turning the sentence around them', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'signed-by-untrusted',
+        signedBy: 'release@acme.example',
+        signedByIssuer: 'https://accounts.google.com',
+      }),
+    );
+
+    const isolated = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('bdi'),
+      (element) => element.textContent,
+    );
+    expect(isolated).toEqual(['release@acme.example', 'https://accounts.google.com']);
+  });
+
+  it('says the registry it comes from could not be asked for its signatures, never that it is unsigned', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'upstream-not-asked' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('The registry it comes from could not be asked for its signatures.');
+    expect(remedy).toContain(
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. A signature released/api trusts, pulled through released/api, clears it.',
+    );
+    expect(remedy).not.toContain('unsigned');
+  });
+
+  it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'It was refused when Vauban did not verify signatures made with a key.',
+    );
+    expect(remedy).toContain('That is not a known vulnerability. It does now: pull it again.');
+  });
+
+  it('says a refused signature made with a key the repository does not trust, and what clears it', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'signed-with-untrusted-key' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is signed only with a key released/api does not trust.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this key.',
+    );
+  });
+
+  it('says to retry shortly while a newly declared key is still being checked', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'check-under-way' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'released/api has just declared a key, and checking this digest’s signatures against it is still under way.',
+    );
+    expect(remedy).toContain('That is not a known vulnerability. Retry shortly.');
+  });
+
+  it('says no trusted signature was found for a reason it does not know yet, never nothing', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'a-reason-not-known-yet' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Vauban found no signature released/api trusts.');
+    expect(remedy).toContain('That is not a known vulnerability.');
+  });
+
+  it('leads from a signature refusal to what the repository that declared it trusts', async () => {
+    const fixture = await opened(signatureDenial());
+
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === 'What released/api trusts',
+    );
+    expect(link?.getAttribute('href')).toBe('/supply/repositories/released/api#trusted-signers');
+  });
+
+  it('offers no way to what the repository trusts when the server offers none', async () => {
+    const fixture = await opened(
+      signatureDenial({ links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` } } }),
+    );
+
+    expect(page(fixture)).not.toContain('What released/api trusts');
+  });
+
   it('explains a refusal for age by the date the age is counted from, not as a composition', async () => {
     const fixture = await opened(
       denial({

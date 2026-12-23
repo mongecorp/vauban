@@ -151,7 +151,7 @@ pub struct Resealing {
 }
 
 /// Reseals every TOTP secret under the newest key, so an older one can leave the ring.
-pub async fn reseal_totp_secrets(
+pub async fn reseal_totp_factors(
     factors: &impl TotpFactors,
     keyring: &TotpKeyring,
 ) -> Result<Resealing, IdentityStoreError> {

@@ -15,7 +15,7 @@ use support::SoftPasskey;
 use tower::ServiceExt;
 use vauban_identity::application::{
     LocalAuthorisation, appoint_install_administrator, bootstrap_principal,
-    close_ended_passkey_ceremonies, close_ended_pending_sessions, reseal_totp_secrets,
+    close_ended_passkey_ceremonies, close_ended_pending_sessions, reseal_totp_factors,
 };
 use vauban_identity::domain::{
     PasskeyRelyingParty, Password, SessionLifetime, TimeStep, TotpKeyring, TotpSecret,
@@ -683,7 +683,7 @@ async fn maintenance_reseals_every_secret_under_the_newest_key() {
     let (name, enrolled) = principal_with_totp(&before).await;
     let rotated: TotpKeyring = format!("{NEW_KEY},{OLD_KEY}").parse().unwrap();
     let factors = PostgresTotpFactors::new(before.pool.clone());
-    let resealing = reseal_totp_secrets(&factors, &rotated).await.unwrap();
+    let resealing = reseal_totp_factors(&factors, &rotated).await.unwrap();
     assert!(resealing.resealed >= 1);
     let after = install_with(NEW_KEY).await;
     let pending = sign_in(&after, &name).await.cookie.unwrap();
