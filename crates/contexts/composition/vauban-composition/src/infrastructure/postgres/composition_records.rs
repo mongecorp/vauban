@@ -124,6 +124,7 @@ impl CompositionRecords for PostgresCompositionRecords {
 
     async fn record_supplied(
         &self,
+        repository: &str,
         subject: &Digest,
         sbom: &Digest,
         supplier: &str,
@@ -134,10 +135,11 @@ impl CompositionRecords for PostgresCompositionRecords {
         lock_subject(&mut transaction, &subject).await?;
         let claimed: Vec<&str> = claims.purls().collect();
         let claimed = serde_json::to_value(claimed).map_err(unavailable)?;
-        sqlx::query!(
+        let supplied = sqlx::query!(
             "INSERT INTO supplied_sbom (artefact_digest, sbom_digest, supplier, claimed)
              VALUES ($1, $2, $3, $4)
-             ON CONFLICT (artefact_digest, sbom_digest) DO NOTHING",
+             ON CONFLICT (artefact_digest, sbom_digest) DO UPDATE SET deleted_at = NULL
+              WHERE supplied_sbom.deleted_at IS NOT NULL",
             subject,
             sbom.to_string(),
             supplier,
@@ -146,18 +148,94 @@ impl CompositionRecords for PostgresCompositionRecords {
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        let recorded = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM artefact_composition WHERE artefact_digest = $1) AS "recorded!""#,
+        let recorded = sqlx::query!(
+            "SELECT quality, reasons FROM artefact_composition WHERE artefact_digest = $1",
             subject,
         )
-        .fetch_one(&mut *transaction)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        if recorded {
+        if let Some(recorded) = recorded {
             reconcile_supplied(&mut transaction, &subject).await?;
+            if supplied.rows_affected() == 1 && recorded.quality == "unknown" {
+                let quality =
+                    read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
+                undetermined_again(&mut transaction, repository, &subject, quality).await?;
+            }
         }
         transaction.commit().await.map_err(unavailable)
     }
+
+    async fn supplied_by(&self, sbom: &Digest) -> Result<Vec<Digest>, RecordsError> {
+        let subjects = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM supplied_sbom
+              WHERE sbom_digest = $1 AND deleted_at IS NULL
+              ORDER BY artefact_digest",
+            sbom.to_string(),
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        subjects
+            .into_iter()
+            .map(|subject| subject.parse().map_err(unavailable))
+            .collect()
+    }
+
+    async fn forget_supplied(
+        &self,
+        sbom: &Digest,
+        held: &[(Digest, String)],
+    ) -> Result<(), RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let forgotten = sqlx::query!(
+            r#"UPDATE supplied_sbom SET deleted_at = now()
+                WHERE sbom_digest = $1 AND deleted_at IS NULL
+            RETURNING artefact_digest,
+                      (SELECT quality FROM artefact_composition c
+                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,
+                      (SELECT reasons FROM artefact_composition c
+                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons"#,
+            sbom.to_string(),
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        for row in forgotten {
+            let (Some("unknown"), Some(reasons)) = (row.quality.as_deref(), row.reasons) else {
+                continue;
+            };
+            let Some((_, repository)) = held
+                .iter()
+                .find(|(subject, _)| subject.to_string() == row.artefact_digest)
+            else {
+                continue;
+            };
+            let quality = read_quality("unknown", reasons).map_err(unavailable)?;
+            undetermined_again(&mut transaction, repository, &row.artefact_digest, quality).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+/// Moves the facts of `digest`, recorded `quality`, and announces it undetermined, so it is judged
+/// again.
+async fn undetermined_again(
+    transaction: &mut PgConnection,
+    repository: &str,
+    digest: &str,
+    quality: CompositionQuality,
+) -> Result<(), RecordsError> {
+    let facts_version = bump_facts_version(transaction, digest).await?;
+    let undetermined = CompositionUndetermined {
+        repository: repository.to_owned(),
+        digest: digest.to_owned(),
+        facts_version,
+        quality,
+    };
+    vauban_outbox::enqueue(transaction, COMPOSITION_UNDETERMINED, &undetermined)
+        .await
+        .map_err(unavailable)
 }
 
 /// Serialises the recording of an artefact's composition and of the SBOMs supplied for it, so the
@@ -663,7 +741,7 @@ impl SuppliedSboms for PostgresCompositionRecords {
     async fn supplied(&self, digest: &str) -> Result<Vec<SuppliedSbom>, ReadModelError> {
         let rows = sqlx::query!(
             "SELECT sbom_digest, supplier, claimed, divergence FROM supplied_sbom
-             WHERE artefact_digest = $1 ORDER BY recorded_at, sbom_digest",
+             WHERE artefact_digest = $1 AND deleted_at IS NULL ORDER BY recorded_at, sbom_digest",
             digest,
         )
         .fetch_all(&self.pool)
@@ -686,6 +764,7 @@ impl SuppliedSboms for PostgresCompositionRecords {
         let row = sqlx::query!(
             "SELECT c.quality,
                     (SELECT s.supplier FROM supplied_sbom s WHERE s.artefact_digest = c.artefact_digest
+                       AND s.deleted_at IS NULL
                      ORDER BY s.recorded_at, s.sbom_digest LIMIT 1) AS supplier
              FROM artefact_composition c WHERE c.artefact_digest = $1",
             digest,

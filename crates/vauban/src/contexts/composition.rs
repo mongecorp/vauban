@@ -11,15 +11,17 @@ use vauban_composition::infrastructure::http::LineageApi;
 use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
     CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
-    PostgresLineage, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
-    http as composition_http,
+    PostgresLineage, SbomHoldingsChangedHandler, StoredImageManifests, StoredLayerTraversal,
+    TemporaryRpmSqlite, http as composition_http,
 };
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::http::SessionCaller;
 use vauban_identity::infrastructure::postgres::PostgresSessions;
 use vauban_outbox::Worker;
 use vauban_registry::application::ReferrerAttachment;
-use vauban_registry::contract::{ARTEFACT_HELD_AS, ARTEFACT_INGESTED, MAVEN_SBOM_SUPPLIED};
+use vauban_registry::contract::{
+    ARTEFACT_HELD_AS, ARTEFACT_INGESTED, HOLDINGS_CHANGED, MAVEN_SBOM_SUPPLIED,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPlacements,
 };
@@ -70,6 +72,7 @@ pub const SUBSCRIPTION: (&str, &[&str]) = (
     COMPOSITION,
     &[
         ARTEFACT_HELD_AS,
+        HOLDINGS_CHANGED,
         ARTEFACT_INGESTED,
         COMPOSITION_RECORDED,
         MAVEN_SBOM_SUPPLIED,
@@ -103,6 +106,14 @@ pub fn subscribed(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody.clone(), pool.clone())),
+        )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            COMPOSITION,
+            SbomHoldingsChangedHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+            ),
         )
 }
 

@@ -148,14 +148,30 @@ pub trait CompositionRecords: Send + Sync {
         held_as: &Occurrence,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
-    /// Records what `sbom` claims of `subject`, once, reconciled with the subject's composition
-    /// if it is already recorded.
+    /// Records what `sbom`, pushed to `repository`, claims of `subject`, once, reconciled with the
+    /// subject's composition if it is already recorded; a subject recorded unknown is announced
+    /// undetermined again, as an SBOM may now stand in for it.
     fn record_supplied(
         &self,
+        repository: &str,
         subject: &Digest,
         sbom: &Digest,
         supplier: &str,
         claims: &SuppliedClaims,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// The subjects `sbom` is supplied for and not yet found deleted.
+    fn supplied_by(
+        &self,
+        sbom: &Digest,
+    ) -> impl Future<Output = Result<Vec<Digest>, RecordsError>> + Send;
+
+    /// Marks `sbom` deleted, once; each subject it was supplied for that is recorded unknown and
+    /// still held, in the repository `held` names for it, is announced undetermined again.
+    fn forget_supplied(
+        &self,
+        sbom: &Digest,
+        held: &[(Digest, String)],
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 

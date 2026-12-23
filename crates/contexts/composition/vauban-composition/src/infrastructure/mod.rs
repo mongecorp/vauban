@@ -8,6 +8,7 @@ mod layer_archive;
 mod maven_sbom_supplied;
 mod postgres;
 mod rpm_sqlite;
+mod sbom_holdings_changed;
 mod stored_layers;
 mod stored_manifests;
 
@@ -19,5 +20,6 @@ pub use composition_recorded::CompositionRecordedHandler;
 pub use maven_sbom_supplied::MavenSbomSuppliedHandler;
 pub use postgres::{PostgresCompositionRecords, PostgresLineage};
 pub use rpm_sqlite::TemporaryRpmSqlite;
+pub use sbom_holdings_changed::SbomHoldingsChangedHandler;
 pub use stored_layers::StoredLayerTraversal;
 pub use stored_manifests::{LARGEST_SUPPLIED_SBOM_READ, StoredImageManifests};
