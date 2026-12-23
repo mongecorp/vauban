@@ -100,16 +100,6 @@
               }
             }
           },
-          "403": {
-            "description": "The caller does not administer the install",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "503": {
             "description": "What the advisory affects cannot be read for now",
             "content": {
@@ -8311,7 +8301,7 @@
       },
       "ArtefactLinks": {
         "type": "object",
-        "description": "What may be read about the artefact; each other link is offered by the context that answers it.",
+        "description": "What may be read about the artefact; each other link is offered by the context that answers it,\nand none of them for a Maven release that holds only its pom.",
         "required": [
           "self"
         ],
@@ -10830,7 +10820,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, or `attached`: signatures or attestations served beside their image, not judged.\nNeither of the last two is compliant.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, `attached`: signatures or attestations served beside their image, not judged, or\n`nothing-to-judge`: a Maven release that holds only its pom. None of the last three is\ncompliant.",
             "example": "pending"
           }
         }
@@ -12245,17 +12235,13 @@
       },
       "RegisteredAdvisoryLinks": {
         "type": "object",
+        "required": [
+          "affected"
+        ],
         "properties": {
           "affected": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/Affordance",
-                "description": "What the advisory affects across the install, artefact by artefact: offered to whoever\nadministers it."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/Affordance",
+            "description": "What the advisory affects, artefact by artefact, among what the caller may read."
           }
         }
       },

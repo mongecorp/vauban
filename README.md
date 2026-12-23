@@ -189,7 +189,17 @@ docker tag alpine:3.18.0 localhost:4200/released:3.18.0
 docker push localhost:4200/released:3.18.0
 ```
 
-Findings then lists the advisories that affect it, and which have a fix.
+Docker may note that not all multi-platform content is present: only your platform's image was
+pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
+have a fix.
+
+To stop it all, press Ctrl+C in the first terminal, which ends the web server. Then, in that same
+terminal, end `serve` and `work`, and remove the database and the store with all they hold:
+
+```bash
+kill %1 %2
+just down
+```
 
 The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
 does. These values are for your machine only; [Installing](#installing) covers an install others

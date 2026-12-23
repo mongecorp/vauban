@@ -81,6 +81,11 @@ impl Placement {
         super::OCI_MANIFEST_TYPES.contains(&self.media_type.as_str())
     }
 
+    /// Held as a Maven release that holds only its pom, which leaves nothing to judge.
+    pub fn is_pom(&self) -> bool {
+        self.media_type == super::MAVEN_POM
+    }
+
     /// Held as an OCI or Docker index, which lists images rather than being one.
     pub fn is_index(&self) -> bool {
         super::OCI_INDEX_TYPES.contains(&self.media_type.as_str())

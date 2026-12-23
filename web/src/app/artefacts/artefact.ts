@@ -68,6 +68,12 @@ import { mediaTypeSaid } from './named';
         <vb-refusal [problem]="refusal" />
       }
       @if (page.artefact(); as artefact) {
+        @if (page.isNothingToJudge()) {
+          <p class="text-sm" i18n>
+            It holds only a pom, so there is nothing to judge: no composition, no findings and no
+            verdict.
+          </p>
+        }
         @if (page.composition(); as composition) {
           <vb-artefact-quality [composition]="composition" />
         }
@@ -75,60 +81,62 @@ import { mediaTypeSaid } from './named';
         @if (page.images(); as listed) {
           <vb-artefact-images [images]="listed.images" [count]="listed.count" />
         }
-        <hlm-tabs [tab]="'composition'">
-          <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
-            <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
-            @if (page.signatures() || page.provenance()) {
-              <button [hlmTabsTrigger]="'provenance'" i18n>Provenance</button>
-            }
-            <button [hlmTabsTrigger]="'findings'">
-              <ng-container i18n>Findings</ng-container>
-              @if (page.findings(); as findings) {
-                {{ findings.length }}
+        @if (!page.isNothingToJudge()) {
+          <hlm-tabs [tab]="'composition'">
+            <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
+              <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
+              @if (page.signatures() || page.provenance()) {
+                <button [hlmTabsTrigger]="'provenance'" i18n>Provenance</button>
               }
-            </button>
-            <button [hlmTabsTrigger]="'waivers'" i18n>Waivers</button>
-          </hlm-tabs-list>
-          <div [hlmTabsContent]="'composition'">
-            @if (page.composition(); as composition) {
-              <vb-artefact-composition
-                [composition]="composition"
-                [shown]="page.shownComponents()"
-                (showAll)="page.isShowingAllComponents.set(true)"
-              />
-            }
-          </div>
-          @if (page.signatures() || page.provenance()) {
-            <div [hlmTabsContent]="'provenance'" class="flex flex-col gap-6">
-              @if (page.signatures(); as signatures) {
-                <section aria-labelledby="signatures" class="flex flex-col gap-2">
-                  <h2 id="signatures" class="font-semibold" i18n>Signatures</h2>
-                  <vb-artefact-signatures [signatures]="signatures" />
-                </section>
-              }
-              @if (page.provenance(); as provenance) {
-                <section aria-labelledby="provenance" class="flex flex-col gap-2">
-                  <h2 id="provenance" class="font-semibold" i18n>Provenance</h2>
-                  <vb-artefact-provenance [provenance]="provenance" />
-                </section>
+              <button [hlmTabsTrigger]="'findings'">
+                <ng-container i18n>Findings</ng-container>
+                @if (page.findings(); as findings) {
+                  {{ findings.length }}
+                }
+              </button>
+              <button [hlmTabsTrigger]="'waivers'" i18n>Waivers</button>
+            </hlm-tabs-list>
+            <div [hlmTabsContent]="'composition'">
+              @if (page.composition(); as composition) {
+                <vb-artefact-composition
+                  [composition]="composition"
+                  [shown]="page.shownComponents()"
+                  (showAll)="page.isShowingAllComponents.set(true)"
+                />
               }
             </div>
-          }
-          <div [hlmTabsContent]="'findings'">
-            @if (page.findings(); as findings) {
-              <vb-artefact-findings
-                [findings]="findings"
-                [comparison]="page.comparison()"
-                [asOf]="frame?.view()?.advisorySet"
-              />
+            @if (page.signatures() || page.provenance()) {
+              <div [hlmTabsContent]="'provenance'" class="flex flex-col gap-6">
+                @if (page.signatures(); as signatures) {
+                  <section aria-labelledby="signatures" class="flex flex-col gap-2">
+                    <h2 id="signatures" class="font-semibold" i18n>Signatures</h2>
+                    <vb-artefact-signatures [signatures]="signatures" />
+                  </section>
+                }
+                @if (page.provenance(); as provenance) {
+                  <section aria-labelledby="provenance" class="flex flex-col gap-2">
+                    <h2 id="provenance" class="font-semibold" i18n>Provenance</h2>
+                    <vb-artefact-provenance [provenance]="provenance" />
+                  </section>
+                }
+              </div>
             }
-          </div>
-          <div [hlmTabsContent]="'waivers'">
-            @if (page.waivers(); as waivers) {
-              <vb-artefact-waivers [repositories]="waivers" />
-            }
-          </div>
-        </hlm-tabs>
+            <div [hlmTabsContent]="'findings'">
+              @if (page.findings(); as findings) {
+                <vb-artefact-findings
+                  [findings]="findings"
+                  [comparison]="page.comparison()"
+                  [asOf]="frame?.view()?.advisorySet"
+                />
+              }
+            </div>
+            <div [hlmTabsContent]="'waivers'">
+              @if (page.waivers(); as waivers) {
+                <vb-artefact-waivers [repositories]="waivers" />
+              }
+            </div>
+          </hlm-tabs>
+        }
         @if (page.isPromotable()) {
           <section aria-labelledby="promotion" class="flex flex-col gap-2">
             <h2 id="promotion" class="text-lg font-semibold" i18n>Promotion</h2>
