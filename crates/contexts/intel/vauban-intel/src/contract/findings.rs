@@ -21,6 +21,8 @@ pub struct PublishedFinding {
 pub struct BaseScore(u8);
 
 impl BaseScore {
+    pub const HIGHEST: Self = Self(100);
+
     /// `None` outside 0.0 to 10.0.
     pub fn new(value: f64) -> Option<Self> {
         (0.0..=10.0)
@@ -30,6 +32,12 @@ impl BaseScore {
 
     pub fn value(self) -> f64 {
         f64::from(self.0) / 10.0
+    }
+}
+
+impl std::fmt::Display for BaseScore {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{:.1}", self.value())
     }
 }
 

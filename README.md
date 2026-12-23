@@ -509,7 +509,7 @@ rule = { kind = "severity_threshold", minimum = "high" }
 Every other kind of rule, each saying in its comment what it refuses:
 
 ```toml
-# A finding scored 9 or above. Vauban reads no score from advisories yet: it refuses nothing.
+# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10.
 [[rules]]
 id = "no-high-scores"
 author = "operator"
@@ -781,6 +781,13 @@ waits up to five minutes between two. An upstream that is down changes nothing o
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
+
+A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A finding's
+score is the highest CVSS base score of the v2, v3 and v4 vectors its advisory states, as the feed
+publishes them. A finding whose advisory states none, or none that can be read, counts as 10.0, so every
+score rule refuses it, as a finding without a severity counts as critical under `severity_threshold`. A
+refusal names the advisory and its score, and an artefact is judged again when the score of one of its
+findings changes.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull

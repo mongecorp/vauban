@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Caller, PrincipalId, PrincipalNames, Sessions};
+use vauban_intel::contract::BaseScore;
 
 use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, VerdictCache, VerdictKeys};
@@ -154,6 +155,10 @@ pub struct DenialView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "critical")]
     severity: Option<&'static str>,
+    /// The highest CVSS base score the advisory states; absent where it states none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 9.8)]
+    score: Option<f64>,
     /// The version that fixes the finding, as known when it was judged.
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_version: Option<String>,
@@ -410,6 +415,7 @@ impl DenialView {
             component: denial.component,
             path: denial.path,
             severity: denial.severity.map(|severity| severity.as_str()),
+            score: denial.score.map(BaseScore::value),
             fixed_version: denial.fixed_version,
             signature: denial
                 .signature

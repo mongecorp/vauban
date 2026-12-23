@@ -8,6 +8,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
+use vauban_intel::contract::BaseScore;
 use vauban_policy::application::port::{
     DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
     VerdictKeys, VerdictKeysError,
@@ -303,6 +304,21 @@ async fn names_no_one_for_a_rule_whose_author_was_removed() {
     let reference = denial.reference.as_str().to_owned();
     let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
     assert_eq!(body.get("ruleAuthorName"), None);
+}
+
+#[tokio::test]
+async fn a_reader_gets_the_advisory_behind_the_denial_and_its_score() {
+    let denial = Denial {
+        advisory: Some("CVE-2026-1234".to_owned()),
+        score: BaseScore::new(9.8),
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        (&body["advisory"], &body["score"]),
+        (&serde_json::json!("CVE-2026-1234"), &serde_json::json!(9.8))
+    );
 }
 
 #[tokio::test]

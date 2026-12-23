@@ -3,6 +3,7 @@ use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
+use vauban_intel::contract::BaseScore;
 use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Judged, Policy, ProvenanceShortfall, RefusalKind, Rule,
     Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
@@ -105,7 +106,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         component: component.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
-        score: Some(7.5),
+        score: BaseScore::new(7.5),
         fixed_version: None,
     }
 }
@@ -227,6 +228,44 @@ fn accepts_a_finding_below_the_score_threshold() {
     let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
     let verdict = only(Rule::ScoreThreshold { minimum: 7.6 }).judge(key(), &facts, NOW);
     assert!(is_compliant(verdict));
+}
+
+#[test]
+fn refuses_a_finding_whose_advisory_states_no_score_as_one_of_the_highest() {
+    let facts = with_finding(Finding {
+        score: None,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 10.0 }).judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_names_the_advisory_and_its_score() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.0 }).judge(key(), &facts, NOW);
+    let named = match verdict {
+        Verdict::NonCompliant { denial, .. } => Some((denial.advisory, denial.score)),
+        _ => None,
+    };
+    assert_eq!(
+        named,
+        Some((Some("CVE-2026-1234".to_owned()), BaseScore::new(7.5)))
+    );
+}
+
+#[test]
+fn a_refusal_for_a_scored_finding_tells_the_client_the_advisory_and_its_score() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.0 }).judge(key(), &facts, NOW);
+    let explained = match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.explanation(),
+        _ => None,
+    };
+    assert_eq!(
+        explained.as_deref(),
+        Some("It is affected by CVE-2026-1234, whose CVSS base score is 7.5.")
+    );
 }
 
 #[test]

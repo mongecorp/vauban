@@ -14,7 +14,7 @@ use vauban_composition::contract::{
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable,
+    AdvisorySetUnavailable, ArtefactFindings, BaseScore, CurrentAdvisorySet, FindingsUnavailable,
     PublishedFinding,
 };
 use vauban_policy::application::ArtefactJudging;
@@ -529,4 +529,64 @@ async fn a_draft_without_a_licence_rule_reads_no_occurrences() {
         ),
         (0, 0)
     );
+}
+
+/// Refuses anything scored 9.0 or above.
+fn draft_with_a_score_rule() -> Policy {
+    Policy::new(vec![AuthoredRule {
+        id: "below-nine".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![],
+        rule: Rule::ScoreThreshold { minimum: 9.0 },
+    }])
+    .expect("one rule")
+}
+
+#[tokio::test]
+async fn a_draft_with_a_score_rule_refuses_a_holding_with_a_finding_at_its_minimum() {
+    let scored = PublishedFinding {
+        score: BaseScore::new(9.8),
+        ..critical()
+    };
+    let corpus = Corpus {
+        qualities: HashMap::from([(digest('a').to_string(), CompositionQuality::Complete)]),
+        findings: HashMap::from([(digest('a').to_string(), vec![scored])]),
+        reads: Reads::default(),
+    };
+
+    let decided = judging(&corpus)
+        .decide_among(
+            &draft_with_a_score_rule(),
+            &[held('a', "others/app", OTHERS)],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert!(matches!(decided[..], [Decision::NonCompliant(_)]));
+}
+
+#[tokio::test]
+async fn a_draft_with_a_score_rule_serves_a_holding_whose_findings_score_below_its_minimum() {
+    let scored = PublishedFinding {
+        score: BaseScore::new(5.4),
+        ..critical()
+    };
+    let corpus = Corpus {
+        qualities: HashMap::from([(digest('a').to_string(), CompositionQuality::Complete)]),
+        findings: HashMap::from([(digest('a').to_string(), vec![scored])]),
+        reads: Reads::default(),
+    };
+
+    let decided = judging(&corpus)
+        .decide_among(
+            &draft_with_a_score_rule(),
+            &[held('a', "others/app", OTHERS)],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert!(matches!(decided[..], [Decision::Compliant]));
 }

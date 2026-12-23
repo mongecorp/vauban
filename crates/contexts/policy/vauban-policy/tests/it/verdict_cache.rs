@@ -2,6 +2,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_intel::contract::BaseScore;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict, VerdictCache};
 use vauban_policy::domain::{
     Denial, Judged, ProvenanceShortfall, RefusalKind, Severity, UnevaluableReason, Verdict,
@@ -158,6 +159,7 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
             advisory_set: key.advisory_set_version,
         }),
         severity: Some(Severity::Critical),
+        score: BaseScore::new(9.8),
         fixed_version: Some("3.0.2".to_owned()),
         trusted_by: Some("acme/releases".to_owned()),
         age_counted_from: Some(
