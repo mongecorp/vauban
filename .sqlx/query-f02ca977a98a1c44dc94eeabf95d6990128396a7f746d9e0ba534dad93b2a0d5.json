@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT advisory_id AS advisory, feed, component_purl AS component, path,\n                      severity, fixed_version\n               FROM finding WHERE artefact_digest = $1\n               ORDER BY component_purl, path, feed, advisory_id",
+  "query": "SELECT artefact_digest, advisory_id AS advisory, feed, component_purl AS component,\n                      path, severity, is_scored, score, fixed_version\n               FROM finding WHERE artefact_digest = ANY($1)\n               ORDER BY artefact_digest, component_purl, path, feed, advisory_id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "advisory",
         "type_info": "Text",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "feed",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "component",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "path",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "severity",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,29 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
+        "name": "is_scored",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "is_scored"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "score",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "score"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "fixed_version",
         "type_info": "Text",
         "origin": {
@@ -72,7 +105,7 @@
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "TextArray"
       ]
     },
     "nullable": [
@@ -80,9 +113,12 @@
       false,
       false,
       false,
+      false,
+      true,
+      false,
       true,
       true
     ]
   },
-  "hash": "74d8ff90d3927e5444bb404e3b6f1f9ca2eec150b37ce1a1b73dd811cc4c74fa"
+  "hash": "f02ca977a98a1c44dc94eeabf95d6990128396a7f746d9e0ba534dad93b2a0d5"
 }

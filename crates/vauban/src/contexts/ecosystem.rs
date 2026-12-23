@@ -82,7 +82,7 @@ pub fn npm_protocol(
     Ok(npm::router(npm.reached_through(origin)))
 }
 
-pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies) -> Router {
+pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {
     let pool = &shared.pool;
     maven::router(
         Maven::new(
@@ -115,6 +115,7 @@ pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies) -> Router {
                 ),
             }),
         )
-        .behind(proxies),
+        .behind(proxies)
+        .reached_through(origin),
     )
 }

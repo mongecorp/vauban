@@ -1,0 +1,496 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "/w/debian.tar",
+  "documentNamespace": "http://trivy.dev/container_image//w/debian.tar-412208b4-242d-499a-9c4d-702441097caa",
+  "creationInfo": {
+    "creators": [
+      "Organization: aquasecurity",
+      "Tool: trivy-0.77.0"
+    ],
+    "created": "2026-12-23T18:17:47Z"
+  },
+  "packages": [
+    {
+      "name": "/w/debian.tar",
+      "SPDXID": "SPDXRef-ContainerImage-af28eb12b2ceaa46",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "primaryPackagePurpose": "CONTAINER",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "DiffID: sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "ImageID: sha256:362aa3ebc3336239c844bb33a137240ce164844f65d8eb37d07be8a4e5618482"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "Reference: debian:12-slim"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "RepoTag: debian:12-slim"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "SchemaVersion: 2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "Size: 77936640"
+        }
+      ]
+    },
+    {
+      "name": "libc6",
+      "SPDXID": "SPDXRef-Package-d0240bf30e0d4ba",
+      "versionInfo": "2.36-9+deb12u15",
+      "supplier": "Organization: GNU Libc Maintainers <debian-glibc@lists.debian.org>",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "sourceInfo": "built package from: glibc 2.36-9+deb12u15",
+      "licenseConcluded": "LGPL-2.1-only AND GPL-2.0-only",
+      "licenseDeclared": "LGPL-2.1-only AND GPL-2.0-only",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:deb/debian/libc6@2.36-9%2Bdeb12u15?arch=amd64&distro=debian-12.15"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDiffID: sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDigest: sha256:4f533ded413922a274cb1da49863b31e97ccade8007d1238b7644a7534bc3200"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "PkgID: libc6@2.36-9+deb12u15"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "PkgType: debian"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "RepositoryClass: official"
+        }
+      ]
+    },
+    {
+      "name": "zlib1g",
+      "SPDXID": "SPDXRef-Package-a90e69c2892dbf1d",
+      "versionInfo": "1:1.2.13.dfsg-1+deb12u1",
+      "supplier": "Organization: Mark Brown <broonie@debian.org>",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "sourceInfo": "built package from: zlib 1:1.2.13.dfsg-1+deb12u1",
+      "licenseConcluded": "Zlib",
+      "licenseDeclared": "Zlib",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:deb/debian/zlib1g@1.2.13.dfsg-1%2Bdeb12u1?arch=amd64&distro=debian-12.15&epoch=1"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDiffID: sha256:ec942b7e34ffedd8bc90eaa194d0b91defc1448e9ba4e797e025c7fcb0bbc7c2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDigest: sha256:4f533ded413922a274cb1da49863b31e97ccade8007d1238b7644a7534bc3200"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "PkgID: zlib1g@1:1.2.13.dfsg-1+deb12u1"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "PkgType: debian"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "RepositoryClass: official"
+        }
+      ]
+    },
+    {
+      "name": "debian",
+      "SPDXID": "SPDXRef-OperatingSystem-15d86e435fe444e7",
+      "versionInfo": "12.15",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "primaryPackagePurpose": "OPERATING-SYSTEM",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "Class: os-pkgs"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:47Z",
+          "annotationType": "OTHER",
+          "comment": "Type: debian"
+        }
+      ]
+    }
+  ],
+  "hasExtractedLicensingInfos": [
+    {
+      "licenseId": "LicenseRef-15e6981ccfded7c7",
+      "extractedText": "This component is licensed under \"GPL-2.0-or-later WITH Autoconf-data-exception\"",
+      "name": "GPL-2.0-or-later WITH Autoconf-data-exception"
+    },
+    {
+      "licenseId": "LicenseRef-1930a227fdcb85e7",
+      "extractedText": "This component is licensed under \"same-as-rest-of-p11kit\"",
+      "name": "same-as-rest-of-p11kit"
+    },
+    {
+      "licenseId": "LicenseRef-3684da1e0c7ec660",
+      "extractedText": "This component is licensed under \"public-domain-s-s-d\"",
+      "name": "public-domain-s-s-d"
+    },
+    {
+      "licenseId": "LicenseRef-39e852a63aaf5964",
+      "extractedText": "This component is licensed under \"probably-PD\"",
+      "name": "probably-PD"
+    },
+    {
+      "licenseId": "LicenseRef-3cdc756d656e2ca",
+      "extractedText": "This component is licensed under \"PD\"",
+      "name": "PD"
+    },
+    {
+      "licenseId": "LicenseRef-461e73656ab4d0",
+      "extractedText": "This component is licensed under \"MIT-X11\"",
+      "name": "MIT-X11"
+    },
+    {
+      "licenseId": "LicenseRef-47b7567087b753ad",
+      "extractedText": "This component is licensed under \"BSD-3-clause-and-or-GPL-3\"",
+      "name": "BSD-3-clause-and-or-GPL-3"
+    },
+    {
+      "licenseId": "LicenseRef-48da3e37920b2f31",
+      "extractedText": "This component is licensed under \"REGCOMP\"",
+      "name": "REGCOMP"
+    },
+    {
+      "licenseId": "LicenseRef-48e0a17df621f443",
+      "extractedText": "This component is licensed under \"pcre\"",
+      "name": "pcre"
+    },
+    {
+      "licenseId": "LicenseRef-4e0f044946686354",
+      "extractedText": "This component is licensed under \"GAP\"",
+      "name": "GAP"
+    },
+    {
+      "licenseId": "LicenseRef-4ea5d38059447ed2",
+      "extractedText": "This component is licensed under \"MIT-US-export\"",
+      "name": "MIT-US-export"
+    },
+    {
+      "licenseId": "LicenseRef-4f0e9e13bc07dfe0",
+      "extractedText": "This component is licensed under \"GPL-3.0-or-later WITH Bison-exception\"",
+      "name": "GPL-3.0-or-later WITH Bison-exception"
+    },
+    {
+      "licenseId": "LicenseRef-4f32707e29fa83b4",
+      "extractedText": "This component is licensed under \"config-h\"",
+      "name": "config-h"
+    },
+    {
+      "licenseId": "LicenseRef-5043101562052462",
+      "extractedText": "This component is licensed under \"permissive-nowarranty\"",
+      "name": "permissive-nowarranty"
+    },
+    {
+      "licenseId": "LicenseRef-54581981ae1a2a3b",
+      "extractedText": "This component is licensed under \"public-domain-md4\"",
+      "name": "public-domain-md4"
+    },
+    {
+      "licenseId": "LicenseRef-5c04fedb1301880a",
+      "extractedText": "This component is licensed under \"BZIP\"",
+      "name": "BZIP"
+    },
+    {
+      "licenseId": "LicenseRef-5dafbc33c54f5dc1",
+      "extractedText": "This component is licensed under \"BSD-3-clause-GENERIC\"",
+      "name": "BSD-3-clause-GENERIC"
+    },
+    {
+      "licenseId": "LicenseRef-60502d325d1d92ff",
+      "extractedText": "This component is licensed under \"public-domain-md5\"",
+      "name": "public-domain-md5"
+    },
+    {
+      "licenseId": "LicenseRef-624b8f9a8d17a79d",
+      "extractedText": "This component is licensed under \"BSL-1\"",
+      "name": "BSL-1"
+    },
+    {
+      "licenseId": "LicenseRef-65f291e9bc2ff174",
+      "extractedText": "This component is licensed under \"permissive-like-automake-output\"",
+      "name": "permissive-like-automake-output"
+    },
+    {
+      "licenseId": "LicenseRef-6cada527bfad18f0",
+      "extractedText": "This component is licensed under \"GPL-2.0-or-later WITH distribution-exception\"",
+      "name": "GPL-2.0-or-later WITH distribution-exception"
+    },
+    {
+      "licenseId": "LicenseRef-6de1e5ebd1b97151",
+      "extractedText": "This component is licensed under \"Autoconf\"",
+      "name": "Autoconf"
+    },
+    {
+      "licenseId": "LicenseRef-6ded1dc35ad9b65d",
+      "extractedText": "This component is licensed under \"BSD-3-Clause WITH weird-numbering\"",
+      "name": "BSD-3-Clause WITH weird-numbering"
+    },
+    {
+      "licenseId": "LicenseRef-70f62aeb66eefed5",
+      "extractedText": "This component is licensed under \"DONT-CHANGE-THE-GPL\"",
+      "name": "DONT-CHANGE-THE-GPL"
+    },
+    {
+      "licenseId": "LicenseRef-72d43f152d6ff8fe",
+      "extractedText": "This component is licensed under \"BSD-4-clause-POWERDOG\"",
+      "name": "BSD-4-clause-POWERDOG"
+    },
+    {
+      "licenseId": "LicenseRef-74962231009a4ef",
+      "extractedText": "This component is licensed under \"public-domain-sha1\"",
+      "name": "public-domain-sha1"
+    },
+    {
+      "licenseId": "LicenseRef-76eea828681ff12c",
+      "extractedText": "This component is licensed under \"HSIEH-BSD\"",
+      "name": "HSIEH-BSD"
+    },
+    {
+      "licenseId": "LicenseRef-7ce79a40c10da027",
+      "extractedText": "This component is licensed under \"FreeSoftware\"",
+      "name": "FreeSoftware"
+    },
+    {
+      "licenseId": "LicenseRef-7d439129f49f8b4c",
+      "extractedText": "This component is licensed under \"permissive\"",
+      "name": "permissive"
+    },
+    {
+      "licenseId": "LicenseRef-804bb003c6a2e5ee",
+      "extractedText": "This component is licensed under \"Unicode\"",
+      "name": "Unicode"
+    },
+    {
+      "licenseId": "LicenseRef-8a3f5fa45b1b1c21",
+      "extractedText": "This component is licensed under \"BSLA\"",
+      "name": "BSLA"
+    },
+    {
+      "licenseId": "LicenseRef-97d647789566534c",
+      "extractedText": "This component is licensed under \"GPL-3.0-only WITH autoconf-exception+\"",
+      "name": "GPL-3.0-only WITH autoconf-exception+"
+    },
+    {
+      "licenseId": "LicenseRef-9a3d8a529a848ce9",
+      "extractedText": "This component is licensed under \"TinySCHEME\"",
+      "name": "TinySCHEME"
+    },
+    {
+      "licenseId": "LicenseRef-9f9a7b6b84d52042",
+      "extractedText": "This component is licensed under \"RRA-KEEP-THIS-NOTICE\"",
+      "name": "RRA-KEEP-THIS-NOTICE"
+    },
+    {
+      "licenseId": "LicenseRef-a40e208a4885e027",
+      "extractedText": "This component is licensed under \"TEXT-TABS\"",
+      "name": "TEXT-TABS"
+    },
+    {
+      "licenseId": "LicenseRef-a55a20d710c7be35",
+      "extractedText": "This component is licensed under \"permissive-fsf\"",
+      "name": "permissive-fsf"
+    },
+    {
+      "licenseId": "LicenseRef-a58a180f0b4def25",
+      "extractedText": "This component is licensed under \"TCL-like\"",
+      "name": "TCL-like"
+    },
+    {
+      "licenseId": "LicenseRef-a7fc6a281f31c55f",
+      "extractedText": "This component is licensed under \"Artistic-2\"",
+      "name": "Artistic-2"
+    },
+    {
+      "licenseId": "LicenseRef-abb60753a4b5686d",
+      "extractedText": "This component is licensed under \"public-domain\"",
+      "name": "public-domain"
+    },
+    {
+      "licenseId": "LicenseRef-acc3dd0fd6efc899",
+      "extractedText": "This component is licensed under \"ISC-and-or-LGPL-2.1\"",
+      "name": "ISC-and-or-LGPL-2.1"
+    },
+    {
+      "licenseId": "LicenseRef-bf29d4370860637d",
+      "extractedText": "This component is licensed under \"GPL-2.0-only WITH Linux-syscall-note-exception\"",
+      "name": "GPL-2.0-only WITH Linux-syscall-note-exception"
+    },
+    {
+      "licenseId": "LicenseRef-bfb7b77ebb9c4da0",
+      "extractedText": "This component is licensed under \"GFDL-3\"",
+      "name": "GFDL-3"
+    },
+    {
+      "licenseId": "LicenseRef-c23325723d8fa0be",
+      "extractedText": "This component is licensed under \"ISC-IBM\"",
+      "name": "ISC-IBM"
+    },
+    {
+      "licenseId": "LicenseRef-c580c814dfe0f68d",
+      "extractedText": "This component is licensed under \"SDBM-PUBLIC-DOMAIN\"",
+      "name": "SDBM-PUBLIC-DOMAIN"
+    },
+    {
+      "licenseId": "LicenseRef-c65f280b9458cfbd",
+      "extractedText": "This component is licensed under \"HSIEH-DERIVATIVE\"",
+      "name": "HSIEH-DERIVATIVE"
+    },
+    {
+      "licenseId": "LicenseRef-ce67d673d70dc9d2",
+      "extractedText": "This component is licensed under \"GPL-2.0-or-later WITH automake-exception\"",
+      "name": "GPL-2.0-or-later WITH automake-exception"
+    },
+    {
+      "licenseId": "LicenseRef-d18a04e4feb46ca4",
+      "extractedText": "This component is licensed under \"GPL-3.0-or-later WITH Autoconf-data-exception\"",
+      "name": "GPL-3.0-or-later WITH Autoconf-data-exception"
+    },
+    {
+      "licenseId": "LicenseRef-d594a2107d8e7651",
+      "extractedText": "This component is licensed under \"GFDL-1.3--no-invariant\"",
+      "name": "GFDL-1.3--no-invariant"
+    },
+    {
+      "licenseId": "LicenseRef-d73b6710504f8977",
+      "extractedText": "This component is licensed under \"BSD-3-clause-fjord\"",
+      "name": "BSD-3-clause-fjord"
+    },
+    {
+      "licenseId": "LicenseRef-d83a6885a824fb4",
+      "extractedText": "This component is licensed under \"noderivs\"",
+      "name": "noderivs"
+    },
+    {
+      "licenseId": "LicenseRef-d945c63a350cfc43",
+      "extractedText": "This component is licensed under \"FSF-manpages\"",
+      "name": "FSF-manpages"
+    },
+    {
+      "licenseId": "LicenseRef-e2887b35a5eba0d0",
+      "extractedText": "This component is licensed under \"GPL-3.0-or-later WITH Bison-2.2-exception\"",
+      "name": "GPL-3.0-or-later WITH Bison-2.2-exception"
+    },
+    {
+      "licenseId": "LicenseRef-e31d45987d439b46",
+      "extractedText": "This component is licensed under \"PD-debian\"",
+      "name": "PD-debian"
+    },
+    {
+      "licenseId": "LicenseRef-e92018f75ad73ea6",
+      "extractedText": "This component is licensed under \"BSD-3-clause-Aaron-D-Gifford\"",
+      "name": "BSD-3-clause-Aaron-D-Gifford"
+    },
+    {
+      "licenseId": "LicenseRef-eed92e38277c402b",
+      "extractedText": "This component is licensed under \"BSD-tcp-wrappers\"",
+      "name": "BSD-tcp-wrappers"
+    },
+    {
+      "licenseId": "LicenseRef-efa4171bc0cae787",
+      "extractedText": "This component is licensed under \"BSD-3-clause-Cambridge WITH BINARY-LIBRARY-LIKE-PACKAGES-exception\"",
+      "name": "BSD-3-clause-Cambridge WITH BINARY-LIBRARY-LIKE-PACKAGES-exception"
+    },
+    {
+      "licenseId": "LicenseRef-f14f2146d3d7d041",
+      "extractedText": "This component is licensed under \"RFC-Reference\"",
+      "name": "RFC-Reference"
+    },
+    {
+      "licenseId": "LicenseRef-f26d295b2031843",
+      "extractedText": "This component is licensed under \"GPL-2.0-only WITH bison-exception+\"",
+      "name": "GPL-2.0-only WITH bison-exception+"
+    },
+    {
+      "licenseId": "LicenseRef-f6fa22acf485b0b",
+      "extractedText": "This component is licensed under \"g10-permissive\"",
+      "name": "g10-permissive"
+    },
+    {
+      "licenseId": "LicenseRef-f903241c457972c7",
+      "extractedText": "This component is licensed under \"MIT-old\"",
+      "name": "MIT-old"
+    },
+    {
+      "licenseId": "LicenseRef-fd21f3c328b9bed1",
+      "extractedText": "This component is licensed under \"none\"",
+      "name": "none"
+    }
+  ]
+}

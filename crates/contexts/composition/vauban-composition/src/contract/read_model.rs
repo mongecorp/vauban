@@ -42,6 +42,25 @@ pub trait ArtefactCompositions: Send + Sync {
     ) -> impl Future<Output = Result<HashMap<String, Vec<Occurrence>>, ReadModelError>> + Send;
 }
 
+/// What kinds of package artefacts are made of.
+pub trait PackageKinds: Send + Sync {
+    /// Each kind recorded of each of a page of digests, once, with how many components are of it;
+    /// a digest absent from the answer has none recorded.
+    fn kinds_among(
+        &self,
+        digests: &[String],
+    ) -> impl Future<Output = Result<HashMap<String, Vec<PackageKind>>, ReadModelError>> + Send;
+}
+
+/// The packages of one type and, where their purl states it, one distribution's release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageKind {
+    pub purl_type: String,
+    /// `<distribution>-<VERSION_ID>`, as the purl's `distro` qualifier reads.
+    pub distro: Option<String>,
+    pub components: u64,
+}
+
 /// Why composition has recorded nothing of an artefact, asked of one it has nothing of.
 pub trait AwaitedCompositions: Send + Sync {
     fn why_uncomposed(

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
@@ -22,8 +23,8 @@ use vauban_policy::application::port::{
     VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Denial, Finding, JudgedFinding, Policy, Rule, Severity,
-    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, Denial, Finding, IndexProvenances, JudgedFinding, Policy, Rule,
+    Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_provenance::contract::ProvenanceRead;
@@ -304,6 +305,7 @@ impl ProvenanceEvidence for Unsigned {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            index_provenances: vec![],
             signed_index: None,
         })
     }
@@ -327,6 +329,7 @@ fn critical_finding() -> PublishedFinding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }
@@ -937,7 +940,7 @@ fn judged_critical_finding() -> Finding {
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
         is_severity_stated: true,
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }
@@ -1018,6 +1021,7 @@ async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_w
             is_kept: true,
             signature: Some(SignatureStanding::Untrusted(SignatureShortfall::Unsigned)),
             signed_index: None,
+            provenance_index: None,
         }
     );
 }
@@ -1358,6 +1362,7 @@ impl ProvenanceEvidence for SignedOnItsIndex {
             },
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            index_provenances: vec![],
             signed_index: Some(format!("sha256:{}", "cd".repeat(32))),
         })
     }
@@ -1550,5 +1555,63 @@ async fn a_verdict_trusted_through_an_index_its_key_does_not_read_is_not_kept() 
     assert_eq!(
         *cache.kept.lock().expect("the cache is not poisoned"),
         vec![]
+    );
+}
+
+/// Refused for want of provenance on an index the repository holds that lists the artefact.
+struct UnattestedOnItsIndex;
+
+impl ProvenanceEvidence for UnattestedOnItsIndex {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
+    async fn of(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+    ) -> Result<Evidence, ProvenanceEvidenceError> {
+        Ok(Evidence {
+            index_provenances: vec![IndexProvenances {
+                index: index().to_string(),
+                provenance: ProvenanceRead::Attached(Vec::new()),
+            }],
+            ..ALL_READ.of(digest, repository, authority).await?
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_judged_on_an_index_its_key_does_not_read_is_not_kept() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(only(Rule::ProvenanceRequired {
+            builder: None,
+            source: None,
+        })),
+        waivers: Register(vec![]),
+        provenance: UnattestedOnItsIndex,
+    };
+
+    let verdict = judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    let kept = cache.kept.lock().expect("the cache is not poisoned");
+    assert_eq!(
+        (matches!(verdict, Verdict::NonCompliant { .. }), kept.len()),
+        (true, 0)
     );
 }

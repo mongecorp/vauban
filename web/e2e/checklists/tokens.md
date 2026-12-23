@@ -13,18 +13,20 @@
 Walk every check in each of these, reached as the spec named reaches it, or by hand where none
 does yet.
 
-| State                              | What the screen shows                                               | Reached by                                                                                    |
-| ---------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Refused                            | the server's words, or "Your tokens are unavailable for now…"       | `scenarios/token-states.spec.ts` › "tokens that cannot be read…"                              |
-| A name refused                     | the rule, beside the name field                                     | `scenarios/token-name.spec.ts`                                                                |
-| Secret shown once                  | "{name} — shown once, here, now"                                    | `journeys/get-set-up.spec.ts` › "a person gets set up…"                                       |
-| Leaving with a secret shown        | "Leave? The token {name} is shown only here, and leaving loses it." | `scenarios/token-screen.spec.ts`; `journeys/get-set-up.spec.ts`                               |
-| Proof asked                        | "Prove it is you"                                                   | `scenarios/token-states.spec.ts` › "minting a token more than five minutes after signing in…" |
-| Registry not named                 | "The operator has not named where registry clients log in."         | `scenarios/token-states.spec.ts` › "an install that names no public address…"                 |
-| Write alone on an image repository | "docker push also needs read on this repository."                   | `get-set-up.spec.ts`; by hand, ticking write alone on an image repository                     |
-| Expired, or expiring within 7 days | "expired {day}" / "expires {day}, within 7 days"                    | `scenarios/token-screen.spec.ts`                                                              |
-| Revoked                            | "revoked {day} · kept for audit"                                    | `journeys/get-set-up.spec.ts`                                                                 |
-| Revocation refused                 | the server's words in the row                                       | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |
+| State                                       | What the screen shows                                                     | Reached by                                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Refused                                     | the server's words, or "Your tokens are unavailable for now…"             | `scenarios/token-states.spec.ts` › "tokens that cannot be read…"                              |
+| A name refused                              | the rule, beside the name field                                           | `scenarios/token-name.spec.ts`                                                                |
+| Secret shown once                           | "{name} — shown once, here, now"                                          | `journeys/get-set-up.spec.ts` › "a person gets set up…"                                       |
+| Leaving with a secret shown                 | "Leave? The token {name} is shown only here, and leaving loses it."       | `scenarios/token-screen.spec.ts`; `journeys/get-set-up.spec.ts`                               |
+| Proof asked                                 | "Prove it is you"                                                         | `scenarios/token-states.spec.ts` › "minting a token more than five minutes after signing in…" |
+| Registry not named                          | "The operator has not named where registry clients log in."               | `scenarios/token-states.spec.ts` › "an install that names no public address…"                 |
+| Write alone on an image repository          | "docker push also needs read on this repository."                         | `get-set-up.spec.ts`; by hand, ticking write alone on an image repository                     |
+| One virtual npm or Maven repository reached | "npm, pnpm and Yarn read through {name}, the one virtual npm repository…" | `scenarios/npm-journeys.spec.ts` › "npm signs in with the .npmrc lines…"                      |
+| Several virtual ones reached, or none       | "npm repository" or "Maven repository", each with its kind                | `scenarios/maven-artefacts.spec.ts` › "Get set up offers the Maven repositories…"             |
+| Expired, or expiring within 7 days          | "expired {day}" / "expires {day}, within 7 days"                          | `scenarios/token-screen.spec.ts`                                                              |
+| Revoked                                     | "revoked {day} · kept for audit"                                          | `journeys/get-set-up.spec.ts`                                                                 |
+| Revocation refused                          | the server's words in the row                                             | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |
 
 ## Checks
 
@@ -33,6 +35,7 @@ does yet.
 | Every check in `TEMPLATE.md`, in each state above                                                |        |      |
 | The expiry is a labelled choice, and its hint is read with it                                    |        |      |
 | The secret shown once can be copied by keyboard, and copying is announced                        |        |      |
+| Choosing another repository changes the lines below it, and "Copied" is no longer said of them   |        |      |
 | Each token's standing is read as words with its day; expiring soon is not said by its sign alone |        |      |
 
 **Notes**

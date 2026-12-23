@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
@@ -82,6 +83,7 @@ fn critical(advisory: &str) -> PublishedFinding {
         component: OPENSSL.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }
@@ -411,6 +413,7 @@ impl ProvenanceEvidence for &Install {
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
             signed_index: None,
+            index_provenances: vec![],
         })
     }
 }

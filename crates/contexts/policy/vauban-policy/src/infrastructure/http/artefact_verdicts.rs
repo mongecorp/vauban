@@ -12,6 +12,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
+use vauban_intel::contract::{ComparedComponents, Comparison};
 use vauban_policy_contract::PullDecision;
 use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
@@ -26,22 +27,24 @@ use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, B, W, T, S> {
+pub struct ArtefactVerdictsApi<P, J, B, W, T, C, S> {
     placements: P,
     judging: J,
     attachments: B,
     waivers: W,
     targets: T,
+    compared: C,
     sessions: S,
 }
 
-impl<P, J, B, W, T, S> ArtefactVerdictsApi<P, J, B, W, T, S> {
+impl<P, J, B, W, T, C, S> ArtefactVerdictsApi<P, J, B, W, T, C, S> {
     pub fn new(
         placements: P,
         judging: J,
         attachments: B,
         waivers: W,
         targets: T,
+        compared: C,
         sessions: S,
     ) -> Self {
         Self {
@@ -50,12 +53,13 @@ impl<P, J, B, W, T, S> ArtefactVerdictsApi<P, J, B, W, T, S> {
             attachments,
             waivers,
             targets,
+            compared,
             sessions,
         }
     }
 }
 
-type Shared<P, J, B, W, T, S> = State<Arc<ArtefactVerdictsApi<P, J, B, W, T, S>>>;
+type Shared<P, J, B, W, T, C, S> = State<Arc<ArtefactVerdictsApi<P, J, B, W, T, C, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -141,11 +145,42 @@ pub(super) struct RepositoryVerdictView {
     unevaluable: Option<&'static str>,
     /// The findings it was judged on, waived ones included.
     findings: Vec<VerdictFindingView>,
+    /// Absent where no component is recorded of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<ComparisonView>,
     /// How its signatures stood under the trust of the repository holding it; absent when nothing
     /// was judged of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     signature: Option<VerdictSignatureView>,
+    /// Present when the provenance judged is that of an index listing the artefact, not its own:
+    /// that index's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance_index: Option<String>,
     affordances: VerdictAffordances,
+}
+
+/// How many components the artefact holds, each at each path, and how many of them were not compared
+/// with any advisory: the install holds none for their ecosystem, or for their distribution's release.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonView {
+    #[schema(example = 101)]
+    components: u64,
+    #[schema(example = 101)]
+    uncompared: u64,
+    /// What those come from, as people name it, where Vauban knows a name for it.
+    #[schema(example = json!(["Ubuntu"]))]
+    uncompared_systems: Vec<String>,
+}
+
+impl From<Comparison> for ComparisonView {
+    fn from(comparison: Comparison) -> Self {
+        Self {
+            components: comparison.components,
+            uncompared: comparison.uncompared,
+            uncompared_systems: comparison.uncompared_systems,
+        }
+    }
 }
 
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
@@ -306,10 +341,12 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .into_iter()
                 .map(VerdictFindingView::from)
                 .collect(),
+            comparison: judged.comparison.map(ComparisonView::from),
             signature: judged.signature.map(|standing| VerdictSignatureView {
                 index: judged.signed_index,
                 ..VerdictSignatureView::from(standing)
             }),
+            provenance_index: judged.provenance_index,
             affordances: VerdictAffordances {
                 consequence: judged.waivable.is_some().then(|| Affordance {
                     method: "POST",
@@ -370,8 +407,8 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, B, W, T, S>(
-    State(api): Shared<P, J, B, W, T, S>,
+pub async fn read<P, J, B, W, T, C, S>(
+    State(api): Shared<P, J, B, W, T, C, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -381,6 +418,7 @@ where
     B: Attachments,
     W: WaiverAccess,
     T: PromotionTargets,
+    C: ComparedComponents,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -396,6 +434,7 @@ where
             attachments: &api.attachments,
             access: &api.waivers,
             targets: &api.targets,
+            compared: &api.compared,
         },
         &caller,
         &digest,
@@ -418,8 +457,8 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, B, W, T, S>(
-    api: ArtefactVerdictsApi<P, J, B, W, T, S>,
+pub fn artefact_verdicts_router<P, J, B, W, T, C, S>(
+    api: ArtefactVerdictsApi<P, J, B, W, T, C, S>,
 ) -> Router
 where
     P: ArtefactPlacements + 'static,
@@ -427,10 +466,11 @@ where
     B: Attachments + 'static,
     W: WaiverAccess + 'static,
     T: PromotionTargets + 'static,
+    C: ComparedComponents + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, B, W, T, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, B, W, T, C, S>))
         .with_state(Arc::new(api))
 }
 

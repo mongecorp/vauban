@@ -15,9 +15,9 @@ use crate::contract::{
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
     ComponentsNamed, CompositionActivity, CompositionProgress, CompositionQuality,
     CompositionRecorded, CompositionSource, CompositionUndetermined, CompositionsEnded,
-    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageName,
-    PackageOccurrences, ReadModelError, RecordedCompositions, SuppliedSbom, SuppliedSboms,
-    UndeterminedCompositions,
+    FactsVersions, IncompleteComposition, Licence, NamedComponent, Occurrence, PackageKind,
+    PackageKinds, PackageName, PackageOccurrences, ReadModelError, RecordedCompositions,
+    SuppliedSbom, SuppliedSboms, UndeterminedCompositions,
 };
 use crate::domain::{self, Composition, SuppliedClaims};
 use crate::infrastructure::artefact_ingested::COMPOSITION;
@@ -623,6 +623,41 @@ impl ArtefactCompositions for PostgresCompositionRecords {
                 });
         }
         Ok(occurrences)
+    }
+}
+
+impl PackageKinds for PostgresCompositionRecords {
+    async fn kinds_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PackageKind>>, ReadModelError> {
+        let rows = sqlx::query!(
+            r#"SELECT ac.artefact_digest, c.purl_type,
+                      nullif(split_part(split_part(
+                        replace(split_part(c.purl, '#', 1), '?', '&'),
+                        '&distro=', 2), '&', 1), '') AS distro,
+                      count(*) AS "components!"
+               FROM artefact_component ac JOIN component c ON c.id = ac.component_id
+               WHERE ac.artefact_digest = ANY($1)
+               GROUP BY 1, 2, 3
+               ORDER BY 1, 2, 3"#,
+            digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        let mut kinds: HashMap<String, Vec<PackageKind>> = HashMap::new();
+        for row in rows {
+            kinds
+                .entry(row.artefact_digest)
+                .or_default()
+                .push(PackageKind {
+                    purl_type: row.purl_type,
+                    distro: row.distro,
+                    components: row.components.unsigned_abs(),
+                });
+        }
+        Ok(kinds)
     }
 }
 

@@ -33,6 +33,7 @@ mod policy_previews_api;
 mod policy_previews_store;
 mod policy_text;
 mod policy_versions;
+mod provenance_on_an_index;
 mod pull_enforcement;
 mod pulls_waiting_for_evaluation;
 mod readable_waivers;

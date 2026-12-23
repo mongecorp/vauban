@@ -2,6 +2,7 @@
 //! would meet.
 
 use std::collections::HashSet;
+use vauban_intel::contract::Scoring;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -11,6 +12,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
 use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
     ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
@@ -136,7 +138,7 @@ impl ForeseeJudgement for Foresee {
                     path: "/var/lib/dpkg/status".to_owned(),
                     severity: Severity::Medium,
                     is_severity_stated: true,
-                    score: None,
+                    scoring: Scoring::NotScoredYet,
                     fixed_version: None,
                 },
                 waived_by: None,
@@ -144,6 +146,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: false,
             signature: None,
             signed_index: None,
+            provenance_index: None,
         })
     }
 }
@@ -192,6 +195,19 @@ impl PromotionTargets for NoTarget {
         _: &str,
     ) -> Result<bool, PromotionTargetsError> {
         Ok(false)
+    }
+}
+
+/// None of the artefact's nineteen components, compared with an advisory.
+struct AllUncompared;
+
+impl ComparedComponents for AllUncompared {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        Ok(Some(Comparison {
+            components: 19,
+            uncompared: 19,
+            uncompared_systems: vec!["Wolfi".to_owned()],
+        }))
     }
 }
 
@@ -264,6 +280,7 @@ async fn asked(
         crate::attached::Attached::default(),
         NoWaiving,
         NoTarget,
+        AllUncompared,
         Session,
         Bearers,
     ));
@@ -298,6 +315,7 @@ async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
                     "component": "pkg:deb/debian/openssl@3.0.9-1",
                     "severity": "medium",
                 }],
+                "comparison": { "components": 19, "uncompared": 19, "uncomparedSystems": ["Wolfi"] },
                 "affordances": {},
             })
         )
