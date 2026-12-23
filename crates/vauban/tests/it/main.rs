@@ -1,4 +1,5 @@
 mod advisory_feeds;
+mod affected_without_attachments;
 mod announced;
 mod announced_specs;
 mod announcements_heard;
@@ -44,6 +45,7 @@ mod npm_findings;
 mod npm_findings_register;
 mod npm_judged;
 mod npm_protocol;
+mod operator_access_ended;
 mod operator_trusted_root;
 mod own_database;
 #[allow(dead_code)]

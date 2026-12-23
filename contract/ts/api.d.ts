@@ -685,6 +685,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/principals/{name}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Gives a person access again; the tokens revoked when it ended stay revoked. A person who signs
+         *     in with a password chooses a new one through the link answered, shown this once.
+         */
+        put: operations["restore_access"];
+        post?: never;
+        /**
+         * Ends a person's access: their sessions end, their tokens are revoked, and they can no longer
+         *     sign in. Their name stays theirs.
+         */
+        delete: operations["end_access"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/principals/{name}/second-factors": {
         parameters: {
             query?: never;
@@ -1567,8 +1591,8 @@ export interface components {
             digest: string;
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
-            /** @description Each repository that holds it. */
-            repositories: string[];
+            /** @description Each place that holds it, by repository. */
+            placements: components["schemas"]["AffectedPlacementView"][];
         };
         /** @description The held artefacts the advisory is found in: how many, and a page of them, released first. */
         AffectedGroupView: {
@@ -1576,6 +1600,22 @@ export interface components {
             /** Format: int64 */
             count: number;
             links: components["schemas"]["PageLinks"];
+        };
+        /** @description A package's version, as its ecosystem names it. */
+        AffectedPackageView: {
+            /** @example left-pad */
+            name: string;
+            /** @example 1.0.0 */
+            version: string;
+        };
+        /** @description One repository holding the artefact, and what it is known as there. */
+        AffectedPlacementView: {
+            /** @example application/vnd.oci.image.manifest.v1+json */
+            mediaType: string;
+            package?: components["schemas"]["AffectedPackageView"] | null;
+            /** @example released/app */
+            repository: string;
+            tags: string[];
         };
         /**
          * @description The groups are counted by reads moments apart, so they may for a moment not add up to every
@@ -2829,10 +2869,14 @@ export interface components {
             scope?: components["schemas"]["ScopeEntry"][] | null;
         };
         PrincipalAffordances: {
+            endAccess?: components["schemas"]["Affordance"] | null;
             issueResetLink?: components["schemas"]["Affordance"] | null;
             resetFactors?: components["schemas"]["Affordance"] | null;
+            restoreAccess?: components["schemas"]["Affordance"] | null;
         };
         PrincipalView: {
+            /** @description Whether an administrator ended this person's access. */
+            accessEnded: boolean;
             affordances: components["schemas"]["PrincipalAffordances"];
             /**
              * @description `person` or `service`.
@@ -3296,6 +3340,10 @@ export interface components {
             isNoLongerListed: boolean;
             isWithdrawn: boolean;
         };
+        /** @description A person given access again. */
+        RestoredAccessView: {
+            resetLink?: components["schemas"]["IssuedResetLinkView"] | null;
+        };
         RuleCountView: {
             /** Format: int64 */
             artefacts: number;
@@ -3629,7 +3677,7 @@ export interface components {
             /** @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
             digest: string;
             isReleased: boolean;
-            repositories: string[];
+            placements: components["schemas"]["AffectedPlacementView"][];
         };
         /**
          * @description The held artefacts neither found affected nor of a complete composition: how many, how many
@@ -6262,6 +6310,140 @@ export interface operations {
             };
             /** @description Principals cannot be read for now */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restore_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person whose access is restored */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Their access is restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredAccessView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install, sent this from another origin, or must prove its session afresh */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description No person of that name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Their access has not ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    end_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person whose access ends */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Their access has ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller does not administer the install, sent this from another origin, or must prove its session afresh */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ChangeRefusedView"];
+                };
+            };
+            /** @description No person of that name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller's own access, or access already ended */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

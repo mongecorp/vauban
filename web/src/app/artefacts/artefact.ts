@@ -16,7 +16,7 @@ import { ArtefactQuality } from './components/artefact-quality';
 import { ArtefactRepositories } from './components/artefact-repositories';
 import { ArtefactWaivers } from './components/artefact-waivers';
 import { PromotionDialog } from './components/promotion-dialog';
-import { mediaTypeSaid } from './named';
+import { mediaTypeSaid } from '@shared/named';
 
 /** Artefact: one digest, where it is held, and how it stands. */
 @Component({

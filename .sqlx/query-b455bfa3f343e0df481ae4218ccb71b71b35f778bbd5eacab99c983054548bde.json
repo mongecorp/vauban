@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT token.id, token.owner_id, principal.name AS owner_name\n               FROM token\n               JOIN principal ON principal.id = token.owner_id\n               WHERE token.secret_hash = $1 AND token.revoked_at IS NULL AND token.expires_at > now()",
+  "query": "SELECT token.id, token.owner_id, principal.name AS owner_name\n               FROM token\n               JOIN principal ON principal.id = token.owner_id\n               WHERE token.id = $1 AND token.revoked_at IS NULL AND token.expires_at > now()\n                 AND principal.state = 'active'",
   "describe": {
     "columns": [
       {
@@ -39,7 +39,7 @@
     ],
     "parameters": {
       "Left": [
-        "Bytea"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "5b0df8c7684a04b1429a828357effc4513923e1a8310be2dcb200d426c6c3164"
+  "hash": "b455bfa3f343e0df481ae4218ccb71b71b35f778bbd5eacab99c983054548bde"
 }
