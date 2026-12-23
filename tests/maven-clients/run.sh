@@ -34,7 +34,7 @@ java -version 2>&1 | grep -m1 version
 # The pinned Maven, fetched once and checked against its digest before it is unpacked.
 if [ ! -x "${MAVEN_HOME_DIRECTORY}/bin/mvn" ]; then
   archive="${WORK}/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
-  curl -sSfL -o "${archive}" \
+  curl -sSfL --retry 5 --retry-all-errors -o "${archive}" \
     "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz"
   echo "${MAVEN_SHA512}  ${archive}" | sha512sum -c --quiet
   mkdir -p "${CACHE}"
@@ -45,23 +45,30 @@ if [ ! -x "${GRADLE_HOME_DIRECTORY}/bin/gradle" ]; then
   exit 1
 fi
 
-# Fetches the Central file at $1 into the cache once, trying three times; Central limits an address
-# that asks too often, so a failure names its status.
+# Fetches the Central file at $1 into the cache once, checked against its SHA-256 $2 before it is
+# kept, from each of Central's two hosts in turn, three times over; Central limits an address that
+# asks too often, so a failure names what each host answered.
 fetched_once() {
-  local path="$1" kept="${CACHE}/central/$1" status
+  local path="$1" digest="$2" kept="${CACHE}/central/$1" answered=""
   [ -f "${kept}" ] && return
   mkdir -p "$(dirname "${kept}")"
   for attempt in 1 2 3; do
-    status="$(curl -sSL -o "${kept}.part" -w '%{http_code}' \
-      "https://repo.maven.apache.org/maven2/${path}" || true)"
-    if [ "${status}" = "200" ]; then
-      mv "${kept}.part" "${kept}"
-      return
-    fi
+    for host in repo.maven.apache.org repo1.maven.org; do
+      local headers status retry_after
+      headers="$(curl -sSL -o "${kept}.part" -D - -w '%{http_code}' \
+        "https://${host}/maven2/${path}" || true)"
+      status="${headers##*$'\n'}"
+      if [ "${status}" = "200" ] && echo "${digest}  ${kept}.part" | sha256sum -c --quiet 2>/dev/null; then
+        mv "${kept}.part" "${kept}"
+        return
+      fi
+      retry_after="$(grep -i '^retry-after:' <<<"${headers}" | tr -d '\r' | cut -d' ' -f2 || true)"
+      answered="${host} ${status}${retry_after:+, retry after ${retry_after} s}"
+    done
     sleep "$((attempt * 2))"
   done
   rm -f "${kept}.part"
-  echo "Central answered ${status} for ${path}: fetching the list failed, not Vauban" >&2
+  echo "Central did not serve ${path} as listed (last: ${answered}): fetching the list failed, not Vauban" >&2
   return 1
 }
 export -f fetched_once
@@ -71,7 +78,13 @@ export CACHE
 # against its digest every run; beside it the SHA-1 Central offers, and the metadata a prefix is
 # resolved by.
 echo "→ the remote's upstream serves the $(wc -l <tests/maven-clients/central.sha256) Central files listed"
-cut -d' ' -f3 tests/maven-clients/central.sha256 | xargs -P 4 -I{} bash -c 'fetched_once "$1"' _ {}
+fetched=0
+awk '{print $1, $2}' tests/maven-clients/central.sha256 \
+  | xargs -P 4 -n 2 bash -c 'fetched_once "$2" "$1"' _ || fetched=$?
+# What the cache holds, for CI to key the cache it saves by, a run that fetched only part included.
+mkdir -p target/maven-clients
+(cd "${CACHE}" && find . -type f | sort) >target/maven-clients/cached
+[ "${fetched}" -eq 0 ]
 upstream="${WORK}/upstream"
 while read -r digest path; do
   kept="${CACHE}/central/${path}"
