@@ -103,8 +103,12 @@ where
                 .await;
         }
         if let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) {
+            let check = self
+                .signatures
+                .checked_attestation(&bundle.content, &bundle.subject)
+                .await;
             self.records
-                .keep(&bundle.subject, attestation, &claim)
+                .keep(&bundle.subject, attestation, &bundle.digest, &claim, &check)
                 .await?;
         } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
             self.records
@@ -240,6 +244,10 @@ mod tests {
             })
         }
 
+        async fn checked_attestation(&self, _: &[u8], _: &Digest) -> SignatureCheck {
+            unreachable!("no provenance is attached here")
+        }
+
         async fn checked_under_tag(&self, _: &TagSignature) -> SignatureCheck {
             unreachable!("no signature is stored under a tag here")
         }
@@ -261,7 +269,9 @@ mod tests {
             &self,
             _: &Digest,
             _: &Digest,
+            _: &Digest,
             _: &ProvenanceClaim,
+            _: &SignatureCheck,
         ) -> Result<(), RecordsError> {
             Ok(())
         }

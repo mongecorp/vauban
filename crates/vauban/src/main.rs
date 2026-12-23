@@ -90,14 +90,14 @@ use vauban_intel::infrastructure::postgres::{
 };
 use vauban_outbox::{Announcements, Worker};
 use vauban_policy::application::port::{
-    PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError, UnevaluatedPullLog,
+    HourlyPullLog, PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
     ArtefactJudging, AttachmentsBeside, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
-    HeldRejudging, LiveWaivers, NamedRefusals, NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE,
-    PageVerdicts, PreviewPages, PullEnforcement, PullLimits, RebuiltReleasedJudging,
-    ReleasedReevaluation, UnevaluatedPulls, WaiverLapsing, WhereEnforcedJudging, expiring_waivers,
-    judge_expired_again, keep_flushing_unevaluated_pulls, lapse_waivers,
+    HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals, NewlyEnforcedJudging,
+    PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement, PullLimits,
+    RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
+    expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers,
     remove_superseded_verdicts,
 };
 use vauban_policy::infrastructure::http::{
@@ -109,15 +109,15 @@ use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts,
     PostgresKeptRefusals, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
     PostgresRejudgingPages, PostgresReleasedJudgingPages, PostgresSupersededVerdicts,
-    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
-    PostgresVersionsInForce, PostgresWaivers,
+    PostgresUnavailablePulls, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
+    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
     PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReadAttachments,
-    ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingSignatures,
+    ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingEvidence,
     VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
@@ -125,14 +125,14 @@ use vauban_policy_contract::{
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
-use vauban_provenance::application::StandingsUnderTrust;
-use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
 use vauban_provenance::application::{
-    ProvenanceRecording, check_unchecked_with_keys, read_attached_before, tell_apart_key_bundles,
+    ProvenanceRecording, ProvenancesUnderTrust, StandingsUnderTrust, check_unchecked_with_keys,
+    read_attached_before, tell_apart_key_bundles,
 };
+use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -964,7 +964,8 @@ async fn serve(
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
     let pulled = Arc::new(PulledManifests::default());
-    let unevaluated = Arc::new(UnevaluatedPulls::default());
+    let unevaluated = Arc::new(HourlyPulls::default());
+    let unavailable = Arc::new(HourlyPulls::default());
     let mut pull_log = None;
     let announcements = Arc::new(Announcements::default());
     let announcing_database = registry
@@ -995,7 +996,7 @@ async fn serve(
                 registry,
                 proxies,
                 public_url,
-                (pulled.clone(), unevaluated.clone()),
+                (pulled.clone(), unevaluated.clone(), unavailable.clone()),
                 announcements.clone(),
                 lifetime,
             )
@@ -1004,6 +1005,7 @@ async fn serve(
             pull_log = Some((
                 PostgresPullLog::new(pool.clone()),
                 PostgresUnevaluatedPulls::new(pool.clone()),
+                PostgresUnavailablePulls::new(pool.clone()),
                 (PostgresCacheSignals::new(pool), observed),
             ));
         }
@@ -1025,37 +1027,47 @@ async fn serve(
                 .await;
         });
     }
-    let flusher = pull_log.map(|(log, unevaluated_log, (cache_log, observed))| {
-        let (pulled, unevaluated) = (pulled.clone(), unevaluated.clone());
-        let replica = uuid::Uuid::now_v7();
-        let cache_signals = HourlyCacheSignals::default();
-        let stopped = move || {
-            let mut flushing_stopped = flushing_stopped.clone();
-            async move {
-                let _ = flushing_stopped.wait_for(|is_stopped| *is_stopped).await;
-            }
-        };
-        tokio::spawn(async move {
-            tokio::join!(
-                keep_flushing(&pulled, &log, PULL_FLUSH_PERIOD, stopped()),
-                keep_flushing_unevaluated_pulls(
-                    &unevaluated,
-                    &unevaluated_log,
-                    replica,
-                    PULL_FLUSH_PERIOD,
-                    stopped(),
-                ),
-                keep_flushing_cache_signals(
-                    &cache_signals,
-                    || observed(),
-                    &cache_log,
-                    replica,
-                    PULL_FLUSH_PERIOD,
-                    stopped(),
-                ),
-            );
-        })
-    });
+    let flusher = pull_log.map(
+        |(log, unevaluated_log, unavailable_log, (cache_log, observed))| {
+            let (pulled, unevaluated, unavailable) =
+                (pulled.clone(), unevaluated.clone(), unavailable.clone());
+            let replica = uuid::Uuid::now_v7();
+            let cache_signals = HourlyCacheSignals::default();
+            let stopped = move || {
+                let mut flushing_stopped = flushing_stopped.clone();
+                async move {
+                    let _ = flushing_stopped.wait_for(|is_stopped| *is_stopped).await;
+                }
+            };
+            tokio::spawn(async move {
+                tokio::join!(
+                    keep_flushing(&pulled, &log, PULL_FLUSH_PERIOD, stopped()),
+                    keep_flushing_hourly_pulls(
+                        &unevaluated,
+                        &unevaluated_log,
+                        replica,
+                        PULL_FLUSH_PERIOD,
+                        stopped(),
+                    ),
+                    keep_flushing_hourly_pulls(
+                        &unavailable,
+                        &unavailable_log,
+                        replica,
+                        PULL_FLUSH_PERIOD,
+                        stopped(),
+                    ),
+                    keep_flushing_cache_signals(
+                        &cache_signals,
+                        || observed(),
+                        &cache_log,
+                        replica,
+                        PULL_FLUSH_PERIOD,
+                        stopped(),
+                    ),
+                );
+            })
+        },
+    );
     serve_until(listener, vauban_api::assembled(app), stall_limit, stopping).await;
     let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {
@@ -1439,7 +1451,7 @@ async fn oci_registry(
     settings: RegistrySettings,
     proxies: TrustedProxies,
     public_url: Option<String>,
-    (pulled, unevaluated): (Arc<PulledManifests>, Arc<UnevaluatedPulls>),
+    (pulled, unevaluated, unavailable): (Arc<PulledManifests>, Arc<HourlyPulls>, Arc<HourlyPulls>),
     announcements: Arc<Announcements>,
     lifetime: SessionLifetime,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
@@ -1528,7 +1540,7 @@ async fn oci_registry(
             },
         )
         .waiting_at_most(settings.pulls_waiting_at_once)
-        .counting_hours_in(unevaluated),
+        .counting_hours_in(unevaluated, unavailable),
     );
     let maven = maven::router(
         Maven::new(
@@ -1703,7 +1715,10 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    StandingSignatures<StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>>,
+    StandingEvidence<
+        StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
+        ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+    >,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1833,10 +1848,16 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: StandingSignatures(StandingsUnderTrust {
-            kept: PostgresProvenance::new(pool.clone()),
-            names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
-        }),
+        provenance: StandingEvidence {
+            signatures: StandingsUnderTrust {
+                kept: PostgresProvenance::new(pool.clone()),
+                names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            },
+            provenances: ProvenancesUnderTrust {
+                kept: PostgresProvenance::new(pool.clone()),
+                held: PostgresPlacements::new(pool.clone()),
+            },
+        },
     }
 }
 
@@ -2685,8 +2706,8 @@ async fn apply_repository_retention(
     Ok(())
 }
 
-/// How long the hourly counts of unevaluated pulls are kept: longer than the overview reads.
-const UNEVALUATED_PULLS_KEPT: time::Duration = time::Duration::days(7);
+/// How long the hourly counts of pulls are kept: longer than the overview reads.
+const HOURLY_PULLS_KEPT: time::Duration = time::Duration::days(7);
 
 /// How many held npm versions, and how many images, one maintain run ingests again, so a backlog
 /// drains over runs.
@@ -2767,7 +2788,7 @@ async fn publish_what_versions_are_held_as_once(
     Ok(())
 }
 
-/// How many refused signatures are read at a time to be checked again.
+/// How many refused signatures, or provenances, are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
 
 /// How many signatures made with a key are looked at a time.
@@ -2814,7 +2835,8 @@ async fn check_key_signatures_left(
     Ok(())
 }
 
-/// Checks again the signatures refused by a trusted root that did not know their log or authority.
+/// Checks again the signatures and provenances refused by a trusted root that did not know their
+/// log or authority.
 async fn check_unknown_signatures_again(
     durable: &DurableSettings,
     signatures: &SigstoreSignatures,
@@ -2826,15 +2848,28 @@ async fn check_unknown_signatures_again(
     let changed =
         check_signatures_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
     println!("vauban maintain: judged {changed} signatures anew under this trusted root");
+    let changed =
+        check_provenances_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
+    println!("vauban maintain: judged {changed} provenances anew under this trusted root");
     Ok(())
 }
 
-/// Forgets the hourly counts of unevaluated pulls older than [`UNEVALUATED_PULLS_KEPT`].
+/// Forgets the hourly counts of unevaluated pulls older than [`HOURLY_PULLS_KEPT`].
 async fn forget_old_unevaluated_pulls(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     PostgresUnevaluatedPulls::new(durable.pool().await?)
-        .forget_before(OffsetDateTime::now_utc() - UNEVALUATED_PULLS_KEPT)
+        .forget_before(OffsetDateTime::now_utc() - HOURLY_PULLS_KEPT)
+        .await?;
+    Ok(())
+}
+
+/// Forgets the hourly counts of pulls refused as unavailable older than [`HOURLY_PULLS_KEPT`].
+async fn forget_old_unavailable_pulls(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresUnavailablePulls::new(durable.pool().await?)
+        .forget_before(OffsetDateTime::now_utc() - HOURLY_PULLS_KEPT)
         .await?;
     Ok(())
 }

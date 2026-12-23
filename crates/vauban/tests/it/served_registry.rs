@@ -113,6 +113,15 @@ impl ServedRegistry {
         }
     }
 
+    /// Stops `serve` as the kubelet does, once it has written down what it held.
+    pub fn stops_serving(&mut self) {
+        let asked = Command::new("kill")
+            .args(["-TERM", &self.serve.process.id().to_string()])
+            .status();
+        assert!(asked.expect("kill runs").success());
+        self.serve.process.wait().expect("serve exits");
+    }
+
     /// Uploads `content` into `repository`, and answers its digest.
     pub fn uploads(&self, repository: &str, content: &[u8]) -> String {
         let digest = digest_of(content);

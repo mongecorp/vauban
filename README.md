@@ -59,7 +59,8 @@ What it does, by ecosystem:
 And across them:
 
 - **Policy.** Rules on a finding's severity or score, on a fix being available, on licences, on
-  how completely an artefact could be read, and on the age of the artefact or of the advisories.
+  how completely an artefact could be read, on the age of the artefact or of the advisories, on a
+  trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
   outage never reads as a refusal.
@@ -80,9 +81,8 @@ What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
 - Promotion of npm packages and Maven artefacts.
-- Judging provenance. Vauban reads SLSA provenance pushed beside an image, offline, and keeps it,
-  but verdicts do not read it yet: a rule requiring it refuses every artefact. A rule requiring a
-  signature is judged against the repository's trust policy.
+- Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
+  requiring one refuses every package (see [the provenance rule](#provenance-rule)).
 - Advisories for RPM-based distributions, Go modules, Rust crates and Python packages: their
   packages are read inside images but matched against nothing.
 - Federation between installs.
@@ -577,8 +577,8 @@ A virtual Maven repository answers for an artifact the same way, from its local 
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
 upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once; a
-member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
+group's plugin prefixes as the first member to list each maps it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
 pulled through a virtual repository is held in the remote member it came through, so that member's
 own trust, policy and retention apply to it there.
 
@@ -621,6 +621,20 @@ day later, so the release before an upgrade can still judge by it. An artefact's
 for as long as nothing supersedes it, as does the last one from before its latest advisory set, which
 tells whether it has become non-compliant. A recorded refusal is never removed.
 
+<a id="provenance-rule"></a>A policy may require a SLSA provenance (`provenance_required`), naming the
+`builder` an image was built by and the `source` it was built from; each is matched exactly, and with
+neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
+only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
+trust policy of the repository holding the image names. The signer states the builder and the source,
+so that trust policy decides whose word counts. A refusal names the attestation that came closest and
+why it did not count: none attached, its signature not holding, its signer not trusted, or another
+builder or source than required. Vauban reads provenance for images only, so the rule refuses every
+npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+
+A provenance kept by a release that did not check its signature counts as unverified until it is read
+again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To
+not wait for them, push the attestation again.
+
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states
 a name or a password in an upstream is refused, and none of it is applied.
@@ -656,6 +670,9 @@ once every 10 minutes, and the versions it holds; while its upstream is down, or
 seconds, it answers with the versions it read last, however old, or with those it holds when it never
 read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
 after a while. A file it holds is served whether its upstream answers or not.
+A group's `maven-metadata.xml`, as `org/apache/maven/plugins/maven-metadata.xml`, lists the plugin
+prefixes its upstream maps, kept and read again the same way, so `mvn dependency:tree` resolves its
+plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

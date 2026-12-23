@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
-use vauban_provenance::contract::SignatureStanding;
+use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -19,8 +19,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver,
-    UnevaluableReason, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, RegisteredWaiver, UnevaluableReason,
+    Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -263,7 +263,7 @@ pub struct Evidence {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged the signatures, by name, where it is known.
     pub trusted_by: Option<String>,
-    pub provenance: Option<Provenance>,
+    pub provenance: ProvenanceRead,
 }
 
 /// Where the signature and provenance verified for an artefact are read.
@@ -761,25 +761,25 @@ pub trait RepositoryNames: Send + Sync {
 #[error("the repositories' names are unavailable: {0}")]
 pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-/// Where each replica writes how many pulls it served without a verdict, by the hour.
-pub trait UnevaluatedPullLog: Send + Sync {
+/// Where each replica writes how many pulls met one same end, by the hour.
+pub trait HourlyPullLog: Send + Sync {
     /// Each hour's count as this replica holds it now: writing an hour again replaces it.
     fn keep(
         &self,
         replica: Uuid,
         hours: &[(OffsetDateTime, u64)],
-    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+    ) -> impl Future<Output = Result<(), HourlyPullLogError>> + Send;
 
     /// Drops every hour that began before `moment`, whichever replica wrote it.
     fn forget_before(
         &self,
         moment: OffsetDateTime,
-    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+    ) -> impl Future<Output = Result<(), HourlyPullLogError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the unevaluated pulls cannot be written: {0}")]
-pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+#[error("the hourly counts of pulls cannot be written: {0}")]
+pub struct HourlyPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

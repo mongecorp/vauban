@@ -5918,6 +5918,7 @@ dependencies = [
  "serde_json",
  "serde_json_canonicalizer",
  "sha2 0.11.3",
+ "sigstore_protobuf_specs",
  "socket2",
  "sqlx",
  "tar",
