@@ -2,18 +2,17 @@
 //! move, in one transaction.
 
 use sqlx::{PgConnection, PgPool};
-use vauban_registry::contract::ManifestCursor;
-use vauban_storage::contract::Digest;
-
 use vauban_outbox::Settlement;
-use vauban_registry::contract::ARTEFACT_INGESTED;
+use vauban_registry::contract::{ARTEFACT_INGESTED, ManifestCursor};
+use vauban_storage::contract::Digest;
 
 use super::{PROVENANCE, PostgresTrustPolicies};
 use crate::application::port::{
-    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptProvenanceStandings,
-    KeptSignatureStandings, KeyBundleReading, KeyCheck, KeyCheckPages, KeySignatures, Pass,
-    ProvenanceRecords, RecordsError, RefusedProvenance, RefusedProvenances, RefusedSignature,
-    RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
+    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptProvenance, KeptProvenanceStandings,
+    KeptProvenances, KeptSignatureStandings, KeyBundleReading, KeyCheck, KeyCheckPages,
+    KeySignatures, Pass, ProvenanceRecords, ProvenanceSignature, RecordsError, RefusedProvenance,
+    RefusedProvenances, RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords,
+    TrustPolicies,
 };
 use crate::contract::{
     AttachedProvenance, AttachedTo, AttachmentsReading, AttestationStanding, ClaimedLevels,
@@ -789,52 +788,83 @@ impl ProvenanceClaims for PostgresProvenance {
     }
 }
 
+impl KeptProvenances for PostgresProvenance {
+    async fn kept(&self, artefact: &str) -> Result<Vec<KeptProvenance>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT attestation_digest, builder, source, trusted_root, identity, issuer, refusal,
+                    detail
+               FROM provenance_claim
+              WHERE artefact_digest = $1
+              ORDER BY attestation_digest",
+            artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| KeptProvenance {
+                attestation_digest: row.attestation_digest,
+                builder: row.builder,
+                source: row.source,
+                signature: match (row.identity, row.issuer, row.trusted_root) {
+                    (Some(identity), Some(issuer), _) => {
+                        ProvenanceSignature::Verified(Signer { identity, issuer })
+                    }
+                    (_, _, None) => ProvenanceSignature::Unchecked,
+                    _ => ProvenanceSignature::Unverified(unverified_because(
+                        row.refusal.as_deref(),
+                        row.detail.as_deref(),
+                    )),
+                },
+            })
+            .collect())
+    }
+
+    async fn is_settled(&self, artefact: &str) -> Result<bool, ReadModelError> {
+        let settlement =
+            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, artefact)
+                .await
+                .map_err(unreadable)?;
+        Ok(settlement != Settlement::Awaited)
+    }
+}
+
 impl KeptProvenanceStandings for PostgresProvenance {
     async fn kept_provenances(
         &self,
         held: &HeldUnder,
     ) -> Result<Vec<AttachedProvenance>, ReadModelError> {
-        let rows = sqlx::query!(
-            "SELECT attestation_digest, builder, source, identity, issuer, refusal, detail
-               FROM provenance_claim
-              WHERE artefact_digest = $1
-              ORDER BY attestation_digest",
-            held.artefact,
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unreadable)?;
+        let kept = self.kept(&held.artefact).await?;
         let trust = PostgresTrustPolicies::new(self.pool.clone())
             .current(held.authority)
             .await
             .map_err(unreadable)?;
-        Ok(rows
+        Ok(kept
             .into_iter()
-            .map(|row| {
-                let standing = match (row.identity, row.issuer) {
-                    (Some(identity), Some(issuer)) => {
-                        let signer = Signer { identity, issuer };
-                        if trust.trusts(&signer) {
-                            AttestationStanding::Trusted {
-                                identity: signer.identity,
-                                issuer: signer.issuer,
-                            }
-                        } else {
-                            AttestationStanding::SignedByUntrusted {
-                                identity: signer.identity,
-                                issuer: signer.issuer,
-                            }
+            .map(|provenance| {
+                let standing = match provenance.signature {
+                    ProvenanceSignature::Verified(signer) if trust.trusts(&signer) => {
+                        AttestationStanding::Trusted {
+                            identity: signer.identity,
+                            issuer: signer.issuer,
                         }
                     }
-                    _ => AttestationStanding::Unverified(unverified_because(
-                        row.refusal.as_deref(),
-                        row.detail.as_deref(),
-                    )),
+                    ProvenanceSignature::Verified(signer) => {
+                        AttestationStanding::SignedByUntrusted {
+                            identity: signer.identity,
+                            issuer: signer.issuer,
+                        }
+                    }
+                    ProvenanceSignature::Unverified(why) => AttestationStanding::Unverified(why),
+                    ProvenanceSignature::Unchecked => {
+                        AttestationStanding::Unverified(unverified_because(None, None))
+                    }
                 };
                 AttachedProvenance {
-                    attestation_digest: row.attestation_digest,
-                    builder: row.builder,
-                    source: row.source,
+                    attestation_digest: provenance.attestation_digest,
+                    builder: provenance.builder,
+                    source: provenance.source,
                     standing,
                 }
             })

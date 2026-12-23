@@ -1,3 +1,4 @@
+mod artefact_provenance;
 mod check_provenances_again;
 mod check_signatures_again;
 mod check_with_keys;
@@ -9,6 +10,7 @@ mod repository_trust;
 mod standings_under_trust;
 mod tell_apart_key_bundles;
 
+pub use artefact_provenance::{ArtefactProvenance, ArtefactProvenanceError, artefact_provenance};
 pub use check_provenances_again::check_provenances_again;
 pub use check_signatures_again::check_signatures_again;
 pub use check_with_keys::{KeyChecksSwept, check_unchecked_with_keys, check_with_keys};
