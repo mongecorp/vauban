@@ -11,6 +11,9 @@ pub const PROVENANCE_CHANGED: &str = "provenance.changed";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProvenanceChanged {
     pub artefact: String,
+    /// The revision it moved to; 0 where a release before this one announced it.
+    #[serde(default)]
+    pub revision: i64,
 }
 
 /// An artefact as a repository holds it, under the declared repository whose trust it is judged by.

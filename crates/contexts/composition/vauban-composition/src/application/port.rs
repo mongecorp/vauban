@@ -173,6 +173,16 @@ pub trait CompositionRecords: Send + Sync {
         sbom: &Digest,
         held: &[(Digest, String)],
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// Notes `sbom`'s provenance moved to `revision`, once for each revision, 0 always; each subject
+    /// it is supplied for that is recorded unknown and still held, in the repository `held` names for
+    /// it, is announced undetermined again.
+    fn announce_signed(
+        &self,
+        sbom: &Digest,
+        revision: i64,
+        held: &[(Digest, String)],
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

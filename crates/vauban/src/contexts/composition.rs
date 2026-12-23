@@ -11,13 +11,14 @@ use vauban_composition::infrastructure::http::LineageApi;
 use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
     CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
-    PostgresLineage, SbomHoldingsChangedHandler, StoredImageManifests, StoredLayerTraversal,
-    TemporaryRpmSqlite, http as composition_http,
+    PostgresLineage, SbomHoldingsChangedHandler, SbomProvenanceChangedHandler,
+    StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite, http as composition_http,
 };
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::http::SessionCaller;
 use vauban_identity::infrastructure::postgres::PostgresSessions;
 use vauban_outbox::Worker;
+use vauban_provenance::contract::PROVENANCE_CHANGED;
 use vauban_registry::application::ReferrerAttachment;
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, HOLDINGS_CHANGED, MAVEN_SBOM_SUPPLIED,
@@ -76,6 +77,7 @@ pub const SUBSCRIPTION: (&str, &[&str]) = (
         ARTEFACT_INGESTED,
         COMPOSITION_RECORDED,
         MAVEN_SBOM_SUPPLIED,
+        PROVENANCE_CHANGED,
     ],
 );
 
@@ -111,6 +113,14 @@ pub fn subscribed(
             HOLDINGS_CHANGED,
             COMPOSITION,
             SbomHoldingsChangedHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+            ),
+        )
+        .subscribe(
+            PROVENANCE_CHANGED,
+            COMPOSITION,
+            SbomProvenanceChangedHandler::new(
                 PostgresArtefactHoldings::new(pool.clone()),
                 PostgresCompositionRecords::new(pool.clone()),
             ),

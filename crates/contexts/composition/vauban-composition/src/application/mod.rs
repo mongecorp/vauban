@@ -1,8 +1,10 @@
+mod announce_signed_sbom;
 mod artefact_composition;
 mod forget_deleted_sbom;
 mod lineage;
 pub mod port;
 
+pub use announce_signed_sbom::{AnnounceError, announce_signed_sbom};
 pub use artefact_composition::{
     ArtefactComposition, ArtefactCompositionError, artefact_composition,
 };

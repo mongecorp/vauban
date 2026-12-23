@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO provenance_recorded (artefact_digest, revision)\n         VALUES ($1, nextval('provenance_revision'))\n         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')\n         RETURNING revision",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "provenance_recorded",
+            "name": "revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "668cabb0880eb0152dfec5d73a4aa6c3591d7cbcae14a9671399db9b5be7c0f7"
+}

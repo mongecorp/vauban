@@ -30,6 +30,7 @@ vauban-composition-contract.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-outbox.workspace = true
+vauban-provenance.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true
 vauban-telemetry.workspace = true

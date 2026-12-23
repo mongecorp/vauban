@@ -6015,6 +6015,7 @@ dependencies = [
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-outbox",
+ "vauban-provenance",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
