@@ -31,14 +31,35 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
         }, not yet used to check a signature.
       </p>
       @for (key of trust().keys; track $index) {
-        <details>
-          <summary class="cursor-pointer" i18n>Public key {{ $index + 1 }}</summary>
-          <pre class="overflow-x-auto font-mono text-xs">{{ key }}</pre>
-        </details>
+        @if (key.isReadable) {
+          <details>
+            <summary class="cursor-pointer break-all" i18n>
+              {{ algorithmSaid(key.algorithm) }} key
+              <code class="font-mono text-xs">{{ key.fingerprint }}</code>
+            </summary>
+            <pre class="overflow-x-auto font-mono text-xs">{{ key.key }}</pre>
+          </details>
+        } @else {
+          <p i18n>A key Vauban cannot read, declared before keys were checked.</p>
+        }
       }
     }
   `,
 })
 export class TrustedSigners {
   public readonly trust = input.required<RepositoryTrustView>();
+  protected readonly algorithmSaid = algorithmSaid;
+}
+
+const ALGORITHMS: Record<string, string> = {
+  'ecdsa-p256': 'ECDSA P-256',
+  'ecdsa-p384': 'ECDSA P-384',
+  'ecdsa-p521': 'ECDSA P-521',
+  ed25519: 'Ed25519',
+  rsa: 'RSA',
+};
+
+/** A key's algorithm as its standard names it. */
+function algorithmSaid(algorithm: string | null | undefined): string {
+  return algorithm ? (ALGORITHMS[algorithm] ?? algorithm) : '';
 }

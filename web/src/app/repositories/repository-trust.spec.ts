@@ -17,8 +17,13 @@ const SIGNER = {
   identity: 'https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main',
   issuer: 'https://token.actions.githubusercontent.com',
 };
-const KEY =
-  '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----';
+const READABLE = {
+  isReadable: true,
+  key: '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----',
+  algorithm: 'ecdsa-p256',
+  fingerprint: 'sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577',
+};
+const UNREADABLE = { isReadable: false };
 
 function trust(overrides: object = {}) {
   return {
@@ -119,15 +124,32 @@ describe('Repository, whom it trusts to sign', () => {
     );
   });
 
-  it('counts the public keys it keeps, says none yet checks a signature, and shows each one', async () => {
-    const fixture = await opened((request) => request.flush(trust({ keys: [KEY, KEY] }), OK));
+  it('counts the public keys it keeps, and says none yet checks a signature', async () => {
+    const fixture = await opened((request) =>
+      request.flush(trust({ keys: [READABLE, UNREADABLE] }), OK),
+    );
 
     expect(section(fixture)).toContain('2 public keys kept, not yet used to check a signature.');
-    const shown = (fixture.nativeElement as HTMLElement).querySelectorAll(
-      '[aria-labelledby="trusted-signers"] details pre',
+  });
+
+  it('shows each key by its algorithm and fingerprint, the key itself to open and copy', async () => {
+    const fixture = await opened((request) => request.flush(trust({ keys: [READABLE] }), OK));
+
+    const key = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-labelledby="trusted-signers"] details',
     );
-    expect(shown.length).toBe(2);
-    expect(shown[0].textContent).toContain('BEGIN PUBLIC KEY');
+    expect(key?.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      `ECDSA P-256 key ${READABLE.fingerprint}`,
+    );
+    expect(key?.querySelector('pre')?.textContent).toContain('BEGIN PUBLIC KEY');
+  });
+
+  it('shows a key it cannot read as such, never leaving it out', async () => {
+    const fixture = await opened((request) => request.flush(trust({ keys: [UNREADABLE] }), OK));
+
+    expect(section(fixture)).toContain(
+      'A key Vauban cannot read, declared before keys were checked.',
+    );
   });
 
   it('asks nothing of the trust of a repository no one declared', async () => {
