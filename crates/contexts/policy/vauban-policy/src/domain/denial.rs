@@ -304,33 +304,32 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
             "{trusting} has just declared a key, and checking this digest's signatures \
              against it is still under way. {not_a_vulnerability} Retry shortly."
         ),
-        SignatureShortfall::AlgorithmNotAccepted { algorithm } => format!(
-            "It is signed with {}, which {trusting} does not accept. {}",
-            algorithm_said(algorithm),
-            signing_again_clears_it(trusting)
-        ),
-        SignatureShortfall::LogAlgorithmNotAccepted { algorithm } => format!(
-            "The log that recorded its signature signs with {}, which {trusting} does not accept. {}",
-            algorithm_said(algorithm),
-            signing_again_clears_it(trusting)
-        ),
+        SignatureShortfall::AlgorithmNotAccepted { algorithm } => {
+            let algorithm = algorithm_said(algorithm);
+            format!(
+                "It is signed with {algorithm}, which {trusting} does not accept. \
+                 {not_a_vulnerability} Signing this digest again with an algorithm {trusting} \
+                 accepts clears it. So does {trusting}'s trust policy accepting {algorithm}."
+            )
+        }
+        SignatureShortfall::LogAlgorithmNotAccepted { algorithm } => {
+            let algorithm = algorithm_said(algorithm);
+            format!(
+                "The log that recorded its signature signs with {algorithm}, which {trusting} does \
+                 not accept. {not_a_vulnerability} {trusting}'s trust policy accepting {algorithm} \
+                 clears it."
+            )
+        }
         SignatureShortfall::AlgorithmNotKnown => format!(
             "Which algorithm its signature was made with is not read yet. {not_a_vulnerability} \
-             Vauban reads it again within a day of an upgrade; signing this digest again clears it \
-             at once."
+             Vauban reads it within hours of its upgrade; pull it again then. Signing this digest \
+             again with an algorithm {trusting} accepts clears it at once."
         ),
         SignatureShortfall::KeysNotVerified => format!(
             "It was refused when Vauban did not verify signatures made with a key. \
              {not_a_vulnerability} Vauban does now: pull it again."
         ),
     }
-}
-
-fn signing_again_clears_it(trusting: &str) -> String {
-    format!(
-        "{NOT_A_VULNERABILITY} Signing this digest again with an algorithm {trusting} accepts clears \
-         it, as does {trusting}'s trust policy accepting this one."
-    )
 }
 
 fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> String {
@@ -611,46 +610,49 @@ mod tests {
     }
 
     #[test]
-    fn explains_an_algorithm_not_accepted_naming_it_and_how_signing_again_clears_it() {
-        let algorithm = || "ecdsa-p256".to_owned();
-        let clears = "That is not a known vulnerability. Signing this digest again with an \
-                      algorithm acme/releases-mirror accepts clears it, as does \
-                      acme/releases-mirror's trust policy accepting this one.";
+    fn explains_an_algorithm_not_accepted_naming_it_and_that_signing_again_clears_it() {
+        let shortfall = SignatureShortfall::AlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        };
 
         assert_eq!(
-            (
-                refused_for(SignatureShortfall::AlgorithmNotAccepted {
-                    algorithm: algorithm()
-                })
-                .explanation(),
-                refused_for(SignatureShortfall::LogAlgorithmNotAccepted {
-                    algorithm: algorithm()
-                })
-                .explanation()
-            ),
-            (
-                Some(format!(
-                    "It is signed with ECDSA P-256, which acme/releases-mirror does not accept. \
-                     {clears}"
-                )),
-                Some(format!(
-                    "The log that recorded its signature signs with ECDSA P-256, which \
-                     acme/releases-mirror does not accept. {clears}"
-                ))
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "It is signed with ECDSA P-256, which acme/releases-mirror does not accept. That \
+                 is not a known vulnerability. Signing this digest again with an algorithm \
+                 acme/releases-mirror accepts clears it. So does acme/releases-mirror's trust \
+                 policy accepting ECDSA P-256."
             )
         );
     }
 
     #[test]
-    fn explains_that_an_algorithm_not_read_yet_is_read_again() {
+    fn explains_a_log_s_algorithm_not_accepted_without_offering_to_sign_again() {
+        let shortfall = SignatureShortfall::LogAlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        };
+
+        assert_eq!(
+            refused_for(shortfall).explanation().as_deref(),
+            Some(
+                "The log that recorded its signature signs with ECDSA P-256, which \
+                 acme/releases-mirror does not accept. That is not a known vulnerability. \
+                 acme/releases-mirror's trust policy accepting ECDSA P-256 clears it."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_that_an_algorithm_not_read_yet_is_read_after_the_upgrade() {
         assert_eq!(
             refused_for(SignatureShortfall::AlgorithmNotKnown)
                 .explanation()
                 .as_deref(),
             Some(
                 "Which algorithm its signature was made with is not read yet. That is not a known \
-                 vulnerability. Vauban reads it again within a day of an upgrade; signing this \
-                 digest again clears it at once."
+                 vulnerability. Vauban reads it within hours of its upgrade; pull it again then. \
+                 Signing this digest again with an algorithm acme/releases-mirror accepts clears \
+                 it at once."
             )
         );
     }

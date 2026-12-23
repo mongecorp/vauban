@@ -743,10 +743,11 @@ Beside `signers` and `keys`, `algorithms` names the only signature algorithms th
   without `ecdsa-p256` accepts no signature made through it.
 - **An algorithm left out of a new declaration is withdrawn at once.** What the repository holds is
   judged again, and a rule requiring a signature or a provenance refuses what rests on that algorithm
-  alone, naming it. Signing the artefact again with an accepted algorithm clears it; a second trusted
+  alone, naming it. Signing the artefact again with accepted algorithms clears it; a second trusted
   signature with one keeps it accepted all along.
 - **After an upgrade from a release that kept no algorithm,** a repository with such a list refuses a
-  signature until `maintain` has read its algorithm, within a day.
+  signature until `maintain` has read its algorithm: on its first run after the upgrade, or a day
+  later for what an older `work` still kept meanwhile.
 
 Vauban itself stops verifying an algorithm when Sigstore no longer issues or logs with it, when a
 published, practical attack breaks what it gives a signature, or when national guidance deprecates it

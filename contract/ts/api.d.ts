@@ -3629,6 +3629,11 @@ export interface components {
          *     `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
+            /**
+             * @description The algorithm the repository does not accept, of the signature's key or of its log.
+             * @example ecdsa-p256
+             */
+            algorithm?: string | null;
             identity?: string | null;
             /**
              * @description Present for a trusted signature: true when no proof of its inclusion in the log was kept,

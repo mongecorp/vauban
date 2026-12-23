@@ -14046,6 +14046,14 @@
           "standing"
         ],
         "properties": {
+          "algorithm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The algorithm the repository does not accept, of the signature's key or of its log.",
+            "example": "ecdsa-p256"
+          },
           "identity": {
             "type": [
               "string",

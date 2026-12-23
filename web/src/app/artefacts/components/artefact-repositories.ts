@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { algorithmSaid } from '@shared/key-algorithm';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCircleCheck,
@@ -175,8 +176,9 @@ export class ArtefactRepositories {
       case 'check-under-way':
         return $localize`${repository}:repository: is still checking its signatures against a key it has just declared.`;
       case 'algorithm-not-accepted':
+        return $localize`${repository}:repository: does not accept ${algorithmSaid(signature.algorithm)}:algorithm:, the algorithm it is signed with.`;
       case 'log-algorithm-not-accepted':
-        return $localize`${repository}:repository: does not accept the algorithm it is signed with.`;
+        return $localize`${repository}:repository: does not accept ${algorithmSaid(signature.algorithm)}:algorithm:, the algorithm of the log that recorded its signature.`;
       case 'algorithm-not-known':
         return $localize`Which algorithm it is signed with is not read yet.`;
       case 'keys-not-verified':

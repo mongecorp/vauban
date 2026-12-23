@@ -377,34 +377,43 @@ describe('Denial', () => {
     expect(remedy).not.toContain('unsigned');
   });
 
-  it.each([
-    [
-      'algorithm-not-accepted',
-      'It is signed with ECDSA P-256, which released/api does not accept.',
-    ],
-    [
-      'log-algorithm-not-accepted',
-      'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
-    ],
-  ])('names the algorithm not accepted, and how signing again clears it: %s', async (why, said) => {
+  it('names the algorithm not accepted, and that signing again with an accepted one clears it', async () => {
     const fixture = await opened(
-      signatureDenial({ signature: why, signatureAlgorithm: 'ecdsa-p256' }),
+      signatureDenial({ signature: 'algorithm-not-accepted', signatureAlgorithm: 'ecdsa-p256' }),
     );
 
     const remedy = region(fixture, 'What you can do');
-    expect(remedy).toContain(said);
+    expect(remedy).toContain('It is signed with ECDSA P-256, which released/api does not accept.');
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest again with an algorithm released/api accepts clears it, as does released/api’s trust policy accepting this one.',
+      'That is not a known vulnerability. Signing this digest again with an algorithm released/api accepts clears it. So does released/api’s trust policy accepting ECDSA P-256.',
     );
   });
 
-  it('says an algorithm not read yet is read again, without naming one', async () => {
+  it('names the log’s algorithm not accepted, without offering to sign again', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'log-algorithm-not-accepted',
+        signatureAlgorithm: 'ecdsa-p256',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. released/api’s trust policy accepting ECDSA P-256 clears it.',
+    );
+    expect(remedy).not.toContain('Signing this digest again');
+  });
+
+  it('says when an algorithm not read yet is read', async () => {
     const fixture = await opened(signatureDenial({ signature: 'algorithm-not-known' }));
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('Which algorithm its signature was made with is not read yet.');
     expect(remedy).toContain(
-      'Vauban reads it again within a day of an upgrade; signing this digest again clears it at once.',
+      'Vauban reads it within hours of its upgrade; pull it again then. Signing this digest again with an algorithm released/api accepts clears it at once.',
     );
   });
 
