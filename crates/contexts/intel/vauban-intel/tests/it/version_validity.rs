@@ -121,7 +121,16 @@ fn alpine_orders_every_version_apk_validates() {
 
 #[test]
 fn alpine_cannot_order_a_version_apk_refuses() {
-    let versions = ["", "1.0_foo", "1.0-1", "1.0 1", "1.0-r1_p", &too_long()];
+    let versions = [
+        "",
+        "1.0_foo",
+        "1.0-1",
+        "1.0 1",
+        "1.0-r1_p",
+        "0.8.21.r2",
+        "1.0.",
+        &too_long(),
+    ];
     assert_eq!(
         ordered(PackageEcosystem::Alpine, &versions),
         Vec::<String>::new()

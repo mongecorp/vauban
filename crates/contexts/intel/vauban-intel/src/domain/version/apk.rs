@@ -174,8 +174,16 @@ impl VersionOrdering for Apk {
         right_token.cmp(&left_token)
     }
 
-    /// As `apk_version_validate`: its tokens read to the end, none out of order.
+    /// As `apk_version_validate`: digits after each `.`, and its tokens read to the end, none out
+    /// of order.
     fn follows_the_rules(&self, version: &str) -> bool {
+        let has_digits_after_each_dot = version
+            .split('.')
+            .skip(1)
+            .all(|part| part.starts_with(|c: char| c.is_ascii_digit()));
+        if !has_digits_after_each_dot {
+            return false;
+        }
         let mut cursor = Cursor::new(version);
         while !matches!(cursor.token, Token::End | Token::Invalid) {
             cursor.take_value();
