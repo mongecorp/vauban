@@ -18,6 +18,8 @@ use crate::application::{RepositoryTrust, RepositoryTrustError, declare_trust, r
 use crate::domain::{Signer, TrustDeclaration, described};
 
 pub const REPOSITORY_TRUST: &str = "/api/repository-trust/{*name}";
+/// Whom one repository trusts, as the home offers it: its name expanded with its slashes kept.
+pub const REPOSITORY_TRUST_OF: &str = "/api/repository-trust/{+name}";
 const REPOSITORY_TRUST_ROOT: &str = "/api/repository-trust";
 /// Far more than any trust policy a person declares.
 const DECLARATION_LIMIT: usize = 256 * 1024;

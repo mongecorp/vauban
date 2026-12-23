@@ -17,12 +17,15 @@ does yet.
 | State                         | What the screen shows                                               | Reached by                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Unknown reference             | the server's words, and "Look the artefact up in Artefacts…"        | `a11y/routes.spec.ts` › /supply/denials/dn_unknown (opened, state not asserted)            |
-| The refusal stands            | "This refusal still stands."                                        | `journeys/jordan.spec.ts`                                                                  |
+| The refusal stands            | "This refusal still stands."                                        | `journeys/jordan.spec.ts`; `scenarios/denial-states.spec.ts` › "a refusal says that it still stands though nothing was judged again…" |
 | Superseded                    | "Superseded: against advisory set N the artefact is now {verdict}." | `scenarios/denial-states.spec.ts` › "a refusal the policy no longer makes…"                |
-| No verdict now                | "No verdict is held for this artefact now."                         | `scenarios/denial-states.spec.ts` › "a refusal whose artefact holds no verdict now…"       |
+| No verdict now                | "No verdict is held for this artefact now."                         | `scenarios/denial-states.spec.ts` › "a refusal whose artefact is no longer held…"          |
 | A fix known                   | "Upgrade {component} to {fixed}"                                    | `journeys/jordan.spec.ts`                                                                  |
 | No fix known                  | "No fixed version of {component} is known yet."                     | `scenarios/denial-states.spec.ts` › "a refusal whose finding no version fixes…"            |
 | Composition could not be read | "Its composition could not be read in full."                        | `scenarios/denial-states.spec.ts` › "a refusal because the composition could not be read…" |
+| Unsigned                      | "It is unsigned.", and "What {repository} trusts"                   | by hand: a pull refused by a rule requiring a signature, of what nobody signed             |
+| Signed by an untrusted signer | "It is signed only by {identity}, identity issued by {issuer}, …"   | by hand: a pull refused by a rule requiring a signature, of what a stranger signed         |
+| Trusting keys alone           | "{repository} trusts public keys alone, …", and no remedy to push   | by hand: the same refusal, where the repository's trust names keys and no signer           |
 | No waiver can clear it        | no waiver route; "Or whoever may set the policy of {repository} can change it." | `scenarios/denial-states.spec.ts` › "a refusal no waiver can clear leads only…" |
 | May not waive                 | "A waiver can be granted by anyone who may waive in {repository}."  | `scenarios/denial-states.spec.ts` › "a person who may not waive a finding…"                |
 | A waiver refused              | the server's words in the form                                      | `scenarios/denial-states.spec.ts` › "a waiver beyond the longest one may last…"            |
@@ -42,5 +45,6 @@ does yet.
 | A waiver refused (no justification, an expiry past or beyond the cap) is announced, and why |        |      |
 | "Waiver granted." is announced once, and focus is not lost when the form leaves             |        |      |
 | A principal who may not waive sees no form, and nothing says it is missing                  |        |      |
+| A signature refusal names the untrusted signer in full, and its issuer, not cut             |        |      |
 
 **Notes**

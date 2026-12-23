@@ -22,6 +22,7 @@ export const NO_FILTERS: ArtefactFilters = {
   ecosystem: '',
   verdict: '',
   composition: '',
+  signed: '',
 };
 
 const REGISTRY_PLACEHOLDER = '<registry>';

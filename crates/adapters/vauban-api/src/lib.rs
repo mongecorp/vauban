@@ -198,6 +198,9 @@ pub struct HomeAffordances {
     /// The verdict a pull of a reference, a tag or a digest, from one repository would meet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<AffordanceTemplate>,
+    /// Whom one repository trusts to sign, by its name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository_trust: Option<AffordanceTemplate>,
 }
 
 const REFERENCE_PATH: &str = "/api/reference";

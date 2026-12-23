@@ -1933,7 +1933,8 @@ export interface components {
         /**
          * @description Whether the refusal still stands, refused alike under its current verdict, or the outcome has
          *     since changed.
-         *     `unknown`: no verdict is cached for the artefact now.
+         *     `unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged
+         *     for now.
          */
         DenialStandingView: {
             current: components["schemas"]["DenialCurrentVerdictView"];
@@ -2273,6 +2274,7 @@ export interface components {
             policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
+            repositoryTrust?: components["schemas"]["AffordanceTemplate"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;
@@ -3848,11 +3850,14 @@ export interface operations {
     list_artefacts: {
         parameters: {
             query?: {
-                /** @description Part of a repository's name, a tag, a digest or a package's `name@version`, in any case. */
+                /**
+                 * @description Part of a repository's name, a tag, a digest, a package's `name@version` or a Maven
+                 *     release's `group:artifact:version`, in any case.
+                 */
                 q?: string;
                 /** @description A repository's whole name. */
                 repository?: string;
-                /** @description `oci` or `npm`. */
+                /** @description `oci`, `npm` or `maven`. */
                 ecosystem?: string;
                 /**
                  * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
@@ -3865,6 +3870,12 @@ export interface operations {
                  *     bounded per request as `verdict` is.
                  */
                 composition?: string;
+                /**
+                 * @description `true`, for the artefacts with at least one signature that verifies, whoever signed it:
+                 *     keyless, or with a key the trust of the repository holding it declares. Bounded per request
+                 *     as `verdict` is.
+                 */
+                signed?: string;
                 /** @description The page to read, as a previous answer's `next` names it. */
                 after?: string;
             };
