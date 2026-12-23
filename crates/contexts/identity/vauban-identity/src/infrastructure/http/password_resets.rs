@@ -14,6 +14,7 @@ use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
 use super::invitations::{WeakPasswordProblem, name_invalid, weak_password};
+use super::never_stored::never_stored;
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem, come_back_after};
 use super::{PasswordResetsApi, cookie};
@@ -187,7 +188,7 @@ pub async fn issue<S: Sessions, R: PasswordResets, H, T, Z: Authorisation, A: Au
         application::issue_reset_link(&api.resets, &api.authorisation, &api.audit, &session, &name)
             .await;
     match issued {
-        Ok(issued) => (
+        Ok(issued) => never_stored((
             StatusCode::CREATED,
             Json(IssuedResetLinkView {
                 name: name.to_string(),
@@ -198,8 +199,7 @@ pub async fn issue<S: Sessions, R: PasswordResets, H, T, Z: Authorisation, A: Au
                 secret: issued.secret.to_text(),
                 expires_at: epoch_seconds(issued.expires_at),
             }),
-        )
-            .into_response(),
+        )),
         Err(error) => refused(error),
     }
 }
