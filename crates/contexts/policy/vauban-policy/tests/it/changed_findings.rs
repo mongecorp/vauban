@@ -25,7 +25,7 @@ fn held(repository: &str, digest: Digest) -> Holding {
         repository: repository.to_owned(),
         authority: Uuid::nil(),
         is_released: false,
-        pushed_at: OffsetDateTime::UNIX_EPOCH,
+        aged_from: OffsetDateTime::UNIX_EPOCH,
     }
 }
 

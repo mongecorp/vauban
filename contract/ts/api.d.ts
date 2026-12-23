@@ -1935,6 +1935,11 @@ export interface components {
              * @description The advisory set it was judged against.
              */
             advisorySet?: number | null;
+            /**
+             * @description When the artefact's age is counted from, for a refusal for its age.
+             * @example 2026-11-01T09:00:00Z
+             */
+            ageCountedFrom?: string | null;
             /** @description The artefact's digest. */
             artefact?: string | null;
             component?: string | null;

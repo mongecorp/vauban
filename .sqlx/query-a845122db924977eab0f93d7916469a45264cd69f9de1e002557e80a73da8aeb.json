@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.pushed_at AS \"pushed_at!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.name = $1 AND declared.declared_by IS NULL\n                AND declared.is_enforcement_enabled\n                AND ($2::text IS NULL OR (r.name, a.digest) > ($2, $3))\n              ORDER BY r.name, a.digest\n              LIMIT $4",
+  "query": "WITH page AS (\n                   SELECT m.repository_id, m.artefact_id, m.aged_from\n                     FROM holding m\n                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)\n                      AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)\n                    ORDER BY m.artefact_id\n                    LIMIT $3)\n               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                      page.aged_from AS \"aged_from!\"\n                 FROM page\n                 JOIN repository r ON r.id = page.repository_id\n                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n                 JOIN artefact a ON a.id = page.artefact_id\n                WHERE declared.declared_by IS NULL\n                ORDER BY page.artefact_id",
   "describe": {
     "columns": [
       {
@@ -49,19 +49,18 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at!",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "holding",
-            "name": "pushed_at"
+            "name": "aged_from"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
         "Text",
         "Text",
         "Int8"
@@ -75,5 +74,5 @@
       true
     ]
   },
-  "hash": "79ded8b6f2f2869d9a7e7bcc205126e5ce8206afa79b322bb4dfdf21a74b127f"
+  "hash": "a845122db924977eab0f93d7916469a45264cd69f9de1e002557e80a73da8aeb"
 }

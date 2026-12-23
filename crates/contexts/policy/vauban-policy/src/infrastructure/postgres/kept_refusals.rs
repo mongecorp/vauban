@@ -22,7 +22,7 @@ impl KeptRefusals for PostgresKeptRefusals {
             .map(|holding| (holding.repository.clone(), holding.digest.to_string()))
             .unzip();
         let pushed_at: Vec<OffsetDateTime> =
-            holdings.iter().map(|holding| holding.pushed_at).collect();
+            holdings.iter().map(|holding| holding.aged_from).collect();
         let ended = sqlx::query!(
             "UPDATE verdict v SET valid_until = now()
                FROM unnest($1::text[], $2::text[], $3::timestamptz[])

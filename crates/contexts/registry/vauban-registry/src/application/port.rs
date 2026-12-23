@@ -647,6 +647,15 @@ pub enum ManifestsError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// What is kept of the images removed from remote repositories: when each was first fetched.
+pub trait RemovedFetches: Send + Sync {
+    /// Forgets those removed before `moment`: one fetched again after that starts its age anew.
+    fn forget_removed_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+}
+
 /// The image manifests held that composition may not have read yet.
 pub trait UncomposedManifests: Send + Sync {
     /// The image manifests pushed before `pushed_before` and never examined, as their push

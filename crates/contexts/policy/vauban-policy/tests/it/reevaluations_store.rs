@@ -225,7 +225,7 @@ async fn a_released_artefact_judged_by_maintain_and_by_work_became_non_compliant
         authority: Uuid::now_v7(),
         is_released: true,
         digest: digest.parse().expect("a digest"),
-        pushed_at: OffsetDateTime::now_utc(),
+        aged_from: OffsetDateTime::now_utc(),
     };
     let (judging, reevaluations) = (
         JudgedAs(refused_now),

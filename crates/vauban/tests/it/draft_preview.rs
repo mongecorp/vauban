@@ -163,7 +163,7 @@ async fn judged_in_force(pool: &PgPool, repository: &str) {
                 &holding.repository,
                 holding.authority,
                 &holding.digest,
-                holding.pushed_at,
+                holding.aged_from,
                 now,
             )
             .await

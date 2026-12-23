@@ -32,7 +32,7 @@ fn unsigned_facts() -> ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         trusted_by: None,
         provenance: ProvenanceRead::Attached(Vec::new()),
-        pushed_at: NOW,
+        aged_from: NOW,
         advisories_refreshed_at: NOW,
     }
 }

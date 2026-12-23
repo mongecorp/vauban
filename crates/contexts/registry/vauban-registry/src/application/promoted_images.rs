@@ -49,7 +49,7 @@ where
     };
     let mut decided = Decided::Promotable;
     for image in images {
-        match ask(image.digest, image.pushed_at).await {
+        match ask(image.digest, image.aged_from).await {
             PromotionDecision::Promote => {}
             PromotionDecision::Refuse(refusal) => {
                 return Ok(Decided::Refused(refusal, image.listed));
@@ -88,7 +88,7 @@ impl<M: Manifests, D: JsonDocuments> PromotedImages for ListedImages<M, D> {
         if !is_index(&kept) {
             return Ok(vec![PromotedImage {
                 digest: digest.clone(),
-                pushed_at: kept.pushed_at,
+                aged_from: kept.aged_from,
                 listed: None,
             }]);
         }
@@ -165,7 +165,7 @@ impl<M: Manifests, D: JsonDocuments> ListedImages<M, D> {
                 } else if manifest.is_image() {
                     listing.images.push(PromotedImage {
                         digest: listed.digest.clone(),
-                        pushed_at: kept.pushed_at,
+                        aged_from: kept.aged_from,
                         listed: Some(listed),
                     });
                 } else {

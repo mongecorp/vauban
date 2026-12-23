@@ -122,7 +122,7 @@ fn clean_facts() -> ArtefactFacts {
         signature: signed_by_a_trusted_signer(),
         trusted_by: None,
         provenance: ProvenanceRead::Attached(vec![attached(ATTESTATION, trusted())]),
-        pushed_at: NOW - Duration::days(1),
+        aged_from: NOW - Duration::days(1),
         advisories_refreshed_at: NOW - Duration::hours(1),
     }
 }
@@ -496,7 +496,7 @@ fn refuses_provenance_claiming_the_required_builder_when_no_trusted_signer_vouch
 #[test]
 fn refuses_an_artefact_older_than_the_staleness_limit() {
     let facts = ArtefactFacts {
-        pushed_at: NOW - Duration::days(31),
+        aged_from: NOW - Duration::days(31),
         ..clean_facts()
     };
     let verdict = only(Rule::ArtefactStaleness {
@@ -507,9 +507,25 @@ fn refuses_an_artefact_older_than_the_staleness_limit() {
 }
 
 #[test]
+fn a_refusal_for_age_names_when_the_age_is_counted_from() {
+    let facts = ArtefactFacts {
+        aged_from: NOW - Duration::days(31),
+        ..clean_facts()
+    };
+    let verdict = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    })
+    .judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("not refused: {verdict:?}");
+    };
+    assert_eq!(denial.age_counted_from, Some(facts.aged_from));
+}
+
+#[test]
 fn accepts_an_artefact_exactly_at_the_staleness_limit() {
     let facts = ArtefactFacts {
-        pushed_at: NOW - Duration::days(30),
+        aged_from: NOW - Duration::days(30),
         ..clean_facts()
     };
     let verdict = only(Rule::ArtefactStaleness {
@@ -1021,7 +1037,7 @@ fn held_until(policy: &Policy, facts: &ArtefactFacts) -> Option<OffsetDateTime> 
 
 fn pushed_ten_days_ago() -> ArtefactFacts {
     ArtefactFacts {
-        pushed_at: NOW - Duration::days(10),
+        aged_from: NOW - Duration::days(10),
         ..clean_facts()
     }
 }

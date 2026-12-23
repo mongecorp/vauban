@@ -191,7 +191,7 @@ async fn policy_is_asked_with_the_repository_s_authority_and_when_the_manifest_w
 
     assert_eq!(
         *deciding.given.lock().expect("no test thread panics"),
-        Some((held.authority, held.pushed_at))
+        Some((held.authority, held.aged_from))
     );
 }
 

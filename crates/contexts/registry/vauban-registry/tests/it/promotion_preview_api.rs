@@ -50,6 +50,7 @@ fn placement(repository: &str) -> Placement {
         tags: vec!["1.4.2".to_owned()],
         is_released: false,
         pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
         package: None,
     }
 }
@@ -257,7 +258,7 @@ impl PromotedImages for DecidedBy {
         };
         Ok(vec![PromotedImage {
             digest: digest.clone(),
-            pushed_at: placement("team/app").pushed_at,
+            aged_from: placement("team/app").pushed_at,
             listed,
         }])
     }

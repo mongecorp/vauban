@@ -32,7 +32,7 @@ fn holding(index: usize) -> Holding {
         repository: "releases/app".to_owned(),
         authority: Uuid::from_u128(7),
         is_released: true,
-        pushed_at: datetime!(2026-11-01 12:00 UTC),
+        aged_from: datetime!(2026-11-01 12:00 UTC),
     }
 }
 

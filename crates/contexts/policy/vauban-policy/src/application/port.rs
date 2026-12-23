@@ -522,7 +522,7 @@ pub(super) async fn one_at_a_time(
                 &holding.repository,
                 holding.authority,
                 &holding.digest,
-                holding.pushed_at,
+                holding.aged_from,
                 now,
             )
             .await;
@@ -640,7 +640,7 @@ pub trait DecideUnderDraft: Send + Sync {
                         &holding.repository,
                         holding.authority,
                         &holding.digest,
-                        holding.pushed_at,
+                        holding.aged_from,
                         now,
                     )
                     .await?,

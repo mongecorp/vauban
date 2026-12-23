@@ -30,7 +30,7 @@ fn released(name: &str) -> Holding {
         digest: format!("sha256:{:0>64}", name)
             .parse::<Digest>()
             .expect("a digest"),
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 

@@ -1,4 +1,4 @@
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use vauban_provenance::contract::SignatureShortfall;
@@ -46,6 +46,8 @@ pub struct Denial {
     pub signature: Option<SignatureShortfall>,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// When the artefact's age is counted from, for a refusal for its age.
+    pub age_counted_from: Option<OffsetDateTime>,
     /// Why no provenance the artefact carries counted for a refusal requiring one.
     pub provenance: Option<ProvenanceShortfall>,
 }
@@ -102,6 +104,7 @@ impl Denial {
             fixed_version: None,
             signature: None,
             trusted_by: None,
+            age_counted_from: None,
             provenance: None,
         }
     }
@@ -112,8 +115,8 @@ impl Denial {
         self.advisory.is_some() && self.component.is_some()
     }
 
-    /// What a client is told of a refusal for its signature or its provenance, and what clears
-    /// it, naming the repository that refused; none for another refusal.
+    /// What a client is told of a refusal for its signature, its provenance or its age, and what
+    /// clears it, naming the repository that refused; none for another refusal.
     pub fn explanation(&self) -> Option<String> {
         let refusing = self
             .judged
@@ -122,6 +125,9 @@ impl Denial {
         if let Some(shortfall) = &self.signature {
             return Some(signature_explanation(shortfall, refusing));
         }
+        if let Some(counted_from) = self.age_counted_from {
+            return Some(age_explanation(counted_from, refusing));
+        }
         self.provenance
             .as_ref()
             .map(|shortfall| provenance_explanation(shortfall, refusing))
@@ -129,6 +135,14 @@ impl Denial {
 }
 
 const NOT_A_VULNERABILITY: &str = "That is not a known vulnerability.";
+
+fn age_explanation(counted_from: OffsetDateTime, refusing: &str) -> String {
+    let date = counted_from.to_offset(UtcOffset::UTC).date();
+    format!(
+        "It is older than {refusing} allows: its age is counted from {date}. {NOT_A_VULNERABILITY} \
+         Moving to a newer build clears it, as does {refusing}'s policy allowing an older one."
+    )
+}
 
 fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> String {
     let not_a_vulnerability = NOT_A_VULNERABILITY;
@@ -540,7 +554,25 @@ mod tests {
     }
 
     #[test]
-    fn explains_no_refusal_but_one_for_a_signature() {
+    fn tells_a_refusal_for_age_the_date_it_is_counted_from() {
+        let denial = Denial {
+            signature: None,
+            age_counted_from: Some(datetime!(2026-11-01 23:30 -02:00)),
+            ..refused_for(SignatureShortfall::Unsigned)
+        };
+
+        assert_eq!(
+            denial.explanation().as_deref(),
+            Some(
+                "It is older than acme/releases-mirror allows: its age is counted from 2026-11-02. \
+                 That is not a known vulnerability. Moving to a newer build clears it, as does \
+                 acme/releases-mirror's policy allowing an older one."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_no_refusal_but_one_for_a_signature_or_an_age() {
         let denial = Denial::mint(
             "no-critical".to_owned(),
             "alice".to_owned(),

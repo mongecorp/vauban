@@ -47,6 +47,7 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }

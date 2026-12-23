@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.pushed_at AS \"pushed_at!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.name = $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, a.digest",
+  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.aged_from AS \"aged_from!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.name = $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, a.digest",
   "describe": {
     "columns": [
       {
@@ -49,12 +49,12 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at!",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "holding",
-            "name": "pushed_at"
+            "name": "aged_from"
           }
         }
       }
@@ -72,5 +72,5 @@
       true
     ]
   },
-  "hash": "6fd316d5a3dbd9bcf25934440394a41ccfd26b53797fe0039a89ae54b77fbdce"
+  "hash": "7909e110eba5e80d4933e4c3f2532c05c9778fc6c5088c10950e8822857a0ed6"
 }

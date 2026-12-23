@@ -41,11 +41,13 @@ impl Policy {
     }
 }
 
-/// What made a rule fire: a finding, a component where it was found, or the artefact as a whole.
+/// What made a rule fire: a finding, a component where it was found, a signature, a provenance, an
+/// age and when it is counted from, or the artefact as a whole.
 enum Cause<'a> {
     Finding(&'a Finding),
     Occurrence(&'a Occurrence),
     Signature(SignatureShortfall, Option<String>),
+    Age(OffsetDateTime),
     Provenance(ProvenanceShortfall),
     Artefact,
 }
@@ -69,6 +71,10 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
         Cause::Signature(shortfall, trusted_by) => Denial {
             signature: Some(shortfall),
             trusted_by,
+            ..denial
+        },
+        Cause::Age(counted_from) => Denial {
+            age_counted_from: Some(counted_from),
             ..denial
         },
         Cause::Provenance(shortfall) => Denial {
@@ -108,6 +114,9 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
                 facts.trusted_by.clone(),
             )),
         },
+        Rule::ArtefactStaleness { maximum_age_days } => (now - facts.aged_from
+            > Duration::days(i64::from(*maximum_age_days)))
+        .then_some(Cause::Age(facts.aged_from)),
         Rule::ProvenanceRequired { builder, source } => {
             unvouched(&facts.provenance, builder.as_deref(), source.as_deref())
                 .map(Cause::Provenance)
@@ -177,13 +186,11 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             CompositionQuality::Partial { .. } => *refuses_partial,
             CompositionQuality::Unknown { .. } => true,
         },
-        Rule::ArtefactStaleness { maximum_age_days } => {
-            now - facts.pushed_at > Duration::days(i64::from(*maximum_age_days))
-        }
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))
         }
         Rule::SignatureRequired
+        | Rule::ArtefactStaleness { .. }
         | Rule::ProvenanceRequired { .. }
         | Rule::SeverityThreshold { .. }
         | Rule::ScoreThreshold { .. }

@@ -210,7 +210,7 @@ impl ArtefactHoldings for &Install {
                 repository: (*repository).to_owned(),
                 authority: Uuid::nil(),
                 is_released: *is_released,
-                pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+                aged_from: time::OffsetDateTime::UNIX_EPOCH,
             })
             .collect())
     }

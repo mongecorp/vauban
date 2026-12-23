@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH fetched_before AS (\n             DELETE FROM removed_fetch USING repository\n             WHERE removed_fetch.repository_id = repository.id\n               AND repository.name = $1 AND removed_fetch.digest = $2\n             RETURNING removed_fetch.first_fetched_at\n         )\n         INSERT INTO manifest (repository_id, artefact_id, media_type, first_fetched_at)\n         SELECT repository.id, artefact.id, $3, (SELECT first_fetched_at FROM fetched_before)\n         FROM repository, artefact\n         WHERE repository.name = $1 AND artefact.digest = $2\n         ON CONFLICT (repository_id, artefact_id) DO NOTHING\n         RETURNING repository_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "repository_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "92809a4e6c6158fb3dc9250b1122aad0b889521cd84b9e3ebbfcacc894c1b0e2"
+}

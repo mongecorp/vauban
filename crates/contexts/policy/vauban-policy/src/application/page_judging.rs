@@ -46,7 +46,7 @@ impl PageFacts {
             signature: evidence.signature,
             trusted_by: evidence.trusted_by,
             provenance: evidence.provenance,
-            pushed_at: holding.pushed_at,
+            aged_from: holding.aged_from,
             advisories_refreshed_at: self.advisories_refreshed_at,
             artefact,
         }
