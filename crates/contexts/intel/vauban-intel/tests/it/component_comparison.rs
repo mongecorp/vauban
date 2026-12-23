@@ -1,17 +1,26 @@
 //! How many of an artefact's components were not compared with any advisory.
 
+use std::collections::HashMap;
+
 use vauban_composition::contract::{PackageKind, PackageKinds, ReadModelError};
 use vauban_intel::application::ComponentComparison;
 use vauban_intel::application::port::EcosystemsHeld;
-use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
+use vauban_intel::contract::{
+    ComparedComponents, Comparison, FindingsUnavailable, UncomparedComponents,
+};
 
 const DIGEST: &str = "sha256:aaaa";
 
-struct MadeOf(Vec<PackageKind>);
+struct MadeOf(HashMap<String, Vec<PackageKind>>);
 
 impl PackageKinds for MadeOf {
-    async fn kinds_of(&self, _: &str) -> Result<Vec<PackageKind>, ReadModelError> {
-        Ok(self.0.clone())
+    async fn kinds_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PackageKind>>, ReadModelError> {
+        let mut recorded = self.0.clone();
+        recorded.retain(|digest, _| digests.contains(digest));
+        Ok(recorded)
     }
 }
 
@@ -40,8 +49,9 @@ fn of(purl_type: &str, distro: Option<&str>, components: u64) -> PackageKind {
 }
 
 async fn compared(kinds: Vec<PackageKind>, ecosystems: Holding) -> Option<Comparison> {
+    let recorded = (!kinds.is_empty()).then(|| (DIGEST.to_owned(), kinds));
     ComponentComparison {
-        kinds: MadeOf(kinds),
+        kinds: MadeOf(recorded.into_iter().collect()),
         ecosystems,
     }
     .comparison(DIGEST)
@@ -175,4 +185,23 @@ async fn counts_what_it_knows_no_name_for_without_naming_it() {
             uncompared_systems: vec![],
         })
     );
+}
+
+#[tokio::test]
+async fn counts_a_page_of_artefacts_in_the_order_asked() {
+    let comparison = ComponentComparison {
+        kinds: MadeOf(HashMap::from([
+            ("sha256:npm".to_owned(), vec![of("npm", None, 4)]),
+            (
+                "sha256:wolfi".to_owned(),
+                vec![of("apk", Some("wolfi-20230201"), 19)],
+            ),
+        ])),
+        ecosystems: EVERY_ONE,
+    };
+    let page = ["sha256:wolfi", "sha256:never-composed", "sha256:npm"].map(str::to_owned);
+
+    let uncompared = comparison.uncompared_among(&page).await;
+
+    assert_eq!(uncompared.expect("the page is readable"), [19, 0, 0]);
 }
