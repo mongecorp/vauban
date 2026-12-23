@@ -91,7 +91,7 @@ test('Get set up offers the Maven repositories a token reads, and an address one
 }) => {
   await signedIn(page);
   const artifact = `set-up-${Date.now()}`;
-  await deployed(page, artifact, '1.0');
+  await deployed(page, artifact, '1.0', 'jar');
   const token = await vaubanToken(page);
   await page.goto('/supply/settings/tokens');
 
