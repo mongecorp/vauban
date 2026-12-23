@@ -27,6 +27,7 @@ mod read_repositories;
 mod readable_placements;
 mod retire_undeclared_repositories;
 mod tag_package_versions;
+mod want_attachments;
 
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
@@ -49,7 +50,7 @@ pub use indexed_images::{IndexedImage, IndexedImages, Lacking, Listing};
 pub use ingest_uncomposed_images::{ImageBackfillError, ingest_uncomposed_images};
 pub use ingest_uncomposed_maven_files::{MavenBackfillError, ingest_uncomposed_maven_files};
 pub use ingest_uncomposed_package_versions::{BackfillError, ingest_uncomposed_package_versions};
-pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews};
+pub use preview_promotion::{Foreseen, PromotionPreviewError, PromotionPreviews, Reach};
 pub use promote_artefact::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 pub use promoted_images::ListedImages;
 pub use publish_package_version::{PackagePublication, PublishRefused};
@@ -66,8 +67,9 @@ pub use read_repositories::{
     readable_repository,
 };
 pub use readable_placements::{
-    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, Narrowing, ReadablePlacements,
-    VERDICT_SCAN_PAGES,
+    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
+    ReadablePlacements, VERDICT_SCAN_PAGES,
 };
 pub use retire_undeclared_repositories::retire_undeclared_repositories;
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
+pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};

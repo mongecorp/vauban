@@ -289,6 +289,15 @@
             }
           },
           {
+            "name": "signed",
+            "in": "query",
+            "description": "`true`, for the artefacts with at least one signature that verifies, whoever signed it:\nkeyless, or with a key the trust of the repository holding it declares. Bounded per request\nas `verdict` is.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to read, as a previous answer's `next` names it.",
@@ -8910,6 +8919,14 @@
           }
         }
       },
+      "ClientEcosystemView": {
+        "type": "string",
+        "enum": [
+          "oci",
+          "npm",
+          "maven"
+        ]
+      },
       "ComponentView": {
         "type": "object",
         "description": "A component at one path of the artefact; one per path, never merged.",
@@ -10181,6 +10198,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "The declared repositories."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repositoryTrust": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffordanceTemplate",
+                "description": "Whom one repository trusts to sign, by its name."
               },
               {
                 "type": "null"
@@ -11776,6 +11804,14 @@
           "targets"
         ],
         "properties": {
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why none is a target, when the caller may promote only into repositories that cannot be.",
+            "example": "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable."
+          },
           "targets": {
             "type": "array",
             "items": {
@@ -11970,7 +12006,9 @@
         "type": "object",
         "required": [
           "repository",
-          "actions"
+          "actions",
+          "ecosystem",
+          "kind"
         ],
         "properties": {
           "actions": {
@@ -11979,9 +12017,41 @@
               "$ref": "#/components/schemas/ScopeAction"
             }
           },
+          "clientUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where this ecosystem's client is pointed at for the repository, from the install's public\nURL; null for OCI, whose clients log in to `registry`, or when the install names none.",
+            "example": "https://vauban.example/npm/team-a/"
+          },
+          "ecosystem": {
+            "$ref": "#/components/schemas/ClientEcosystemView"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RepositoryKindView"
+          },
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          },
+          "unreachedMembers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members its owner may read and the token would not."
+          },
+          "withheldMembers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many of a virtual repository's members its owner may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },
@@ -12089,6 +12159,14 @@
             }
           }
         }
+      },
+      "RepositoryKindView": {
+        "type": "string",
+        "enum": [
+          "local",
+          "remote",
+          "virtual"
+        ]
       },
       "RepositoryLinks": {
         "type": "object",
