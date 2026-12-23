@@ -65,7 +65,8 @@ And across them:
   trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
-  outage never reads as a refusal.
+  outage never reads as a refusal. A download policy refuses is audited as denied, naming its
+  refusal, the first time each reader meets that refusal.
 - **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
   justification and an end date; waivers lapse on their own and every grant and revocation is
   audited.
