@@ -55,7 +55,7 @@ fn held(name: char, repository: &str, authority: Uuid) -> Holding {
         repository: repository.to_owned(),
         authority,
         is_released: false,
-        pushed_at: NOW - Duration::days(1),
+        aged_from: NOW - Duration::days(1),
     }
 }
 
@@ -410,7 +410,7 @@ async fn judged_alone(install: &Install, page: &[Holding]) -> Vec<Verdict> {
                 &holding.repository,
                 holding.authority,
                 &holding.digest,
-                holding.pushed_at,
+                holding.aged_from,
                 NOW,
             )
             .await;

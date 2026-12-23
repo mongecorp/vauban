@@ -107,9 +107,9 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
                 facts.trusted_by.clone(),
             )),
         },
-        Rule::ArtefactStaleness { maximum_age_days } => (now - facts.pushed_at
+        Rule::ArtefactStaleness { maximum_age_days } => (now - facts.aged_from
             > Duration::days(i64::from(*maximum_age_days)))
-        .then_some(Cause::Age(facts.pushed_at)),
+        .then_some(Cause::Age(facts.aged_from)),
         rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
     }
 }

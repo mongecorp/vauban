@@ -71,7 +71,7 @@ fn clean_facts() -> ArtefactFacts {
             builder: CI.to_owned(),
             source: SOURCE.to_owned(),
         }),
-        pushed_at: NOW - Duration::days(1),
+        aged_from: NOW - Duration::days(1),
         advisories_refreshed_at: NOW - Duration::hours(1),
     }
 }
@@ -335,7 +335,7 @@ fn refuses_provenance_from_another_source() {
 #[test]
 fn refuses_an_artefact_older_than_the_staleness_limit() {
     let facts = ArtefactFacts {
-        pushed_at: NOW - Duration::days(31),
+        aged_from: NOW - Duration::days(31),
         ..clean_facts()
     };
     let verdict = only(Rule::ArtefactStaleness {
@@ -348,7 +348,7 @@ fn refuses_an_artefact_older_than_the_staleness_limit() {
 #[test]
 fn a_refusal_for_age_names_when_the_age_is_counted_from() {
     let facts = ArtefactFacts {
-        pushed_at: NOW - Duration::days(31),
+        aged_from: NOW - Duration::days(31),
         ..clean_facts()
     };
     let verdict = only(Rule::ArtefactStaleness {
@@ -358,13 +358,13 @@ fn a_refusal_for_age_names_when_the_age_is_counted_from() {
     let Verdict::NonCompliant { denial, .. } = verdict else {
         panic!("not refused: {verdict:?}");
     };
-    assert_eq!(denial.age_counted_from, Some(facts.pushed_at));
+    assert_eq!(denial.age_counted_from, Some(facts.aged_from));
 }
 
 #[test]
 fn accepts_an_artefact_exactly_at_the_staleness_limit() {
     let facts = ArtefactFacts {
-        pushed_at: NOW - Duration::days(30),
+        aged_from: NOW - Duration::days(30),
         ..clean_facts()
     };
     let verdict = only(Rule::ArtefactStaleness {
@@ -876,7 +876,7 @@ fn held_until(policy: &Policy, facts: &ArtefactFacts) -> Option<OffsetDateTime> 
 
 fn pushed_ten_days_ago() -> ArtefactFacts {
     ArtefactFacts {
-        pushed_at: NOW - Duration::days(10),
+        aged_from: NOW - Duration::days(10),
         ..clean_facts()
     }
 }

@@ -981,7 +981,7 @@ async fn an_artefact_judged_twice_at_once_is_answered_the_verdict_kept() {
         repository: REPOSITORY.to_owned(),
         authority: AUTHORITY,
         is_released: false,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     };
 
     let alone = judging

@@ -31,7 +31,7 @@ fn unsigned_facts() -> ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         trusted_by: None,
         provenance: None,
-        pushed_at: NOW,
+        aged_from: NOW,
         advisories_refreshed_at: NOW,
     }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.aged_from AS \"pushed_at!\"\n               FROM repository r\n               JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE r.name > $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, m.artefact_id\n              LIMIT $2",
+  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, m.aged_from AS \"aged_from!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.declared_by IS NULL AND r.is_immutable\n                AND ($1::text IS NULL OR (r.name, a.digest) > ($1, $2))\n              ORDER BY r.name, a.digest\n              LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -38,18 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "is_immutable",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "repository",
-            "name": "is_immutable"
-          }
-        }
-      },
-      {
-        "ordinal": 4,
-        "name": "pushed_at!",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -62,6 +51,7 @@
     "parameters": {
       "Left": [
         "Text",
+        "Text",
         "Int8"
       ]
     },
@@ -69,9 +59,8 @@
       false,
       false,
       false,
-      false,
       true
     ]
   },
-  "hash": "928ea5677efc6af572cd3a6449ad63d5144bf8d44099bfcc106ae0c5bf08afdc"
+  "hash": "768f5d1fc29293c012ea4b18ee49848cb7a75abb41efb9ba938078088fc6a980"
 }

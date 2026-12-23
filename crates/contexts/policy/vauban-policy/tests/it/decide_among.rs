@@ -50,7 +50,7 @@ fn held(name: char, repository: &str, authority: Uuid) -> Holding {
         repository: repository.to_owned(),
         authority,
         is_released: false,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 
@@ -429,7 +429,7 @@ async fn each_holding_of_a_page_is_decided_as_it_would_be_alone() {
                     &holding.repository,
                     holding.authority,
                     &holding.digest,
-                    holding.pushed_at,
+                    holding.aged_from,
                     NOW,
                 )
                 .await

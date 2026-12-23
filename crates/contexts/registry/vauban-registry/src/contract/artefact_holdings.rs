@@ -103,7 +103,7 @@ pub struct Holding {
     pub is_released: bool,
     /// When its age is counted from there: when it was pushed or published, or when a remote
     /// repository first fetched it, for an image.
-    pub pushed_at: time::OffsetDateTime,
+    pub aged_from: time::OffsetDateTime,
 }
 
 #[derive(Debug, thiserror::Error)]

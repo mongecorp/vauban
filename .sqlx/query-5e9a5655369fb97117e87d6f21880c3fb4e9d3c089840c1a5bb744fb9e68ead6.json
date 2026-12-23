@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.aged_from AS \"pushed_at!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.name = $1 AND declared.declared_by IS NULL\n                AND declared.is_enforcement_enabled\n                AND ($2::text IS NULL OR (r.name, a.digest) > ($2, $3))\n              ORDER BY r.name, a.digest\n              LIMIT $4",
+  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.aged_from AS \"aged_from!\"\n               FROM repository r\n               JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE r.name > $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, m.artefact_id\n              LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at!",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -62,8 +62,6 @@
     "parameters": {
       "Left": [
         "Text",
-        "Text",
-        "Text",
         "Int8"
       ]
     },
@@ -75,5 +73,5 @@
       true
     ]
   },
-  "hash": "a9a1a8d21867ff3526249ee99c6c5e6f89940881ad4680a99aa46b6a5c9cd58e"
+  "hash": "5e9a5655369fb97117e87d6f21880c3fb4e9d3c089840c1a5bb744fb9e68ead6"
 }

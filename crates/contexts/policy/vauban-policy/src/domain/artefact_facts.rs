@@ -22,7 +22,7 @@ pub struct ArtefactFacts {
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
     pub provenance: Option<Provenance>,
-    pub pushed_at: OffsetDateTime,
+    pub aged_from: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
 }
 

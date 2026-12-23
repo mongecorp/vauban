@@ -212,7 +212,7 @@ where
             signature: evidence.signature,
             trusted_by: evidence.trusted_by,
             provenance: evidence.provenance,
-            pushed_at,
+            aged_from: pushed_at,
             advisories_refreshed_at: self
                 .advisory_set
                 .refreshed_at()
@@ -395,7 +395,7 @@ where
             repository: repository.to_owned(),
             authority,
             is_released: false,
-            pushed_at,
+            aged_from: pushed_at,
         };
         let decided = self
             .decide_among(draft, std::slice::from_ref(&holding), now)

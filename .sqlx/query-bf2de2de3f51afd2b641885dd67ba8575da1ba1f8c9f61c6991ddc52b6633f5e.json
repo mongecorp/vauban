@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.digest, r.name AS repository,\n                    coalesce(r.declared_by, r.id) AS \"authority!\", r.is_immutable, m.aged_from AS \"pushed_at!\"\n               FROM artefact a\n               JOIN holding m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = ANY($1)\n              ORDER BY a.digest, r.name",
+  "query": "SELECT a.digest, r.name AS repository,\n                    coalesce(r.declared_by, r.id) AS \"authority!\", r.is_immutable, m.aged_from AS \"aged_from!\"\n               FROM artefact a\n               JOIN holding m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = ANY($1)\n              ORDER BY a.digest, r.name",
   "describe": {
     "columns": [
       {
@@ -44,7 +44,7 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at!",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -67,5 +67,5 @@
       true
     ]
   },
-  "hash": "cda9fd08813630ee5c06e980fa9b1b207b4bfe76f6479f697b2b1c9a00886df3"
+  "hash": "bf2de2de3f51afd2b641885dd67ba8575da1ba1f8c9f61c6991ddc52b6633f5e"
 }

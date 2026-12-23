@@ -33,7 +33,7 @@ async fn age(registry: &Registry, digest: &str) -> i64 {
         .iter()
         .find(|holding| holding.repository == registry.name)
         .expect("the repository holds the image");
-    days_since(holding.pushed_at)
+    days_since(holding.aged_from)
 }
 
 fn days_since(moment: OffsetDateTime) -> i64 {

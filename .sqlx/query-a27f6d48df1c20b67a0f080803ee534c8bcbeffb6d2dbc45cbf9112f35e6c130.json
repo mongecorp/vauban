@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH page AS (\n                   SELECT m.repository_id, m.artefact_id, m.aged_from\n                     FROM holding m\n                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)\n                      AND m.artefact_id > (SELECT id FROM artefact WHERE digest = $2)\n                    ORDER BY m.artefact_id\n                    LIMIT $3)\n               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                      page.aged_from AS \"pushed_at!\"\n                 FROM page\n                 JOIN repository r ON r.id = page.repository_id\n                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n                 JOIN artefact a ON a.id = page.artefact_id\n                WHERE declared.declared_by IS NULL\n                ORDER BY page.artefact_id",
+  "query": "WITH page AS (\n                   SELECT m.repository_id, m.artefact_id, m.aged_from\n                     FROM holding m\n                    WHERE m.repository_id = (SELECT id FROM repository WHERE name = $1)\n                      AND ($2::text IS NULL\n                           OR m.artefact_id > (SELECT id FROM artefact WHERE digest = $2))\n                    ORDER BY m.artefact_id\n                    LIMIT $3)\n               SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                      page.aged_from AS \"aged_from!\"\n                 FROM page\n                 JOIN repository r ON r.id = page.repository_id\n                 JOIN repository declared ON declared.id = coalesce(r.declared_by, r.id)\n                 JOIN artefact a ON a.id = page.artefact_id\n                ORDER BY page.artefact_id",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "pushed_at!",
+        "name": "aged_from!",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -74,5 +74,5 @@
       true
     ]
   },
-  "hash": "6c103e975a04112529da5f5659d0b3246937fb55300086e4ef30dddd407743e4"
+  "hash": "a27f6d48df1c20b67a0f080803ee534c8bcbeffb6d2dbc45cbf9112f35e6c130"
 }

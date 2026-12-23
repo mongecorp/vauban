@@ -30,7 +30,7 @@ async fn a_page_of(pool: &PgPool, count: usize) -> Vec<Holding> {
             repository: "budget/page-judging".to_owned(),
             authority,
             is_released: false,
-            pushed_at: OffsetDateTime::now_utc(),
+            aged_from: OffsetDateTime::now_utc(),
         });
     }
     page
