@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use utoipa::{OpenApi, ToSchema};
+use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessions};
 
 use crate::application::port::{RepositoryAuthorities, TrustPolicies};
@@ -216,7 +216,11 @@ impl RepositoryTrustView {
     }
 }
 
-fn problem(status: StatusCode, kind: &'static str, detail: impl Into<String>) -> Response {
+pub(super) fn problem(
+    status: StatusCode,
+    kind: &'static str,
+    detail: impl Into<String>,
+) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
         detail: detail.into(),
@@ -458,10 +462,3 @@ where
         .layer(DefaultBodyLimit::max(DECLARATION_LIMIT))
         .with_state(Arc::new(api))
 }
-
-#[derive(OpenApi)]
-#[openapi(
-    paths(read, declare),
-    tags((name = "repository trust", description = "Whom a repository trusts to sign, read and declared over the version read."))
-)]
-pub(super) struct RepositoryTrustDocument;
