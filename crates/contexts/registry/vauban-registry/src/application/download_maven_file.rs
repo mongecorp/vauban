@@ -364,7 +364,7 @@ where
 
     /// The main archive a download of `coordinates` is judged by: the file itself when it is one,
     /// else its release's one classifier-less archive, or of several the one its pom packages; why
-    /// it has none where its pom is not all its release holds.
+    /// it has none where its pom and module metadata are not all its release holds.
     async fn main_archive(
         &self,
         repository: &RepositoryName,
@@ -383,7 +383,7 @@ where
         let archives: Vec<&MavenCoordinates> =
             files.iter().filter(|file| file.is_main_archive()).collect();
         let main = match archives.as_slice() {
-            [] if files.iter().all(MavenCoordinates::is_pom_or_its_signature) => {
+            [] if files.iter().all(MavenCoordinates::holds_no_code) => {
                 return Ok(Err(None));
             }
             [] => return Ok(Err(Some(UnjudgedRelease::NoMainArchive))),
