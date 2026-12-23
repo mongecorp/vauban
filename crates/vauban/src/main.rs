@@ -158,7 +158,7 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations}
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
-    ingest_uncomposed_maven_files,
+    forget_artifacts_upstreams_lack, ingest_uncomposed_maven_files,
 };
 use vauban_registry::infrastructure::postgres::{PostgresMavenFiles, PostgresRemoteMavenVersions};
 
@@ -895,6 +895,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_unevaluated_pulls(&durable).await?;
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
+            forget_maven_artifacts_upstreams_lack(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
@@ -2601,6 +2602,17 @@ async fn compose_uncomposed_package_versions(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} npm versions again for composition");
+    Ok(())
+}
+
+/// Forgets the artifacts a remote Maven repository's upstream listed no version of, once that read
+/// is older than the bound.
+async fn forget_maven_artifacts_upstreams_lack(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let kept = PostgresRemoteMavenVersions::new(durable.pool().await?);
+    let forgotten = forget_artifacts_upstreams_lack(&kept).await?;
+    println!("vauban maintain: forgot {forgotten} Maven artifacts upstreams do not have");
     Ok(())
 }
 

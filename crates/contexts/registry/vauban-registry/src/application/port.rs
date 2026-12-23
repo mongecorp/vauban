@@ -915,6 +915,12 @@ pub trait RemoteMavenVersions: Send + Sync {
         artifact: &str,
     ) -> impl Future<Output = Result<Option<KeptUpstreamVersions>, RemoteMavenVersionsError>> + Send;
 
+    /// Forgets the artifacts upstreams listed no version of, read before `before`; how many.
+    fn forget_listing_none_read_before(
+        &self,
+        before: OffsetDateTime,
+    ) -> impl Future<Output = Result<u64, RemoteMavenVersionsError>> + Send;
+
     /// Keeps `versions` as read from the upstream now.
     fn keep(
         &self,

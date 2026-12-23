@@ -569,8 +569,9 @@ another origin, as a repository that serves its downloads from object storage se
 without it, to a public address only, and any other is refused, the upstream and the place it
 redirected to logged. Its `maven-metadata.xml` lists the versions its upstream lists, read at most
 once every 10 minutes, and the versions it holds; while its upstream is down, or slower than 3
-seconds, it answers with the versions it read last, however old, and 502 only when it never read
-them. A file it holds is served whether its upstream answers or not.
+seconds, it answers with the versions it read last, however old, or with those it holds when it never
+read them, and 502 only when it holds none. An artifact its upstream does not have is forgotten
+after a while. A file it holds is served whether its upstream answers or not.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:

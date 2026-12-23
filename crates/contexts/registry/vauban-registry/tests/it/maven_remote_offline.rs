@@ -8,8 +8,11 @@ use crate::maven_remote::{
 };
 use crate::npm_remote::Unenforced;
 use crate::oci::Registry;
-use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
+use vauban_registry::application::{
+    MavenDownloaded, PackageReadingUnavailable, forget_artifacts_upstreams_lack,
+};
 use vauban_registry::domain::ArtifactVersions;
+use vauban_registry::infrastructure::postgres::PostgresRemoteMavenVersions;
 
 const METADATA_PATH: &str = "/maven2/com/acme/app/maven-metadata.xml";
 const JAR_PATH: &str = "/maven2/com/acme/app/1.0/app-1.0.jar";
@@ -51,13 +54,29 @@ fn asked_for_the_metadata(upstream: &Upstream) -> usize {
         .count()
 }
 
-/// Makes what `registry` keeps of its upstream's versions older than the bound.
-async fn outdated(registry: &Registry) {
+async fn owner_of_the_schema() -> sqlx::PgPool {
     let url = std::env::var("VAUBAN_MIGRATION_DATABASE_URL")
         .expect("the migration database `just up` starts");
-    let owner = sqlx::PgPool::connect(&url)
+    sqlx::PgPool::connect(&url)
         .await
-        .expect("the migration database answers");
+        .expect("the migration database answers")
+}
+
+/// The artifacts `registry` keeps upstream versions of, and how many each lists.
+async fn kept_artifacts(registry: &Registry) -> Vec<(String, i64)> {
+    sqlx::query_as(
+        "SELECT v.artifact_id, cardinality(v.versions)::bigint FROM remote_maven_versions v
+         JOIN repository r ON r.id = v.repository_id WHERE r.name = $1 ORDER BY 1",
+    )
+    .bind(&registry.name)
+    .fetch_all(&owner_of_the_schema().await)
+    .await
+    .expect("the kept versions read")
+}
+
+/// Makes what `registry` keeps of its upstream's versions older than the bound.
+async fn outdated(registry: &Registry) {
+    let owner = owner_of_the_schema().await;
     sqlx::query(
         "UPDATE remote_maven_versions SET fetched_at = fetched_at - interval '1 day'
          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
@@ -182,4 +201,35 @@ async fn serves_a_file_it_holds_while_its_upstream_is_down() {
             .count()
             == 1
     );
+}
+
+#[tokio::test]
+async fn lists_the_versions_it_holds_when_its_upstream_is_down_and_was_never_read() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+    served_bytes(&registry).await;
+    upstream.fail();
+
+    assert_eq!(listed(&registry).await, ["1.0"]);
+}
+
+#[tokio::test]
+async fn forgets_an_artifact_its_upstream_does_not_have_after_a_while() {
+    let upstream = an_upstream().await;
+    upstream.serve(METADATA_PATH, ok(metadata(&["1.0"])));
+    let registry = mirroring(&upstream).await;
+    listed(&registry).await;
+    registry
+        .maven_versions_answer(None, "com.acme", "unknown", Unenforced)
+        .await
+        .expect("the remote answers");
+    outdated(&registry).await;
+
+    forget_artifacts_upstreams_lack(&PostgresRemoteMavenVersions::new(registry.pool()))
+        .await
+        .expect("the kept versions are forgotten");
+
+    assert_eq!(kept_artifacts(&registry).await, [("app".to_owned(), 1)]);
 }

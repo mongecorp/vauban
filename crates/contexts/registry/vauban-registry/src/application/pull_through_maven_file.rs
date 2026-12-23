@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 
 use super::port::{
     KeptUpstreamVersions, MavenFiles, MavenFilesError, MavenUpstream, MavenUpstreamError,
-    RemoteMavenVersions,
+    RemoteMavenVersions, RemoteMavenVersionsError,
 };
 use crate::domain::{
     HeldMavenFile, ListedVersions, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
@@ -185,6 +185,15 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
             .await
             .map_err(kept_error)
     }
+}
+
+/// Forgets the artifacts an upstream listed no version of once what was read of them is older
+/// than the bound; how many.
+pub async fn forget_artifacts_upstreams_lack(
+    kept: &impl RemoteMavenVersions,
+) -> Result<u64, RemoteMavenVersionsError> {
+    kept.forget_listing_none_read_before(OffsetDateTime::now_utc() - VERSIONS_KEPT_FOR)
+        .await
 }
 
 /// What a remote kept of its upstream's versions, however old, when its upstream fails it.

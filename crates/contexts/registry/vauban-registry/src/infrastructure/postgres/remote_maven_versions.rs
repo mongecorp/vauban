@@ -48,6 +48,20 @@ impl RemoteMavenVersions for PostgresRemoteMavenVersions {
         }))
     }
 
+    async fn forget_listing_none_read_before(
+        &self,
+        before: time::OffsetDateTime,
+    ) -> Result<u64, RemoteMavenVersionsError> {
+        let forgotten = sqlx::query!(
+            "DELETE FROM remote_maven_versions WHERE versions = '{}' AND fetched_at < $1",
+            before,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(forgotten.rows_affected())
+    }
+
     async fn keep(
         &self,
         repository: &RepositoryName,

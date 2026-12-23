@@ -10,4 +10,4 @@ CREATE TABLE remote_maven_versions (
     PRIMARY KEY (repository_id, group_id, artifact_id)
 );
 
-GRANT SELECT, INSERT, UPDATE ON remote_maven_versions TO vauban_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON remote_maven_versions TO vauban_app;

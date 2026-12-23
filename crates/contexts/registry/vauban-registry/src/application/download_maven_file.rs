@@ -132,11 +132,14 @@ where
             .versions(repository, group, artifact)
             .await
             .map_err(unavailable)?;
-        let upstream = self
-            .pull_through
-            .versions(&kept, group, artifact)
-            .await
-            .map_err(pull_failed)?;
+        let upstream = match self.pull_through.versions(&kept, group, artifact).await {
+            Ok(upstream) => upstream,
+            Err(failed) if held.is_some() && !matches!(failed, MavenPullThroughFailed::Kept(_)) => {
+                tracing::warn!(repository = %repository, %failed, "a remote lists the versions it holds alone as its upstream fails it");
+                None
+            }
+            Err(failed) => return Err(pull_failed(failed)),
+        };
         Ok(listed_with(upstream, held).map(ArtifactVersions::listed))
     }
 
