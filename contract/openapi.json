@@ -8910,6 +8910,14 @@
           }
         }
       },
+      "ClientEcosystemView": {
+        "type": "string",
+        "enum": [
+          "oci",
+          "npm",
+          "maven"
+        ]
+      },
       "ComponentView": {
         "type": "object",
         "description": "A component at one path of the artefact; one per path, never merged.",
@@ -11970,7 +11978,9 @@
         "type": "object",
         "required": [
           "repository",
-          "actions"
+          "actions",
+          "ecosystem",
+          "kind"
         ],
         "properties": {
           "actions": {
@@ -11979,9 +11989,41 @@
               "$ref": "#/components/schemas/ScopeAction"
             }
           },
+          "clientUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where this ecosystem's client is pointed at for the repository, from the install's public\nURL; null for OCI, whose clients log in to `registry`, or when the install names none.",
+            "example": "https://vauban.example/npm/team-a/"
+          },
+          "ecosystem": {
+            "$ref": "#/components/schemas/ClientEcosystemView"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RepositoryKindView"
+          },
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          },
+          "unreachedMembers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members its owner may read and the token would not."
+          },
+          "withheldMembers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many of a virtual repository's members its owner may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },
@@ -12089,6 +12131,14 @@
             }
           }
         }
+      },
+      "RepositoryKindView": {
+        "type": "string",
+        "enum": [
+          "local",
+          "remote",
+          "virtual"
+        ]
       },
       "RepositoryLinks": {
         "type": "object",
