@@ -605,7 +605,7 @@ A 204 puts it in force; a 422 says on which line the text cannot be read.
 Each repository names whom it trusts to sign what it holds: signers, matched exactly by the
 identity their keyless certificate names and the issuer that vouched for it, and up to 16 PEM
 public keys. One that names none trusts nobody, so a rule requiring a signature or a provenance
-refuses all it holds. No screen declares it yet: whoever may set the repository's policy does,
+refuses all it holds. No screen declares it: whoever may set the repository's policy does,
 through `/api/repository-trust/<repository>`, with a session signed in as
 [for the policy](#writing-a-policy). A declaration replaces the one before, whole:
 
