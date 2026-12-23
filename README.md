@@ -49,8 +49,8 @@ What it does, by ecosystem:
 | | Container images | npm | Maven |
 | --- | --- | --- | --- |
 | Push or publish to a repository of your own | Yes | Yes | Yes, releases and timestamped SNAPSHOT builds |
-| Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Not yet |
-| One name over several repositories | Yes, your own images first | Yes, your own packages first | Not yet |
+| Proxy and cache a public registry | Yes, and serves what it cached when the upstream is down | Yes, and serves what it cached when the upstream is down | Yes, and serves what it holds when the upstream is down |
+| One name over several repositories | Yes, your own images first | Yes, your own packages first | Yes, your own artifacts first |
 | Read what is inside | OS packages (Debian, Ubuntu, Alpine, Fedora, openSUSE), npm and Java packages, Go and Rust binaries | The package and what it bundles | The jar's coordinates |
 | Match against advisories | Debian, Alpine, npm and Maven packages | Yes | Yes |
 | Refuse a download that policy refuses | Yes | Yes | Yes |
@@ -694,6 +694,99 @@ A registry client signs in with a token minted at `/api/tokens` (a person's own)
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
 the password: `docker login vauban.example -u <name> --password-stdin`. The token reaches at most
 what its owner holds, and only the repositories and actions its scope names, if it names any.
+
+### Connecting Maven and Gradle
+
+A Maven repository is at `/maven/<repository>`. With `team;ecosystem=maven` for what you deploy,
+`central=repo.maven.apache.org/maven2;ecosystem=maven` in front of Maven Central, and
+`maven=[team+central];ecosystem=maven` over both, Maven reads everything through the virtual
+repository with this `~/.m2/settings.xml`, the token as the password:
+
+```xml
+<settings>
+  <servers>
+    <server>
+      <id>vauban</id>
+      <username>jordan</username>
+      <password>the-token</password>
+    </server>
+  </servers>
+  <mirrors>
+    <mirror>
+      <id>vauban</id>
+      <mirrorOf>*</mirrorOf>
+      <url>https://vauban.example/maven/maven</url>
+    </mirror>
+  </mirrors>
+  <profiles>
+    <profile>
+      <id>vauban</id>
+      <repositories>
+        <repository>
+          <id>central</id>
+          <url>https://central</url>
+          <snapshots><enabled>true</enabled></snapshots>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>central</id>
+          <url>https://central</url>
+          <snapshots><enabled>true</enabled></snapshots>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>vauban</activeProfile>
+  </activeProfiles>
+</settings>
+```
+
+The profile only turns snapshots on for the mirrored repository, which Maven's own Central
+definition turns off; its URL is never asked. Without the mirror, Maven asks the repositories a
+project names after Vauban, and a download Vauban refuses is then asked of Maven Central, coordinates
+and all. A project deploys to the local repository, under the same server id:
+
+```xml
+<distributionManagement>
+  <repository><id>vauban</id><url>https://vauban.example/maven/team</url></repository>
+  <snapshotRepository><id>vauban</id><url>https://vauban.example/maven/team</url></snapshotRepository>
+</distributionManagement>
+```
+
+Gradle reads the same repositories with the credentials in `~/.gradle/gradle.properties`, as
+`vaubanUsername=jordan` and `vaubanPassword=the-token`, and this in `settings.gradle`, which leaves
+a project's dependencies no other repository to ask; a plugin in a `plugins` block that isn't one of
+Gradle's own is still fetched from the Gradle Plugin Portal:
+
+```groovy
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        maven {
+            name = "vauban"
+            url = uri("https://vauban.example/maven/maven")
+            credentials(PasswordCredentials)
+        }
+    }
+}
+```
+
+and publishes with `maven-publish` to the local repository:
+
+```groovy
+publishing {
+    publications { library(MavenPublication) { from components.java } }
+    repositories {
+        maven {
+            name = "vauban"
+            url = uri("https://vauban.example/maven/team")
+            credentials(PasswordCredentials)
+        }
+    }
+}
+```
 
 ## Layout
 
