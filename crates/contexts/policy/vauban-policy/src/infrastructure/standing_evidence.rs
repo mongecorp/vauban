@@ -1,17 +1,28 @@
 use uuid::Uuid;
-use vauban_provenance::contract::{HeldUnder, ProvenanceStandings, SignatureStandings};
+use vauban_provenance::contract::{
+    AttachmentsReading, HeldUnder, ProvenanceStandings, SignatureStandings,
+};
+use vauban_registry::contract::ArtefactAttachments;
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceError};
 
 /// Signatures and provenances as they stand under the trust of the repository holding the
-/// artefact.
-pub struct StandingEvidence<S, P> {
+/// artefact, and how far reading what is attached to it is.
+pub struct StandingEvidence<S, P, A, R> {
     pub signatures: S,
     pub provenances: P,
+    pub attachments: A,
+    pub reading: R,
 }
 
-impl<S: SignatureStandings, P: ProvenanceStandings> ProvenanceEvidence for StandingEvidence<S, P> {
+impl<S, P, A, R> ProvenanceEvidence for StandingEvidence<S, P, A, R>
+where
+    S: SignatureStandings,
+    P: ProvenanceStandings,
+    A: ArtefactAttachments,
+    R: AttachmentsReading,
+{
     async fn of(
         &self,
         digest: &Digest,
@@ -36,5 +47,20 @@ impl<S: SignatureStandings, P: ProvenanceStandings> ProvenanceEvidence for Stand
             trusted_by: under_trust.trusted_by,
             provenance,
         })
+    }
+
+    async fn has_unread_attachments(
+        &self,
+        digest: &Digest,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        let attached = self
+            .attachments
+            .attached_to(digest)
+            .await
+            .map_err(|error| ProvenanceEvidenceError::Unavailable(Box::new(error)))?;
+        self.reading
+            .is_any_unread(&attached)
+            .await
+            .map_err(|error| ProvenanceEvidenceError::Unavailable(Box::new(error)))
     }
 }

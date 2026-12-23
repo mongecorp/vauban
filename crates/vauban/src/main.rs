@@ -130,7 +130,7 @@ use vauban_provenance::application::port::{
 };
 use vauban_provenance::application::{
     ProvenanceRecording, ProvenancesUnderTrust, StandingsUnderTrust, check_unchecked_with_keys,
-    read_attached_before, tell_apart_key_bundles,
+    read_attached_before, rewrite_kept_keys, tell_apart_key_bundles,
 };
 use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
@@ -967,6 +967,7 @@ async fn serve(
     let pulled = Arc::new(PulledManifests::default());
     let unevaluated = Arc::new(HourlyPulls::default());
     let unavailable = Arc::new(HourlyPulls::default());
+    let answers = Arc::new(vauban_api::Answers::default());
     let mut pull_log = None;
     let announcements = Arc::new(Announcements::default());
     let announcing_database = registry
@@ -1000,6 +1001,7 @@ async fn serve(
                 (pulled.clone(), unevaluated.clone(), unavailable.clone()),
                 announcements.clone(),
                 lifetime,
+                answers.clone(),
             )
             .await?;
             app = app.merge(oci);
@@ -1069,7 +1071,8 @@ async fn serve(
             })
         },
     );
-    serve_until(listener, vauban_api::assembled(app), stall_limit, stopping).await;
+    let app = vauban_api::counting_answers(vauban_api::assembled(app), answers);
+    serve_until(listener, app, stall_limit, stopping).await;
     let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {
         let _ = flusher.await;
@@ -1455,6 +1458,7 @@ async fn oci_registry(
     (pulled, unevaluated, unavailable): (Arc<PulledManifests>, Arc<HourlyPulls>, Arc<HourlyPulls>),
     announcements: Arc<Announcements>,
     lifetime: SessionLifetime,
+    answers: Arc<vauban_api::Answers>,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
@@ -1693,7 +1697,12 @@ async fn oci_registry(
     .merge(token_endpoint)
     .merge(promotions)
     .merge(vauban_api::metrics(move || {
-        [observed.statistics().samples(), counted.samples()].concat()
+        [
+            observed.statistics().samples(),
+            counted.samples(),
+            answers.samples(),
+        ]
+        .concat()
     }));
     Ok((router, signals))
 }
@@ -1721,6 +1730,8 @@ type Judging = ArtefactJudging<
     StandingEvidence<
         StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
         ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+        PostgresPlacements,
+        PostgresProvenance,
     >,
 >;
 
@@ -1860,6 +1871,8 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
                 kept: PostgresProvenance::new(pool.clone()),
                 held: PostgresPlacements::new(pool.clone()),
             },
+            attachments: PostgresPlacements::new(pool.clone()),
+            reading: PostgresProvenance::new(pool.clone()),
         },
     }
 }
@@ -2816,6 +2829,19 @@ async fn publish_what_versions_are_held_as_once(
 
 /// How many refused signatures, or provenances, are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
+
+/// How many versions of the trusts kept are rewritten at a time.
+const TRUSTS_PER_BATCH: usize = 500;
+
+/// Rewrites the keys each trust kept before a declaration kept the public key alone.
+async fn rewrite_trusted_keys_kept_before(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let kept = PostgresTrustPolicies::new(durable.pool().await?);
+    let rewritten = rewrite_kept_keys(&kept, TRUSTS_PER_BATCH).await?;
+    println!("vauban maintain: rewrote the keys of {rewritten} versions of a trust kept before");
+    Ok(())
+}
 
 /// How many signatures made with a key are looked at a time.
 const KEY_SIGNATURES_PER_BATCH: usize = 500;

@@ -1,3 +1,4 @@
+mod artefact_attachments;
 mod artefact_holdings;
 mod artefact_listing;
 mod artefacts_api;

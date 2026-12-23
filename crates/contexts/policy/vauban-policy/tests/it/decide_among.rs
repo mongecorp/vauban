@@ -205,6 +205,10 @@ impl VerdictKeys for &Corpus {
 struct Untouched;
 
 impl VerdictCache for Untouched {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         unreachable!("a draft's decision is never cached")
     }
@@ -282,6 +286,10 @@ impl Waivers for InForce<'_> {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
+    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
     async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
