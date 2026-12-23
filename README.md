@@ -586,16 +586,25 @@ Through the API, a session is signed in at `/api/session`, with its second facto
 address as its `Origin`, and a save names the version it was read at by its `ETag`:
 
 ```sh
+umask 077
 VAUBAN=https://vauban.example.com
-curl -sc session -H "Origin: $VAUBAN" -H 'Content-Type: application/json' \
-  -d '{"name":"operator","password":"…"}' "$VAUBAN/api/session"
-curl -sb session -c session -H "Origin: $VAUBAN" -H 'Content-Type: application/json' \
-  -d '{"code":"123456"}' "$VAUBAN/api/session/totp"
-curl -sb session -D headers "$VAUBAN/api/policy" | jq -r .text > policy.toml
+
+# Sign in; the password is asked for, and the session is kept in a file until the end.
+printf 'Password: '; read -rs PASSWORD; export PASSWORD
+jq -n '{name: "operator", password: env.PASSWORD}' \
+  | curl --fail-with-body --cookie-jar session -H "Origin: $VAUBAN" --json @- "$VAUBAN/api/session"
+unset PASSWORD
+# Only when the sign-in answered 202, for the second factor:
+printf 'Code: '; read -r CODE
+curl --fail-with-body --cookie session --cookie-jar session -H "Origin: $VAUBAN" \
+  --json "{\"code\": \"$CODE\"}" "$VAUBAN/api/session/totp"
+
+curl --fail-with-body --cookie session -D headers "$VAUBAN/api/policy" | jq -r .text > policy.toml
 # Edit policy.toml, then:
-curl -sb session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
+curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
   -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
   --data-binary @policy.toml "$VAUBAN/api/policy"
+rm session headers
 ```
 
 A 204 puts it in force; a 422 says on which line the text cannot be read.
@@ -626,10 +635,11 @@ through `/api/repository-trust/<repository>`, with a session signed in as
 Saved as `trust.json`, it is declared over the version read, here for `released`:
 
 ```sh
-curl -sb session -D headers "$VAUBAN/api/repository-trust/released"
-curl -sb session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: application/json' \
+curl --fail-with-body --cookie session -D headers "$VAUBAN/api/repository-trust/released"
+curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
   -H "If-Match: $(sed -n 's/^etag: *//ip' headers | tr -d '\r')" \
-  --data-binary @trust.json "$VAUBAN/api/repository-trust/released"
+  --json @trust.json "$VAUBAN/api/repository-trust/released"
+rm session headers
 ```
 
 A 204 puts it in force, and what the repository holds is judged again under it. The key of a
