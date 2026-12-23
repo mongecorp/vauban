@@ -635,8 +635,11 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('Waiver granted.');
   });
 
+  /** The denial as the server answers it once waived: superseded, and no longer offering a waiver. */
   const WAIVED = {
     ...waivable(),
+    waivable: false,
+    links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` } },
     standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 42 } },
   };
 

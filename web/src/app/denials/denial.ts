@@ -229,7 +229,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             }
           </div>
         </section>
-        @if (denial.waivable && !hasRemedy && (!isSuperseded || page.isWaived())) {
+        @if (!hasRemedy && (page.isWaived() || (denial.waivable && !isSuperseded))) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <section aria-labelledby="why" class="flex flex-col gap-2">
@@ -288,7 +288,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             {{ denial.ruleModifiedAt | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC
           </p>
         </section>
-        @if (denial.waivable && hasRemedy && (!isSuperseded || page.isWaived())) {
+        @if (hasRemedy && (page.isWaived() || (denial.waivable && !isSuperseded))) {
           <ng-container *ngTemplateOutlet="waiverRoute" />
         }
         <ng-template #waiverRoute>
@@ -301,8 +301,8 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               }
             </summary>
             <div class="mt-3 flex flex-col gap-2">
-              @if (denial.links.waive) {
-                @if (!page.isWaived()) {
+              @if (page.isWaived() || denial.links.waive) {
+                @if (denial.links.waive && !page.isWaived()) {
                   <vb-grant-form
                     [prefill]="denial.links.waive.prefill"
                     [consequence]="page.consequence()"
