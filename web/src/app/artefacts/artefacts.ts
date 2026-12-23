@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  Injector,
+  input,
+  OnInit,
+  viewChild,
+} from '@angular/core';
 import { keepInAddress } from '@shared/filters-in-address';
 import { ListStatement } from '@shared/list-statement';
 import { NoMatch } from '@shared/no-match';
@@ -62,7 +71,7 @@ import { ArtefactRows } from './components/artefact-rows';
                 variant="outline"
                 size="sm"
                 type="button"
-                (click)="available.narrowToPending()"
+                (click)="narrowToPending()"
                 i18n
               >
                 Narrow to Pending
@@ -116,6 +125,9 @@ import { ArtefactRows } from './components/artefact-rows';
   `,
 })
 export class Artefacts implements OnInit {
+  private readonly injector = inject(Injector);
+  private readonly statement = viewChild.required(ListStatement);
+
   protected readonly available = inject(AvailableArtefacts);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
@@ -130,6 +142,11 @@ export class Artefacts implements OnInit {
 
   constructor() {
     keepInAddress(this.available.filters);
+  }
+
+  protected async narrowToPending() {
+    await this.available.narrowToPending();
+    afterNextRender(() => this.statement().focus(), { injector: this.injector });
   }
 
   ngOnInit(): Promise<void> {
