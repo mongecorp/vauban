@@ -51,7 +51,12 @@ if docker ps --format '{{.Ports}}' | grep -qE ':(5432|5556|9000)->'; then
   exit 1
 fi
 
-backend() { docker run --network host "${settings[@]}" "$@"; }
+# Every backend container checks signatures against the scenarios' own trusted root, which the
+# signed images in tests/scenarios/signatures are signed under.
+backend() {
+  docker run --network host "${settings[@]}" -v "$(pwd)/tests/scenarios/signatures:/signatures:ro" \
+    --env VAUBAN_TRUSTED_ROOT=/signatures/trusted_root.json "$@"
+}
 
 "${compose[@]}" up -d --wait postgres garage dex
 ./deploy/local/garage-bootstrap.sh
