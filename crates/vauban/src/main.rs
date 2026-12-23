@@ -2763,7 +2763,7 @@ async fn rewrite_trusted_keys_kept_before(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let kept = PostgresTrustPolicies::new(durable.pool().await?);
     let rewritten = rewrite_kept_keys(&kept, TRUSTS_PER_BATCH).await?;
-    println!("vauban maintain: rewrote the keys {rewritten} trusts kept as declared before");
+    println!("vauban maintain: rewrote the keys of {rewritten} versions of a trust kept before");
     Ok(())
 }
 

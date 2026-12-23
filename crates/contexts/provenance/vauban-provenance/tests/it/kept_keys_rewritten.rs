@@ -70,12 +70,21 @@ async fn keeps_a_key_kept_with_text_around_it_as_the_public_key_alone() {
 }
 
 #[tokio::test]
-async fn keeps_nothing_of_a_key_no_signature_can_be_verified_with() {
+async fn keeps_the_place_of_a_key_no_signature_can_be_verified_with_and_nothing_of_its_text() {
     let kept = Kept::holding(&[&[KEY, "kept before it was checked"]]);
 
     rewrite_kept_keys(&kept, 10).await.expect("rewritten");
 
-    assert_eq!(kept.keys(), vec![vec![KEY.to_owned()]]);
+    assert_eq!(kept.keys(), vec![vec![KEY.to_owned(), String::new()]]);
+}
+
+#[tokio::test]
+async fn leaves_alone_a_version_rewritten_before() {
+    let kept = Kept::holding(&[&[KEY, ""]]);
+
+    let rewritten = rewrite_kept_keys(&kept, 10).await.expect("rewritten");
+
+    assert_eq!(rewritten, 0);
 }
 
 #[tokio::test]

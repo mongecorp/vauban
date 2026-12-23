@@ -5,8 +5,8 @@ use super::port::{KeptKeys, KeptTrustKeys, TrustPoliciesError};
 use crate::domain::described;
 
 /// Rewrites, `batch` versions at a time, each version's keys as a declaration keeps them today:
-/// the public key alone, and nothing of a key no signature can be verified with. Answers how many
-/// versions it rewrote.
+/// the public key alone, and only the place of a key no signature can be verified with, so it is
+/// still listed as unreadable. Answers how many versions it rewrote.
 pub async fn rewrite_kept_keys(
     kept: &impl KeptTrustKeys,
     batch: usize,
@@ -19,7 +19,7 @@ pub async fn rewrite_kept_keys(
             let keys: Vec<String> = version
                 .keys
                 .iter()
-                .filter_map(|key| described(key).map(|description| description.key))
+                .map(|key| described(key).map_or_else(String::new, |description| description.key))
                 .collect();
             if keys != version.keys {
                 kept.rewrite_keys(&KeptKeys {

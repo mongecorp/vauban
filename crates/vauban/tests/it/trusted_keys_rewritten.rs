@@ -41,5 +41,8 @@ async fn maintain_keeps_the_public_key_alone_of_each_key_a_trust_kept_before() {
         .expect("vauban maintain runs");
 
     assert!(maintained.status.success(), "{maintained:?}");
-    assert_eq!(keys_of(&pool, repository).await, vec![KEY.to_owned()]);
+    assert_eq!(
+        keys_of(&pool, repository).await,
+        vec![KEY.to_owned(), String::new()]
+    );
 }
