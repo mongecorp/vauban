@@ -32,20 +32,13 @@ async function provenanceOf(
 
 /** Opens the artefact's Provenance tab until `seen` is in it, as work catches up with the push. */
 async function provenanceShown(page: Page, digest: string, seen: string): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        const provenance = page.getByRole('tab', { name: 'Provenance' });
-        if (!(await provenance.isVisible())) return '';
-        await provenance.click();
-        await expect(provenance).toHaveAttribute('aria-selected', 'true');
-        return page.getByRole('tabpanel').innerText();
-      },
-      { timeout: 60_000 },
-    )
-    .toContain(seen);
+  await expect(async () => {
+    await page.goto(`/supply/artefacts/${digest}`);
+    const provenance = page.getByRole('tab', { name: 'Provenance' });
+    await provenance.click({ timeout: 3_000 });
+    await expect(provenance).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toContainText(seen, { timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 test('an image whose provenance its signer attests is told so over the API', async ({ page }) => {
