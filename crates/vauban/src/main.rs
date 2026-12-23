@@ -2980,7 +2980,7 @@ async fn rebuild_findings_when_asked(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let migration = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(2)
         .connect(&audit.migration_database_url)
         .await?;
     let rebuilt = rebuild_findings(
