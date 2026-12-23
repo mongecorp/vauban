@@ -77,16 +77,19 @@
       - text: read on journeys/alex
       - checkbox "write on journeys/alex"
       - text: write on journeys/alex
+      - status
       - checkbox "read on journeys/jordan"
       - text: read on journeys/jordan
       - checkbox "write on journeys/jordan"
       - text: write on journeys/jordan
+      - status
       - checkbox "read on journeys/npm"
       - text: read on journeys/npm
       - checkbox "read on journeys/robin"
       - text: read on journeys/robin
       - checkbox "write on journeys/robin"
       - text: write on journeys/robin
+      - status
       - checkbox "read on journeys/waivers"
       - text: read on journeys/waivers
       - paragraph: Nothing ticked, the token reaches everything you may do.

@@ -239,6 +239,60 @@ describe('GetSetUp', () => {
     });
   });
 
+  function reaching(ecosystem: string) {
+    return tokens({
+      reachable: [{ repository: 'team-a/api', actions: ['read', 'write'], ecosystem }],
+    });
+  }
+
+  it('says a push of an image also needs read while write alone is ticked on its repository', async () => {
+    const fixture = await opened(reaching('oci'));
+    const status = document.querySelector('fieldset [role="status"]');
+    expect(status?.textContent?.trim()).toBe('');
+
+    field('write on team-a/api').click();
+    await settled(fixture);
+    expect(status?.textContent?.trim()).toBe('docker push also needs read on this repository.');
+
+    field('read on team-a/api').click();
+    await settled(fixture);
+    expect(text(fixture)).not.toContain('also needs read');
+  });
+
+  it('says that a push also needs read with the box it is about', async () => {
+    const fixture = await opened(reaching('oci'));
+
+    field('write on team-a/api').click();
+    await settled(fixture);
+
+    const described = field('write on team-a/api').getAttribute('aria-describedby');
+    expect(document.getElementById(described ?? '')?.textContent?.trim()).toBe(
+      'docker push also needs read on this repository.',
+    );
+  });
+
+  it('says nothing of docker push where write alone is ticked on another ecosystem’s repository', async () => {
+    const fixture = await opened(reaching('npm'));
+
+    field('write on team-a/api').click();
+    await settled(fixture);
+
+    expect(text(fixture)).not.toContain('docker push also');
+  });
+
+  it('still creates a token narrowed to write alone, without adding read', async () => {
+    const fixture = await opened(reaching('oci'));
+    field('write on team-a/api').click();
+
+    const body = await minted(fixture);
+
+    expect(body).toEqual({
+      name: 'build-box',
+      expiresInDays: 90,
+      scope: [{ repository: 'team-a/api', action: 'write' }],
+    });
+  });
+
   it('shows the minted secret once, with a copy button that names what it copies', async () => {
     const fixture = await opened();
     await minted(fixture);

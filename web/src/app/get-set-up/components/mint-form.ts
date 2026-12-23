@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { isSameEntry, ScopeChoices } from '@shared/scope-choices';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -18,7 +19,15 @@ const EXPIRIES = [30, 90, 180, 365] as const;
 /** Creates a token: a name, an expiry it must have, and optionally the reach it is narrowed to. */
 @Component({
   selector: 'vb-mint-form',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
+  imports: [
+    FormRoot,
+    FormField,
+    HlmButtonImports,
+    HlmFieldImports,
+    HlmInputImports,
+    Refusal,
+    ScopeChoices,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="mintForm" class="flex flex-col gap-4">
@@ -62,19 +71,12 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
           <legend class="text-sm font-medium" i18n>Narrow it to (optional)</legend>
-          @for (entry of choices(); track entry.repository + entry.action) {
-            <div class="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                [id]="'scope-' + $index"
-                [checked]="isChosen(entry)"
-                (change)="toggle(entry)"
-              />
-              <label [for]="'scope-' + $index" i18n
-                >{{ entry.action }} on {{ entry.repository }}</label
-              >
-            </div>
-          }
+          <vb-scope-choices
+            [reachable]="reachable()"
+            [chosen]="chosen()"
+            [idPrefix]="'scope-'"
+            (toggled)="toggle($event)"
+          />
           <p class="text-muted-foreground text-sm" i18n>
             Nothing ticked, the token reaches everything you may do.
           </p>
@@ -104,7 +106,7 @@ export class MintForm {
 
   protected readonly expiries = EXPIRIES;
   protected readonly refusal = signal<Problem | undefined>(undefined);
-  private readonly chosen = signal<ScopeEntry[]>([]);
+  protected readonly chosen = signal<ScopeEntry[]>([]);
 
   public readonly mintForm = form(
     signal({ name: '', expiresInDays: '90' }),
@@ -127,24 +129,12 @@ export class MintForm {
     },
   );
 
-  protected choices(): ScopeEntry[] {
-    return this.reachable().flatMap((reachable) =>
-      reachable.actions.map((action) => ({ repository: reachable.repository, action })),
-    );
-  }
-
-  protected isChosen(entry: ScopeEntry): boolean {
-    return this.chosen().some((chosen) => isSame(chosen, entry));
-  }
-
   protected toggle(entry: ScopeEntry) {
     this.chosen.update((chosen) =>
-      this.isChosen(entry) ? chosen.filter((kept) => !isSame(kept, entry)) : [...chosen, entry],
+      chosen.some((kept) => isSameEntry(kept, entry))
+        ? chosen.filter((kept) => !isSameEntry(kept, entry))
+        : [...chosen, entry],
     );
     void this.own.previewReach(this.chosen());
   }
-}
-
-function isSame(left: ScopeEntry, right: ScopeEntry): boolean {
-  return left.repository === right.repository && left.action === right.action;
 }
