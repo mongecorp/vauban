@@ -119,6 +119,13 @@ jobs:
           path: ~/.cache/vauban-golden-corpus
           key: golden-corpus-${{ hashFiles('crates/contexts/composition/vauban-composition/tests/golden/corpus.lock') }}
 
+      # mvn and the Central files maven-clients serves are pinned by digest: fetched once per list.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.part == 'system'
+        with:
+          path: ~/.cache/vauban-maven-clients
+          key: maven-clients-${{ hashFiles('tests/maven-clients/central.sha256', 'tests/maven-clients/run.sh') }}
+
       - run: just "ci-$PART"
         env: { PART: "${{ matrix.part }}" }
 
@@ -127,6 +134,12 @@ jobs:
         with:
           path: ~/.cache/vauban-golden-corpus
           key: golden-corpus-${{ hashFiles('crates/contexts/composition/vauban-composition/tests/golden/corpus.lock') }}
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && matrix.part == 'system'
+        with:
+          path: ~/.cache/vauban-maven-clients
+          key: maven-clients-${{ hashFiles('tests/maven-clients/central.sha256', 'tests/maven-clients/run.sh') }}
 
       # Only what this run built is cached, so the cache main saves stops growing (#153).
       - run: just prune-build
