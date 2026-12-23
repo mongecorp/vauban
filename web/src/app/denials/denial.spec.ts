@@ -845,6 +845,8 @@ describe('Denial', () => {
     const granted = server.expectOne({ method: 'POST', url: '/api/waivers' });
     granted.flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(waivable(), OK);
+    await settled(fixture);
 
     expect(granted.request.body).toEqual({
       ...WAIVE.prefill,
@@ -854,15 +856,83 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('Waiver granted.');
   });
 
-  /** Grants the waiver reviewed, the server answering as it creates it. */
-  async function granted(fixture: ComponentFixture<Denial>) {
+  /** The denial as the server answers it once waived: superseded, and no longer offering a waiver. */
+  const WAIVED = {
+    ...waivable(),
+    waivable: false,
+    links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` } },
+    standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 42 } },
+  };
+
+  /** Grants the waiver reviewed, the server answering as it creates it, then reading it again. */
+  async function granted(fixture: ComponentFixture<Denial>, again: object = WAIVED) {
     button(fixture, 'Grant waiver')!.click();
     await settled(fixture);
     server
       .expectOne({ method: 'POST', url: '/api/waivers' })
       .flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(again, OK);
+    await settled(fixture);
   }
+
+  it('reads the refusal again once its waiver is granted, and says it no longer stands', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(page(fixture)).toContain(
+      'Superseded: against advisory set 42 the artefact is now compliant.',
+    );
+    expect(page(fixture)).not.toContain('This refusal still stands.');
+  });
+
+  it('says the refusal’s new standing where a screen reader was already listening', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    const listening = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-label="Whether this refusal stands"]',
+    );
+    expect(listening?.getAttribute('role')).toBe('status');
+
+    await granted(fixture);
+
+    expect(listening?.isConnected).toBe(true);
+    expect(listening?.textContent).toContain('Superseded');
+  });
+
+  it('says the waiver is granted only once the refusal’s new standing is read', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: '/api/waivers' })
+      .flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+    const beforeReadAgain = page(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(WAIVED, OK);
+    await settled(fixture);
+
+    expect(beforeReadAgain).not.toContain('Waiver granted.');
+    expect(page(fixture)).toContain('Waiver granted.');
+    expect(page(fixture)).toContain('Superseded');
+  });
+
+  it('keeps the waiver granted in view once the refusal it cleared is superseded', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(waiverRoute(fixture)?.textContent).toContain('Waiver granted.');
+  });
 
   it('says a waiver is granted where a screen reader was already listening', async () => {
     const fixture = await opened(waivable());
@@ -906,6 +976,149 @@ describe('Denial', () => {
     await settled(fixture);
 
     expect(document.activeElement).not.toBe(waiverRoute(fixture)!.querySelector('summary'));
+  });
+
+  const OTHER = 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f7';
+
+  /** Another denial, as opened from the browser's history in the same page. */
+  function another(overrides: object = {}) {
+    return denial({
+      reference: OTHER,
+      links: { self: { method: 'GET', href: `/api/denials/${OTHER}` }, waive: null },
+      ...overrides,
+    });
+  }
+
+  async function openedAnother(fixture: ComponentFixture<Denial>, answer: object) {
+    fixture.componentRef.setInput('reference', OTHER);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: `/api/denials/${OTHER}` }).flush(answer, OK);
+    await settled(fixture);
+  }
+
+  it('says nothing of a waiver granted on another denial opened before', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await openedAnother(fixture, another({ waivable: false }));
+
+    expect(page(fixture)).toContain('This refusal still stands.');
+    expect(page(fixture)).not.toContain('Waiver granted.');
+  });
+
+  it('offers the waiver of a denial opened after another was waived', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+
+    expect(page(fixture)).not.toContain('Waiver granted.');
+    expect(button(fixture, 'Review')).toBeDefined();
+  });
+
+  it('keeps a waiver answered late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    const granting = server.expectOne({ method: 'POST', url: '/api/waivers' });
+
+    await openedAnother(fixture, another({ waivable: false }));
+    granting.flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('Waiver granted.');
+    expect(page(fixture)).toContain('This refusal still stands.');
+  });
+
+  it('keeps a waiver refused late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    const granting = server.expectOne({ method: 'POST', url: '/api/waivers' });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    granting.flush(
+      { type: 'about:blank', detail: 'It outlasts the longest waiver.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('It outlasts the longest waiver.');
+  });
+
+  it('keeps a review answered late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const counting = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    counting.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
+    await settled(fixture);
+
+    expect(button(fixture, 'Grant waiver')).toBeUndefined();
+  });
+
+  it('keeps a review refused late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const counting = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    counting.flush(
+      { type: 'about:blank', detail: 'The waiver cannot be counted.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('The waiver cannot be counted.');
   });
 
   it('shows the server refusing to resolve the reference, in place', async () => {
