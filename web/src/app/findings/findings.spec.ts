@@ -138,10 +138,10 @@ describe('Findings', () => {
     ]);
   });
 
-  it('says the first set is not known for an advisory found before Vauban kept it', async () => {
+  it('says the first set is not recorded for an advisory found before Vauban kept it', async () => {
     await opened(page({ advisories: [advisory('CVE-OLD', { firstFoundIn: undefined })] }));
 
-    expect(rows()[0][0]).toBe('CVE-OLD osv First advisory set not known');
+    expect(rows()[0][0]).toBe('CVE-OLD osv First found in an advisory set not recorded');
   });
 
   it('says severity, the counts and whether a fix is published in words', async () => {
