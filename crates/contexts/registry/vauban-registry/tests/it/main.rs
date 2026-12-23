@@ -57,6 +57,7 @@ mod promoted_signatures;
 mod promotion;
 mod promotion_preview_api;
 mod pull_activity;
+mod redirect_through_proxy;
 mod reference_counts;
 mod referenced_blobs;
 mod repositories;
