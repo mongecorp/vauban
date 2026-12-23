@@ -1,7 +1,6 @@
 //! Where the repository declaration is applied: by `vauban maintain --apply-declaration`, once per
 //! deployment, and by `serve` at start only when it is handed one.
 
-use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
 use sqlx::PgPool;
@@ -88,21 +87,11 @@ async fn serve_handed_no_declaration_retires_no_repository() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("the vauban binary cargo built for this test runs");
-    let mut announcement = String::new();
-    BufReader::new(serve.stdout.take().expect("stdout is piped"))
-        .read_line(&mut announcement)
-        .expect("serve announces where it listens");
+    crate::announced::listening(&mut serve);
     serve.kill().expect("serve stops");
     let _ = serve.wait();
 
-    assert_eq!(
-        (
-            announcement.contains("listening"),
-            standing(&pool, &kept).await
-        ),
-        (true, Some(false)),
-        "{announcement}"
-    );
+    assert_eq!(standing(&pool, &kept).await, Some(false));
 }
 
 #[tokio::test]
