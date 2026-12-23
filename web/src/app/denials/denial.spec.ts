@@ -123,6 +123,18 @@ describe('Denial', () => {
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
   });
 
+  it('says the CVSS base score of the advisory beside its severity', async () => {
+    const fixture = await opened(denial({ score: 9.8 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical, CVSS base score 9.8)');
+  });
+
+  it('says the CVSS base score of an advisory that states no severity', async () => {
+    const fixture = await opened(denial({ severity: null, score: 10 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (CVSS base score 10.0)');
+  });
+
   it('says a removed principal set the rule when no name answers for its author, never their id', async () => {
     const fixture = await opened(denial({ ruleAuthorName: undefined }));
 

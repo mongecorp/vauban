@@ -1,5 +1,5 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, formatNumber, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,6 +9,7 @@ import {
   input,
   signal,
   viewChild,
+  LOCALE_ID,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
@@ -391,8 +392,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.advisory) {
               <dt class="text-muted-foreground" i18n>Finding</dt>
               <dd>
-                {{ denial.advisory
-                }}{{ denial.severity ? ' (' + severitySaid(denial.severity) + ')' : '' }}
+                {{ findingSaid(denial.advisory, denial.severity, denial.score) }}
               </dd>
             }
             @if (denial.component) {
@@ -504,7 +504,26 @@ export class Denial {
   private readonly waiverRouteSummary = viewChild<ElementRef<HTMLElement>>('waiverRouteSummary');
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
-  protected readonly severitySaid = severitySaid;
+  private readonly locale = inject(LOCALE_ID);
+
+  /** The advisory, with its severity and CVSS base score where it states them. */
+  protected findingSaid(
+    advisory: string,
+    severity: string | null | undefined,
+    score: number | null | undefined,
+  ): string {
+    const scored = score == null ? undefined : formatNumber(score, this.locale, '1.1-1');
+    if (severity && scored) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:, CVSS base score ${scored}:score:)`;
+    }
+    if (severity) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:)`;
+    }
+    if (scored) {
+      return $localize`${advisory}:advisory: (CVSS base score ${scored}:score:)`;
+    }
+    return advisory;
+  }
   protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
