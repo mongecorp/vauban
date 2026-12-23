@@ -247,6 +247,21 @@ export async function pulledManifest(
   return { status: pulled.status() };
 }
 
+/** Deletes, as the principal `app` is signed in as, the manifest `digest` from `repository`. */
+export async function deletedManifest(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  digest: string,
+): Promise<void> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const deleted = await request.delete(`/v2/${repository}/manifests/${digest}`, {
+    headers: { authorization: `Bearer ${bearer}` },
+  });
+  expect(deleted.status(), await deleted.text()).toBe(202);
+}
+
 /** The signed images tests/scenarios/signatures/make.sh writes, which the scenarios' serve trusts. */
 const SIGNED = join(__dirname, '../../../tests/scenarios/signatures');
 const SIGSTORE_BUNDLE = 'application/vnd.dev.sigstore.bundle.v0.3+json';
