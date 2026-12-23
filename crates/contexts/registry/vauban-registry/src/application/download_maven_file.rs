@@ -7,7 +7,9 @@ use vauban_storage::contract::{Blob, BlobStore, BlobUploads};
 
 use super::deploy_maven_file::LARGEST_MAVEN_FILE;
 use super::port::{MavenFiles, MavenUpstream, Repositories, RepositoryAccess};
-use super::pull_through_maven_file::{MavenPullThroughFailed, PulledFile, pull_through};
+use super::pull_through_maven_file::{
+    MavenPullThrough, MavenPullThroughFailed, PulledFile, pull_through,
+};
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
 use crate::domain::{
     ArtifactVersions, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
@@ -26,7 +28,7 @@ pub struct MavenDownload<R, G, F, S, E, U> {
     pub store: Arc<S>,
     pub enforcement: E,
     /// What a remote repository pulls a file it does not hold yet through.
-    pub upstream: U,
+    pub pull_through: MavenPullThrough<U>,
 }
 
 /// What a download of a Maven file comes to.
@@ -134,8 +136,13 @@ where
         if held.is_some() || repository.upstream().is_none() {
             return Ok(held);
         }
+        let _turn = self.pull_through.turn(name, &coordinates.path()).await;
+        let held = self.kept(name, coordinates).await?;
+        if held.is_some() {
+            return Ok(held);
+        }
         let pulled = pull_through(
-            &self.upstream,
+            &self.pull_through.upstream,
             self.store.as_ref(),
             &self.files,
             repository,

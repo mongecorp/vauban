@@ -30,6 +30,8 @@ struct Upstream {
     served: Arc<Mutex<HashMap<String, Response<Vec<u8>>>>>,
     /// The `user:password` it asks to sign in with, if any.
     sign_in: Option<&'static str>,
+    /// How long it takes to answer for the jar.
+    answering_after: std::time::Duration,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -116,6 +118,9 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
         .lock()
         .expect("the record is not poisoned")
         .push((path.clone(), authorization.is_some()));
+    if path == JAR_PATH {
+        tokio::time::sleep(upstream.answering_after).await;
+    }
     if let Some(user_and_password) = upstream.sign_in {
         use base64::Engine;
         let expected = format!(
@@ -148,6 +153,18 @@ async fn answer(State(upstream): State<Upstream>, request: Request) -> Response 
 }
 
 async fn an_upstream_signing_in(sign_in: Option<&'static str>) -> Upstream {
+    an_upstream_with(sign_in, std::time::Duration::ZERO).await
+}
+
+/// An upstream that takes a while over the jar, so downloads asked at once overlap.
+async fn an_upstream_answering_slowly() -> Upstream {
+    an_upstream_with(None, std::time::Duration::from_millis(300)).await
+}
+
+async fn an_upstream_with(
+    sign_in: Option<&'static str>,
+    answering_after: std::time::Duration,
+) -> Upstream {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a local port");
@@ -156,6 +173,7 @@ async fn an_upstream_signing_in(sign_in: Option<&'static str>) -> Upstream {
         asked: Arc::default(),
         served: Arc::default(),
         sign_in,
+        answering_after,
     };
     let router = Router::new().fallback(answer).with_state(upstream.clone());
     tokio::spawn(async move { axum::serve(listener, router).await });
@@ -221,6 +239,23 @@ async fn asks_its_upstream_for_a_file_once_however_often_it_is_downloaded() {
     served_bytes(&registry).await;
 
     assert_eq!(upstream.asked_for_the_jar(), 1);
+}
+
+#[tokio::test]
+async fn asks_its_upstream_once_for_a_file_downloaded_by_several_at_once() {
+    let upstream = an_upstream_answering_slowly().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+
+    let served = tokio::join!(
+        served_bytes(&registry),
+        served_bytes(&registry),
+        served_bytes(&registry),
+        served_bytes(&registry)
+    );
+
+    assert_eq!((upstream.asked_for_the_jar(), served.3), (1, bytes));
 }
 
 #[tokio::test]

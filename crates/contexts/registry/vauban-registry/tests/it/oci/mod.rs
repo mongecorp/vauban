@@ -23,10 +23,11 @@ use vauban_registry::application::port::{
 use vauban_registry::application::port::{MavenFiles, PackageVersions, PackageVersionsError};
 use vauban_registry::application::{
     ChecksumRefused, DeployRefused, Deployed, Downloaded, FetchedImages, IdleSweep, ListedImages,
-    MavenDeployment, MavenDownload, MavenDownloaded, PackageDeprecation, PackageDownload,
-    PackagePublication, PackagePullThrough, PackageReading, PackageReadingUnavailable,
-    PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment, WITHDRAWAL_WINDOW,
-    apply_retention, declare_repositories, expire_idle_uploads, flush_pulls, keep_flushing,
+    MavenDeployment, MavenDownload, MavenDownloaded, MavenPullThrough, PackageDeprecation,
+    PackageDownload, PackagePublication, PackagePullThrough, PackageReading,
+    PackageReadingUnavailable, PackageTagging, PublishRefused, PulledManifests, ReferrerAttachment,
+    WITHDRAWAL_WINDOW, apply_retention, declare_repositories, expire_idle_uploads, flush_pulls,
+    keep_flushing,
 };
 use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
@@ -859,8 +860,8 @@ pub struct Registry {
     store: std::sync::Arc<MemoryStore>,
     pool: PgPool,
     pulled: std::sync::Arc<PulledManifests>,
-    /// What a remote Maven repository pulls its files through.
-    upstream: HttpUpstream,
+    /// What a remote Maven repository pulls its files through, one pull of a file at a time.
+    pull_through: MavenPullThrough<HttpUpstream>,
 }
 
 /// An OCI image manifest over a config and layers, as its bytes.
@@ -1012,8 +1013,9 @@ impl Registry {
     /// config's credentials.
     pub async fn declaring_with_docker_config(declaration: &str, docker_config: &str) -> Self {
         let mut registry = Self::declaring_all(&[declaration.to_owned()]).await;
-        registry.upstream =
-            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config");
+        registry.pull_through = MavenPullThrough::new(
+            HttpUpstream::with_docker_config(docker_config).expect("a valid Docker config"),
+        );
         registry
     }
 
@@ -1373,7 +1375,7 @@ impl Registry {
             store,
             pool,
             pulled,
-            upstream: HttpUpstream::new(),
+            pull_through: MavenPullThrough::new(HttpUpstream::new()),
         }
     }
 
@@ -1811,7 +1813,7 @@ impl Registry {
             files: PostgresMavenFiles::new(self.pool.clone()),
             store: self.store.clone(),
             enforcement,
-            upstream: self.upstream.clone(),
+            pull_through: self.pull_through.clone(),
         }
     }
 
