@@ -276,19 +276,54 @@ async fn a_claim_of_a_record_withdrawn_from_its_feed_finds_nothing() {
 }
 
 #[tokio::test]
-async fn a_claim_of_a_package_type_no_ecosystem_orders_finds_nothing() {
+async fn a_claim_of_a_package_type_no_ecosystem_orders_is_named_as_not_compared() {
     let pool = pool().await;
+    let pypi = "pkg:pypi/requests@2.0.0".to_owned();
 
-    let claimed = claimed(&pool, &["pkg:pypi/requests@2.0.0".to_owned()]).await;
+    let claimed = claimed(&pool, std::slice::from_ref(&pypi)).await;
 
-    assert_eq!(claimed.findings, []);
+    assert_eq!((claimed.findings, claimed.uncompared), (vec![], vec![pypi]));
 }
 
 #[tokio::test]
-async fn what_is_not_a_package_url_finds_nothing() {
+async fn a_claim_naming_no_version_is_named_as_not_compared() {
     let pool = pool().await;
+    let unversioned = "pkg:npm/left-pad".to_owned();
 
-    let claimed = claimed(&pool, &["not a purl".to_owned()]).await;
+    let claimed = claimed(&pool, std::slice::from_ref(&unversioned)).await;
 
-    assert_eq!(claimed.findings, []);
+    assert_eq!(
+        (claimed.findings, claimed.uncompared),
+        (vec![], vec![unversioned])
+    );
+}
+
+#[tokio::test]
+async fn what_is_not_a_package_url_is_named_as_not_compared() {
+    let pool = pool().await;
+    let text = "not a purl".to_owned();
+
+    let claimed = claimed(&pool, std::slice::from_ref(&text)).await;
+
+    assert_eq!((claimed.findings, claimed.uncompared), (vec![], vec![text]));
+}
+
+#[tokio::test]
+async fn a_claim_compared_and_found_clean_is_not_named_as_not_compared() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    kept(
+        &pool,
+        &[filed(
+            &unique("GHSA"),
+            &package,
+            "2.0.0",
+            serde_json::json!({}),
+        )],
+    )
+    .await;
+
+    let claimed = claimed(&pool, &[format!("pkg:npm/{package}@2.0.0")]).await;
+
+    assert_eq!((claimed.findings, claimed.uncompared), (vec![], vec![]));
 }

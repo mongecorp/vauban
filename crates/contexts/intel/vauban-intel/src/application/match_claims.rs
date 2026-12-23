@@ -18,15 +18,15 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
         &self,
         purls: &[String],
     ) -> Result<FindingsOfClaims, FindingsUnavailable> {
-        let claimed: Vec<(&String, Candidate)> = purls
-            .iter()
-            .filter_map(|purl| Some((purl, Candidate::claimed(purl)?)))
-            .collect();
-        let mut keys: Vec<PackageKey> = claimed
-            .iter()
-            .filter_map(|(_, candidate)| candidate.advisory_key())
-            .map(|(ecosystem, package)| PackageKey { ecosystem, package })
-            .collect();
+        let mut claimed: Vec<(&String, Candidate, PackageKey)> = Vec::new();
+        let mut uncompared = Vec::new();
+        for purl in purls {
+            match comparable(purl) {
+                Some((candidate, key)) => claimed.push((purl, candidate, key)),
+                None => uncompared.push(purl.clone()),
+            }
+        }
+        let mut keys: Vec<PackageKey> = claimed.iter().map(|(_, _, key)| key.clone()).collect();
         keys.sort();
         keys.dedup();
         let in_force = self
@@ -36,7 +36,7 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
             .map_err(|error| FindingsUnavailable(Box::new(error)))?;
         let mut findings: Vec<PublishedFinding> = claimed
             .iter()
-            .flat_map(|(purl, candidate)| {
+            .flat_map(|(purl, candidate, _)| {
                 in_force
                     .ranges
                     .iter()
@@ -49,8 +49,17 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
         Ok(FindingsOfClaims {
             advisory_set: in_force.advisory_set,
             findings,
+            uncompared,
         })
     }
+}
+
+/// The candidate `purl` makes and the key its advisories are filed under, where it can be compared
+/// with any.
+fn comparable(purl: &str) -> Option<(Candidate, PackageKey)> {
+    let candidate = Candidate::claimed(purl)?;
+    let (ecosystem, package) = candidate.advisory_key()?;
+    Some((candidate, PackageKey { ecosystem, package }))
 }
 
 /// What `filed` finds in a component claimed as `purl`, which no layer holds.
