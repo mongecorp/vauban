@@ -13,7 +13,9 @@ pub use artefact_provenance::{
 pub use artefact_signatures::{
     ARTEFACT_SIGNATURES, ArtefactSignaturesApi, ArtefactSignaturesView, artefact_signatures_router,
 };
-pub use repository_trust::{REPOSITORY_TRUST, RepositoryTrustApi, repository_trust_router};
+pub use repository_trust::{
+    REPOSITORY_TRUST, REPOSITORY_TRUST_OF, RepositoryTrustApi, repository_trust_router,
+};
 
 #[derive(OpenApi)]
 #[openapi(
