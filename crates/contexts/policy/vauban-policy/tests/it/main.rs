@@ -40,6 +40,7 @@ mod released_judging;
 mod released_reevaluation;
 mod repository_policy;
 mod standing_evidence;
+mod standing_verdicts;
 mod superseded_verdicts;
 mod verdict_by_reference_api;
 mod verdict_cache;

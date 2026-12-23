@@ -1,5 +1,10 @@
 import { Page } from '@playwright/test';
-import { pulledManifest, pushedImage, pushedImageOfUnknownComposition } from '../fixtures/registry';
+import {
+  deletedManifest,
+  pulledManifest,
+  pushedImage,
+  pushedImageOfUnknownComposition,
+} from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import {
   applyDeclaration,
@@ -195,19 +200,47 @@ test('a refusal the policy no longer makes says it is superseded, and what the a
   });
 });
 
-test('a refusal whose artefact holds no verdict now says so', async ({ page }) => {
-  test.setTimeout(180_000);
-  await signedIn(page);
-  const denial = await refusedForItsComposition(page);
+/** Runs `act` with the policy just changed and `work` stopped, so that no verdict is kept under it. */
+async function whileNothingIsJudgedAgain(page: Page, act: () => Promise<void>): Promise<void> {
   const { text } = await inForce(page);
   await whileWorkIsStopped(async () => {
     await saved(page, text + CRITICAL(`moved-${Date.now()}`));
+    await act();
+  });
+  await saved(page, text);
+  await untilVerdictInputChangesAreJudged();
+}
+
+test('a refusal says that it still stands though nothing was judged again since the policy changed', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  const denial = await refusedForItsComposition(page);
+  await whileNothingIsJudgedAgain(page, async () => {
+    await page.goto(denial);
+    await expect(page.getByText('This refusal still stands.')).toBeVisible();
+  });
+});
+
+test('a refusal whose artefact is no longer held says that it holds no verdict now', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await signedIn(page);
+  const digest = await pushedImageOfUnknownComposition(
+    page.request,
+    OPERATOR,
+    ENFORCED,
+    `deleted-${Date.now()}`,
+  );
+  const denial = await denialOf(page, digest);
+  await deletedManifest(page.request, OPERATOR, ENFORCED, digest);
+  await whileNothingIsJudgedAgain(page, async () => {
     await page.goto(denial);
     await expect(page.getByText('No verdict is held for this artefact now.')).toBeVisible();
     await expectAccessible(page, 'Denial, no verdict now');
   });
-  await saved(page, text);
-  await untilVerdictInputChangesAreJudged();
 });
 
 test('a person who may not waive a finding is told who may', async ({ page }) => {

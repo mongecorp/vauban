@@ -9177,7 +9177,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Affordance",
-                "description": "The refusal now in force, when the verdict refuses again."
+                "description": "The refusal now in force, when the verdict refuses again and that refusal is kept."
               },
               {
                 "type": "null"
@@ -9286,7 +9286,7 @@
             }
           }
         ],
-        "description": "Whether the refusal still stands, refused alike under its current verdict, or the outcome has\nsince changed.\n`unknown`: no verdict is cached for the artefact now."
+        "description": "Whether the refusal still stands, refused alike under its current verdict, or the outcome has\nsince changed.\n`unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged\nfor now."
       },
       "DenialView": {
         "type": "object",

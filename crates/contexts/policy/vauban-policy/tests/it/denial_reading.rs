@@ -1,15 +1,14 @@
 use std::sync::Mutex;
 
-use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_policy::application::port::{
-    DenialAccess, DenialAccessError, Denials, DenialsError, VerdictCache, VerdictCacheError,
-    VerdictKeys, VerdictKeysError,
+    DenialAccess, DenialAccessError, Denials, DenialsError, StandingVerdict, StandingVerdicts,
+    StandingVerdictsError,
 };
 use vauban_policy::application::read_denial;
-use vauban_policy::domain::{Denial, Verdict, VerdictKey};
+use vauban_policy::domain::Denial;
 use vauban_storage::contract::Digest;
 
 const AUTHORITY: Uuid = Uuid::from_u128(42);
@@ -67,35 +66,18 @@ impl DenialAccess for Readers {
     }
 }
 
-/// No verdict is ever judged: a denial naming no artefact is never asked about one.
+/// No verdict is ever told: a denial naming no artefact is never asked about one.
 struct Unjudged;
 
-impl VerdictKeys for Unjudged {
-    async fn current(
+impl StandingVerdicts for Unjudged {
+    async fn standing_verdict(
         &self,
+        _: &Caller,
         _: &str,
-        _: uuid::Uuid,
+        _: Uuid,
         _: &Digest,
-    ) -> Result<VerdictKey, VerdictKeysError> {
-        Err(VerdictKeysError::Unavailable("never asked".into()))
-    }
-}
-
-impl VerdictCache for Unjudged {
-    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
-        Ok(false)
-    }
-
-    async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
-        Ok(None)
-    }
-
-    async fn keep(
-        &self,
-        kept: &Verdict,
-        _: Option<OffsetDateTime>,
-    ) -> Result<Verdict, VerdictCacheError> {
-        Ok(kept.clone())
+    ) -> Result<Option<StandingVerdict>, StandingVerdictsError> {
+        Err(StandingVerdictsError("never asked".into()))
     }
 }
 
@@ -110,7 +92,6 @@ async fn a_caller_who_may_read_the_repository_reads_its_denial() {
     let read = read_denial(
         &Kept(denial.clone()),
         &Readers::letting(true),
-        &Unjudged,
         &Unjudged,
         &someone(),
         &reference,
@@ -128,7 +109,6 @@ async fn a_caller_who_may_not_read_the_repository_finds_nothing_as_if_it_did_not
         &Kept(denial),
         &Readers::letting(false),
         &Unjudged,
-        &Unjudged,
         &someone(),
         &reference,
     )
@@ -140,16 +120,9 @@ async fn a_caller_who_may_not_read_the_repository_finds_nothing_as_if_it_did_not
 #[tokio::test]
 async fn an_unknown_reference_finds_nothing_without_asking_who_may_read() {
     let readers = Readers::letting(true);
-    let read = read_denial(
-        &Kept(kept()),
-        &readers,
-        &Unjudged,
-        &Unjudged,
-        &someone(),
-        "dn_unknown",
-    )
-    .await
-    .expect("the denials are readable");
+    let read = read_denial(&Kept(kept()), &readers, &Unjudged, &someone(), "dn_unknown")
+        .await
+        .expect("the denials are readable");
     assert_eq!(
         (
             read,
@@ -168,16 +141,9 @@ async fn who_may_read_is_asked_of_the_authority_the_denial_was_made_under() {
     let denial = kept();
     let reference = denial.reference.as_str().to_owned();
     let readers = Readers::letting(true);
-    read_denial(
-        &Kept(denial),
-        &readers,
-        &Unjudged,
-        &Unjudged,
-        &someone(),
-        &reference,
-    )
-    .await
-    .expect("the denials are readable");
+    read_denial(&Kept(denial), &readers, &Unjudged, &someone(), &reference)
+        .await
+        .expect("the denials are readable");
     assert_eq!(
         *readers.asked.lock().expect("the readers are not poisoned"),
         vec![Some(AUTHORITY)]

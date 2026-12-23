@@ -1933,7 +1933,8 @@ export interface components {
         /**
          * @description Whether the refusal still stands, refused alike under its current verdict, or the outcome has
          *     since changed.
-         *     `unknown`: no verdict is cached for the artefact now.
+         *     `unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged
+         *     for now.
          */
         DenialStandingView: {
             current: components["schemas"]["DenialCurrentVerdictView"];

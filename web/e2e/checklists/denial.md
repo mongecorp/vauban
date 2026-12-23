@@ -17,9 +17,9 @@ does yet.
 | State                         | What the screen shows                                               | Reached by                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Unknown reference             | the server's words, and "Look the artefact up in Artefacts…"        | `a11y/routes.spec.ts` › /supply/denials/dn_unknown (opened, state not asserted)            |
-| The refusal stands            | "This refusal still stands."                                        | `journeys/jordan.spec.ts`                                                                  |
+| The refusal stands            | "This refusal still stands."                                        | `journeys/jordan.spec.ts`; `scenarios/denial-states.spec.ts` › "a refusal says that it still stands though nothing was judged again…" |
 | Superseded                    | "Superseded: against advisory set N the artefact is now {verdict}." | `scenarios/denial-states.spec.ts` › "a refusal the policy no longer makes…"                |
-| No verdict now                | "No verdict is held for this artefact now."                         | `scenarios/denial-states.spec.ts` › "a refusal whose artefact holds no verdict now…"       |
+| No verdict now                | "No verdict is held for this artefact now."                         | `scenarios/denial-states.spec.ts` › "a refusal whose artefact is no longer held…"          |
 | A fix known                   | "Upgrade {component} to {fixed}"                                    | `journeys/jordan.spec.ts`                                                                  |
 | No fix known                  | "No fixed version of {component} is known yet."                     | `scenarios/denial-states.spec.ts` › "a refusal whose finding no version fixes…"            |
 | Composition could not be read | "Its composition could not be read in full."                        | `scenarios/denial-states.spec.ts` › "a refusal because the composition could not be read…" |
