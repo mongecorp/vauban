@@ -99,7 +99,7 @@ where
             &placement.repository,
             placement.authority,
             digest,
-            placement.pushed_at,
+            placement.aged_from,
             now,
         )
         .await?;

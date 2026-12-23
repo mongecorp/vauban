@@ -86,6 +86,10 @@ impl Cache {
 }
 
 impl VerdictCache for Cache {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         if self.is_unavailable {
             return Err(VerdictCacheError::Unavailable("down".into()));

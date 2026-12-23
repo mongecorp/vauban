@@ -47,7 +47,7 @@ impl PageFacts {
             trusted_by: evidence.trusted_by,
             signed_index: evidence.signed_index,
             provenance: evidence.provenance,
-            pushed_at: holding.pushed_at,
+            aged_from: holding.aged_from,
             advisories_refreshed_at: self.advisories_refreshed_at,
             artefact,
         }
@@ -132,8 +132,17 @@ where
         let read = self
             .page_facts(&policy, waivers, &digests_of(holdings))
             .await?;
+        let inherited: Vec<Policy> = holdings
+            .iter()
+            .map(|holding| policy.for_repository(&holding.repository))
+            .collect();
+        let evaluated = self
+            .once_attachments_are_read(&inherited, holdings, &keys, evaluated)
+            .await?;
         let mut reached = Vec::with_capacity(holdings.len());
-        for ((holding, key), evaluated) in holdings.iter().zip(keys).zip(evaluated) {
+        for (((holding, key), evaluated), inherited) in
+            holdings.iter().zip(keys).zip(evaluated).zip(&inherited)
+        {
             let composition = match evaluated {
                 Ok(composition) => composition,
                 Err(reason) => {
@@ -155,7 +164,6 @@ where
                 waiver_set_version,
                 ..key
             };
-            let inherited = policy.for_repository(&holding.repository);
             let verdict = inherited.judge(key, &facts, now);
             reached.push(KeptVerdict {
                 valid_until: inherited.holds_until(&verdict, &facts, now),
@@ -163,6 +171,31 @@ where
             });
         }
         Ok(reached)
+    }
+
+    /// `evaluated`, an artefact that waits on what is attached to it lacking that.
+    async fn once_attachments_are_read(
+        &self,
+        inherited: &[Policy],
+        holdings: &[Holding],
+        keys: &[VerdictKey],
+        mut evaluated: Vec<Result<CompositionQuality, UnevaluableReason>>,
+    ) -> Result<Vec<Result<CompositionQuality, UnevaluableReason>>, JudgingError> {
+        let artefacts: Vec<_> = inherited
+            .iter()
+            .zip(keys)
+            .zip(holdings)
+            .map(|((inherited, key), holding)| (inherited, key, &holding.digest))
+            .collect();
+        let waiting = self.waiting_on_attachments(&artefacts).await?;
+        for (evaluated, _) in evaluated
+            .iter_mut()
+            .zip(waiting)
+            .filter(|(evaluated, is_waiting)| *is_waiting && evaluated.is_ok())
+        {
+            *evaluated = Err(UnevaluableReason::AttachmentsNotRead);
+        }
+        Ok(evaluated)
     }
 
     /// The composition of each artefact also matched against the advisories, or what it still

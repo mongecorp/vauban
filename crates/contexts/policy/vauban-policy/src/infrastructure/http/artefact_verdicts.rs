@@ -117,7 +117,7 @@ pub(super) struct RepositoryVerdictView {
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<VerdictRefusalView>,
     /// Why it could not be judged, when it was not: `composition-unknown`,
-    /// `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+    /// `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
     /// `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
     /// `policy-inputs-unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -220,6 +220,7 @@ fn reason(reason: UnevaluableReason) -> &'static str {
         UnevaluableReason::CompositionUnknown => "composition-unknown",
         UnevaluableReason::CompositionNotRecorded => "composition-not-recorded",
         UnevaluableReason::FindingsNotMatched => "findings-not-matched",
+        UnevaluableReason::AttachmentsNotRead => "attachments-not-read",
         UnevaluableReason::CompositionGivenUp => "composition-given-up",
         UnevaluableReason::MatchingGivenUp => "matching-given-up",
         UnevaluableReason::CompositionPartial => "composition-partial",

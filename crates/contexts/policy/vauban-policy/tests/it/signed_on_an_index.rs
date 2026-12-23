@@ -2,10 +2,10 @@ use uuid::Uuid;
 use vauban_policy::application::port::ProvenanceEvidence;
 use vauban_policy::infrastructure::StandingEvidence;
 use vauban_provenance::contract::{
-    HeldUnder, ProvenanceRead, ProvenanceStandings, ReadModelError, SignatureShortfall,
-    SignatureStanding, SignatureStandings, StandingUnderTrust,
+    AttachmentsReading, HeldUnder, ProvenanceRead, ProvenanceStandings, ReadModelError,
+    SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
 };
-use vauban_registry::contract::{ListingIndexes, PlacementsError};
+use vauban_registry::contract::{ArtefactAttachments, ListingIndexes, PlacementsError};
 use vauban_storage::contract::Digest;
 
 const APP: &str = "team/app";
@@ -99,11 +99,31 @@ impl ListingIndexes for Listing {
     }
 }
 
-fn evidence(indexes: Vec<Digest>) -> StandingEvidence<Signatures, NoProvenance, Listing> {
+struct NothingAttached;
+
+impl ArtefactAttachments for NothingAttached {
+    async fn attached_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(Vec::new())
+    }
+}
+
+struct AllRead;
+
+impl AttachmentsReading for AllRead {
+    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, ReadModelError> {
+        Ok(false)
+    }
+}
+
+fn evidence(
+    indexes: Vec<Digest>,
+) -> StandingEvidence<Signatures, NoProvenance, Listing, NothingAttached, AllRead> {
     StandingEvidence {
         signatures: Signatures,
         provenances: NoProvenance,
         indexes: Listing(indexes),
+        attachments: NothingAttached,
+        reading: AllRead,
     }
 }
 

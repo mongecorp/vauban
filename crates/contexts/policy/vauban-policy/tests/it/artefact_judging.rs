@@ -71,6 +71,8 @@ impl VerdictKeys for Keys {
 
 #[derive(Default)]
 struct Cache {
+    /// Whether the artefact was judged before, under another key.
+    was_judged: bool,
     held: Option<Verdict>,
     kept: Mutex<Vec<Verdict>>,
     /// When each verdict kept stops being found, in the order kept.
@@ -78,6 +80,10 @@ struct Cache {
 }
 
 impl VerdictCache for Cache {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(self.was_judged)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(self.held.clone())
     }
@@ -277,9 +283,18 @@ impl Waivers for Register {
     }
 }
 
-struct Unsigned;
+/// No signature verified, with something attached still to be read or not.
+struct Unsigned {
+    has_unread: bool,
+}
+
+const ALL_READ: Unsigned = Unsigned { has_unread: false };
 
 impl ProvenanceEvidence for Unsigned {
+    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(self.has_unread)
+    }
+
     async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
@@ -335,7 +350,7 @@ fn judging<'a>(cache: &'a Cache, policy: Policy, findings: Vec<PublishedFinding>
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(policy),
         waivers: Register(vec![]),
-        provenance: Unsigned,
+        provenance: ALL_READ,
     }
 }
 
@@ -400,6 +415,82 @@ async fn an_artefact_composition_has_not_recorded_is_unevaluable() {
             reason: UnevaluableReason::CompositionNotRecorded
         }
     );
+}
+
+/// The artefact with something attached to it still to be read, judged by `policy`.
+fn with_an_unread_attachment<'a>(cache: &'a Cache, policy: Policy) -> Judging<'a> {
+    Judging {
+        provenance: Unsigned { has_unread: true },
+        ..judging(cache, policy, vec![])
+    }
+}
+
+#[tokio::test]
+async fn an_artefact_is_not_judged_for_its_signature_until_what_is_attached_to_it_is_read() {
+    let cache = Cache::default();
+    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
+
+    let verdict = judged(&judging).await;
+
+    assert_eq!(
+        verdict,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::AttachmentsNotRead
+        }
+    );
+    let kept = cache.kept.lock().expect("the cache is not poisoned");
+    assert_eq!(*kept, vec![]);
+}
+
+#[tokio::test]
+async fn an_artefact_is_not_judged_for_its_provenance_until_what_is_attached_to_it_is_read() {
+    let cache = Cache::default();
+    let provenance = Rule::ProvenanceRequired {
+        builder: None,
+        source: None,
+    };
+
+    let verdict = judged(&with_an_unread_attachment(&cache, only(provenance))).await;
+
+    assert!(verdict.is_awaiting_attachments(), "{verdict:?}");
+}
+
+#[tokio::test]
+async fn an_artefact_no_rule_judges_the_attachments_of_is_judged_without_reading_them() {
+    let cache = Cache::default();
+
+    let verdict = judged(&with_an_unread_attachment(&cache, above_high())).await;
+
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn an_artefact_waits_on_no_rule_disabled_for_its_repository() {
+    let cache = Cache::default();
+    let disabled_here = Policy::new(vec![AuthoredRule {
+        id: "signed".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![REPOSITORY.to_owned()],
+        rule: Rule::SignatureRequired,
+    }])
+    .expect("one rule");
+
+    let verdict = judged(&with_an_unread_attachment(&cache, disabled_here)).await;
+
+    assert_eq!(verdict, Verdict::Compliant { key: key() });
+}
+
+#[tokio::test]
+async fn an_artefact_judged_before_is_judged_again_without_waiting_for_what_was_attached_since() {
+    let cache = Cache {
+        was_judged: true,
+        ..Cache::default()
+    };
+    let judging = with_an_unread_attachment(&cache, only(Rule::SignatureRequired));
+
+    assert_eq!(refusing_rule(&judged(&judging).await), Some("the-rule"));
 }
 
 #[tokio::test]
@@ -928,6 +1019,10 @@ struct Watched {
 }
 
 impl VerdictCache for &Watched {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         *self.reads.lock().expect("unpoisoned") += 1;
         Ok(None)
@@ -946,6 +1041,10 @@ impl VerdictCache for &Watched {
 struct KeptMeanwhile(Verdict);
 
 impl VerdictCache for &KeptMeanwhile {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(None)
     }
@@ -978,14 +1077,14 @@ async fn an_artefact_judged_twice_at_once_is_answered_the_verdict_kept() {
         advisory_set: AdvisorySet(Some(NOW)),
         policies: Install(above_high()),
         waivers: Register(vec![]),
-        provenance: Unsigned,
+        provenance: ALL_READ,
     };
     let held = Holding {
         digest: digest(),
         repository: REPOSITORY.to_owned(),
         authority: AUTHORITY,
         is_released: false,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     };
 
     let alone = judging
@@ -1009,7 +1108,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(only(Rule::SignatureRequired)),
         waivers: Register(vec![]),
-        provenance: Unsigned,
+        provenance: ALL_READ,
     };
 
     let decision = judging
@@ -1110,7 +1209,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: SavedMeanwhile(above_high()),
         waivers: Register(vec![]),
-        provenance: Unsigned,
+        provenance: ALL_READ,
     };
 
     let verdict = judging
@@ -1169,7 +1268,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by(
         advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
         policies: Install(above_high()),
         waivers: GrantedMeanwhile(vec![]),
-        provenance: Unsigned,
+        provenance: ALL_READ,
     };
 
     let verdict = judging

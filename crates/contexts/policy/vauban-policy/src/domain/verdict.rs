@@ -86,13 +86,24 @@ impl Verdict {
         matches!(self, Verdict::Unevaluable { reason, .. } if reason.is_provisional())
     }
 
+    pub fn is_awaiting_attachments(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Unevaluable {
+                reason: UnevaluableReason::AttachmentsNotRead,
+                ..
+            }
+        )
+    }
+
     /// Whether the artefact is still being evaluated, so that waiting may bring a decision.
     pub fn is_awaiting_evaluation(&self) -> bool {
         matches!(
             self,
             Verdict::Unevaluable {
                 reason: UnevaluableReason::CompositionNotRecorded
-                    | UnevaluableReason::FindingsNotMatched,
+                    | UnevaluableReason::FindingsNotMatched
+                    | UnevaluableReason::AttachmentsNotRead,
                 ..
             }
         )
@@ -104,6 +115,8 @@ pub enum UnevaluableReason {
     CompositionUnknown,
     CompositionNotRecorded,
     FindingsNotMatched,
+    /// A signature or an attestation held with it is still to be read.
+    AttachmentsNotRead,
     CompositionGivenUp,
     MatchingGivenUp,
     CompositionPartial,
@@ -118,6 +131,7 @@ impl UnevaluableReason {
             self,
             Self::CompositionNotRecorded
                 | Self::FindingsNotMatched
+                | Self::AttachmentsNotRead
                 | Self::CompositionGivenUp
                 | Self::MatchingGivenUp
         )

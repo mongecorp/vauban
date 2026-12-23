@@ -9,5 +9,6 @@ pub struct KeptManifest {
     pub references: Vec<Digest>,
     /// The manifests it lists as an index, held or not.
     pub lists: Vec<Digest>,
-    pub pushed_at: OffsetDateTime,
+    /// When its age is counted from: when it was pushed, or first fetched by a remote repository.
+    pub aged_from: OffsetDateTime,
 }

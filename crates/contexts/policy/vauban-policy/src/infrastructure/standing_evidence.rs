@@ -1,26 +1,30 @@
 use uuid::Uuid;
 use vauban_provenance::contract::{
-    HeldUnder, ProvenanceStandings, SignatureStanding, SignatureStandings,
+    AttachmentsReading, HeldUnder, ProvenanceStandings, SignatureStanding, SignatureStandings,
 };
-use vauban_registry::contract::ListingIndexes;
+use vauban_registry::contract::{ArtefactAttachments, ListingIndexes};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceError};
 
 /// Signatures and provenances as they stand under the trust of the repository holding the
-/// artefact; an artefact not signed by whom it trusts stands as signed by an index that
-/// repository holds listing it, signed by whom it trusts.
-pub struct StandingEvidence<S, P, L> {
+/// artefact, and how far reading what is attached to it is; an artefact not signed by whom it
+/// trusts stands as signed by an index that repository holds listing it, signed by whom it trusts.
+pub struct StandingEvidence<S, P, L, A, R> {
     pub signatures: S,
     pub provenances: P,
     pub indexes: L,
+    pub attachments: A,
+    pub reading: R,
 }
 
-impl<S, P, L> ProvenanceEvidence for StandingEvidence<S, P, L>
+impl<S, P, L, A, R> ProvenanceEvidence for StandingEvidence<S, P, L, A, R>
 where
     S: SignatureStandings,
     P: ProvenanceStandings,
     L: ListingIndexes,
+    A: ArtefactAttachments,
+    R: AttachmentsReading,
 {
     async fn of(
         &self,
@@ -54,9 +58,24 @@ where
             provenance,
         })
     }
+
+    async fn has_unread_attachments(
+        &self,
+        digest: &Digest,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        let attached = self
+            .attachments
+            .attached_to(digest)
+            .await
+            .map_err(unavailable)?;
+        self.reading
+            .is_any_unread(&attached)
+            .await
+            .map_err(unavailable)
+    }
 }
 
-impl<S: SignatureStandings, P, L: ListingIndexes> StandingEvidence<S, P, L> {
+impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L, A, R> {
     /// The first index `repository` holds listing `digest` whose signer it trusts, and how its
     /// signatures stand.
     async fn trusted_index(

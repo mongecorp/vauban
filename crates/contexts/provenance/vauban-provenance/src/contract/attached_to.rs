@@ -21,3 +21,12 @@ pub trait ProvenanceAttachments: Send + Sync {
         manifest: &Digest,
     ) -> impl Future<Output = Result<AttachedTo, ReadModelError>> + Send;
 }
+
+/// How far reading the signatures and attestations held is.
+pub trait AttachmentsReading: Send + Sync {
+    /// Whether one of `manifests` is yet to be read; one whose reading was given up on is not.
+    fn is_any_unread(
+        &self,
+        manifests: &[Digest],
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}

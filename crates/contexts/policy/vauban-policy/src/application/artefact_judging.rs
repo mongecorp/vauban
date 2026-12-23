@@ -120,6 +120,21 @@ where
             ..key
         };
         let inherited = policy.for_repository(repository);
+        let waits = self
+            .waiting_on_attachments(&[(&inherited, &key, digest)])
+            .await?;
+        if waits == [true] {
+            return Ok(Reached {
+                verdict: Verdict::Unevaluable {
+                    key,
+                    reason: UnevaluableReason::AttachmentsNotRead,
+                },
+                valid_until: None,
+                findings: Vec::new(),
+                signature: None,
+                signed_index: None,
+            });
+        }
         let facts = self
             .facts(
                 &inherited,
@@ -155,6 +170,35 @@ where
             Some(reason) => Err(reason),
             None => Ok(composition),
         })
+    }
+
+    /// Whether each artefact is judged only once what is attached to it is read: it was never judged
+    /// for the repository, a rule in force there judges its attachments, and one is still unread.
+    pub(super) async fn waiting_on_attachments(
+        &self,
+        artefacts: &[(&Policy, &VerdictKey, &Digest)],
+    ) -> Result<Vec<bool>, JudgingError> {
+        let mut waiting = vec![false; artefacts.len()];
+        let (positions, keys): (Vec<usize>, Vec<VerdictKey>) = artefacts
+            .iter()
+            .enumerate()
+            .filter(|(_, (inherited, ..))| inherited.judges_attachments())
+            .map(|(position, (_, key, _))| (position, (*key).clone()))
+            .unzip();
+        let ever_judged = self.cache.ever_judged_among(&keys).await.map_err(failed)?;
+        for (position, _) in positions
+            .into_iter()
+            .zip(ever_judged)
+            .filter(|(_, ever_judged)| !ever_judged)
+        {
+            let (_, _, digest) = artefacts[position];
+            waiting[position] = self
+                .provenance
+                .has_unread_attachments(digest)
+                .await
+                .map_err(failed)?;
+        }
+        Ok(waiting)
     }
 
     pub(super) async fn why_uncomposed(
@@ -216,7 +260,7 @@ where
             trusted_by: evidence.trusted_by,
             signed_index: evidence.signed_index,
             provenance: evidence.provenance,
-            pushed_at,
+            aged_from: pushed_at,
             advisories_refreshed_at: self
                 .advisory_set
                 .refreshed_at()
@@ -402,7 +446,7 @@ where
             repository: repository.to_owned(),
             authority,
             is_released: false,
-            pushed_at,
+            aged_from: pushed_at,
         };
         let decided = self
             .decide_among(draft, std::slice::from_ref(&holding), now)
@@ -528,6 +572,7 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
         UnevaluableReason::CompositionUnknown => Unevaluable::CompositionUnknown,
         UnevaluableReason::CompositionNotRecorded => Unevaluable::CompositionNotRecorded,
         UnevaluableReason::FindingsNotMatched => Unevaluable::FindingsNotMatched,
+        UnevaluableReason::AttachmentsNotRead => Unevaluable::AttachmentsNotRead,
         UnevaluableReason::CompositionGivenUp => Unevaluable::CompositionGivenUp,
         UnevaluableReason::MatchingGivenUp => Unevaluable::MatchingGivenUp,
         UnevaluableReason::CompositionPartial => Unevaluable::CompositionPartial,

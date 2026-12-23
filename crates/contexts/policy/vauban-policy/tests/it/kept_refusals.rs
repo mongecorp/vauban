@@ -54,7 +54,7 @@ fn held_since(key: &VerdictKey, pushed_at: OffsetDateTime) -> Holding {
         repository: key.repository.clone(),
         authority: Uuid::from_u128(1),
         is_released: false,
-        pushed_at,
+        aged_from: pushed_at,
     }
 }
 

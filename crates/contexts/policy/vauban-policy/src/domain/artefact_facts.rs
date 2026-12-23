@@ -24,7 +24,7 @@ pub struct ArtefactFacts {
     /// The index whose signature counts for the artefact, where its own does not.
     pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
-    pub pushed_at: OffsetDateTime,
+    pub aged_from: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
 }
 

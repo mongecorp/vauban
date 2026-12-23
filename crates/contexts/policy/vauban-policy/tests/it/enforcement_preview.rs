@@ -35,7 +35,7 @@ fn holding(name: &str, is_released: bool) -> Holding {
         repository: format!("{DECLARED}/library/{name}"),
         authority: AUTHORITY,
         is_released,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 
@@ -395,6 +395,10 @@ async fn the_preview_is_unavailable_when_the_holdings_cannot_be_read() {
 struct Cached(Verdict);
 
 impl VerdictCache for Cached {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(Some(self.0.clone()))
     }

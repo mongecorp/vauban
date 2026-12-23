@@ -8,8 +8,8 @@ use crate::contract::{
     AttachedProvenance, HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding,
 };
 use crate::domain::{
-    Assurance, AttachedContent, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy,
-    VerifiedSignature,
+    Assurance, AttachedContent, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
+    TrustPolicy, VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -387,6 +387,30 @@ pub trait TrustPolicies: Send + Sync {
     ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
 }
 
+/// One version of a repository's trust, by the keys it keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptKeys {
+    pub repository: uuid::Uuid,
+    pub version: i64,
+    pub keys: Vec<String>,
+}
+
+/// The keys every version of every repository's trust keeps, as they were kept.
+pub trait KeptTrustKeys: Send + Sync {
+    /// Up to `limit` versions, those after `after` by repository then version.
+    fn kept_keys(
+        &self,
+        after: Option<&KeptKeys>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<KeptKeys>, TrustPoliciesError>> + Send;
+
+    /// Keeps `keys` in place of what that version kept, nothing else of it changed.
+    fn rewrite_keys(
+        &self,
+        rewritten: &KeptKeys,
+    ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum TrustPoliciesError {
     #[error("the trust policy changed meanwhile")]
@@ -401,6 +425,38 @@ pub trait KeptSignatureStandings: Send + Sync {
         &self,
         held: &HeldUnder,
     ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+}
+
+/// A provenance kept for an artefact: what it claims, and whether its signature verified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptProvenance {
+    pub attestation_digest: String,
+    pub builder: String,
+    pub source: String,
+    pub signature: ProvenanceSignature,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProvenanceSignature {
+    Verified(Signer),
+    /// Why, in words.
+    Unverified(String),
+    /// Kept before signatures were checked; it is checked when it is read again.
+    Unchecked,
+}
+
+/// Each provenance kept for an artefact, by attestation digest.
+pub trait KeptProvenances: Send + Sync {
+    fn kept(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
+
+    /// Whether what was pushed of the artefact has been read for its provenance.
+    fn is_settled(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
 /// Each provenance kept for an artefact, as it stands under the trust of the repository holding it.

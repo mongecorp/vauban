@@ -4,9 +4,11 @@ use vauban_policy::infrastructure::StandingEvidence;
 
 use crate::no_indexes::NoIndexes;
 use vauban_provenance::contract::{
-    AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceRead, ProvenanceStandings,
-    ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
+    AttachedProvenance, AttachmentsReading, AttestationStanding, HeldUnder, ProvenanceRead,
+    ProvenanceStandings, ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings,
+    StandingUnderTrust,
 };
+use vauban_registry::contract::{ArtefactAttachments, PlacementsError};
 use vauban_storage::contract::Digest;
 
 const TRUSTING: Uuid = Uuid::from_u128(1);
@@ -57,11 +59,36 @@ impl ProvenanceStandings for VouchedUnderOne {
     }
 }
 
-fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes> {
+struct Attached;
+
+impl ArtefactAttachments for Attached {
+    async fn attached_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(vec![signature()])
+    }
+}
+
+/// The one signature is still to be read, and nothing else.
+struct Unread;
+
+impl AttachmentsReading for Unread {
+    async fn is_any_unread(&self, manifests: &[Digest]) -> Result<bool, ReadModelError> {
+        Ok(manifests.contains(&signature()))
+    }
+}
+
+fn signature() -> Digest {
+    format!("sha256:{}", "cd".repeat(32))
+        .parse()
+        .expect("a well-formed digest")
+}
+
+fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes, Attached, Unread> {
     StandingEvidence {
         signatures: TrustedUnderOne,
         provenances: VouchedUnderOne,
         indexes: NoIndexes,
+        attachments: Attached,
+        reading: Unread,
     }
 }
 
@@ -126,4 +153,14 @@ async fn an_artefact_s_provenance_is_judged_as_it_stands_under_the_authority_hol
                 matches!(provenance.standing, AttestationStanding::Trusted { .. })
             })
     ));
+}
+
+#[tokio::test]
+async fn an_artefact_has_unread_attachments_while_one_held_beside_it_is_still_to_be_read() {
+    let has_unread = evidence()
+        .has_unread_attachments(&digest())
+        .await
+        .expect("the attachments are readable");
+
+    assert!(has_unread);
 }

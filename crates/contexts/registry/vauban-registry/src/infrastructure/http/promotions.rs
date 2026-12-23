@@ -331,6 +331,7 @@ fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, 
             UnjudgeableReason::Unevaluable(
                 Unevaluable::CompositionNotRecorded
                 | Unevaluable::FindingsNotMatched
+                | Unevaluable::AttachmentsNotRead
                 | Unevaluable::PolicyInputsUnavailable,
             ),
             _,
