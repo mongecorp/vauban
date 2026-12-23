@@ -434,7 +434,18 @@ impl HeldUnder for PostgresArtefactHoldings {
                               WHERE coalesce(r.declared_by, r.id) = ANY($1)
                                 AND NOT EXISTS (SELECT 1 FROM referrer x
                                                  WHERE x.repository_id = h.repository_id
-                                                   AND x.artefact_id = h.artefact_id))",
+                                                   AND x.artefact_id = h.artefact_id)
+                                AND NOT EXISTS (
+                                      SELECT 1 FROM tag t
+                                       WHERE t.repository_id = h.repository_id
+                                         AND t.artefact_id = h.artefact_id
+                                         AND t.name ~ '\\.(sig|att)$'
+                                         AND EXISTS (
+                                               SELECT 1 FROM artefact subject
+                                                 JOIN manifest m ON m.artefact_id = subject.id
+                                                WHERE m.repository_id = t.repository_id
+                                                  AND subject.digest = regexp_replace(
+                                                        t.name, '^([^-]+)-(.*)\\.(sig|att)$', '\\1:\\2'))))",
             authorities,
         )
         .fetch_all(&self.pool)
