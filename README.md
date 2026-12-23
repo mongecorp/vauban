@@ -167,13 +167,31 @@ cargo run --bin vauban -- work --listen 127.0.0.1:0 &
 until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
 VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
   cargo run --bin vauban -- maintain --apply-declaration
+VAUBAN_ADVISORY_FEEDS=Alpine VAUBAN_ADVISORY_MIRROR="$(mktemp -d)" \
+  VAUBAN_ADVISORY_SOURCE=https://osv-vulnerabilities.storage.googleapis.com \
+  cargo run --bin vauban -- maintain
 (cd web && pnpm install && pnpm start)
 ```
 
+With nothing cached, that takes about five minutes on four cores and a fast connection, downloads
+about 450 MB beside the Rust toolchain, and fills 5 GB of disk. Alpine's advisories are 10 MB of
+that download and under two of those minutes.
+
 Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
-and `docker push` work as shown. The development server forwards the API, `/v2`, `/npm` and
-`/maven` to `serve`, as the chart's edge does. These values are for your machine only;
-[Installing](#installing) covers an install others use.
+works as shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB, in
+another terminal:
+
+```bash
+docker pull alpine:3.18.0
+docker tag alpine:3.18.0 localhost:4200/released:3.18.0
+docker push localhost:4200/released:3.18.0
+```
+
+Findings then lists the advisories that affect it, and which have a fix.
+
+The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
+does. These values are for your machine only; [Installing](#installing) covers an install others
+use.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
