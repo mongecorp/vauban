@@ -12,6 +12,8 @@ const COSIGN_RELEASE_PAYLOAD: &[u8] =
     include_bytes!("../signatures/cosign2-tag-signature.payload.json");
 /// A bundle signed keylessly, as cosign 3 attaches it.
 const KEYLESS_BUNDLE: &[u8] = include_bytes!("../signatures/cosign-keyless.sigstore.json");
+/// A bundle cosign 3 signed with a key, with no log entry.
+const KEY_SIGNED_BUNDLE: &[u8] = include_bytes!("../signatures/cosign3-keyed.sigstore.json");
 
 fn image(fill: char) -> Digest {
     format!("sha256:{}", fill.to_string().repeat(64))
@@ -260,6 +262,17 @@ fn the_bundle_cosign_signs_with_keylessly_is_read_as_one() {
         .expect("a digest");
     assert_eq!(
         AttachedContent::read(Some(&image), &[Some(KEYLESS_BUNDLE.to_vec())]),
+        AttachedContent::OnlyAttachments { subject: image }
+    );
+}
+
+#[test]
+fn the_bundle_cosign_3_signs_with_a_key_is_read_as_one() {
+    let image: Digest = "sha256:7fa555fb8a3a271fef40686959029690d3d41b6a48c2d23106d69784d4aeb48c"
+        .parse()
+        .expect("a digest");
+    assert_eq!(
+        AttachedContent::read(Some(&image), &[Some(KEY_SIGNED_BUNDLE.to_vec())]),
         AttachedContent::OnlyAttachments { subject: image }
     );
 }
