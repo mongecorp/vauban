@@ -17,6 +17,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 
@@ -34,6 +35,7 @@ fn unsigned_facts() -> ArtefactFacts {
         provenance: ProvenanceRead::Attached(Vec::new()),
         aged_from: NOW,
         advisories_refreshed_at: NOW,
+        signed_index: None,
     }
 }
 

@@ -14135,6 +14135,13 @@
               "null"
             ]
           },
+          "index": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when the standing is that of an index listing the artefact, not its own: that\nindex's digest."
+          },
           "isPromisedOnly": {
             "type": [
               "boolean",

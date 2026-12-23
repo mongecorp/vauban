@@ -55,6 +55,7 @@ fn key(repository: &str) -> VerdictKey {
         policy_version: 7,
         advisory_set_version: 42,
         waiver_set_version: 3,
+        signing_indexes: String::new(),
     }
 }
 
@@ -81,7 +82,7 @@ struct Foresee(
     HashMap<String, Verdict>,
     Vec<JudgedFinding>,
     bool,
-    Option<SignatureStanding>,
+    (Option<SignatureStanding>, Option<String>),
 );
 
 impl ForeseeJudgement for Foresee {
@@ -102,7 +103,8 @@ impl ForeseeJudgement for Foresee {
             verdict,
             findings: self.1.clone(),
             is_kept: self.2,
-            signature: self.3.clone(),
+            signature: self.3.0.clone(),
+            signed_index: self.3.1.clone(),
         })
     }
 }
@@ -128,6 +130,7 @@ impl ForeseeJudgement for AgesAsked {
             findings: Vec::new(),
             is_kept: false,
             signature: None,
+            signed_index: None,
         })
     }
 }
@@ -214,7 +217,7 @@ async fn get_finding(
 
 async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCode, Value) {
     answered(
-        None,
+        (None, None),
         Vec::new(),
         false,
         (Some(may_waive), Some(false)),
@@ -228,7 +231,7 @@ async fn asked_by(may_waive: bool, verdicts: Vec<(&str, Verdict)>) -> (StatusCod
 /// The verdict `verdict` in `released/app`, as a caller who may promote it somewhere or not asks.
 async fn promotable_by(may_promote: bool, verdict: Verdict) -> Value {
     let (_, verdicts) = answered(
-        None,
+        (None, None),
         Vec::new(),
         false,
         (Some(false), Some(may_promote)),
@@ -248,7 +251,7 @@ async fn asked(
     digest: &str,
 ) -> (StatusCode, Value) {
     answered(
-        None,
+        (None, None),
         findings,
         is_kept,
         (Some(false), Some(false)),
@@ -260,7 +263,7 @@ async fn asked(
 }
 
 async fn answered(
-    signature: Option<SignatureStanding>,
+    signature: (Option<SignatureStanding>, Option<String>),
     findings: Vec<JudgedFinding>,
     is_kept: bool,
     may: (Option<bool>, Option<bool>),
@@ -274,7 +277,11 @@ async fn answered(
 
 async fn answered_with(
     attached: impl Attachments + 'static,
-    (signature, findings, is_kept): (Option<SignatureStanding>, Vec<JudgedFinding>, bool),
+    (signature, findings, is_kept): (
+        (Option<SignatureStanding>, Option<String>),
+        Vec<JudgedFinding>,
+        bool,
+    ),
     (may_waive, may_promote): (Option<bool>, Option<bool>),
     readable: Vec<Placement>,
     verdicts: Vec<(&str, Verdict)>,
@@ -763,7 +770,7 @@ async fn offers_promoting_a_refused_artefact_since_its_target_judges_it_under_it
 /// A refused verdict, as asked while who may waive or promote can be told, or not.
 async fn told(may_waive: Option<bool>, may_promote: Option<bool>) -> (StatusCode, Value) {
     let (status, verdicts) = answered(
-        None,
+        (None, None),
         Vec::new(),
         false,
         (may_waive, may_promote),
@@ -797,8 +804,16 @@ async fn answers_the_verdict_offering_no_promotion_while_where_it_may_go_cannot_
 
 /// The evidence of a compliant verdict in `released/app` judged on `signature`.
 async fn signature_judged_on(signature: Option<SignatureStanding>) -> Value {
+    signature_judged_on_index(signature, None).await
+}
+
+/// The same, the signature that counted being that of the index `signed_index` names.
+async fn signature_judged_on_index(
+    signature: Option<SignatureStanding>,
+    signed_index: Option<String>,
+) -> Value {
     let (_, verdicts) = answered(
-        signature,
+        (signature, signed_index),
         Vec::new(),
         false,
         (Some(false), Some(false)),
@@ -875,6 +890,31 @@ async fn names_no_signature_for_a_verdict_judged_on_none() {
     assert_eq!(signature_judged_on(None).await, Value::Null);
 }
 
+#[tokio::test]
+async fn names_the_index_whose_signature_counted_for_the_artefact() {
+    let index = format!("sha256:{}", "bb".repeat(32));
+    let signature = signature_judged_on_index(
+        Some(SignatureStanding::Trusted {
+            identity: "release".to_owned(),
+            issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            is_promised_only: false,
+        }),
+        Some(index.clone()),
+    )
+    .await;
+
+    assert_eq!(
+        signature,
+        json!({
+            "standing": "trusted",
+            "identity": "release",
+            "issuer": "https://token.actions.githubusercontent.com",
+            "isPromisedOnly": false,
+            "index": index,
+        })
+    );
+}
+
 const IMAGE: &str = "sha256:9b1d7c5e3f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b1c3d5e7f9a1b3c";
 
 fn refused_as_an_image() -> Verdict {
@@ -891,7 +931,7 @@ fn refused_as_an_image() -> Verdict {
 async fn refused_but(attached: impl Attachments + 'static) -> Value {
     let (_, verdicts) = answered_with(
         attached,
-        (None, vec![high_finding(None)], true),
+        ((None, None), vec![high_finding(None)], true),
         (Some(true), Some(true)),
         vec![placement("released/app")],
         vec![("released/app", refused_as_an_image())],
