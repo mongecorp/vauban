@@ -18,6 +18,10 @@ just        # lint + test, the loop
 just ci     # every gate, as CI runs it, before you push
 ```
 
+`just up` runs PostgreSQL 17, and CI runs the oldest version Vauban supports, 14. The two can plan
+one query differently: when a change depends on a plan, check it on both. `just image postgres-floor`
+names the image CI uses.
+
 ## The rules
 
 [CLAUDE.md](./CLAUDE.md) is the rule book, for people and coding agents alike;
