@@ -3,6 +3,7 @@ mod artefact_holdings;
 mod artefact_listing;
 mod artefacts_api;
 mod attach_referrer;
+mod attachments_wanted;
 mod declaration_turns;
 mod declare_repositories;
 mod enforcement_api;

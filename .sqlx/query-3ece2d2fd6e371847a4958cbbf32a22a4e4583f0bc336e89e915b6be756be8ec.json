@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM attachments_to_ask\n             USING repository, artefact\n             WHERE repository.id = attachments_to_ask.repository_id\n               AND artefact.id = attachments_to_ask.artefact_id\n               AND repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3ece2d2fd6e371847a4958cbbf32a22a4e4583f0bc336e89e915b6be756be8ec"
+}

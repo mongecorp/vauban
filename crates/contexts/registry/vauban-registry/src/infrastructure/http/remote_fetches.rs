@@ -6,7 +6,9 @@ use vauban_storage::contract::{BlobStore, BlobUploads, Digest};
 
 use super::error::OciError;
 use super::remote::{PullThrough, UpstreamDownloads};
-use crate::application::port::{Manifests, MissingManifests, NotFetched, Repositories};
+use crate::application::port::{
+    Manifests, ManifestsError, MissingManifests, NotFetched, Repositories, RepositoriesError,
+};
 use crate::domain::RepositoryName;
 use crate::infrastructure::joined::Joined;
 
@@ -39,6 +41,46 @@ impl<R, M, S> RemoteFetches<R, M, S> {
             places: Arc::new(Semaphore::new(FETCHED_AT_ONCE + MOST_WAITING)),
         }
     }
+}
+
+impl<R, M, S> RemoteFetches<R, M, S>
+where
+    R: Repositories,
+    M: Manifests,
+    S: BlobStore + 'static,
+{
+    /// Asks the upstream of `repository` what is attached to `digest`, and holds what it gives; one
+    /// that fails to answer leaves everything as it is.
+    pub async fn ask_again(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<(), AskedAgainError> {
+        let remote = &self.remote;
+        let Some(found) = remote.repositories.find(repository).await? else {
+            return Ok(());
+        };
+        let held = remote.manifests.media_type(repository, digest).await?;
+        let (Some(upstream), Some(_)) = (found.upstream(), held) else {
+            return Ok(());
+        };
+        if remote.keep_attachments(&found, upstream, digest).await {
+            let forgotten = remote
+                .manifests
+                .forget_attachments_to_ask(repository, digest);
+            forgotten.await?;
+        }
+        Ok(())
+    }
+}
+
+/// Why what is held could not be read or written while an upstream was asked again.
+#[derive(Debug, thiserror::Error)]
+pub enum AskedAgainError {
+    #[error(transparent)]
+    Repositories(#[from] RepositoriesError),
+    #[error(transparent)]
+    Manifests(#[from] ManifestsError),
 }
 
 impl<R, M, S> MissingManifests for RemoteFetches<R, M, S>
