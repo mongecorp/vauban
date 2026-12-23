@@ -6,12 +6,13 @@ use vauban_storage::contract::Digest;
 
 use super::PostgresTrustPolicies;
 use crate::application::port::{
-    KeptSignatureStandings, ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures,
-    SignatureCheck, SignatureRecords, TrustPolicies,
+    KeptProvenanceStandings, KeptSignatureStandings, ProvenanceRecords, RecordsError,
+    RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
-    ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
-    ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding,
+    AttachedProvenance, AttestationStanding, ClaimedLevels, ClaimedProvenance, HeldUnder,
+    PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions, ReadModelError,
+    SignatureStanding,
 };
 use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
 
@@ -39,17 +40,30 @@ impl ProvenanceRecords for PostgresProvenance {
         subject: &Digest,
         attestation: &Digest,
         claim: &ProvenanceClaim,
+        check: &SignatureCheck,
     ) -> Result<(), RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let subject = subject.to_string();
         let kept = sqlx::query!(
-            "INSERT INTO provenance_claim (artefact_digest, attestation_digest, builder, source)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (artefact_digest, attestation_digest) DO NOTHING",
+            "INSERT INTO provenance_claim
+                    (artefact_digest, attestation_digest, builder, source, trusted_root, identity,
+                     issuer, refusal, detail)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (artefact_digest, attestation_digest) DO UPDATE
+                SET trusted_root = excluded.trusted_root, identity = excluded.identity,
+                    issuer = excluded.issuer, refusal = excluded.refusal, detail = excluded.detail
+              WHERE provenance_claim.trusted_root IS NULL",
             subject,
             attestation.to_string(),
             claim.builder,
             claim.source,
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
         )
         .execute(&mut *transaction)
         .await
@@ -218,6 +232,31 @@ fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
     }
 }
 
+/// Why a provenance's signature does not hold, in words, from the refusal it was kept with.
+fn unverified_because(refusal: Option<&str>, detail: Option<&str>) -> String {
+    let because = match refusal {
+        None => "its signature was not checked when it was kept",
+        Some("not-a-bundle") => "it is not a Sigstore bundle",
+        Some("not-a-signature" | "not-an-attestation") => "it holds no signed in-toto statement",
+        Some("not-in-the-log") => "its signature is not proved to be in the transparency log",
+        Some("untimed-entry") => "its log entry carries no signed timestamp",
+        Some("unknown-log") => "its signature was logged by a log the trusted root does not name",
+        Some("unknown-authority") => {
+            "its certificate was issued by an authority the trusted root does not name"
+        }
+        Some("over-another-artefact") => "it is about another artefact",
+        Some("ambiguous-signer") => "its certificate names no single signer",
+        Some("signed-with-a-key") => {
+            "it is signed with a key, which the trusted root cannot vouch for"
+        }
+        Some(_) => "its signature does not hold",
+    };
+    match detail {
+        Some(detail) => format!("{because}: {detail}"),
+        None => because.to_owned(),
+    }
+}
+
 fn assurance_text(assurance: Assurance) -> &'static str {
     match assurance {
         Assurance::InclusionProof => "inclusion-proof",
@@ -320,6 +359,59 @@ impl ProvenanceClaims for PostgresProvenance {
         .await
         .map_err(unreadable)?;
         Ok(revision.unwrap_or(0))
+    }
+}
+
+impl KeptProvenanceStandings for PostgresProvenance {
+    async fn kept_provenances(
+        &self,
+        held: &HeldUnder,
+    ) -> Result<Vec<AttachedProvenance>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT attestation_digest, builder, source, identity, issuer, refusal, detail
+               FROM provenance_claim
+              WHERE artefact_digest = $1
+              ORDER BY attestation_digest",
+            held.artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        let trust = PostgresTrustPolicies::new(self.pool.clone())
+            .current(held.authority)
+            .await
+            .map_err(unreadable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let standing = match (row.identity, row.issuer) {
+                    (Some(identity), Some(issuer)) => {
+                        let signer = Signer { identity, issuer };
+                        if trust.trusts(&signer) {
+                            AttestationStanding::Trusted {
+                                identity: signer.identity,
+                                issuer: signer.issuer,
+                            }
+                        } else {
+                            AttestationStanding::SignedByUntrusted {
+                                identity: signer.identity,
+                                issuer: signer.issuer,
+                            }
+                        }
+                    }
+                    _ => AttestationStanding::Unverified(unverified_because(
+                        row.refusal.as_deref(),
+                        row.detail.as_deref(),
+                    )),
+                };
+                AttachedProvenance {
+                    attestation_digest: row.attestation_digest,
+                    builder: row.builder,
+                    source: row.source,
+                    standing,
+                }
+            })
+            .collect())
     }
 }
 

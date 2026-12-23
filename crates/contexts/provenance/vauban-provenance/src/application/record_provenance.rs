@@ -86,8 +86,12 @@ where
             return Ok(());
         }
         if let Ok(claim) = ProvenanceClaim::read(&bundle.content, &bundle.subject) {
+            let check = self
+                .signatures
+                .checked_attestation(&bundle.content, &bundle.subject)
+                .await;
             self.records
-                .keep(&bundle.subject, attestation, &claim)
+                .keep(&bundle.subject, attestation, &claim, &check)
                 .await?;
         } else if let Ok(claim) = LevelsClaim::read(&bundle.content, &bundle.subject) {
             self.records

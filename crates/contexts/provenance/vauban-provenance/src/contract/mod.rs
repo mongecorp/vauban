@@ -1,9 +1,13 @@
 mod provenance_changed;
+mod provenance_standing;
 mod repository_trust_changed;
 mod signature_standing;
 
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,
+};
+pub use provenance_standing::{
+    AttachedProvenance, AttestationStanding, ProvenanceRead, ProvenanceStandings,
 };
 pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
 pub use signature_standing::{

@@ -3,7 +3,7 @@ use std::future::Future;
 use vauban_registry::contract::{ArtefactIngested, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::contract::{HeldUnder, ReadModelError, SignatureStanding};
+use crate::contract::{AttachedProvenance, HeldUnder, ReadModelError, SignatureStanding};
 use crate::domain::{
     Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
 };
@@ -126,12 +126,14 @@ pub trait SignatureChecks: Send + Sync {
 
 /// Where claims are kept, with the revision they move.
 pub trait ProvenanceRecords: Send + Sync {
-    /// All of it in one transaction; a claim already kept from this attestation changes nothing.
+    /// All of it in one transaction, with how the attestation's signature checked; a claim already
+    /// kept from this attestation takes only a check it was not kept with.
     fn keep(
         &self,
         subject: &Digest,
         attestation: &Digest,
         claim: &ProvenanceClaim,
+        check: &SignatureCheck,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 
     /// As `keep`, for the levels a verification summary claims.
@@ -253,6 +255,14 @@ pub trait KeptSignatureStandings: Send + Sync {
         &self,
         held: &HeldUnder,
     ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+}
+
+/// Each provenance kept for an artefact, as it stands under the trust of the repository holding it.
+pub trait KeptProvenanceStandings: Send + Sync {
+    fn kept_provenances(
+        &self,
+        held: &HeldUnder,
+    ) -> impl Future<Output = Result<Vec<AttachedProvenance>, ReadModelError>> + Send;
 }
 
 /// The names of the repositories the registry declared.
