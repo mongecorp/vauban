@@ -134,3 +134,19 @@ async fn stands_as_serving_from_what_it_holds_once_its_upstream_failed() {
         UpstreamStanding::ServingFromCache { .. }
     ));
 }
+
+#[tokio::test]
+async fn answers_its_upstream_s_failure_when_the_upstream_limits_requests() {
+    let upstream = an_upstream().await;
+    upstream.serve(Serving::Limiting);
+    let registry = mirroring(&upstream).await;
+
+    let downloaded = registry
+        .download(None, "left-pad", "1.0.0", Unenforced)
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        Err(PackageReadingUnavailable::UpstreamFailed(_))
+    ));
+}

@@ -43,7 +43,7 @@ fn setting(name: &str, local: &str) -> String {
 }
 
 /// Garage from `just up`, as the justfile configures it.
-fn store_settings() -> [(&'static str, String); 5] {
+pub(crate) fn store_settings() -> [(&'static str, String); 5] {
     [
         ("VAUBAN_S3_ENDPOINT", "http://localhost:9000"),
         ("VAUBAN_S3_REGION", "garage"),

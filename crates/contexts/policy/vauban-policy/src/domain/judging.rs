@@ -43,7 +43,7 @@ impl Policy {
 enum Cause<'a> {
     Finding(&'a Finding),
     Occurrence(&'a Occurrence),
-    Signature(SignatureShortfall),
+    Signature(SignatureShortfall, Option<String>),
     Artefact,
 }
 
@@ -63,8 +63,9 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             path: Some(occurrence.path.clone()),
             ..denial
         },
-        Cause::Signature(shortfall) => Denial {
+        Cause::Signature(shortfall, trusted_by) => Denial {
             signature: Some(shortfall),
+            trusted_by,
             ..denial
         },
         Cause::Artefact => denial,
@@ -94,8 +95,11 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .find(|occurrence| readable(&occurrence.component.licence).is_none())
             .map(Cause::Occurrence),
         Rule::SignatureRequired => match &facts.signature {
-            SignatureStanding::Trusted { .. } => None,
-            SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(shortfall.clone())),
+            SignatureStanding::Trusted { .. } | SignatureStanding::TrustedKey { .. } => None,
+            SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(
+                shortfall.clone(),
+                facts.trusted_by.clone(),
+            )),
         },
         rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
     }

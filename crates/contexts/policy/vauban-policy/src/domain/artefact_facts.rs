@@ -19,6 +19,8 @@ pub struct ArtefactFacts {
     pub findings: Vec<Finding>,
     pub occurrences: Vec<Occurrence>,
     pub signature: SignatureStanding,
+    /// The declared repository whose trust judged its signatures, by name, where it is known.
+    pub trusted_by: Option<String>,
     pub provenance: Option<Provenance>,
     pub pushed_at: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,

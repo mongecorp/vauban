@@ -12,6 +12,10 @@ pub enum SignatureStanding {
         issuer: String,
         is_promised_only: bool,
     },
+    /// Signed with a key that repository's trust declares, by the key's fingerprint.
+    TrustedKey {
+        fingerprint: String,
+    },
     Untrusted(SignatureShortfall),
 }
 
@@ -20,9 +24,17 @@ pub enum SignatureStanding {
 pub enum SignatureShortfall {
     /// No signature of it is verified.
     Unsigned,
-    /// Signed only by signers that repository does not trust; `signer` is the identity of one.
-    SignedByUntrusted { signer: String },
-    /// That repository trusts keys alone, and no signature made with a key is verified yet.
+    /// Signed only by signers that repository does not trust; one of them, by its identity and
+    /// the issuer that vouched for it, where that issuer was kept.
+    SignedByUntrusted {
+        identity: String,
+        issuer: Option<String>,
+    },
+    /// Signed only with keys that repository's trust does not declare.
+    SignedWithUntrustedKey,
+    /// Signed with a key, and not yet checked against a key that repository's trust declares.
+    CheckUnderWay,
+    /// Kept by an earlier version, from before a signature made with a key was verified.
     KeysNotVerified,
 }
 
@@ -31,28 +43,49 @@ impl SignatureShortfall {
         match self {
             Self::Unsigned => "unsigned",
             Self::SignedByUntrusted { .. } => "signed-by-untrusted",
+            Self::SignedWithUntrustedKey => "signed-with-untrusted-key",
+            Self::CheckUnderWay => "check-under-way",
             Self::KeysNotVerified => "keys-not-verified",
         }
     }
 
-    /// The untrusted signer it names, if any.
-    pub fn signer(&self) -> Option<&str> {
+    /// The untrusted signer it names, if any: its identity and the issuer that vouched for it.
+    pub fn signer(&self) -> Option<(&str, Option<&str>)> {
         match self {
-            Self::SignedByUntrusted { signer } => Some(signer),
-            Self::Unsigned | Self::KeysNotVerified => None,
+            Self::SignedByUntrusted { identity, issuer } => Some((identity, issuer.as_deref())),
+            Self::Unsigned
+            | Self::SignedWithUntrustedKey
+            | Self::CheckUnderWay
+            | Self::KeysNotVerified => None,
         }
     }
 
-    /// The shortfall `stated`, with the `signer` kept beside it; none for a shortfall only a newer
-    /// version knows, or one whose signer is missing.
-    pub fn from_stated(stated: &str, signer: Option<String>) -> Option<Self> {
+    /// The shortfall `stated`, with the signer's identity and issuer kept beside it; none for a
+    /// shortfall only a newer version knows, or one whose signer is missing.
+    pub fn from_stated(
+        stated: &str,
+        identity: Option<String>,
+        issuer: Option<String>,
+    ) -> Option<Self> {
         match stated {
             "unsigned" => Some(Self::Unsigned),
-            "signed-by-untrusted" => signer.map(|signer| Self::SignedByUntrusted { signer }),
+            "signed-by-untrusted" => {
+                identity.map(|identity| Self::SignedByUntrusted { identity, issuer })
+            }
+            "signed-with-untrusted-key" => Some(Self::SignedWithUntrustedKey),
+            "check-under-way" => Some(Self::CheckUnderWay),
             "keys-not-verified" => Some(Self::KeysNotVerified),
             _ => None,
         }
     }
+}
+
+/// How an artefact's signatures stand, and the declared repository whose trust they were judged
+/// under, by name; none where that name could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandingUnderTrust {
+    pub standing: SignatureStanding,
+    pub trusted_by: Option<String>,
 }
 
 /// Where the standing of an artefact's signatures is read.
@@ -60,5 +93,5 @@ pub trait SignatureStandings: Send + Sync {
     fn standing(
         &self,
         held: &HeldUnder,
-    ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+    ) -> impl Future<Output = Result<StandingUnderTrust, ReadModelError>> + Send;
 }

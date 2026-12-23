@@ -105,6 +105,15 @@ impl OwnSigstore {
     /// signature recorded in the log at `logged_at`, with the log's proof of inclusion.
     pub fn signed_artefact(&self, logged_at: i64) -> SignedArtefact {
         let artefact = b"an artefact the specs sign";
+        SignedArtefact {
+            bundle: self.signed(artefact, logged_at),
+            artefact: digest_of(artefact),
+        }
+    }
+
+    /// The bundle of a signature over `artefact`, whose digest it is about, made as
+    /// `signed_artefact` makes one.
+    pub fn signed(&self, artefact: &[u8], logged_at: i64) -> Vec<u8> {
         let (key, certificate) = self.certified();
         let signature = key.sign(artefact).expect("the signer signs");
         let entry = self.recorded(&signature, &certificate, artefact, logged_at);
@@ -127,10 +136,7 @@ impl OwnSigstore {
                 "signature": STANDARD.encode(&signature),
             },
         });
-        SignedArtefact {
-            bundle: serde_json::to_vec(&bundle).expect("a bundle serialises"),
-            artefact: digest_of(artefact),
-        }
+        serde_json::to_vec(&bundle).expect("a bundle serialises")
     }
 
     /// An image signed as cosign 2 signs one under its tag, with a certificate valid from

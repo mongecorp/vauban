@@ -1,10 +1,18 @@
 mod check_signatures_again;
+mod check_with_keys;
 pub mod port;
+mod read_attached_before;
 mod record_provenance;
 mod repository_trust;
+mod standings_under_trust;
+mod tell_apart_key_bundles;
 
 pub use check_signatures_again::check_signatures_again;
+pub use check_with_keys::{KeyChecksSwept, check_unchecked_with_keys, check_with_keys};
+pub use read_attached_before::{AttachedReadingError, SECOND_PASS_AFTER, read_attached_before};
 pub use record_provenance::ProvenanceRecording;
 pub use repository_trust::{
     RepositoryTrust, RepositoryTrustError, declare_trust, repository_trust,
 };
+pub use standings_under_trust::StandingsUnderTrust;
+pub use tell_apart_key_bundles::tell_apart_key_bundles;

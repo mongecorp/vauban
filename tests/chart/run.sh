@@ -188,6 +188,7 @@ expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.
 expect "a failed maintain run pages" "$(rule VaubanMaintainFailed) | .labels.severity" page
 expect "the maintain alert watches this release's CronJob" \
   "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
+expect "a maintain overdue pages" "$(rule VaubanMaintainOverdue) | .labels.severity" page
 expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
 expect "an outbox work cannot reach pages" "$(rule VaubanOutboxUnreachable) | .labels.severity" page
 expect "the unreachable alert reads work's counter" \
@@ -259,6 +260,10 @@ expect "the migrate hook checks room for a rebuild in the storage the operator d
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
 expect "the migrate hook checks no room without a declared storage" \
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
+expect "maintain checks room for a rebuild in the storage the operator declares" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
+expect "maintain checks no room without a declared storage" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
 
 for process in serve work maintain migrate; do
   case $process in

@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 base64 = "0.22"
+pem = { version = "4.0", default-features = false, features = ["std"] }
 rustls-webpki = { version = "0.103", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
@@ -20,6 +21,7 @@ sha2 = "0.11"
 sigstore_protobuf_specs = "0.5"
 sqlx.workspace = true
 thiserror.workspace = true
+time = "0.3"
 tokio = { workspace = true, features = ["io-util"] }
 tracing.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
@@ -30,7 +32,13 @@ vauban-registry.workspace = true
 vauban-storage.workspace = true
 x509-cert = { version = "0.3", default-features = false, features = ["sct", "std"] }
 
+[[test]]
+name = "airgap-fixtures"
+path = "tests/airgap_fixtures/main.rs"
+harness = false
+
 [dev-dependencies]
+time = { version = "0.3", features = ["macros"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto"] }
 tower = { version = "0.5.2", features = ["util"] }
 tokio = { workspace = true }

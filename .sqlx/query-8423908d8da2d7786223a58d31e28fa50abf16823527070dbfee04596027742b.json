@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT unnest(keys) AS \"key!\"\n                 FROM (SELECT DISTINCT ON (repository) keys FROM trust_policy\n                        ORDER BY repository, version DESC) AS in_force",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8423908d8da2d7786223a58d31e28fa50abf16823527070dbfee04596027742b"
+}

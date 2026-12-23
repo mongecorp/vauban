@@ -261,6 +261,8 @@ pub enum WaiversError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
     pub signature: SignatureStanding,
+    /// The declared repository whose trust judged the signatures, by name, where it is known.
+    pub trusted_by: Option<String>,
     pub provenance: Option<Provenance>,
 }
 
@@ -355,6 +357,9 @@ pub trait LapseWaivers: Send + Sync {
 
 /// The verdicts past their end that no other has replaced.
 pub trait ExpiredVerdicts: Send + Sync {
+    /// Whether what was last left to be judged again still waits.
+    fn are_awaited(&self) -> impl Future<Output = Result<bool, RejudgingError>> + Send;
+
     /// Ends now the verdicts an earlier release kept without knowing when time could change them,
     /// and answers how many.
     fn end_those_of_unknown_end(&self) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
@@ -365,6 +370,15 @@ pub trait ExpiredVerdicts: Send + Sync {
         &self,
         left_alone: &[String],
     ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
+}
+
+/// The refusals kept of what repositories hold.
+pub trait KeptRefusals: Send + Sync {
+    /// Ends each refusal of a holding recorded before it was pushed, and answers how many.
+    fn end_those_before_the_push(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
 }
 
 /// Where the artefacts a re-judging could not judge are left, to be judged later.
@@ -766,3 +780,51 @@ pub trait UnevaluatedPullLog: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("the unevaluated pulls cannot be written: {0}")]
 pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attachment {
+    /// It holds only such documents, about an image the same repository holds.
+    BesideItsSubject,
+    /// What it holds has not been read yet.
+    NotReadYet,
+    NotBesideItsSubject,
+}
+
+/// What each pulled manifest is, as an attachment to an image.
+pub trait Attachments: Send + Sync {
+    fn standing(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the attachments cannot be read: {0}")]
+pub struct AttachmentsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The verdicts kept, of which those that can no longer be current go.
+pub trait SupersededVerdicts: Send + Sync {
+    /// Among the `count` verdicts that follow `after` in the order of their keys, removes each
+    /// superseded before `superseded_before`: a verdict kept since on the same artefact, in the
+    /// same repository, is as new on every input and newer on one. The latest one under an
+    /// artefact's last advisory set stays, and the latest from before that set.
+    fn remove_among(
+        &self,
+        after: Option<&VerdictKey>,
+        count: i64,
+        superseded_before: OffsetDateTime,
+    ) -> impl Future<Output = Result<VerdictsRemoved, SupersededVerdictsError>> + Send;
+}
+
+/// How many of a page's verdicts went, and the last one read; none past the last page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerdictsRemoved {
+    pub removed: u64,
+    pub last: Option<VerdictKey>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the superseded verdicts cannot be removed: {0}")]
+pub struct SupersededVerdictsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

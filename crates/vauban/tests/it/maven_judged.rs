@@ -282,6 +282,46 @@ async fn a_deployed_jar_not_composed_yet_is_answered_unavailable_with_a_retry() 
     );
 }
 
+#[tokio::test]
+async fn a_snapshot_deployed_twice_is_listed_once_and_mapped_to_its_newest_build() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let (deployer, bearer) = token_holder(&pool).await;
+    let repository = enforcing_repository(&pool, &deployer).await;
+    let (_serve, address) = serving(&database);
+    let snapshot = format!("/maven/{repository}/com/acme/app/1.0-SNAPSHOT");
+    for build in ["1.0-20261223.021500-1", "1.0-20261224.000000-2"] {
+        let jar = format!("{snapshot}/app-{build}.jar");
+        let deploy = exchange(&address, "PUT", &jar, &bearer, build.as_bytes());
+        assert!(deploy.starts_with("HTTP/1.1 201"), "{deploy}");
+    }
+
+    let artifact = exchange(
+        &address,
+        "GET",
+        &format!("/maven/{repository}/com/acme/app/maven-metadata.xml"),
+        &bearer,
+        b"",
+    );
+    let version = exchange(
+        &address,
+        "GET",
+        &format!("{snapshot}/maven-metadata.xml"),
+        &bearer,
+        b"",
+    );
+
+    assert!(
+        artifact.contains("<versions>\n      <version>1.0-SNAPSHOT</version>\n    </versions>"),
+        "{artifact}"
+    );
+    assert!(
+        version.contains("<buildNumber>2</buildNumber>")
+            && version.contains("<value>1.0-20261224.000000-2</value>"),
+        "{version}"
+    );
+}
+
 /// Imports a Maven feed holding one advisory: every `com.acme:app` below 2.0 is affected.
 fn advised_against_acme_app(database: &OwnDatabase) {
     let mirror = tempfile::tempdir().expect("a temporary directory");
@@ -311,22 +351,63 @@ fn advised_against_acme_app(database: &OwnDatabase) {
 
 /// Puts in force one rule, refusing what has a critical finding.
 async fn critical_is_refused(pool: &PgPool) {
+    let minimum = Severity::Critical;
+    in_force(pool, "no-critical", Rule::SeverityThreshold { minimum }).await;
+}
+
+/// Puts `rule` alone in force.
+async fn in_force(pool: &PgPool, id: &str, rule: Rule) {
     let policies = PostgresPolicies::new(pool.clone());
     let (version, _) = policies.current().await.expect("a policy is in force");
     let refusing = Policy::new(vec![AuthoredRule {
-        id: "no-critical".to_owned(),
+        id: id.to_owned(),
         author: "alice".to_owned(),
         modified_at: OffsetDateTime::now_utc(),
         disabled_for: vec![],
-        rule: Rule::SeverityThreshold {
-            minimum: Severity::Critical,
-        },
+        rule,
     }])
     .expect("one rule");
     policies
         .supersede(version, &refusing)
         .await
         .expect("the policy is in force");
+}
+
+#[tokio::test]
+async fn a_release_refused_for_its_age_is_served_once_withdrawn_and_deployed_again() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let within_30_days = Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    };
+    in_force(&pool, "recent", within_30_days).await;
+    let bytes = identified_jar();
+    let (_serve, address, jar, bearer) = deployed(&database, &bytes).await;
+    let _work = working(&database);
+    database.all_delivered().await;
+    let a_month_passes =
+        "UPDATE vauban.maven_file SET deployed_at = deployed_at - interval '31 days';
+         UPDATE vauban.verdict SET valid_until = valid_until - interval '31 days';";
+    database.as_superuser(a_month_passes).await;
+    let sent = |method, path: &str, body: &[u8]| exchange(&address, method, path, &bearer, body);
+    let refused = sent("GET", &jar, b"");
+    assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+    assert!(refused.contains("rule `recent`"), "{refused}");
+
+    let deployed_just_now = "UPDATE vauban.maven_file SET deployed_at = now()";
+    database.as_superuser(deployed_just_now).await;
+    let withdrawn = sent("PUT", &format!("{jar}.sha1"), &[b'0'; 40]);
+    assert!(withdrawn.starts_with("HTTP/1.1 4"), "{withdrawn}");
+    assert!(sent("GET", &jar, b"").starts_with("HTTP/1.1 404"));
+    let deployed_again = sent("PUT", &jar, &bytes);
+    assert!(
+        deployed_again.starts_with("HTTP/1.1 201"),
+        "{deployed_again}"
+    );
+    database.all_delivered().await;
+
+    let download = judged(&address, &jar, &bearer).await;
+    assert!(download.starts_with("HTTP/1.1 200"), "{download}");
 }
 
 /// A jar of this spec's own holding `entries` by their path.

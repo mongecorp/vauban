@@ -1,12 +1,18 @@
+mod attached_to;
+mod key_checks_page;
 mod provenance_changed;
 mod repository_trust_changed;
 mod signature_standing;
 
+pub use attached_to::{AttachedTo, ProvenanceAttachments};
+pub use key_checks_page::{KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage};
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,
 };
 pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
-pub use signature_standing::{SignatureShortfall, SignatureStanding, SignatureStandings};
+pub use signature_standing::{
+    SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
+};
 
 use std::future::Future;
 
