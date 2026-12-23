@@ -4,6 +4,8 @@ mod attestations_pushed;
 mod certificate_validity;
 mod claimed_levels;
 mod kept_keys_rewritten;
+mod key_signature_verification;
+mod key_signatures_checked;
 mod own_sigstore;
 mod provenance_claims;
 mod repository_trust_api;

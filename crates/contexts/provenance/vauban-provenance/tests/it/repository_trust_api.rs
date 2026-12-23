@@ -253,7 +253,7 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
                         "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577",
                     "isReadable": true,
                 }],
-                "areKeysVerified": false,
+                "areKeysVerified": true,
                 "links": { "self": { "method": "GET", "href": HERE } },
             })
         )
@@ -261,12 +261,12 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
 }
 
 #[tokio::test]
-async fn says_no_signature_made_with_a_declared_key_is_verified_yet() {
+async fn says_a_signature_made_with_a_declared_key_is_verified() {
     let install = Install::holding(declared_once(), &[Action::Read]);
 
     let (_, _, trust) = install.read(HERE, SESSION).await;
 
-    assert_eq!(trust["areKeysVerified"], json!(false));
+    assert_eq!(trust["areKeysVerified"], json!(true));
 }
 
 #[tokio::test]
