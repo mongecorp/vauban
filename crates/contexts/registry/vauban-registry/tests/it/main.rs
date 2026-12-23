@@ -18,6 +18,7 @@ mod maven_remote;
 mod maven_remote_offline;
 mod maven_snapshots;
 mod maven_supplied_sbom;
+mod maven_virtual;
 mod newer_schema;
 mod npm_holdings;
 mod npm_placements;

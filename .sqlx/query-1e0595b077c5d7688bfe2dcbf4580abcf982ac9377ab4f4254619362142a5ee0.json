@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"found!\"\n                 FROM (SELECT DISTINCT feed, advisory_id FROM advisory_first_found\n                        WHERE first_found_in = $1) AS new\n                WHERE NOT EXISTS (\n                      SELECT 1 FROM advisory_first_found AS earlier\n                       WHERE earlier.feed = new.feed AND earlier.advisory_id = new.advisory_id\n                         AND earlier.first_found_in < $1)\n                  AND EXISTS (\n                      SELECT 1 FROM advisory_exposure_total AS total\n                       WHERE total.feed = new.feed AND total.advisory_id = new.advisory_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1e0595b077c5d7688bfe2dcbf4580abcf982ac9377ab4f4254619362142a5ee0"
+}
