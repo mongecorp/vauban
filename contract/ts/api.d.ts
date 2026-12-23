@@ -3284,6 +3284,7 @@ export interface components {
         };
         ServiceAccountAffordances: {
             mintToken: components["schemas"]["Affordance"];
+            tokens: components["schemas"]["Affordance"];
         };
         ServiceAccountView: {
             affordances: components["schemas"]["ServiceAccountAffordances"];
@@ -3430,6 +3431,8 @@ export interface components {
         };
         TokensView: {
             affordances: components["schemas"]["TokensAffordances"];
+            /** @description The declared repositories the account may read or write. */
+            reachable: components["schemas"]["ReachableView"][];
             tokens: components["schemas"]["TokenView"][];
         };
         TotpCode: {
