@@ -1,0 +1,201 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "/w/alpine.tar",
+  "documentNamespace": "http://trivy.dev/container_image//w/alpine.tar-f26b6ee6-b6a9-4bce-90d1-99e545b245ff",
+  "creationInfo": {
+    "creators": [
+      "Organization: aquasecurity",
+      "Tool: trivy-0.77.0"
+    ],
+    "created": "2026-12-23T18:17:48Z"
+  },
+  "packages": [
+    {
+      "name": "/w/alpine.tar",
+      "SPDXID": "SPDXRef-ContainerImage-2b00bd0921b44044",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "primaryPackagePurpose": "CONTAINER",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "DiffID: sha256:08bc4e534116aa76b16015484b82eac51f9a593416feae9296c8a2d4bb7aa4a2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "ImageID: sha256:bf8527eb54c3680e728d5b4b383a8ba730d72dae7236fbc8dff97ed6b224a731"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "Reference: alpine:3.20"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "RepoTag: alpine:3.20"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "SchemaVersion: 2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "Size: 8092160"
+        }
+      ]
+    },
+    {
+      "name": "libcrypto3",
+      "SPDXID": "SPDXRef-Package-6cf5e4655c65a835",
+      "versionInfo": "3.3.7-r0",
+      "supplier": "Organization: Natanael Copa <ncopa@alpinelinux.org>",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "14d1b2e3948c9dc3ca33fb92436f233f862266a3"
+        }
+      ],
+      "sourceInfo": "built package from: openssl 3.3.7-r0",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:apk/alpine/libcrypto3@3.3.7-r0?arch=x86_64&distro=3.20.10"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDiffID: sha256:08bc4e534116aa76b16015484b82eac51f9a593416feae9296c8a2d4bb7aa4a2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDigest: sha256:25f1d6b1951ac8eb3740558fe94cb83d377bdadf95fd9f98b50d2e1b96130471"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "PkgID: libcrypto3@3.3.7-r0"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "PkgType: alpine"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "SourcedDigest: apk-installed-db:sha1:14d1b2e3948c9dc3ca33fb92436f233f862266a3"
+        }
+      ]
+    },
+    {
+      "name": "libssl3",
+      "SPDXID": "SPDXRef-Package-2310a70ef879b5f1",
+      "versionInfo": "3.3.7-r0",
+      "supplier": "Organization: Natanael Copa <ncopa@alpinelinux.org>",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c3ccf231144932ef14f2e8f5dc7717ac95f14325"
+        }
+      ],
+      "sourceInfo": "built package from: openssl 3.3.7-r0",
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "externalRefs": [
+        {
+          "referenceCategory": "PACKAGE-MANAGER",
+          "referenceType": "purl",
+          "referenceLocator": "pkg:apk/alpine/libssl3@3.3.7-r0?arch=x86_64&distro=3.20.10"
+        }
+      ],
+      "primaryPackagePurpose": "LIBRARY",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDiffID: sha256:08bc4e534116aa76b16015484b82eac51f9a593416feae9296c8a2d4bb7aa4a2"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "LayerDigest: sha256:25f1d6b1951ac8eb3740558fe94cb83d377bdadf95fd9f98b50d2e1b96130471"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "PkgID: libssl3@3.3.7-r0"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "PkgType: alpine"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "SourcedDigest: apk-installed-db:sha1:c3ccf231144932ef14f2e8f5dc7717ac95f14325"
+        }
+      ]
+    },
+    {
+      "name": "alpine",
+      "SPDXID": "SPDXRef-OperatingSystem-50cf3527e5ec4f9b",
+      "versionInfo": "3.20.10",
+      "downloadLocation": "NONE",
+      "filesAnalyzed": false,
+      "licenseConcluded": "NOASSERTION",
+      "licenseDeclared": "NOASSERTION",
+      "primaryPackagePurpose": "OPERATING-SYSTEM",
+      "annotations": [
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "Class: os-pkgs"
+        },
+        {
+          "annotator": "Tool: trivy-0.77.0",
+          "annotationDate": "2026-12-23T18:17:48Z",
+          "annotationType": "OTHER",
+          "comment": "Type: alpine"
+        }
+      ]
+    }
+  ]
+}
