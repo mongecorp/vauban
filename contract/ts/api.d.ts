@@ -1689,6 +1689,12 @@ export interface components {
         ArtefactsView: {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
+            /**
+             * @description How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages
+             *     asks for their verdicts, some at each read. Absent when none.
+             * @example 3
+             */
+            pendingLeftOut?: number | null;
         };
         /**
          * @description A SLSA provenance attached to the artefact: what it claims, and whether its signature
@@ -1933,7 +1939,8 @@ export interface components {
         /**
          * @description Whether the refusal still stands, refused alike under its current verdict, or the outcome has
          *     since changed.
-         *     `unknown`: no verdict is cached for the artefact now.
+         *     `unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged
+         *     for now.
          */
         DenialStandingView: {
             current: components["schemas"]["DenialCurrentVerdictView"];

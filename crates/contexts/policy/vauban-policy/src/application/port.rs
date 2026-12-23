@@ -5,7 +5,7 @@ use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
-use vauban_policy_contract::VerdictState;
+use vauban_policy_contract::{HeldArtefact, VerdictState, WantedVerdict};
 use vauban_registry::contract::{Holding, HoldingCursor};
 use vauban_storage::contract::Digest;
 
@@ -104,6 +104,27 @@ pub trait CachedVerdictStates: Send + Sync {
         keys: &[VerdictKey],
     ) -> impl Future<Output = Result<Vec<Option<VerdictState>>, VerdictCacheError>> + Send;
 }
+
+/// The verdicts asked for, each asked once at a time however many pages and replicas want it.
+pub trait VerdictRequests: Send + Sync {
+    /// Asks for the verdicts of the first `at_most` of `held` not asked for already, or asked for
+    /// and given up on.
+    fn want(
+        &self,
+        held: &[HeldArtefact],
+        at_most: usize,
+    ) -> impl Future<Output = Result<(), VerdictsUnasked>> + Send;
+
+    /// Ends the requests answered, so that a later page may ask again.
+    fn forget(
+        &self,
+        answered: &[WantedVerdict],
+    ) -> impl Future<Output = Result<(), VerdictsUnasked>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the verdicts wanted cannot be recorded: {0}")]
+pub struct VerdictsUnasked(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 #[derive(Debug, thiserror::Error)]
 pub enum VerdictCacheError {
@@ -599,6 +620,31 @@ pub trait ForeseeJudgement: Send + Sync {
     ) -> impl Future<Output = Result<Judgement, JudgingError>> + Send;
 }
 
+/// The verdict an artefact stands under now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StandingVerdict {
+    pub verdict: Verdict,
+    /// Whether it is kept: only then does the refusal it may carry have an address.
+    pub is_kept: bool,
+}
+
+/// Where the verdict an artefact stands under now is read, judged there and then when none is kept.
+pub trait StandingVerdicts: Send + Sync {
+    /// None when none is kept and the artefact is no longer held in `repository`, is still being
+    /// evaluated or cannot be judged.
+    fn standing_verdict(
+        &self,
+        caller: &Caller,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<Option<StandingVerdict>, StandingVerdictsError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the verdict an artefact stands under cannot be told: {0}")]
+pub struct StandingVerdictsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// A verdict as judging would give it now, kept nowhere: what a preview asks.
 pub trait ForeseeVerdict: Send + Sync {
     fn foresee(
@@ -834,7 +880,7 @@ pub trait Attachments: Send + Sync {
     ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
 }
 
-/// Which of many held artefacts are attachments, served beside their image and not judged.
+/// Which of many held artefacts are attached to an image, and so count nowhere on their own.
 pub trait HeldAttachments: Send + Sync {
     /// Whether each of `held`, a repository's name and a digest, is one, in the order asked.
     fn are_attached(

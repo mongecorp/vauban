@@ -33,11 +33,6 @@ impl<'a> Tally<'a> {
         }
     }
 
-    /// Counts a holding served beside its image, which no policy judges.
-    pub(super) fn count_attached(&mut self) {
-        self.judged += 1;
-    }
-
     /// The impact counted, its refusals split by whether they were pulled lately or released.
     pub(super) async fn impact(
         self,

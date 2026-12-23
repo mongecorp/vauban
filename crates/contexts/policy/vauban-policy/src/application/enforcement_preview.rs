@@ -6,8 +6,8 @@ use vauban_registry::contract::{ArtefactActivity, Holding, RepositoryHoldings};
 use super::impact_tally::Tally;
 use super::port::{ForeseeVerdict, HeldAttachments};
 
-/// What enforcing policy on a declared repository would do to what it holds, judged as a pull
-/// would be, keeping no verdict.
+/// What enforcing policy on a declared repository would do to what it holds but for what is
+/// attached to an image, judged as a pull would be, keeping no verdict.
 pub struct EnforcementPreview<H, P, J, A, B> {
     pub holdings: H,
     pub pulls: P,
@@ -36,7 +36,6 @@ where
         let mut tally = Tally::default();
         for (holding, is_attached) in holdings.iter().zip(attached) {
             if is_attached {
-                tally.count_attached();
                 continue;
             }
             let verdict = self
@@ -56,7 +55,7 @@ where
     }
 }
 
-/// Whether each of `holdings` is served beside its image, in their order.
+/// Whether each of `holdings` is attached to an image and counted nowhere, in their order.
 pub(super) async fn attached_among(
     attachments: &impl HeldAttachments,
     holdings: &[Holding],

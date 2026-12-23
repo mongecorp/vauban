@@ -12,7 +12,6 @@ use vauban_registry::domain::RepositoryDeclaration;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
-/// Makes a declared repository's grants what its declaration says, naming whom it skipped.
 /// Applies the repository declaration in one turn: declares each repository, retires those it no
 /// longer names, and declares their grants. A declaration naming no repository applies nothing.
 pub async fn apply_repository_declaration(

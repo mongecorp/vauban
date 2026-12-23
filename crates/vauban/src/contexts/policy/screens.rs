@@ -3,7 +3,7 @@
 use axum::Router;
 use vauban_identity::infrastructure::postgres::PostgresAuditNames;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::DraftPreview;
+use vauban_policy::application::{DraftPreview, KeptOrForeseen};
 use vauban_policy::infrastructure::http::{
     AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi, WaiversApi,
     advisory_set_changes_router, denials_router, policy_previews_router, policy_router,
@@ -43,8 +43,12 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
     denials_router(DenialsApi::new(
         PostgresDenials::new(pool.clone()),
         AuthorisedDenialAccess::new(screens.authorisation()),
-        verdict_keys(pool),
-        PostgresVerdictCache::new(pool.clone()),
+        KeptOrForeseen {
+            keys: verdict_keys(pool),
+            cache: PostgresVerdictCache::new(pool.clone()),
+            placements: screens.placements(),
+            judging: judging(),
+        },
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
     ))

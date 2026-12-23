@@ -117,7 +117,6 @@ pub fn subscribed(worker: Worker, pool: &PgPool) -> Worker {
         )
 }
 
-/// Artefacts judged again in each repository that enforces policy and holds them.
 fn exposure_refresh(pool: PgPool) -> ExposureRefresh<PostgresArtefactHoldings, PostgresExposures> {
     ExposureRefresh {
         holdings: PostgresArtefactHoldings::new(pool.clone()),

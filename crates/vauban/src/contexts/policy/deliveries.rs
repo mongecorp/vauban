@@ -14,18 +14,19 @@ use vauban_policy::application::{
 use vauban_policy::infrastructure::postgres::{
     PostgresEnforcedRepositoryPages, PostgresKeptRefusals, PostgresPolicies,
     PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresReleasedJudgingPages, PostgresUnjudgedArtefacts, PostgresWaivers,
+    PostgresReleasedJudgingPages, PostgresUnjudgedArtefacts, PostgresVerdictRequests,
+    PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     ArtefactsUnjudgedHandler, CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler,
     EnforcementEnabledHandler, FindingsChangedHandler, FindingsMatchedHandler,
     FindingsRebuiltHandler, LeftToTheDelivery, PolicyPreviewPageHandler, ProvenanceChangedHandler,
     PushedAgainHandler, ReleasedJudgingHandler, RepositoryTrustChangedHandler,
-    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    VerdictInputsChangedHandler, VerdictsWantedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
-    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
+    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, VERDICTS_WANTED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_registry::contract::{ENFORCEMENT_ENABLED, HOLDINGS_CHANGED};
@@ -57,6 +58,7 @@ pub const SUBSCRIPTION: (&str, &[&str]) = (
         ENFORCEMENT_ENABLED,
         REPOSITORY_TRUST_CHANGED,
         VERDICT_INPUTS_CHANGED,
+        VERDICTS_WANTED,
         WAIVER_EXPIRY_REACHED,
     ],
 );
@@ -114,6 +116,15 @@ fn judging_what_changed(worker: Worker, pool: &PgPool, manifests: &InstalledMani
             COMPOSITION_UNDETERMINED,
             POLICY,
             CompositionUndeterminedHandler::new(where_enforced()),
+        )
+        .subscribe(
+            VERDICTS_WANTED,
+            POLICY,
+            VerdictsWantedHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                artefact_judging(pool.clone(), manifests.clone()),
+                PostgresVerdictRequests::new(pool.clone()),
+            ),
         )
         .subscribe(
             HOLDINGS_CHANGED,

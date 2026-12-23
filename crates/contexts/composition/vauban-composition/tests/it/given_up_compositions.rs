@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::application::port::{CompositionRecords, GivenUpCompositions};
-use vauban_composition::contract::CompositionQuality;
+use vauban_composition::contract::{CompositionQuality, CompositionsEnded};
 use vauban_composition::domain::{Composition, IMAGE_MANIFESTS};
 use vauban_composition::infrastructure::{COMPOSITION, PostgresCompositionRecords};
 use vauban_registry::contract::ARTEFACT_INGESTED;
@@ -90,4 +90,24 @@ async fn an_artefact_composed_meanwhile_is_not_given_up() {
         .await
         .expect("the composition is recorded");
     assert!(!is_given_up(&pool, &digest).await);
+}
+
+async fn have_ended(pool: &PgPool, digests: &[&Digest]) -> Vec<bool> {
+    let digests: Vec<String> = digests.iter().map(ToString::to_string).collect();
+    PostgresCompositionRecords::new(pool.clone())
+        .have_ended(&digests)
+        .await
+        .expect("the outbox is readable")
+}
+
+#[tokio::test]
+async fn composing_has_ended_for_a_page_once_given_up_on_or_never_owed_but_not_while_owed() {
+    let pool = pool().await;
+    let (given_up, owed, never_owed) = (unique_digest(), unique_digest(), unique_digest());
+    ingested(&pool, &given_up, true).await;
+    ingested(&pool, &owed, false).await;
+
+    let ended = have_ended(&pool, &[&given_up, &owed, &never_owed]).await;
+
+    assert_eq!(ended, [true, false, true]);
 }

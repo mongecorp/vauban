@@ -8559,6 +8559,15 @@
                 "type": "null"
               }
             ]
+          },
+          "pendingLeftOut": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages\nasks for their verdicts, some at each read. Absent when none.",
+            "example": 3,
+            "minimum": 0
           }
         }
       },
@@ -9177,7 +9186,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Affordance",
-                "description": "The refusal now in force, when the verdict refuses again."
+                "description": "The refusal now in force, when the verdict refuses again and that refusal is kept."
               },
               {
                 "type": "null"
@@ -9286,7 +9295,7 @@
             }
           }
         ],
-        "description": "Whether the refusal still stands, refused alike under its current verdict, or the outcome has\nsince changed.\n`unknown`: no verdict is cached for the artefact now."
+        "description": "Whether the refusal still stands, refused alike under its current verdict, or the outcome has\nsince changed.\n`unknown`: the artefact is no longer held there, is still being evaluated or cannot be judged\nfor now."
       },
       "DenialView": {
         "type": "object",
