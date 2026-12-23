@@ -147,6 +147,20 @@ pub struct ListedPlacement {
     pub placement: Placement,
 }
 
+/// Which listed artefacts carry a signature that verifies.
+pub trait SignedArtefacts: Send + Sync {
+    /// One answer per placement, in the order asked: whether its artefact carries a signature that
+    /// verifies, keyless whoever signed it, or with a key the trust of its repository declares.
+    fn signed_among(
+        &self,
+        listed: &[ListedPlacement],
+    ) -> impl Future<Output = Result<Vec<bool>, SignaturesUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the signatures cannot be read: {0}")]
+pub struct SignaturesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// Where the next page of a list starts: just after this placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListCursor {

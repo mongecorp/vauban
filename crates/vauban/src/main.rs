@@ -18,6 +18,7 @@ mod outbound;
 mod overview;
 mod rebuild_room;
 mod serve;
+mod signed_artefacts;
 mod stalled_connections;
 mod termination;
 mod work;

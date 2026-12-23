@@ -68,6 +68,9 @@
   - definition: Kept until deleted
   - term: Quota
   - definition: None
+  - region "Signers it trusts":
+    - heading "Signers it trusts" [level=2]
+    - paragraph: It trusts no signer, so a rule requiring a signature refuses everything pulled from it.
   - region "Policy rules inherited":
     - heading "Policy rules inherited" [level=2]
     - list:
