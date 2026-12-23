@@ -74,6 +74,7 @@ pub(super) async fn download(
                 Err(failed) => unavailable(&failed),
             }
         }
+        MavenWrite::VersionMetadata { .. } => not_found(),
     }
 }
 
