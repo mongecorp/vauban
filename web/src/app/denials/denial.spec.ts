@@ -389,7 +389,7 @@ describe('Denial', () => {
     );
   });
 
-  it('names the log’s algorithm not accepted, without offering to sign again', async () => {
+  it('names the log’s algorithm not accepted, and offers a trusted key', async () => {
     const fixture = await opened(
       signatureDenial({
         signature: 'log-algorithm-not-accepted',
@@ -402,7 +402,7 @@ describe('Denial', () => {
       'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
     );
     expect(remedy).toContain(
-      'That is not a known vulnerability. released/api’s trust policy accepting ECDSA P-256 clears it.',
+      'That is not a known vulnerability. Signing this digest with a key released/api trusts clears it, as does released/api’s trust policy accepting ECDSA P-256.',
     );
     expect(remedy).not.toContain('Signing this digest again');
   });

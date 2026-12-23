@@ -153,8 +153,9 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                       {{ trusting }} does not accept.
                     </p>
                     <p i18n>
-                      That is not a known vulnerability. {{ trusting }}’s trust policy accepting
-                      {{ algorithm }} clears it.
+                      That is not a known vulnerability. Signing this digest with a key
+                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
                     </p>
                   }
                   @case ('algorithm-not-known') {
