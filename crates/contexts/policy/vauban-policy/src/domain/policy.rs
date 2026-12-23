@@ -59,6 +59,26 @@ struct PolicyText {
     rules: Vec<AuthoredRule>,
 }
 
+/// A policy as someone writes it: who wrote each rule, and when, is not theirs to say.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenPolicy {
+    rules: Vec<WrittenRule>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenRule {
+    id: String,
+    #[serde(default, rename = "author")]
+    _author: Option<toml::Value>,
+    #[serde(default, rename = "modified_at")]
+    _modified_at: Option<toml::Value>,
+    #[serde(default)]
+    disabled_for: Vec<String>,
+    rule: Rule,
+}
+
 impl Policy {
     pub fn new(rules: Vec<AuthoredRule>) -> Result<Self, InvalidPolicy> {
         let mut ids = HashSet::new();
@@ -137,25 +157,29 @@ impl Policy {
         importer: &str,
         at: OffsetDateTime,
     ) -> Result<Self, InvalidPolicy> {
-        let rules = rules_of(text)?
+        let written: WrittenPolicy =
+            toml::from_str(text).map_err(|error| unreadable(text, &error))?;
+        let rules = written
+            .rules
             .into_iter()
-            .map(|imported| self.authored(imported, importer, at))
+            .map(|written| self.authored(written, importer, at))
             .collect();
         Self::new(rules)
     }
 
-    fn authored(&self, imported: AuthoredRule, importer: &str, at: OffsetDateTime) -> AuthoredRule {
-        match self.rules.iter().find(|rule| rule.id == imported.id) {
+    fn authored(&self, written: WrittenRule, importer: &str, at: OffsetDateTime) -> AuthoredRule {
+        match self.rules.iter().find(|rule| rule.id == written.id) {
             Some(current)
-                if current.rule == imported.rule
-                    && current.disabled_for == imported.disabled_for =>
+                if current.rule == written.rule && current.disabled_for == written.disabled_for =>
             {
                 current.clone()
             }
             _ => AuthoredRule {
+                id: written.id,
                 author: importer.to_owned(),
                 modified_at: at,
-                ..imported
+                disabled_for: written.disabled_for,
+                rule: written.rule,
             },
         }
     }
