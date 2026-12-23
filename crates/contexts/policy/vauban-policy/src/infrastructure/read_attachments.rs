@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments};
-use vauban_registry::contract::{ArtefactHoldings, ManifestTags};
+use vauban_registry::contract::{ArtefactHoldings, HeldReferrers, ManifestTags};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Attachment, Attachments, AttachmentsUnavailable, HeldAttachments};
@@ -13,15 +13,15 @@ use crate::application::port::{Attachment, Attachments, AttachmentsUnavailable, 
 pub struct ReadAttachments<P, H, T> {
     provenance: P,
     holdings: H,
-    tags: T,
+    manifests: T,
 }
 
 impl<P, H, T> ReadAttachments<P, H, T> {
-    pub fn new(provenance: P, holdings: H, tags: T) -> Self {
+    pub fn new(provenance: P, holdings: H, manifests: T) -> Self {
         Self {
             provenance,
             holdings,
-            tags,
+            manifests,
         }
     }
 }
@@ -61,7 +61,7 @@ impl<P, H: ArtefactHoldings, T: ManifestTags> ReadAttachments<P, H, T> {
         manifest: &Digest,
     ) -> Result<Attachment, AttachmentsUnavailable> {
         let tags = self
-            .tags
+            .manifests
             .tags_ever_at(repository, manifest)
             .await
             .map_err(unavailable)?;
@@ -99,9 +99,29 @@ impl<P, H, T> HeldAttachments for ReadAttachments<P, H, T>
 where
     P: ProvenanceAttachments,
     H: ArtefactHoldings,
-    T: Send + Sync,
+    T: HeldReferrers,
 {
     async fn are_attached(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> Result<Vec<bool>, AttachmentsUnavailable> {
+        let referrers = self
+            .manifests
+            .are_referrers(held)
+            .await
+            .map_err(unavailable)?;
+        let beside = self.are_beside_their_subject(held).await?;
+        Ok(referrers
+            .into_iter()
+            .zip(beside)
+            .map(|(is_referrer, is_beside)| is_referrer || is_beside)
+            .collect())
+    }
+}
+
+impl<P: ProvenanceAttachments, H: ArtefactHoldings, T> ReadAttachments<P, H, T> {
+    /// Whether each of `held` holds signatures or attestations of an image held with it.
+    async fn are_beside_their_subject(
         &self,
         held: &[(&str, &Digest)],
     ) -> Result<Vec<bool>, AttachmentsUnavailable> {

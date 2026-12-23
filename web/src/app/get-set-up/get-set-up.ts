@@ -1,13 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, inject, OnInit } from '@angular/core';
+import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
 import { Snippet } from '@shared/snippet';
-import { TokenRow } from './components/token-row';
+import { TokenRow } from '@shared/token-row';
 import { OwnTokens } from './own-tokens.service';
 import { tokenLeavingQuestion } from './words';
+
+type TokenView = components['schemas']['TokenView'];
 
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
@@ -82,7 +85,14 @@ import { tokenLeavingQuestion } from './words';
           </h2>
           <ul class="divide-y rounded-md border">
             @for (token of tokens.tokens; track token.id) {
-              <li><vb-token-row [token]="token" /></li>
+              <li>
+                <vb-token-row
+                  [token]="token"
+                  unnarrowed="everything you may do"
+                  i18n-unnarrowed
+                  [revoking]="revoke"
+                />
+              </li>
             } @empty {
               <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
             }
@@ -118,6 +128,8 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly login = computed(
     () => `docker login ${this.own.tokens()?.registry ?? '<registry>'} -u ${this.own.principal()}`,
   );
+
+  protected readonly revoke = (token: TokenView) => this.own.revoke(token);
 
   ngOnInit(): Promise<void> {
     return this.own.load();

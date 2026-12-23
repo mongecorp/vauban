@@ -1,0 +1,211 @@
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  OnInit,
+  signal,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
+import { components } from '@contract';
+import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { FreshProofDialog } from '@shared/fresh-proof-dialog';
+import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
+import { Refusal } from '@shared/refusal';
+import { Snippet } from '@shared/snippet';
+import { TokenRow } from '@shared/token-row';
+import { HlmButtonImports } from '@spartan-ng/helm/button';
+import { CreateForm } from './components/create-form';
+import { IssueForm } from './components/issue-form';
+import { InstallServiceAccounts } from './install-service-accounts';
+import {
+  everythingGrantedTo,
+  issuedTokenLeavingQuestion,
+  issueTokenSaid,
+  tokenSaid,
+} from './words';
+
+type TokenView = components['schemas']['TokenView'];
+
+/** Service accounts: what automation signs its pulls and pushes with. */
+@Component({
+  selector: 'vb-service-accounts',
+  imports: [
+    CreateForm,
+    FreshProofDialog,
+    HlmButtonImports,
+    IssueForm,
+    KeepsSecret,
+    Refusal,
+    Snippet,
+    TokenRow,
+  ],
+  providers: [FreshProof, InstallServiceAccounts],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="flex max-w-3xl flex-col gap-8 p-6">
+      <header class="flex flex-col gap-1">
+        <h1 class="text-2xl font-semibold" i18n>Service accounts</h1>
+        <p class="text-muted-foreground" i18n>
+          Principals that hold grants and tokens for automation, and never sign in.
+        </p>
+      </header>
+      @if (!install.isOffered()) {
+        <p class="text-muted-foreground" i18n>
+          There are no service accounts for you to administer.
+        </p>
+      }
+      @if (install.refusal(); as refusal) {
+        <vb-refusal [problem]="refusal" />
+      }
+      @if (install.accounts(); as accounts) {
+        <section aria-labelledby="create" class="flex flex-col gap-3">
+          <h2 id="create" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+            Create a service account
+          </h2>
+          <vb-create-service-account />
+        </section>
+        <section aria-labelledby="accounts" class="flex flex-col gap-3">
+          <h2 id="accounts" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+            Service accounts
+          </h2>
+          @for (account of accounts.serviceAccounts; track account.name) {
+            <section [attr.aria-label]="account.name" class="flex flex-col gap-3">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <h3 class="font-medium break-all">{{ account.name }}</h3>
+                @if (issuingTo() !== account.name) {
+                  <button
+                    #issueButton
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    [attr.aria-label]="issueTokenSaid(account.name)"
+                    (click)="issuingTo.set(account.name)"
+                    i18n
+                  >
+                    Issue a token
+                  </button>
+                }
+              </div>
+              @if (install.issued(); as issued) {
+                @if (issued.account === account.name) {
+                  <div
+                    class="flex flex-col gap-2 rounded-md border p-4"
+                    [vbKeepsSecret]="leavingQuestion()"
+                  >
+                    <p class="font-medium break-all" i18n>
+                      {{ account.name }} / {{ issued.minted.token.name }} — shown once, here, now
+                    </p>
+                    <vb-snippet
+                      [text]="issued.minted.secret"
+                      [names]="tokenSaid(issued.minted.token.name)"
+                    />
+                    <p class="text-muted-foreground text-sm" i18n>
+                      Expires {{ day(issued.minted.token.expiresAt) }}. Leaving this page loses it,
+                      and the page asks before you leave.
+                    </p>
+                  </div>
+                }
+              }
+              @if (install.tokens()[account.name]; as held) {
+                @if (issuingTo() === account.name) {
+                  <vb-issue-token
+                    [account]="account"
+                    [reachable]="held.reachable"
+                    (issued)="showIssued()"
+                    (cancelled)="cancelIssuing(account.name)"
+                  />
+                }
+                <ul class="divide-y rounded-md border">
+                  @for (token of held.tokens; track token.id) {
+                    <li>
+                      <vb-token-row
+                        [token]="token"
+                        [unnarrowed]="everythingGrantedTo(account.name)"
+                        [revoking]="revoke"
+                      />
+                    </li>
+                  } @empty {
+                    <li class="text-muted-foreground p-3 text-sm" i18n>No token yet.</li>
+                  }
+                </ul>
+              }
+            </section>
+          } @empty {
+            <p class="text-muted-foreground rounded-md border p-3 text-sm" i18n>
+              No service account yet. A pipeline that pulls or pushes gets one here, with a token of
+              its own.
+            </p>
+          }
+          <p role="status" class="text-sm">
+            @if (install.revoked(); as revoked) {
+              <ng-container i18n>Revoked {{ revoked }}.</ng-container>
+            }
+          </p>
+        </section>
+      }
+      <vb-fresh-proof-dialog
+        [asked]="install.proof.asked()"
+        [refusal]="install.proof.refusal()"
+        (code)="install.proof.proveWithCode($event)"
+        (password)="install.proof.proveWithPassword($event)"
+        (passkey)="install.proof.proveWithPasskey()"
+        (cancelled)="install.proof.cancel()"
+      />
+    </section>
+  `,
+})
+export class ServiceAccounts implements OnInit, ShowsASecret {
+  private readonly injector = inject(Injector);
+  private readonly issuedSecret = viewChild(Snippet);
+  private readonly issueButtons = viewChildren<ElementRef<HTMLButtonElement>>('issueButton');
+
+  protected readonly install = inject(InstallServiceAccounts);
+
+  protected readonly revoke = (token: TokenView) => this.install.revoke(token);
+
+  /** The account whose token is being issued, by its name. */
+  protected readonly issuingTo = signal<string | undefined>(undefined);
+
+  protected readonly everythingGrantedTo = everythingGrantedTo;
+  protected readonly issueTokenSaid = issueTokenSaid;
+  protected readonly tokenSaid = tokenSaid;
+
+  /** What leaving asks while a token's secret is on screen. */
+  readonly leavingQuestion = computed(() => {
+    const issued = this.install.issued();
+    return issued
+      ? issuedTokenLeavingQuestion(issued.account, issued.minted.token.name)
+      : undefined;
+  });
+
+  ngOnInit(): Promise<void> {
+    return this.install.load();
+  }
+
+  /** Closes the form on the token it issued, which is copied now or never. */
+  protected showIssued() {
+    this.issuingTo.set(undefined);
+    afterNextRender(() => this.issuedSecret()?.focusCopy(), { injector: this.injector });
+  }
+
+  protected cancelIssuing(account: string) {
+    this.issuingTo.set(undefined);
+    afterNextRender(
+      () =>
+        this.issueButtons()
+          .find(({ nativeElement }) => nativeElement.ariaLabel === issueTokenSaid(account))
+          ?.nativeElement.focus(),
+      { injector: this.injector },
+    );
+  }
+
+  protected day(instant: string): string {
+    return instant.slice(0, 10);
+  }
+}

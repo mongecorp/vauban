@@ -2,6 +2,7 @@
 //! and kept as a fact about that image: who signed it, or why it does not hold. Whom to trust is
 //! policy's to decide.
 
+use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore, digest_of};
 use crate::support::{Held, MemoryStore, Untagged};
 
 use std::sync::Arc;
@@ -131,6 +132,31 @@ pub(crate) async fn checked_against(
     .expect("the facts are readable")
 }
 
+/// The algorithms the signature `signature` over `subject` is kept with.
+pub(crate) async fn algorithms(pool: &PgPool, subject: &str, signature: &Digest) -> Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('key', key_algorithm, 'log', log_algorithm)
+           FROM signature_fact WHERE artefact_digest = $1 AND signature_digest = $2",
+    )
+    .bind(subject)
+    .bind(signature.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the facts are readable")
+}
+
+/// Leaves the signatures over `subject` as a release before algorithms were kept did.
+pub(crate) async fn forget_algorithms(pool: &PgPool, subject: &str) {
+    sqlx::query(
+        "UPDATE signature_fact SET key_algorithm = NULL, log_algorithm = NULL
+          WHERE artefact_digest = $1",
+    )
+    .bind(subject)
+    .execute(pool)
+    .await
+    .expect("the algorithms are forgotten");
+}
+
 async fn revision(pool: &PgPool, subject: &str) -> i64 {
     PostgresProvenance::new(pool.clone())
         .revision(subject)
@@ -195,6 +221,75 @@ async fn a_replayed_signature_changes_nothing() {
             revision(&pool, &subject).await
         ),
         first
+    );
+}
+
+#[tokio::test]
+async fn a_signature_cosign_made_is_kept_with_the_algorithms_of_its_key_and_of_the_log() {
+    let pool = pool().await;
+    let signed = signed(SIGNED_IMAGE, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        algorithms(&pool, SIGNED_IMAGE, &signed.signature).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p256" })
+    );
+}
+
+/// A signature over an artefact of its own, its log signing on another curve than its key does.
+fn logged_on_p384() -> (OwnSigstore, String, Signed) {
+    let sigstore = OwnSigstore::logging_on_p384();
+    let artefact = uuid::Uuid::now_v7().to_string();
+    let bundle = sigstore.signed(artefact.as_bytes(), CERTIFIED_FROM + 3600);
+    let subject = digest_of(artefact.as_bytes()).to_string();
+    let signed = signed(&subject, &bundle);
+    (sigstore, subject, signed)
+}
+
+#[tokio::test]
+async fn a_signature_s_key_and_its_log_are_each_kept_with_their_own_algorithm() {
+    let pool = pool().await;
+    let (sigstore, subject, signed) = logged_on_p384();
+
+    deliver_under(&signed, &pool, &sigstore.trusted_root()).await;
+
+    assert_eq!(
+        algorithms(&pool, &subject, &signed.signature).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" })
+    );
+}
+
+#[tokio::test]
+async fn a_signature_that_does_not_verify_is_kept_with_no_algorithm() {
+    let pool = pool().await;
+    let subject = another_image();
+    let signed = signed(&subject, BUNDLE);
+
+    deliver(&signed, &pool).await;
+
+    assert_eq!(
+        algorithms(&pool, &subject, &signed.signature).await,
+        json!({ "key": null, "log": null })
+    );
+}
+
+#[tokio::test]
+async fn a_signature_kept_before_takes_its_algorithms_when_read_again_and_is_not_judged_anew() {
+    let pool = pool().await;
+    let (sigstore, subject, signed) = logged_on_p384();
+    deliver_under(&signed, &pool, &sigstore.trusted_root()).await;
+    forget_algorithms(&pool, &subject).await;
+    let before = revision(&pool, &subject).await;
+
+    deliver_under(&signed, &pool, &sigstore.trusted_root()).await;
+
+    assert_eq!(
+        (
+            algorithms(&pool, &subject, &signed.signature).await,
+            revision(&pool, &subject).await
+        ),
+        (json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" }), before)
     );
 }
 
