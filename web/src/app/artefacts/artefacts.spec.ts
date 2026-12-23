@@ -281,6 +281,46 @@ describe('Artefacts', () => {
     expect(control('Clear npm')).toBeDefined();
   });
 
+  it('narrows the list to artefacts with a signature that verifies, and says so', async () => {
+    const fixture = await opened();
+    type('Signature', 'true');
+    await filtered(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('signed')).toBe('true');
+    asked.flush(page({ artefacts: [RELEASED] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts with a signature that verifies, newest push first.',
+    );
+  });
+
+  it('names the signature filter on the button that clears it', async () => {
+    const fixture = await opened();
+    type('Signature', 'true');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    expect(control('Clear “with a signature that verifies”')).toBeDefined();
+  });
+
+  it('opens narrowed to signed artefacts when the address says so', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('signed', 'true');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('signed')).toBe('true');
+    asked.flush(page({ artefacts: [RELEASED] }), OK);
+    await settled(fixture);
+    expect(field('Signature').value).toBe('true');
+  });
+
   it('opens narrowed to the ecosystem the address names', async () => {
     const fixture = TestBed.createComponent(Artefacts);
     fixture.componentRef.setInput('ecosystem', 'npm');
