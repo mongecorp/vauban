@@ -358,6 +358,57 @@ async fn a_verdict_judged_before_the_artefact_s_provenance_changed_is_unreachabl
 }
 
 #[tokio::test]
+async fn a_verdict_judged_under_other_indexes_listing_the_artefact_is_unreachable() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let key = key_of_a_new_artefact(&pool).await;
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
+        .await
+        .unwrap();
+
+    let since = VerdictKey {
+        signing_indexes: "a3".repeat(32),
+        ..key
+    };
+
+    assert_eq!(cache.find(&since).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_verdict_judged_under_other_indexes_is_replaced_by_one_judged_under_these() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let before = key_of_a_new_artefact(&pool).await;
+    let since = VerdictKey {
+        signing_indexes: "a3".repeat(32),
+        ..before.clone()
+    };
+    cache
+        .keep(
+            &Verdict::Compliant {
+                key: before.clone(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let judged_since = Verdict::Unevaluable {
+        key: since.clone(),
+        reason: UnevaluableReason::PolicyInputsUnavailable,
+    };
+    cache.keep(&judged_since, None).await.unwrap();
+
+    assert_eq!(
+        (
+            cache.find(&since).await.unwrap(),
+            cache.find(&before).await.unwrap()
+        ),
+        (Some(judged_since), None)
+    );
+}
+
+#[tokio::test]
 async fn a_verdict_state_judged_before_the_artefact_s_provenance_changed_is_not_read() {
     let pool = pool().await;
     let cache = PostgresVerdictCache::new(pool.clone());
