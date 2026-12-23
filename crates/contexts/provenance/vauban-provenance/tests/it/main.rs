@@ -1,13 +1,16 @@
 mod attached_read_before;
 mod attestation_verification;
 mod attestations_pushed;
+mod certificate_validity;
 mod claimed_levels;
+mod own_sigstore;
 mod provenance_claims;
 mod repository_trust_api;
 mod signature_standings;
 mod signature_verification;
 mod signatures_checked_again;
 mod signatures_pushed;
+mod standings_under_trust;
 mod support;
 mod tag_signature_verification;
 mod tag_signatures_pushed;

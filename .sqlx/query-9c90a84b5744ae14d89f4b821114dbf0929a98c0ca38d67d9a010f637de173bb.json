@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT v.artefact_digest\n               FROM verdict v\n              WHERE v.valid_until <= now()\n                AND v.policy_version = (SELECT coalesce(max(version), 0) FROM policy)\n                AND v.waiver_set_version = (SELECT coalesce(max(version), 0) FROM waiver_set)\n                AND NOT EXISTS (SELECT 1 FROM denial d\n                                 WHERE d.ref = v.denial_ref AND d.rule = ANY($1))\n                AND NOT EXISTS (SELECT 1 FROM verdict holding\n                                 WHERE holding.repository = v.repository\n                                   AND holding.artefact_digest = v.artefact_digest\n                                   AND holding.policy_version = v.policy_version\n                                   AND holding.waiver_set_version = v.waiver_set_version\n                                   AND (holding.valid_until IS NULL\n                                        OR holding.valid_until > now()))\n              ORDER BY v.artefact_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "verdict",
+            "name": "artefact_digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9c90a84b5744ae14d89f4b821114dbf0929a98c0ca38d67d9a010f637de173bb"
+}

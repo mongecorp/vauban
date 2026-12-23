@@ -4,6 +4,7 @@ use time::OffsetDateTime;
 use vauban_registry::contract::{ArtefactIngested, ManifestCursor, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
+use crate::contract::{HeldUnder, ReadModelError, SignatureStanding};
 use crate::domain::{
     Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
 };
@@ -237,6 +238,23 @@ pub enum TrustPoliciesError {
     Superseded,
     #[error("the trust policies are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
+/// How an artefact's verified signatures stand under the trust a declared repository keeps.
+pub trait KeptSignatureStandings: Send + Sync {
+    fn kept_standing(
+        &self,
+        held: &HeldUnder,
+    ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+}
+
+/// The names of the repositories the registry declared.
+pub trait RepositoryNames: Send + Sync {
+    /// The name of the declared repository `authority`; none when none is declared under it.
+    fn name_of(
+        &self,
+        authority: uuid::Uuid,
+    ) -> impl Future<Output = Result<Option<String>, RepositoriesUnavailable>> + Send;
 }
 
 /// The repositories the registry declared, by name.

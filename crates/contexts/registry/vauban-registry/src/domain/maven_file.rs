@@ -92,6 +92,11 @@ impl MavenCoordinates {
         self.classifier.is_none() && MAIN_ARCHIVES.contains(&self.extension.as_str())
     }
 
+    /// Whether the file is the CycloneDX SBOM a release's deployer supplies beside its archives.
+    pub fn is_supplied_sbom(&self) -> bool {
+        self.classifier.as_deref() == Some("cyclonedx") && self.extension == "json"
+    }
+
     /// Whether the file is a release's pom or a signature of it: no code for policy to judge.
     pub fn is_pom_or_its_signature(&self) -> bool {
         self.classifier.is_none() && matches!(self.extension.as_str(), "pom" | "pom.asc")
