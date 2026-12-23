@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use vauban_intel::contract::Scoring;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -401,7 +402,7 @@ fn high_finding(waived_by: Option<Uuid>) -> JudgedFinding {
             component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
             path: "/var/lib/dpkg/status".to_owned(),
             severity: Severity::High,
-            score: None,
+            scoring: Scoring::NotScoredYet,
             fixed_version: Some("3.0.9-2".to_owned()),
         },
         waived_by,

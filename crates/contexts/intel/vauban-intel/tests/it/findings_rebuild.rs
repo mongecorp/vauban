@@ -2,6 +2,7 @@
 //! findings beside those in use and swaps them in.
 
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -12,11 +13,13 @@ use vauban_composition::contract::{
 use vauban_intel::application::port::{
     AdvisorySets, Findings, MatchArtefact, MatchingError, RoomToRebuild,
 };
-use vauban_intel::application::{ArtefactMatching, Rebuilt, rebuild_findings};
+use vauban_intel::application::{
+    ArtefactMatching, Rebuilt, rebuild_findings, score_advisories_kept_before,
+};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
-    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings, PostgresFindingsRebuilds,
-    PostgresMatchingTurns,
+    PostgresAdvisoryRanges, PostgresAdvisoryScoring, PostgresAdvisorySets, PostgresFindings,
+    PostgresFindingsRebuilds, PostgresMatchingTurns,
 };
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -176,6 +179,7 @@ async fn stale_finding_of(pool: &PgPool, artefact: &str) {
                 feed: unique("feed"),
                 advisory_id: "GHSA-GONE".to_owned(),
                 severity: None,
+                scoring: Scoring::NotScoredYet,
                 fixed_version: None,
             }],
         )
@@ -800,4 +804,208 @@ async fn two_versions_alike_in_what_is_ordered_are_found_apart_each_under_its_ow
         ),
         (vec![first.purl], vec![second.purl])
     );
+}
+
+const CRITICAL: &str =
+    r#"[{ "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }]"#;
+const NO_VECTOR: &str = "[]";
+
+/// Commits `GHSA-1` of a feed of its own on `package`, affecting every version before 1.0.1 and
+/// stating `severity`, as a release that did not score it left it; answers its feed.
+async fn kept_before_affecting(
+    app: &PgPool,
+    migration: &PgPool,
+    package: &str,
+    severity: &str,
+) -> String {
+    let feed = unique("feed");
+    let json = format!(
+        r#"{{ "id": "GHSA-1", "modified": "2026-12-01T00:00:00Z", "severity": {severity},
+              "affected": [{{ "package": {{ "ecosystem": "npm", "name": "{package}" }},
+                              "ranges": [{{ "type": "SEMVER",
+                                            "events": [{{ "introduced": "0" }}, {{ "fixed": "1.0.1" }}] }}] }}] }}"#
+    );
+    let sets = PostgresAdvisorySets::new(app.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.record(
+        set,
+        &feed,
+        &[Advisory::from_osv(json.as_bytes()).expect("an OSV record")],
+    )
+    .await
+    .expect("the advisory is kept");
+    sets.commit(set).await.expect("the set commits");
+    sqlx::query("UPDATE advisory SET is_scored = false, score = NULL WHERE feed = $1")
+        .bind(&feed)
+        .execute(migration)
+        .await
+        .expect("the scoring is left out");
+    feed
+}
+
+/// A finding of `GHSA-1` of `feed` in `artefact`, kept before it was scored.
+async fn carried_by_a_finding(app: &PgPool, feed: &str, package: &str, artefact: &str) {
+    PostgresFindings::new(app.clone())
+        .replace(
+            artefact,
+            1,
+            &[Finding {
+                artefact_digest: artefact.to_owned(),
+                component_purl: format!("pkg:npm/{package}@1.0.0"),
+                path: format!("/app/node_modules/{package}/package.json"),
+                feed: feed.to_owned(),
+                advisory_id: "GHSA-1".to_owned(),
+                severity: None,
+                scoring: Scoring::NotScoredYet,
+                fixed_version: Some("1.0.1".to_owned()),
+            }],
+        )
+        .await
+        .expect("the finding is kept");
+}
+
+/// Whether the advisory of `feed` is scored, and its score.
+async fn scoring_of(pool: &PgPool, feed: &str) -> (bool, Option<f64>) {
+    sqlx::query_as("SELECT is_scored, score FROM advisory WHERE feed = $1")
+        .bind(feed)
+        .fetch_one(pool)
+        .await
+        .expect("the advisory is readable")
+}
+
+/// Whether each finding in `artefact` is scored, and its score.
+async fn scorings_found(pool: &PgPool, artefact: &str) -> Vec<(bool, Option<f64>)> {
+    sqlx::query_as("SELECT is_scored, score FROM finding WHERE artefact_digest = $1")
+        .bind(artefact)
+        .fetch_all(pool)
+        .await
+        .expect("findings are readable")
+}
+
+/// Asks for the advisories kept before they were scored to be scored, as the migration does.
+async fn scoring_requested(migration: &PgPool) {
+    sqlx::query("INSERT INTO advisory_scoring DEFAULT VALUES")
+        .execute(migration)
+        .await
+        .expect("a scoring is requested");
+}
+
+async fn scored(migration: &PgPool) -> usize {
+    score_advisories_kept_before(&PostgresAdvisoryScoring::new(migration.clone()))
+        .await
+        .expect("the advisories are readable")
+}
+
+/// The latest rebuild requested and not answered yet.
+async fn latest_request(migration: &PgPool) -> Option<i64> {
+    sqlx::query_scalar("SELECT max(id) FROM findings_rebuild WHERE rebuilt_at IS NULL")
+        .fetch_one(migration)
+        .await
+        .expect("the requests are readable")
+}
+
+#[tokio::test]
+async fn an_advisory_kept_before_it_was_scored_is_scored_from_its_record() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let feed = kept_before_affecting(&app, &migration, &unique("pkg"), CRITICAL).await;
+    scoring_requested(&migration).await;
+
+    scored(&migration).await;
+
+    assert_eq!(scoring_of(&app, &feed).await, (true, Some(9.8)));
+}
+
+#[tokio::test]
+async fn an_advisory_kept_before_stating_no_vector_is_scored_as_stating_none() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let feed = kept_before_affecting(&app, &migration, &unique("pkg"), NO_VECTOR).await;
+    scoring_requested(&migration).await;
+
+    scored(&migration).await;
+
+    assert_eq!(scoring_of(&app, &feed).await, (true, None));
+}
+
+#[tokio::test]
+async fn scoring_an_advisory_a_finding_carries_asks_for_the_findings_to_be_rebuilt() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let artefact = recorded(&app, &package).await;
+    let feed = kept_before_affecting(&app, &migration, &package, NO_VECTOR).await;
+    carried_by_a_finding(&app, &feed, &package, &artefact).await;
+    none_requested(&migration).await;
+    scoring_requested(&migration).await;
+
+    scored(&migration).await;
+
+    assert!(latest_request(&migration).await.is_some());
+}
+
+#[tokio::test]
+async fn scoring_an_advisory_no_finding_carries_asks_for_no_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    scoring_requested(&migration).await;
+    scored(&migration).await;
+    kept_before_affecting(&app, &migration, &unique("pkg"), CRITICAL).await;
+    none_requested(&migration).await;
+    scoring_requested(&migration).await;
+
+    scored(&migration).await;
+
+    assert_eq!(latest_request(&migration).await, None);
+}
+
+#[tokio::test]
+async fn a_scoring_run_again_once_answered_scores_nothing_and_asks_for_no_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    kept_before_affecting(&app, &migration, &unique("pkg"), CRITICAL).await;
+    scoring_requested(&migration).await;
+    scored(&migration).await;
+    none_requested(&migration).await;
+
+    let scored_again = scored(&migration).await;
+
+    assert_eq!((scored_again, latest_request(&migration).await), (0, None));
+}
+
+#[tokio::test]
+async fn the_rebuild_a_scoring_asks_for_carries_the_score_into_the_findings() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let artefact = recorded(&app, &package).await;
+    let feed = kept_before_affecting(&app, &migration, &package, CRITICAL).await;
+    carried_by_a_finding(&app, &feed, &package, &artefact).await;
+    none_requested(&migration).await;
+    scoring_requested(&migration).await;
+    scored(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    assert_eq!(
+        scorings_found(&app, &artefact).await,
+        vec![(true, Some(9.8))]
+    );
+}
+
+#[tokio::test]
+async fn the_rebuild_a_scoring_asks_for_carries_no_score_stated_into_the_findings() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    let package = unique("pkg");
+    let artefact = recorded(&app, &package).await;
+    let feed = kept_before_affecting(&app, &migration, &package, NO_VECTOR).await;
+    carried_by_a_finding(&app, &feed, &package, &artefact).await;
+    none_requested(&migration).await;
+    scoring_requested(&migration).await;
+    scored(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    assert_eq!(scorings_found(&app, &artefact).await, vec![(true, None)]);
 }

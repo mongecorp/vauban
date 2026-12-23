@@ -9501,6 +9501,15 @@
             "type": "string",
             "description": "RFC 3339."
           },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score the advisory states; absent where it states none.",
+            "example": 9.8
+          },
           "severity": {
             "type": [
               "string",

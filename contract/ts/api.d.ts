@@ -2057,6 +2057,12 @@ export interface components {
             ruleAuthorName?: string | null;
             /** @description RFC 3339. */
             ruleModifiedAt: string;
+            /**
+             * Format: double
+             * @description The highest CVSS base score the advisory states; absent where it states none.
+             * @example 9.8
+             */
+            score?: number | null;
             /** @example critical */
             severity?: string | null;
             /**

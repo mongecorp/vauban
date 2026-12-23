@@ -59,6 +59,7 @@ mod references_by_blob;
 mod registry_references;
 mod repository_reading;
 mod same_origin;
+mod score_refusals;
 mod served_registry;
 mod settlement_behind_a_backlog;
 mod signatures_held_before;
