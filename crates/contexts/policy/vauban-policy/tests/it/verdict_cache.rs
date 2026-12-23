@@ -1057,6 +1057,7 @@ async fn a_provenance_shortfall_kept_before_it_named_what_is_required_reads_as_r
     assert_eq!(
         found.and_then(|denial| denial.provenance),
         Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
             required_builder: None,
             required_source: None,
         })
