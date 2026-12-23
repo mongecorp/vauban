@@ -12651,6 +12651,13 @@
             },
             "description": "The findings it was judged on, waived ones included."
           },
+          "provenanceIndex": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when the provenance judged is that of an index listing the artefact, not its own:\nthat index's digest."
+          },
           "refusal": {
             "oneOf": [
               {
