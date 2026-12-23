@@ -1,6 +1,7 @@
 use spdx::Expression;
 use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{
     AttachedProvenance, AttestationStanding, ProvenanceRead, SignatureShortfall, SignatureStanding,
 };
@@ -87,6 +88,8 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             severity: Some(finding.severity),
             is_severity_stated: compares_severity(&fired.rule)
                 .then_some(finding.is_severity_stated),
+            is_score_stated: matches!(fired.rule, Rule::ScoreThreshold { .. })
+                .then(|| matches!(finding.scoring, Scoring::Stated(_))),
             score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial

@@ -273,6 +273,44 @@ fn a_refusal_by_a_score_rule_says_nothing_of_the_severity() {
     assert_eq!(is_severity_stated(verdict), None);
 }
 
+fn is_score_stated(verdict: Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_score_stated,
+        _ => None,
+    }
+}
+
+fn scored(scoring: Scoring) -> Finding {
+    Finding {
+        scoring,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)
+    }
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_over_a_finding_whose_source_states_no_score_says_so() {
+    let facts = with_finding(scored(Scoring::NoneStated));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(is_score_stated(verdict), Some(false));
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_over_a_finding_whose_source_states_its_score_says_so() {
+    let facts = with_finding(scored(Scoring::read(BaseScore::new(9.8))));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(is_score_stated(verdict), Some(true));
+}
+
+#[test]
+fn a_refusal_by_a_severity_rule_says_nothing_of_the_score() {
+    let facts = with_finding(scored(Scoring::NoneStated));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(is_score_stated(verdict), None);
+}
+
 #[test]
 fn accepts_a_finding_below_the_score_threshold() {
     let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
