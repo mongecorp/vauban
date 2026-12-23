@@ -303,22 +303,109 @@ async fn refuses_a_body_that_is_not_a_manifest() {
     assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
 }
 
-#[tokio::test]
-async fn refuses_an_image_manifest_that_names_no_config() {
+async fn pushed_image_manifest(manifest: serde_json::Value) -> oci::Response {
     let registry = Registry::start().await;
     let uri = format!("/v2/{}/manifests/latest", registry.name);
-    let manifest =
-        serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "layers": [] });
-    let response = registry
+    registry
         .send(
             Method::PUT,
             &uri,
             &[("content-type", OCI_MANIFEST)],
             manifest.to_string().into_bytes(),
         )
-        .await;
-    assert_eq!(response.status, StatusCode::BAD_REQUEST);
-    assert_eq!(response.error_code(), Some("MANIFEST_INVALID".to_owned()));
+        .await
+}
+
+fn descriptor(media_type: &str) -> serde_json::Value {
+    let (digest, _) = blob(2);
+    serde_json::json!({ "mediaType": media_type, "digest": digest, "size": 2 })
+}
+
+fn config() -> serde_json::Value {
+    descriptor("application/vnd.oci.image.config.v1+json")
+}
+
+fn layer() -> serde_json::Value {
+    descriptor("application/vnd.oci.image.layer.v1.tar+gzip")
+}
+
+fn without(mut descriptor: serde_json::Value, field: &str) -> serde_json::Value {
+    descriptor
+        .as_object_mut()
+        .expect("a descriptor is an object")
+        .remove(field);
+    descriptor
+}
+
+fn image_manifest(config: serde_json::Value, layers: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "config": config, "layers": layers })
+}
+
+/// Refused as invalid, the answer naming `field`.
+fn refused_for_lacking(response: &oci::Response, field: &str) -> bool {
+    response.status == StatusCode::BAD_REQUEST
+        && response.error_code().as_deref() == Some("MANIFEST_INVALID")
+        && response
+            .error_message()
+            .is_some_and(|message| message.contains(&format!("`{field}`")))
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_that_names_no_config() {
+    let manifest =
+        serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "layers": [] });
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "config"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_that_lists_no_layers() {
+    let manifest =
+        serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "config": config() });
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "layers"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_whose_config_names_no_media_type() {
+    let manifest = image_manifest(without(config(), "mediaType"), serde_json::json!([]));
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "mediaType"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_whose_config_names_no_digest() {
+    let manifest = image_manifest(without(config(), "digest"), serde_json::json!([]));
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "digest"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_whose_config_names_no_size() {
+    let manifest = image_manifest(without(config(), "size"), serde_json::json!([]));
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "size"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_with_a_layer_that_names_no_media_type() {
+    let manifest = image_manifest(config(), serde_json::json!([without(layer(), "mediaType")]));
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "mediaType"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_with_a_layer_that_names_no_digest() {
+    let manifest = image_manifest(config(), serde_json::json!([without(layer(), "digest")]));
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "digest"));
+}
+
+#[tokio::test]
+async fn refuses_an_image_manifest_with_a_layer_that_names_no_size() {
+    let manifest = image_manifest(config(), serde_json::json!([without(layer(), "size")]));
+    let response = pushed_image_manifest(manifest).await;
+    assert!(refused_for_lacking(&response, "size"));
 }
 
 #[tokio::test]

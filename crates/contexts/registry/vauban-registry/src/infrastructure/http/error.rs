@@ -24,6 +24,9 @@ pub(super) enum OciError {
     BlobUploadUnknown,
     BlobUploadInvalid,
     ManifestInvalid,
+    /// An image manifest that cannot be read as both specifications require: the protocol's
+    /// `MANIFEST_INVALID`, saying why.
+    ManifestUnreadable(String),
     ManifestBlobUnknown,
     ManifestUnknown,
     TagImmutable,
@@ -97,6 +100,11 @@ impl OciError {
                 "blob upload invalid",
             ),
             Self::ManifestInvalid => (
+                StatusCode::BAD_REQUEST,
+                "MANIFEST_INVALID",
+                "manifest invalid",
+            ),
+            Self::ManifestUnreadable(_) => (
                 StatusCode::BAD_REQUEST,
                 "MANIFEST_INVALID",
                 "manifest invalid",
@@ -194,6 +202,9 @@ impl IntoResponse for OciError {
                 "message": refused_message(message, refusal, address.as_deref()),
                 "detail": detail(refusal, address.as_deref()),
             }] }),
+            Self::ManifestUnreadable(why) => {
+                serde_json::json!({ "errors": [{ "code": code, "message": why }] })
+            }
             _ => serde_json::json!({ "errors": [{ "code": code, "message": message }] }),
         };
         let mut response = (status, Json(body)).into_response();

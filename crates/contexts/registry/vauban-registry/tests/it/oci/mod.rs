@@ -912,6 +912,11 @@ impl Response {
         let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
         errors["errors"][0]["code"].as_str().map(str::to_owned)
     }
+
+    pub fn error_message(&self) -> Option<String> {
+        let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
+        errors["errors"][0]["message"].as_str().map(str::to_owned)
+    }
 }
 
 /// Content and its digest, written as the specification spells it.
