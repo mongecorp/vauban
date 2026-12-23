@@ -417,6 +417,21 @@ describe('Artefact', () => {
     );
   });
 
+  it('says beside a verdict how many of its components were not compared with any advisory', async () => {
+    const fixture = await judged([
+      {
+        repository: 'team/app',
+        verdict: 'compliant',
+        asOf: AS_OF,
+        comparison: { components: 101, uncompared: 61, uncomparedSystems: ['Ubuntu'] },
+      },
+    ]);
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      '61 of its 101 components not compared with any advisory.',
+    );
+  });
+
   it('leads from each verdict to the advisory set it was judged against', async () => {
     const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
 
@@ -792,6 +807,74 @@ describe('Artefact', () => {
     const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [] }]]);
 
     expect(panel(fixture, 'Findings')).toContain('No known advisory affects it.');
+  });
+
+  const A_FINDING = {
+    advisory: 'CVE-2026-1234',
+    component: 'pkg:deb/debian/openssl@3.0.9-1',
+    path: 'var/lib/dpkg/status',
+    feed: 'osv',
+  };
+
+  async function compared(findings: object[], comparison: object) {
+    const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings, comparison }]]);
+    return panel(fixture, 'Findings');
+  }
+
+  it('says none of its components was compared with an advisory, and what Vauban holds none for', async () => {
+    const said = await compared([], {
+      components: 101,
+      uncompared: 101,
+      uncomparedSystems: ['Ubuntu'],
+    });
+
+    expect(said).toContain(
+      'None of its 101 components was compared with an advisory: Vauban holds none for Ubuntu.',
+    );
+    expect(said).not.toContain('No known advisory affects it');
+  });
+
+  it('says no advisory affects those compared, and how many others were not compared', async () => {
+    const said = await compared([], {
+      components: 101,
+      uncompared: 61,
+      uncomparedSystems: ['Go', 'Ubuntu'],
+    });
+
+    expect(said).toContain('No known advisory affects the 40 components compared.');
+    expect(said).toContain(
+      'The other 61 were not compared with any advisory: Vauban holds none for Go and Ubuntu.',
+    );
+  });
+
+  it('says how many components were not compared beside the findings', async () => {
+    const said = await compared([A_FINDING], {
+      components: 101,
+      uncompared: 61,
+      uncomparedSystems: ['Debian 7', 'Go', 'Ubuntu'],
+    });
+
+    expect(said).toContain('CVE-2026-1234');
+    expect(said).toContain(
+      '61 of its 101 components were not compared with any advisory: Vauban holds none for Debian 7, Go, and Ubuntu.',
+    );
+  });
+
+  it('says how many were not compared without naming what Vauban does not know a name for', async () => {
+    const said = await compared([A_FINDING], {
+      components: 3,
+      uncompared: 1,
+      uncomparedSystems: [],
+    });
+
+    expect(said).toContain('1 of its 3 components was not compared with any advisory.');
+  });
+
+  it('says nothing more when every component was compared', async () => {
+    const said = await compared([], { components: 101, uncompared: 0, uncomparedSystems: [] });
+
+    expect(said).toContain('No known advisory affects it.');
+    expect(said).not.toContain('compared');
   });
 
   const ZLIB = {
