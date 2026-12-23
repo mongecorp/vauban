@@ -3214,24 +3214,28 @@ export interface components {
             remove: components["schemas"]["Affordance"];
             rename: components["schemas"]["Affordance"];
         };
-        /** @description A public key trusted: the PEM declared, its algorithm, and its fingerprint. */
+        /**
+         * @description A public key trusted: the public key alone, its algorithm and its fingerprint; or, for a key
+         *     kept before it was checked that no signature can be verified with, that it is unreadable.
+         */
         TrustedKeyView: {
             /**
              * @description `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.
              * @example ecdsa-p256
              */
-            algorithm: string;
+            algorithm?: string | null;
             /**
              * @description `sha256:` and the hex digest of the key's DER SubjectPublicKeyInfo.
              * @example sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577
              */
-            fingerprint: string;
+            fingerprint?: string | null;
+            isReadable: boolean;
             /**
              * @example -----BEGIN PUBLIC KEY-----
              *     …
              *     -----END PUBLIC KEY-----
              */
-            key: string;
+            key?: string | null;
         };
         /** @description A signer trusted: the identity its keyless certificate names, and the issuer that vouched. */
         TrustedSignerView: {

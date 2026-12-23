@@ -75,28 +75,41 @@ pub struct TrustedSignerView {
     issuer: String,
 }
 
-/// A public key trusted: the PEM declared, its algorithm, and its fingerprint.
+/// A public key trusted: the public key alone, its algorithm and its fingerprint; or, for a key
+/// kept before it was checked that no signature can be verified with, that it is unreadable.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct TrustedKeyView {
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n")]
-    key: String,
+    key: Option<String>,
     /// `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "ecdsa-p256")]
-    algorithm: &'static str,
+    algorithm: Option<&'static str>,
     /// `sha256:` and the hex digest of the key's DER SubjectPublicKeyInfo.
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577")]
-    fingerprint: String,
+    fingerprint: Option<String>,
+    is_readable: bool,
 }
 
 impl TrustedKeyView {
-    /// None for a key kept before what it is was checked, which no signature is verified with.
-    fn of(key: String) -> Option<Self> {
-        let described = described(&key)?;
-        Some(Self {
-            key,
-            algorithm: described.algorithm,
-            fingerprint: described.fingerprint,
-        })
+    fn of(kept: &str) -> Self {
+        match described(kept) {
+            Some(described) => Self {
+                key: Some(described.key),
+                algorithm: Some(described.algorithm),
+                fingerprint: Some(described.fingerprint),
+                is_readable: true,
+            },
+            None => Self {
+                key: None,
+                algorithm: None,
+                fingerprint: None,
+                is_readable: false,
+            },
+        }
     }
 }
 
@@ -189,8 +202,8 @@ impl RepositoryTrustView {
             keys: trust
                 .policy
                 .keys
-                .into_iter()
-                .filter_map(TrustedKeyView::of)
+                .iter()
+                .map(|kept| TrustedKeyView::of(kept))
                 .collect(),
             are_keys_verified: false,
             links: RepositoryTrustLinks {

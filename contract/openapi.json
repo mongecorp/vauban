@@ -13014,25 +13014,35 @@
       },
       "TrustedKeyView": {
         "type": "object",
-        "description": "A public key trusted: the PEM declared, its algorithm, and its fingerprint.",
+        "description": "A public key trusted: the public key alone, its algorithm and its fingerprint; or, for a key\nkept before it was checked that no signature can be verified with, that it is unreadable.",
         "required": [
-          "key",
-          "algorithm",
-          "fingerprint"
+          "isReadable"
         ],
         "properties": {
           "algorithm": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.",
             "example": "ecdsa-p256"
           },
           "fingerprint": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "`sha256:` and the hex digest of the key's DER SubjectPublicKeyInfo.",
             "example": "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577"
           },
+          "isReadable": {
+            "type": "boolean"
+          },
           "key": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "-----BEGIN PUBLIC KEY-----\n…\n-----END PUBLIC KEY-----\n"
           }
         }
