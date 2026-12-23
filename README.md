@@ -577,6 +577,10 @@ Where a repository enforces policy, it is enforced on an image's manifest, howev
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
 
+Where a rule requires a signature or provenance, an image is first judged once the signatures and
+attestations held with it have been read, and a pull waits for that as for the rest of its evaluation. One
+attached to an image already judged has it judged again, and the image keeps its verdict until then.
+
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.

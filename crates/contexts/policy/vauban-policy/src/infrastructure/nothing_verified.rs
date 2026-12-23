@@ -15,4 +15,8 @@ impl ProvenanceEvidence for NothingVerified {
             provenance: ProvenanceRead::Attached(Vec::new()),
         })
     }
+
+    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
 }

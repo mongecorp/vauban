@@ -24,6 +24,10 @@ pub const PULLS_JUDGED_AT_ONCE: usize = 8;
 /// How many pulls wait for their artefact to be evaluated at once, unless told otherwise.
 pub const PULLS_WAITING_AT_ONCE: usize = 64;
 
+/// How long a pull held for what is attached to its artefact waits before it asks again: progress on
+/// an attachment is told about the attachment, not about the artefact.
+const BETWEEN_ASKINGS: Duration = Duration::from_secs(1);
+
 /// How long a pull is held, at most, before it is refused as being evaluated.
 #[derive(Debug, Clone, Copy)]
 pub struct PullLimits {
@@ -199,7 +203,16 @@ where
         loop {
             let progress = self.progress.next(pull.digest);
             let verdict = self.verdict_now(pull, Some(deadline)).await?;
-            if !verdict.is_awaiting_evaluation() || timeout_at(deadline, progress).await.is_err() {
+            if !verdict.is_awaiting_evaluation() {
+                return Ok(verdict);
+            }
+            let asked_again = if verdict.is_awaiting_attachments() {
+                deadline.min(Instant::now() + BETWEEN_ASKINGS)
+            } else {
+                deadline
+            };
+            let is_told = timeout_at(asked_again, progress).await.is_ok();
+            if !is_told && asked_again == deadline {
                 return Ok(verdict);
             }
         }
@@ -278,7 +291,9 @@ where
             .map_err(|_| Undecided::Unjudged)?
             .map_err(unavailable)?
             .map_err(unavailable)?;
-        self.judged_inline.fetch_add(1, Ordering::Relaxed);
+        if !judged.is_provisional() {
+            self.judged_inline.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(judged)
     }
 }
@@ -337,9 +352,9 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
         Decision::Unevaluable(UnevaluableReason::CompositionNotRecorded) => {
             PullDecision::RefuseCompositionNotRecorded
         }
-        Decision::Unevaluable(UnevaluableReason::FindingsNotMatched) => {
-            PullDecision::RefuseUnjudged
-        }
+        Decision::Unevaluable(
+            UnevaluableReason::FindingsNotMatched | UnevaluableReason::AttachmentsNotRead,
+        ) => PullDecision::RefuseUnjudged,
         Decision::Unevaluable(UnevaluableReason::CompositionGivenUp) => {
             PullDecision::RefuseGivenUp(EvaluationStep::Composition)
         }

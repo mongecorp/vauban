@@ -30,6 +30,26 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
+    /// Whether the artefact was ever judged for the repository, under this key or another.
+    fn ever_judged(
+        &self,
+        key: &VerdictKey,
+    ) -> impl Future<Output = Result<bool, VerdictCacheError>> + Send;
+
+    /// What `ever_judged` answers for each of a page of keys, in the order asked.
+    fn ever_judged_among(
+        &self,
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<bool>, VerdictCacheError>> + Send {
+        async move {
+            let mut judged = Vec::with_capacity(keys.len());
+            for key in keys {
+                judged.push(self.ever_judged(key).await?);
+            }
+            Ok(judged)
+        }
+    }
+
     /// Keeps a verdict, found until `valid_until` when a waiver or a time rule bounds it, unless
     /// one already kept under its key still holds; answers the one kept.
     fn keep(
@@ -116,6 +136,14 @@ pub enum PoliciesError {
 }
 
 impl<C: VerdictCache> VerdictCache for &C {
+    async fn ever_judged(&self, key: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        (**self).ever_judged(key).await
+    }
+
+    async fn ever_judged_among(&self, keys: &[VerdictKey]) -> Result<Vec<bool>, VerdictCacheError> {
+        (**self).ever_judged_among(keys).await
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         (**self).find(key).await
     }
@@ -273,6 +301,12 @@ pub trait ProvenanceEvidence: Send + Sync {
         digest: &Digest,
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
+
+    /// Whether something attached to the artefact is held, and is yet to be read.
+    fn has_unread_attachments(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
