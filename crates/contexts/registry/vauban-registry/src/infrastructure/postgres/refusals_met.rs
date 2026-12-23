@@ -4,6 +4,9 @@ use vauban_policy_contract::DenialReference;
 
 use crate::application::port::{RefusalsMet, RefusalsMetUnavailable};
 
+/// The meetings forgotten in one statement, so that none holds its rows long.
+const FORGOTTEN_AT_A_TIME: i64 = 10_000;
+
 pub struct PostgresRefusalsMet {
     pool: PgPool,
 }
@@ -46,6 +49,28 @@ impl RefusalsMet for PostgresRefusalsMet {
         .await
         .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn forget_met_past_retention(&self, months: u16) -> Result<u64, RefusalsMetUnavailable> {
+        let mut forgotten = 0;
+        loop {
+            let removed = sqlx::query!(
+                "DELETE FROM pull_refusal_met WHERE ctid = ANY (ARRAY(
+                     SELECT ctid FROM pull_refusal_met
+                     WHERE met_at < date_trunc('month', now()) - make_interval(months => $1)
+                     LIMIT $2))",
+                i32::from(months),
+                FORGOTTEN_AT_A_TIME,
+            )
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?
+            .rows_affected();
+            forgotten += removed;
+            if removed < FORGOTTEN_AT_A_TIME as u64 {
+                return Ok(forgotten);
+            }
+        }
     }
 }
 

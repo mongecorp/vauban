@@ -1100,6 +1100,13 @@ pub trait RefusalsMet: Send + Sync {
         reader: PrincipalId,
         refusal: &DenialReference,
     ) -> impl Future<Output = Result<(), RefusalsMetUnavailable>> + Send;
+
+    /// Forgets every refusal met before the audit record kept for `months` begins, answering how
+    /// many.
+    fn forget_met_past_retention(
+        &self,
+        months: u16,
+    ) -> impl Future<Output = Result<u64, RefusalsMetUnavailable>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

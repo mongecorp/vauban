@@ -907,7 +907,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
-| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
+| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped, and the refusals readers met with them; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `work` · `maintain` · `migrate` | The durable store |
 | `VAUBAN_LISTEN` | `serve` · `work` | The address to serve on, `0.0.0.0:8080` by default; `work` serves only its metrics there |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |

@@ -10,6 +10,7 @@ use vauban_identity_contract::{Caller, PrincipalId};
 use vauban_policy_contract::DenialReference;
 use vauban_registry::application::OncePerReader;
 use vauban_registry::application::port::AuditTrail;
+use vauban_registry::application::port::RefusalsMet;
 use vauban_registry::domain::{Repository, RepositoryName, Upstream};
 use vauban_registry::infrastructure::postgres::PostgresRefusalsMet;
 use vauban_storage::contract::Digest;
@@ -164,4 +165,46 @@ async fn a_refusal_met_at_once_by_one_reader_many_times_is_recorded_once() {
     futures_util::future::join_all((0..8).map(|_| met(&pool, &trail, &reader, &refusal))).await;
 
     assert_eq!(trail.readers(), [reader.principal()]);
+}
+
+/// Marks `refusal` met by `reader` `months` whole months before the month that is now.
+async fn met_months_ago(pool: &PgPool, reader: &Caller, refusal: &DenialReference, months: i32) {
+    sqlx::query(
+        "INSERT INTO pull_refusal_met (reader, refusal, met_at)
+         VALUES ($1, $2, date_trunc('month', now()) - make_interval(months => $3) - interval '1 day')",
+    )
+    .bind(reader.principal().as_uuid())
+    .bind(refusal.as_str())
+    .bind(months)
+    .execute(pool)
+    .await
+    .expect("the meeting is kept");
+}
+
+#[tokio::test]
+async fn a_refusal_met_before_the_audit_record_kept_is_recorded_when_met_again() {
+    let (pool, trail, reader, refusal) = (pool().await, Recorded::default(), someone(), refusal());
+    met_months_ago(&pool, &reader, &refusal, 3).await;
+
+    PostgresRefusalsMet::new(pool.clone())
+        .forget_met_past_retention(3)
+        .await
+        .expect("the meetings are forgotten");
+    met(&pool, &trail, &reader, &refusal).await;
+
+    assert_eq!(trail.readers(), [reader.principal()]);
+}
+
+#[tokio::test]
+async fn a_refusal_met_within_the_audit_record_kept_is_not_recorded_again() {
+    let (pool, trail, reader, refusal) = (pool().await, Recorded::default(), someone(), refusal());
+    met_months_ago(&pool, &reader, &refusal, 2).await;
+
+    PostgresRefusalsMet::new(pool.clone())
+        .forget_met_past_retention(3)
+        .await
+        .expect("the meetings are forgotten");
+    met(&pool, &trail, &reader, &refusal).await;
+
+    assert_eq!(trail.readers(), []);
 }
