@@ -6,7 +6,7 @@ use crate::THE_ADVISORY_SET;
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{
-    AdvisoryReference, AdvisoryResolution, AdvisorySets, ResolvedAdvisory,
+    AdvisoryReference, AdvisoryResolution, AdvisorySets, FeedListings, ResolvedAdvisory,
 };
 use vauban_intel::contract::{AdvisoryRecords, NamedRecord};
 use vauban_intel::domain::Advisory;
@@ -66,7 +66,18 @@ fn reference(feed: &str, id: &str) -> ResolvedAdvisory {
             id: id.to_owned(),
         },
         is_withdrawn: false,
+        is_no_longer_listed: false,
     }
+}
+
+/// Records that `feed` lists none of its advisories any longer.
+async fn no_longer_listed(pool: &PgPool, feed: &str) {
+    let sets = PostgresAdvisorySets::new(pool.clone());
+    let set = sets.open().await.expect("a set opens");
+    sets.no_longer_listed(set, feed, &[])
+        .await
+        .expect("the unlisted advisories are recorded");
+    sets.commit(set).await.expect("the set commits");
 }
 
 async fn resolved(pool: &PgPool, id: &str) -> Vec<ResolvedAdvisory> {
@@ -151,6 +162,50 @@ async fn marks_a_record_its_feed_withdrew() {
             ..reference(&feed, &ghsa)
         }]
     );
+}
+
+#[tokio::test]
+async fn marks_a_record_its_feed_no_longer_lists() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, ghsa) = (unique("feed"), format!("GHSA-{}", Uuid::now_v7().simple()));
+    kept(&pool, &[(&feed, vec![record(&ghsa, &[])])]).await;
+    no_longer_listed(&pool, &feed).await;
+
+    assert_eq!(
+        resolved(&pool, &ghsa).await,
+        vec![ResolvedAdvisory {
+            is_no_longer_listed: true,
+            ..reference(&feed, &ghsa)
+        }]
+    );
+}
+
+#[tokio::test]
+async fn keeps_listed_the_record_another_feed_still_lists() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (dropping, keeping) = (unique("feed"), unique("feed"));
+    let ghsa = format!("GHSA-{}", Uuid::now_v7().simple());
+    kept(
+        &pool,
+        &[
+            (&dropping, vec![record(&ghsa, &[])]),
+            (&keeping, vec![record(&ghsa, &[])]),
+        ],
+    )
+    .await;
+    no_longer_listed(&pool, &dropping).await;
+
+    let mut expected = vec![
+        ResolvedAdvisory {
+            is_no_longer_listed: true,
+            ..reference(&dropping, &ghsa)
+        },
+        reference(&keeping, &ghsa),
+    ];
+    expected.sort_by(|a, b| a.advisory.feed.cmp(&b.advisory.feed));
+    assert_eq!(resolved(&pool, &ghsa).await, expected);
 }
 
 #[tokio::test]

@@ -12,7 +12,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, IdentityError, PrincipalId, Resource, Sessions,
+    Decision, IdentityError, Outcome, PrincipalId, Resource, Sessions,
 };
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, TrustPolicies, TrustPoliciesError,
@@ -65,7 +65,7 @@ impl TrustPolicies for Kept {
             .unwrap_or_else(|| TrustPolicy::none(repository)))
     }
 
-    async fn keep(&self, policy: &TrustPolicy) -> Result<(), TrustPoliciesError> {
+    async fn keep(&self, policy: &TrustPolicy, _: &str) -> Result<(), TrustPoliciesError> {
         let mut kept = self.0.lock().expect("unpoisoned");
         let in_force = kept.get(&policy.repository).map_or(0, |kept| kept.version);
         if in_force + 1 != policy.version {
@@ -104,8 +104,8 @@ impl Authorisation for Grants {
     }
 }
 
-/// An event recorded, with the repository its decision was on.
-type Event = (AuditCode, Option<Uuid>);
+/// An event recorded, with the repository its decision was on and that decision's outcome.
+type Event = (AuditCode, Option<Uuid>, Outcome);
 
 #[derive(Clone, Default)]
 struct Recorded(Arc<Mutex<Vec<Event>>>);
@@ -118,10 +118,11 @@ impl Recorded {
 
 impl Audit for Recorded {
     async fn record(&self, decision: &Decision, event: AuditEvent) -> Result<(), AuditError> {
-        self.0
-            .lock()
-            .expect("unpoisoned")
-            .push((event.code, decision.resource().repository_id()));
+        self.0.lock().expect("unpoisoned").push((
+            event.code,
+            decision.resource().repository_id(),
+            decision.outcome(),
+        ));
         Ok(())
     }
 }
@@ -246,10 +247,20 @@ async fn reads_the_signers_and_keys_declared_with_the_version_as_the_etag() {
                 "version": 1,
                 "signers": [releases()],
                 "keys": [KEY],
+                "areKeysVerified": false,
                 "links": { "self": { "method": "GET", "href": HERE } },
             })
         )
     );
+}
+
+#[tokio::test]
+async fn says_no_signature_made_with_a_declared_key_is_verified_yet() {
+    let install = Install::holding(declared_once(), &[Action::Read]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(trust["areKeysVerified"], json!(false));
 }
 
 #[tokio::test]
@@ -321,7 +332,29 @@ async fn records_a_declaration_against_the_repository() {
 
     assert_eq!(
         install.recorded.events(),
-        vec![(AuditCode::TrustPolicyDeclared, Some(acme_app()))]
+        vec![(
+            AuditCode::TrustPolicyDeclared,
+            Some(acme_app()),
+            Outcome::Permitted
+        )]
+    );
+}
+
+#[tokio::test]
+async fn records_a_declaration_refused_to_whoever_may_only_read_the_repository() {
+    let install = Install::granting(&[Action::Read]);
+
+    install
+        .declare(HERE, Some("\"0\""), json!({ "signers": [releases()] }))
+        .await;
+
+    assert_eq!(
+        install.recorded.events(),
+        vec![(
+            AuditCode::TrustPolicyDeclared,
+            Some(acme_app()),
+            Outcome::Denied
+        )]
     );
 }
 

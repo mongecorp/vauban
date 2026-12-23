@@ -12,6 +12,7 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
+use vauban_provenance::contract::SignatureShortfall;
 use vauban_storage::contract::Digest;
 
 const REPOSITORY: &str = "team/app";
@@ -45,7 +46,12 @@ enum Keys {
 }
 
 impl VerdictKeys for Keys {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         match self {
             Keys::Resolved => Ok(key()),
             Keys::Unavailable => Err(VerdictKeysError::Unavailable("down".into())),
@@ -98,12 +104,12 @@ impl VerdictCache for Cache {
         &self,
         verdict: &Verdict,
         _: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         self.kept
             .lock()
             .expect("the cache is not poisoned")
             .push(verdict.clone());
-        Ok(())
+        Ok(verdict.clone())
     }
 }
 
@@ -474,6 +480,25 @@ async fn a_refusal_names_the_finding_behind_it() {
 }
 
 #[tokio::test]
+async fn a_refusal_for_its_signature_tells_the_client_why_and_what_clears_it() {
+    let refused_unsigned = Denial {
+        signature: Some(SignatureShortfall::Unsigned),
+        ..denial()
+    };
+    let explanation = refused_unsigned.explanation();
+    let cache = Cache::holding(Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(refused_unsigned),
+    });
+
+    let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
+        panic!("a non-compliant verdict refuses the pull");
+    };
+
+    assert_eq!(refusal.explanation.as_deref(), explanation.as_deref());
+}
+
+#[tokio::test]
 async fn refuses_a_pull_as_being_evaluated_at_once_when_as_many_are_judged_there_and_then_as_it_allows()
  {
     let judge = Judge::new(Judgement::TakesLongerThanTheTimeout);
@@ -624,7 +649,12 @@ struct ComposedAfterTheFirstPull {
 }
 
 impl VerdictKeys for ComposedAfterTheFirstPull {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         let composed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
         Ok(VerdictKey {
             artefact_facts_version: if composed { 2 } else { 1 },
@@ -640,7 +670,12 @@ struct PolicyChangedAfterTheFirstPull {
 }
 
 impl VerdictKeys for PolicyChangedAfterTheFirstPull {
-    async fn current(&self, _: &str, _: &Digest) -> Result<VerdictKey, VerdictKeysError> {
+    async fn current(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+    ) -> Result<VerdictKey, VerdictKeysError> {
         let changed = self.asked.fetch_add(1, Ordering::Relaxed) > 0;
         Ok(VerdictKey {
             policy_version: if changed { 2 } else { 1 },

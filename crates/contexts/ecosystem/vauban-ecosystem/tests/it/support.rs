@@ -120,6 +120,9 @@ impl NpmRepositories for Unreachable {
     }
 }
 
+/// What a refusal for its signature tells the client, as policy words it.
+pub const SIGNATURE_EXPLANATION: &str = "It is unsigned. That is not a known vulnerability.";
+
 /// How the packages answer a publication.
 #[derive(Clone, Copy)]
 pub enum Answering {
@@ -132,6 +135,8 @@ pub enum Answering {
     Unavailable,
     /// Kept, and every tarball refused by policy.
     RefusedByPolicy,
+    /// Kept, and every tarball refused by policy for its signature, with what clears it.
+    RefusedForItsSignature,
     /// Kept, and every tarball still being evaluated by policy, to be asked again in 7 seconds.
     BeingEvaluated,
     /// Kept, and every tarball's composition or matching given up on.
@@ -167,6 +172,22 @@ impl Packages {
     pub fn deprecations(&self) -> Vec<(String, Deprecation)> {
         self.deprecations.lock().expect("the deprecations").clone()
     }
+
+    /// The tarball of a kept version, served.
+    fn served(&self, package: &str, version: &str) -> NpmTarball {
+        let tarball = self
+            .kept()
+            .into_iter()
+            .find(|(_, publication)| {
+                publication.package == package && publication.version == version
+            })
+            .map(|(_, publication)| publication.tarball)
+            .expect("a kept version has its tarball");
+        NpmTarball::Served {
+            size: tarball.len() as u64,
+            content: Box::pin(std::io::Cursor::new(tarball)),
+        }
+    }
 }
 
 impl NpmPackages for Packages {
@@ -193,6 +214,7 @@ impl NpmPackages for Packages {
             Answering::QuotaExceeded => PublishRefused::QuotaExceeded,
             Answering::Unavailable => PublishRefused::Unavailable("the store is down".into()),
             Answering::RefusedByPolicy
+            | Answering::RefusedForItsSignature
             | Answering::BeingEvaluated
             | Answering::CompositionGivenUp
             | Answering::MatchingGivenUp
@@ -270,6 +292,14 @@ impl NpmPackages for Packages {
                 return Ok(NpmTarball::Refused {
                     rule: "no-critical".to_owned(),
                     denial: "dn_0000".to_owned(),
+                    explanation: None,
+                });
+            }
+            Answering::RefusedForItsSignature => {
+                return Ok(NpmTarball::Refused {
+                    rule: "signed".to_owned(),
+                    denial: "dn_0000".to_owned(),
+                    explanation: Some(SIGNATURE_EXPLANATION.to_owned()),
                 });
             }
             Answering::BeingEvaluated => {
@@ -286,18 +316,21 @@ impl NpmPackages for Packages {
             }
             _ => {}
         }
-        let tarball = self
-            .kept()
-            .into_iter()
-            .find(|(_, publication)| {
-                publication.package == package && publication.version == version
-            })
-            .map(|(_, publication)| publication.tarball)
-            .expect("a kept version has its tarball");
-        Ok(NpmTarball::Served {
-            size: tarball.len() as u64,
-            content: Box::pin(std::io::Cursor::new(tarball)),
-        })
+        Ok(self.served(package, version))
+    }
+
+    async fn tarball_head(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> Result<NpmTarball, NpmPackagesUnavailable> {
+        let kept = self.versions(caller, repository, package).await?;
+        if !kept.iter().any(|kept| kept.version == version) {
+            return Ok(NpmTarball::NotKept);
+        }
+        Ok(self.served(package, version))
     }
 
     async fn tags(
@@ -473,6 +506,7 @@ pub enum Holding {
     Nothing,
     Served,
     Refused,
+    RefusedForItsSignature,
     Unjudgeable,
     BeingEvaluated,
     CompositionGivenUp,
@@ -516,6 +550,12 @@ impl MavenDownloads for Downloads {
             Holding::Refused => MavenFileDownload::Refused {
                 rule: "no-critical".to_owned(),
                 denial: "dn_0000".to_owned(),
+                explanation: None,
+            },
+            Holding::RefusedForItsSignature => MavenFileDownload::Refused {
+                rule: "signed".to_owned(),
+                denial: "dn_0000".to_owned(),
+                explanation: Some(SIGNATURE_EXPLANATION.to_owned()),
             },
             Holding::Unjudgeable => MavenFileDownload::Unjudgeable,
             Holding::BeingEvaluated => MavenFileDownload::BeingEvaluated {

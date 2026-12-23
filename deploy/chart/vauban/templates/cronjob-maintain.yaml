@@ -41,6 +41,7 @@ spec:
                 {{- include "vauban.totpKeysEnv" . | nindent 16 }}
                 {{- include "vauban.sessionEnv" . | nindent 16 }}
                 {{- include "vauban.telemetryEnv" . | nindent 16 }}
+                {{- include "vauban.trustedRootEnv" . | nindent 16 }}
                 {{- with .Values.maintain.advisories.feeds }}
                 - name: VAUBAN_ADVISORY_FEEDS
                   value: {{ join "," . | quote }}
@@ -61,18 +62,22 @@ spec:
                 - name: VAUBAN_AUDIT_RETENTION_MONTHS
                   value: {{ . | quote }}
                 {{- end }}
-              {{- if .Values.maintain.advisories.feeds }}
+              {{- if or .Values.maintain.advisories.feeds .Values.registry.trustedRootConfigMap.name }}
               volumeMounts:
+                {{- if .Values.maintain.advisories.feeds }}
                 - name: advisory-mirror
                   mountPath: /var/lib/vauban/advisories
                   readOnly: {{ not .Values.maintain.advisories.source }}
+                {{- end }}
+                {{- include "vauban.trustedRootMount" . | nindent 16 }}
               {{- end }}
               securityContext:
                 {{- include "vauban.containerSecurityContext" . | nindent 16 }}
               resources:
                 {{- toYaml .Values.maintain.resources | nindent 16 }}
-          {{- if .Values.maintain.advisories.feeds }}
+          {{- if or .Values.maintain.advisories.feeds .Values.registry.trustedRootConfigMap.name }}
           volumes:
+            {{- if .Values.maintain.advisories.feeds }}
             - name: advisory-mirror
               {{- if .Values.maintain.advisories.source }}
               emptyDir:
@@ -82,5 +87,7 @@ spec:
                 claimName: {{ required "maintain.advisories.mirrorClaim is required when feeds is set" .Values.maintain.advisories.mirrorClaim }}
                 readOnly: true
               {{- end }}
+            {{- end }}
+            {{- include "vauban.trustedRootVolume" . | nindent 12 }}
           {{- end }}
 {{- end }}

@@ -17,7 +17,7 @@ use vauban_composition::application::port::{CompositionRecords, ExtractCompositi
 use vauban_composition::contract::{
     ArtefactCompositions, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED, COMPOSITION_UNDETERMINED,
     CompositionActivity, CompositionProgress, CompositionQuality, FactsVersions, Licence, Limit,
-    UnknownReason,
+    PartialReason, UnknownReason,
 };
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
 use vauban_composition::infrastructure::{
@@ -859,7 +859,10 @@ async fn a_tarball_held_as_a_package_has_that_package_recorded_beside_what_it_ho
     assert_eq!(
         found(&pool, &pushed.digest).await,
         [
-            ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
+            (
+                "pkg:npm/left-pad@1.0.0".to_owned(),
+                "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+            ),
             (
                 "pkg:npm/right-pad@2.0.0".to_owned(),
                 "package/package.json".to_owned()
@@ -902,7 +905,10 @@ async fn a_tarball_naming_no_package_has_the_one_it_is_held_as_recorded_and_matc
                 .len()
         ),
         (
-            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            vec![(
+                "pkg:npm/left-pad@1.0.0".to_owned(),
+                "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+            )],
             1
         )
     );
@@ -932,7 +938,10 @@ async fn bytes_already_composed_held_as_another_package_have_it_recorded_and_mat
                     "pkg:npm/left-pad@1.0.0".to_owned(),
                     "package/package.json".to_owned()
                 ),
-                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+                (
+                    "pkg:npm/pad-fork@1.0.0".to_owned(),
+                    "pad-fork/-/pad-fork-1.0.0.tgz".to_owned()
+                ),
             ],
             2
         )
@@ -978,8 +987,14 @@ async fn bytes_ingested_under_two_names_at_once_are_composed_once_holding_both()
         ),
         (
             vec![
-                ("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone()),
-                ("pkg:npm/pad-fork@1.0.0".to_owned(), pushed.digest.clone()),
+                (
+                    "pkg:npm/left-pad@1.0.0".to_owned(),
+                    "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+                ),
+                (
+                    "pkg:npm/pad-fork@1.0.0".to_owned(),
+                    "pad-fork/-/pad-fork-1.0.0.tgz".to_owned()
+                ),
             ],
             2
         )
@@ -1004,7 +1019,7 @@ async fn the_package_bytes_are_held_as_leaves_their_composition_s_quality_as_rea
 }
 
 #[tokio::test]
-async fn a_scoped_package_is_held_under_its_scope() {
+async fn a_scoped_package_is_held_under_its_scope_at_the_path_the_registry_serves_it_at() {
     let pool = pool().await;
     let pushed = again_as(&tarball_held_as_left_pad(&[]), "@acme/left-pad");
 
@@ -1014,7 +1029,7 @@ async fn a_scoped_package_is_held_under_its_scope() {
         found(&pool, &pushed.digest).await,
         [(
             "pkg:npm/%40acme/left-pad@1.0.0".to_owned(),
-            pushed.digest.clone()
+            "@acme/left-pad/-/left-pad-1.0.0.tgz".to_owned()
         )]
     );
 }
@@ -1074,7 +1089,10 @@ async fn a_name_held_before_its_bytes_are_composed_is_added_once_they_are() {
         (
             true,
             Ok(()),
-            vec![("pkg:npm/left-pad@1.0.0".to_owned(), pushed.digest.clone())],
+            vec![(
+                "pkg:npm/left-pad@1.0.0".to_owned(),
+                "left-pad/-/left-pad-1.0.0.tgz".to_owned()
+            )],
             1
         )
     );
@@ -1130,7 +1148,7 @@ async fn a_jar_deployed_at_the_coordinates_it_names_has_them_recorded_once() {
 }
 
 #[tokio::test]
-async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
+async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded_each_where_it_was_read() {
     let pool = pool().await;
     let mut pushed = deployed_jar(identified_jar());
     pushed.payload["held_as"] =
@@ -1147,7 +1165,7 @@ async fn a_jar_deployed_at_coordinates_it_does_not_name_has_both_recorded() {
             ),
             (
                 "pkg:maven/com.acme/other@1.0".to_owned(),
-                pushed.digest.clone()
+                "com/acme/other/1.0/other-1.0.jar".to_owned()
             ),
         ]
     );
@@ -1237,5 +1255,127 @@ async fn a_deployed_jar_larger_than_is_read_is_recorded_unknown_past_that_limit(
             })
         ),
         "{quality:?}"
+    );
+}
+
+/// An npm tarball of this spec's own, holding `files` by the paths it packs them at.
+fn packed_tarball(files: &[(&str, &str)]) -> Pushed {
+    let marker = format!("// {}", uuid::Uuid::now_v7());
+    let mut entries: Vec<Entry> = files
+        .iter()
+        .map(|(path, contents)| Entry::File(path, contents.as_bytes()))
+        .collect();
+    entries.push(Entry::File("node/marker.js", marker.as_bytes()));
+    let store = MemoryStore::default();
+    let digest = store.hold_manifest(layer(&entries));
+    ingested(store, digest.to_string(), NPM_TARBALL)
+}
+
+#[tokio::test]
+async fn a_package_packed_under_a_root_folder_of_another_name_is_read_whole() {
+    let pool = pool().await;
+    let pushed = packed_tarball(&[
+        (
+            "node/package.json",
+            r#"{"name":"left-pad","version":"1.0.0"}"#,
+        ),
+        (
+            "node/node_modules/pad-core/package.json",
+            r#"{"name":"pad-core","version":"1.2.0"}"#,
+        ),
+    ]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        (
+            found(&pool, &pushed.digest).await,
+            compositions(&pool)
+                .quality(&pushed.digest)
+                .await
+                .expect("readable")
+        ),
+        (
+            vec![
+                (
+                    "pkg:npm/left-pad@1.0.0".to_owned(),
+                    "package/package.json".to_owned()
+                ),
+                (
+                    "pkg:npm/pad-core@1.2.0".to_owned(),
+                    "package/node_modules/pad-core/package.json".to_owned()
+                ),
+            ],
+            Some(CompositionQuality::Complete)
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_package_packed_under_two_root_folders_is_read_as_one_as_npm_installs_it() {
+    let pool = pool().await;
+    let pushed = packed_tarball(&[
+        ("a/package.json", r#"{"name":"left-pad","version":"1.0.0"}"#),
+        ("b/index.js", "module.exports = pad;"),
+    ]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:npm/left-pad@1.0.0".to_owned(),
+            "package/package.json".to_owned()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_tarball_holding_the_same_file_under_two_root_folders_is_partial() {
+    let pool = pool().await;
+    let pushed = packed_tarball(&[
+        ("a/package.json", r#"{"name":"left-pad","version":"1.0.0"}"#),
+        (
+            "b/package.json",
+            r#"{"name":"right-pad","version":"1.0.0"}"#,
+        ),
+    ]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(found(&pool, &pushed.digest).await, Vec::new());
+    assert_eq!(
+        compositions(&pool)
+            .quality(&pushed.digest)
+            .await
+            .expect("readable"),
+        Some(CompositionQuality::Partial {
+            reasons: vec![PartialReason {
+                path: "package/package.json".to_owned(),
+                detail: "the tarball holds the same file twice".to_owned(),
+            }]
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_file_at_a_tarball_s_top_is_skipped_as_npm_skips_it() {
+    let pool = pool().await;
+    let pushed = packed_tarball(&[
+        ("package.json", r#"{"name":"right-pad","version":"1.0.0"}"#),
+        (
+            "node/package.json",
+            r#"{"name":"left-pad","version":"1.0.0"}"#,
+        ),
+    ]);
+
+    deliver(&pushed, &pool).await;
+
+    assert_eq!(
+        found(&pool, &pushed.digest).await,
+        [(
+            "pkg:npm/left-pad@1.0.0".to_owned(),
+            "package/package.json".to_owned()
+        )]
     );
 }

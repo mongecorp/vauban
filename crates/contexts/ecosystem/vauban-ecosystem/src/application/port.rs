@@ -155,8 +155,13 @@ pub enum MavenFileDownload {
         size: u64,
         content: Pin<Box<dyn AsyncRead + Send>>,
     },
-    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
-    Refused { rule: String, denial: String },
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by,
+    /// and `explanation` what the client is told beyond the rule, where policy words more.
+    Refused {
+        rule: String,
+        denial: String,
+        explanation: Option<String>,
+    },
     /// Refused where the repository enforces policy, as its release holds no main jar to judge.
     Unjudgeable,
     /// Not decided by policy yet, as it is still evaluating the release; asked again after
@@ -249,6 +254,16 @@ pub trait NpmPackages: Send + Sync {
         version: &str,
     ) -> impl Future<Output = Result<NpmTarball, NpmPackagesUnavailable>> + Send;
 
+    /// The tarball of `package` at `version` in `repository`, as a HEAD tells it: as far as the
+    /// caller may read it, policy not asked.
+    fn tarball_head(
+        &self,
+        caller: &Caller,
+        repository: &NpmRepository,
+        package: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<NpmTarball, NpmPackagesUnavailable>> + Send;
+
     /// The version each of `package`'s dist-tags points at; none alike for a package without
     /// one and a repository the caller may not read.
     fn tags(
@@ -314,8 +329,13 @@ pub enum NpmTarball {
         size: u64,
         content: Pin<Box<dyn AsyncRead + Send>>,
     },
-    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by.
-    Refused { rule: String, denial: String },
+    /// Refused by policy, under `rule`; `denial` is the reference people look the refusal up by,
+    /// and `explanation` what the client is told beyond the rule, where policy words more.
+    Refused {
+        rule: String,
+        denial: String,
+        explanation: Option<String>,
+    },
     /// Not decided by policy yet, as it is still evaluating the version; asked again after
     /// `retry_after`.
     BeingEvaluated { retry_after: Option<Duration> },

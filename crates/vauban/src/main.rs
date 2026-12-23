@@ -113,17 +113,19 @@ use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    NothingVerified, PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
-    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReleasedJudgingHandler,
+    RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
+    WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
+use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
 use vauban_provenance::application::{ProvenanceRecording, read_attached_before};
-use vauban_provenance::contract::PROVENANCE_CHANGED;
+use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
 };
@@ -231,6 +233,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 PROVENANCE_CHANGED.to_owned(),
                 RELEASED_JUDGING.to_owned(),
                 ENFORCEMENT_ENABLED.to_owned(),
+                REPOSITORY_TRUST_CHANGED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
@@ -293,6 +296,8 @@ enum Cmd {
         audit_database_url: String,
         #[command(flatten)]
         npm_upstream: NpmUpstreamSettings,
+        #[command(flatten)]
+        signatures: SignatureSettings,
     },
     /// CronJob: feed sync, garbage collection, retention.
     Maintain {
@@ -301,6 +306,8 @@ enum Cmd {
         /// How long a blob stays unreferenced before collection may take it.
         #[arg(long, env = "VAUBAN_GC_GRACE_SECONDS", default_value_t = 24 * 60 * 60)]
         gc_grace_seconds: u64,
+        #[command(flatten)]
+        signatures: SignatureSettings,
         #[command(flatten)]
         audit: AuditSettings,
         #[command(flatten)]
@@ -615,6 +622,30 @@ struct AuditSettings {
     audit_retention_months: Option<u16>,
 }
 
+/// What signatures are checked against.
+#[derive(clap::Args)]
+struct SignatureSettings {
+    /// A Sigstore `trusted_root.json` used in place of the one built in.
+    #[arg(long, env = "VAUBAN_TRUSTED_ROOT")]
+    trusted_root: Option<PathBuf>,
+}
+
+impl SignatureSettings {
+    fn checks(&self) -> Result<SigstoreSignatures, String> {
+        let Some(path) = &self.trusted_root else {
+            let built_in = TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT);
+            return built_in
+                .map(SigstoreSignatures::new)
+                .map_err(|error| error.to_string());
+        };
+        let refused = |reason: String| format!("VAUBAN_TRUSTED_ROOT {}: {reason}", path.display());
+        let json = std::fs::read(path).map_err(|error| refused(error.to_string()))?;
+        TrustRoot::from_json(&json)
+            .map(SigstoreSignatures::new)
+            .map_err(|error| refused(error.to_string()))
+    }
+}
+
 /// Months of partitions prepared ahead, so a write never finds its month missing.
 const AUDIT_MONTHS_AHEAD: i32 = 2;
 
@@ -808,6 +839,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             extraction,
             audit_database_url,
             npm_upstream,
+            signatures,
         } => {
             work(
                 listen,
@@ -815,6 +847,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 extraction,
                 &audit_database_url,
                 &npm_upstream,
+                signatures.checks()?,
             )
             .await
         }
@@ -837,12 +870,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Cmd::Maintain {
             durable,
             gc_grace_seconds,
+            signatures,
             audit,
             lifetime,
             totp,
             advisories,
             ..
         } => {
+            let signatures = signatures.checks()?;
             keep_audit_partitions(&audit).await?;
             tidy_sign_in(&durable, &lifetime).await?;
             reseal_totp(&durable, &totp).await?;
@@ -855,7 +890,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             compose_uncomposed_package_versions(&durable).await?;
             compose_uncomposed_images(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
-            read_what_was_attached_before(&durable).await?;
+            check_unknown_signatures_again(&durable, &signatures).await?;
+            read_what_was_attached_before(&durable, signatures).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
@@ -1018,6 +1054,7 @@ async fn work(
     extraction: ExtractionSettings,
     audit_database_url: &str,
     npm_upstream: &NpmUpstreamSettings,
+    signatures: SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(audit_database_url).await?);
@@ -1048,7 +1085,7 @@ async fn work(
             ProvenanceRecordingHandler::new(
                 StoredAttestations::new(custody.clone(), PostgresPlacements::new(pool.clone())),
                 PostgresProvenance::new(pool.clone()),
-                SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
+                signatures,
                 PostgresPlacements::new(pool.clone()),
             ),
         )
@@ -1202,6 +1239,14 @@ async fn work(
             ENFORCEMENT_ENABLED,
             POLICY,
             EnforcementEnabledHandler::new(newly_enforced_judging(pool.clone(), manifests.clone())),
+        )
+        .subscribe(
+            REPOSITORY_TRUST_CHANGED,
+            POLICY,
+            RepositoryTrustChangedHandler::new(newly_enforced_judging(
+                pool.clone(),
+                manifests.clone(),
+            )),
         )
         .subscribe(
             ENFORCED_REPOSITORY_JUDGING,
@@ -1593,7 +1638,7 @@ type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    NothingVerified,
+    StandingSignatures<PostgresProvenance>,
 >;
 
 type RebuiltReleased = RebuiltReleasedJudging<
@@ -1704,7 +1749,7 @@ fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: NothingVerified,
+        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
     }
 }
 
@@ -2426,9 +2471,11 @@ impl BlobReferences for RegistryReferences {
 /// How many held manifests are looked at a time for what is attached to images.
 const ATTACHED_PER_BATCH: usize = 500;
 
-/// Reads the signatures and attestations held before Vauban read them on their push.
+/// Reads the signatures and attestations held before Vauban read them on their push, against
+/// the trusted root `maintain` checks signatures against.
 async fn read_what_was_attached_before(
     durable: &DurableSettings,
+    signatures: SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let recording = ProvenanceRecording::new(
@@ -2437,7 +2484,7 @@ async fn read_what_was_attached_before(
             PostgresPlacements::new(pool.clone()),
         ),
         PostgresProvenance::new(pool.clone()),
-        SigstoreSignatures::new(TrustRoot::from_json(SIGSTORE_PUBLIC_ROOT)?),
+        signatures,
         PostgresPlacements::new(pool.clone()),
     );
     let read = read_attached_before(
@@ -2580,6 +2627,24 @@ async fn publish_what_versions_are_held_as_once(
         publish_what_versions_are_held_as(&versions, HELD_AS_PER_BATCH, OffsetDateTime::now_utc())
             .await?;
     println!("vauban maintain: published what {published} npm versions are held as");
+    Ok(())
+}
+
+/// How many refused signatures are read at a time to be checked again.
+const SIGNATURES_PER_BATCH: usize = 500;
+
+/// Checks again the signatures refused by a trusted root that did not know their log or authority.
+async fn check_unknown_signatures_again(
+    durable: &DurableSettings,
+    signatures: &SigstoreSignatures,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let store = Arc::new(durable.store.clone().store()?);
+    let documents = StoredAttestations::new(store, PostgresPlacements::new(pool.clone()));
+    let records = PostgresProvenance::new(pool);
+    let changed =
+        check_signatures_again(&records, &documents, signatures, SIGNATURES_PER_BATCH).await?;
+    println!("vauban maintain: judged {changed} signatures anew under this trusted root");
     Ok(())
 }
 

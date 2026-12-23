@@ -51,6 +51,8 @@ pub struct ResolvedAdvisoryView {
     #[schema(example = "GHSA-7fh5-64p2-3v2j")]
     id: String,
     is_withdrawn: bool,
+    /// Its feed no longer lists it: it is matched by no range until the feed lists it again.
+    is_no_longer_listed: bool,
 }
 
 /// The held artefacts the advisory is found in: how many, and a page of them, released first.
@@ -146,6 +148,7 @@ impl From<ResolvedAdvisory> for ResolvedAdvisoryView {
             feed: resolved.advisory.feed,
             id: resolved.advisory.id,
             is_withdrawn: resolved.is_withdrawn,
+            is_no_longer_listed: resolved.is_no_longer_listed,
         }
     }
 }

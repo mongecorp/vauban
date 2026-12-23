@@ -145,6 +145,7 @@ impl AdvisoryResolution for &Install {
             .then(|| ResolvedAdvisory {
                 advisory: ghsa(),
                 is_withdrawn: false,
+                is_no_longer_listed: false,
             })
             .into_iter()
             .collect())
@@ -378,7 +379,8 @@ async fn names_the_records_the_id_resolves_to() {
         answer(&install).await.advisories,
         vec![ResolvedAdvisory {
             advisory: ghsa(),
-            is_withdrawn: false
+            is_withdrawn: false,
+            is_no_longer_listed: false
         }]
     );
 }
