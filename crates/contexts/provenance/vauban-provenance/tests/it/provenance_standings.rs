@@ -11,7 +11,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_outbox::Handler;
 use vauban_provenance::application::ProvenancesUnderTrust;
-use vauban_provenance::application::port::TrustPolicies;
+use vauban_provenance::application::port::{
+    KeptProvenance, KeptProvenances, ProvenanceSignature, TrustPolicies,
+};
 use vauban_provenance::contract::{
     AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceRead, ProvenanceStandings,
 };
@@ -296,5 +298,62 @@ async fn what_a_kept_provenance_claims_cannot_be_rewritten_by_the_application() 
             .and_then(|error| error.code())
             .as_deref(),
         Some("42501")
+    );
+}
+
+#[tokio::test]
+async fn a_kept_provenance_names_who_signed_it_whatever_a_repository_trusts() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::new());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+    pushed(&pool, &store, &attestation, &sigstore).await;
+
+    let kept = PostgresProvenance::new(pool.clone())
+        .kept(&image.to_string())
+        .await
+        .expect("the provenances are readable");
+
+    assert_eq!(
+        kept,
+        vec![KeptProvenance {
+            attestation_digest: attestation.to_string(),
+            builder: BUILDER.to_owned(),
+            source: SOURCE.to_owned(),
+            signature: ProvenanceSignature::Verified(OwnSigstore::signer()),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_provenance_kept_before_signatures_were_checked_is_kept_unchecked() {
+    let pool = pool().await;
+    let (_, image) = an_image();
+    let attestation = format!("sha256:{}", "ab".repeat(32));
+    sqlx::query(
+        "INSERT INTO provenance_claim (artefact_digest, attestation_digest, builder, source)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(image.to_string())
+    .bind(&attestation)
+    .bind(BUILDER)
+    .bind(SOURCE)
+    .execute(&pool)
+    .await
+    .expect("a claim is kept as it was before its signature was checked");
+
+    let kept = PostgresProvenance::new(pool.clone())
+        .kept(&image.to_string())
+        .await
+        .expect("the provenances are readable");
+
+    assert_eq!(
+        kept,
+        vec![KeptProvenance {
+            attestation_digest: attestation,
+            builder: BUILDER.to_owned(),
+            source: SOURCE.to_owned(),
+            signature: ProvenanceSignature::Unchecked,
+        }]
     );
 }

@@ -1,3 +1,4 @@
+mod artefact_provenance_api;
 mod attached_read_before;
 mod attestation_verification;
 mod attestations_pushed;

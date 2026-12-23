@@ -7,6 +7,9 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::contract::HeldMediaTypes;
 
 use crate::application::ProvenanceRecording;
+
+/// The subscriber that records what is attached to an ingested artefact.
+pub const PROVENANCE: &str = "provenance";
 use crate::application::port::{
     Attestations, ProvenanceRecords, RecordProvenance, SignatureChecks, SignatureRecords,
 };

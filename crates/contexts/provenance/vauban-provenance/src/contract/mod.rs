@@ -1,8 +1,10 @@
+mod addresses;
 mod provenance_changed;
 mod provenance_standing;
 mod repository_trust_changed;
 mod signature_standing;
 
+pub use addresses::provenance_of;
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,
 };

@@ -135,7 +135,7 @@ use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
-    ArtefactIngestedHandler as ProvenanceRecordingHandler, PostgresProvenance,
+    ArtefactIngestedHandler as ProvenanceRecordingHandler, PROVENANCE, PostgresProvenance,
     PostgresTrustPolicies, SIGSTORE_PUBLIC_ROOT, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
 use vauban_public_origin::PublicOrigin;
@@ -198,7 +198,6 @@ use vauban_telemetry::Sample;
 const DELIVERY_LEASE: Duration = Duration::from_secs(15 * 60);
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
 const POLICY: &str = "policy";
-const PROVENANCE: &str = "provenance";
 const REGISTRY: &str = "registry";
 
 /// Each outbox subscriber `work` delivers to, with its topics, as `Worker::subscribers` lists them:
@@ -2346,6 +2345,7 @@ async fn web_session(
             PostgresCompositionRecords::new(pool.clone()),
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
+            vauban_provenance::contract::provenance_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
@@ -2379,6 +2379,17 @@ async fn web_session(
             audit.clone(),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
+        .merge(provenance_http::artefact_provenance_router(
+            provenance_http::ArtefactProvenanceApi::new(
+                ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                PostgresProvenance::new(pool.clone()),
+                SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+            ),
+        ))
         .merge(repository_trust_router(RepositoryTrustApi::new(
             PostgresTrustPolicies::new(pool.clone()),
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),

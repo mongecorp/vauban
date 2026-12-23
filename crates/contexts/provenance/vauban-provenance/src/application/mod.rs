@@ -1,3 +1,4 @@
+mod artefact_provenance;
 mod check_provenances_again;
 mod check_signatures_again;
 pub mod port;
@@ -7,6 +8,7 @@ mod record_provenance;
 mod repository_trust;
 mod standings_under_trust;
 
+pub use artefact_provenance::{ArtefactProvenance, ArtefactProvenanceError, artefact_provenance};
 pub use check_provenances_again::check_provenances_again;
 pub use check_signatures_again::check_signatures_again;
 pub use provenances_under_trust::ProvenancesUnderTrust;

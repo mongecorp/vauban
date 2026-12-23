@@ -6,7 +6,8 @@ use vauban_storage::contract::{Digest, DigestError};
 
 use crate::contract::{AttachedProvenance, HeldUnder, ReadModelError, SignatureStanding};
 use crate::domain::{
-    Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, TrustPolicy, VerifiedSignature,
+    Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer, TrustPolicy,
+    VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -286,6 +287,38 @@ pub trait KeptSignatureStandings: Send + Sync {
         &self,
         held: &HeldUnder,
     ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
+}
+
+/// A provenance kept for an artefact: what it claims, and whether its signature verified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptProvenance {
+    pub attestation_digest: String,
+    pub builder: String,
+    pub source: String,
+    pub signature: ProvenanceSignature,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProvenanceSignature {
+    Verified(Signer),
+    /// Why, in words.
+    Unverified(String),
+    /// Kept before signatures were checked; it is checked when it is read again.
+    Unchecked,
+}
+
+/// Each provenance kept for an artefact, by attestation digest.
+pub trait KeptProvenances: Send + Sync {
+    fn kept(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
+
+    /// Whether what was pushed of the artefact has been read for its provenance.
+    fn is_settled(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
 }
 
 /// Each provenance kept for an artefact, as it stands under the trust of the repository holding it.
