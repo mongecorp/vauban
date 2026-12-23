@@ -815,11 +815,13 @@ async fn scorings_of(
         .map(|each| each.advisory_id.as_str())
         .collect();
     let rows = sqlx::query!(
-        r#"SELECT coalesce(advisory.is_scored, false) AS "is_scored!", advisory.score
+        r#"SELECT coalesce((SELECT is_scored FROM advisory
+                              WHERE advisory.feed = reached.feed
+                                AND advisory.id = reached.advisory_id), false) AS "is_scored!",
+                  (SELECT score FROM advisory
+                    WHERE advisory.feed = reached.feed AND advisory.id = reached.advisory_id) AS score
              FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
                   AS reached (feed, advisory_id, position)
-             LEFT JOIN advisory ON advisory.feed = reached.feed
-                               AND advisory.id = reached.advisory_id
             ORDER BY position"#,
         &feeds as &[&str],
         &ids as &[&str],
