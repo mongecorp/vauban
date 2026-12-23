@@ -70,11 +70,15 @@ pub(crate) async fn signing_indexes_of<L: ListingIndexes, R: ProvenanceRevisions
             })
         })
         .collect();
-    let mut revisions = provenance
-        .provenance_revisions(&listed_under)
-        .await
-        .map_err(unreadable)?
-        .into_iter();
+    let mut revisions = if listed_under.is_empty() {
+        Vec::new()
+    } else {
+        provenance
+            .provenance_revisions(&listed_under)
+            .await
+            .map_err(unreadable)?
+    }
+    .into_iter();
     Ok(listing
         .iter()
         .map(|listing| {
