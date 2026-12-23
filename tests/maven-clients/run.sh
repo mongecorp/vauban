@@ -205,7 +205,10 @@ cat >"${consumer}/pom.xml" <<XML
   </dependencies>
 </project>
 XML
-tree="$(mvn "${consumer}" dependency:tree -DoutputFile=/dev/stdout)"
+tree="$(mvn "${consumer}" dependency:tree -DoutputFile=/dev/stdout)" || {
+  echo "${tree}" >&2
+  exit 1
+}
 echo "${tree}"
 if ! grep -q "com.acme:lib:jar:1.0:compile" <<<"${tree}"; then
   echo "mvn did not resolve com.acme:lib:1.0 through ${VIRTUAL}" >&2
@@ -218,7 +221,10 @@ if ! compgen -G "${WORK}/repository/com/acme/lib/1.1-SNAPSHOT/lib-1.1-*.jar" >/d
 fi
 
 echo "→ mvn resolves the plugin \`help\` names by the metadata of its group"
-version="$(mvn "${consumer}" help:evaluate -Dexpression=project.version -DforceStdout)"
+version="$(mvn "${consumer}" help:evaluate -Dexpression=project.version -DforceStdout)" || {
+  echo "${version}" >&2
+  exit 1
+}
 if [ "${version}" != "1.0" ]; then
   echo "mvn help:evaluate answered '${version}', not the project's version" >&2
   exit 1
