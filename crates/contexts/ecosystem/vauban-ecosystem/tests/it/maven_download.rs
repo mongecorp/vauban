@@ -211,6 +211,13 @@ async fn answers_unavailable_while_the_files_cannot_be_read() {
 }
 
 #[tokio::test]
+async fn answers_bad_gateway_when_a_remote_s_upstream_fails_it() {
+    let download = get(Holding::UpstreamFailing, "app-1.0.jar").await;
+
+    assert_eq!(download.status, StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
 async fn answers_a_head_with_the_file_s_type_and_length_and_no_bytes() {
     let download = send(Holding::Served, Method::HEAD, "app-1.0.jar").await;
 

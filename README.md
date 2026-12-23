@@ -2,8 +2,8 @@
 
 An artefact registry that knows what is inside every artefact, where it came from, and whether it
 may pass — and **refuses when it may not**. Container images, npm and Maven; local repositories
-for all three, remote and virtual ones for images and npm; policy enforced at promotion and on the
-pull path.
+for all three, remote ones for all three, virtual ones for images and npm; policy enforced at
+promotion and on the pull path.
 
 It is EUPL-1.2, free permanently.
 
@@ -506,6 +506,7 @@ declare one only then. A repository is declared as its name, then what it is, th
 | `team/app` | local: hosts what is pushed to it, under exactly this name |
 | `dockerhub=registry-1.docker.io` | remote: pulls through the whole registry, `dockerhub/library/alpine` from `library/alpine` |
 | `nginx=registry-1.docker.io/library/nginx` | remote: pulls through one image, or everything below a path |
+| `central=repo.maven.apache.org/maven2;ecosystem=maven` | remote Maven: pulls each file through from Maven Central on its first download |
 | `docker=[team+dockerhub]` | virtual: `docker/<path>` resolves through `team/<path>` then `dockerhub/<path>` — local members always before remote ones, whatever the declared order |
 
 A virtual npm repository answers for a package from its local members alone once any of them
@@ -558,6 +559,16 @@ is recorded as supplied for that archive by whoever deployed it, and compared wi
 of the archive; it never adds to it. A `-cyclonedx.xml` or an SPDX document beside a release is
 held and served, not recorded as supplied, and neither is an SBOM beside a release of several main
 archives.
+
+A remote Maven repository pulls a file through on its first download, or its first HEAD or
+checksum request, and holds it from then on. The file is read as it streams, never whole in memory,
+and held only once it matches the strongest checksum its upstream offers beside it (`.sha512`,
+`.sha256`, `.sha1`, then `.md5`); an upstream that offers none, or whose checksum does not match,
+answers 502 and nothing is held. A redirect within the upstream is followed with its sign-in; one to
+another origin, as a repository that serves its downloads from object storage sends, is followed
+without it, to a public address only, and any other is refused, the upstream and the place it
+redirected to logged. Its `maven-metadata.xml` is not read from the upstream yet: a pinned version
+resolves through a remote, a version range, `LATEST` or `RELEASE` does not.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
