@@ -56,6 +56,8 @@ struct SourceFile {
     document_merges: Vec<usize>,
     /// The tables a query names after FROM, JOIN, INTO or UPDATE, by line.
     tables: Vec<(usize, String)>,
+    /// The lines that compile in a file from under a `tests/` directory.
+    test_inclusions: Vec<usize>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -224,6 +226,7 @@ fn sources() -> Vec<SourceFile> {
         let outer_joins = outer_joins(&parsed);
         let document_merges = document_merges(&parsed);
         let tables = tables_named(&text);
+        let test_inclusions = test_inclusions(&text);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -236,6 +239,7 @@ fn sources() -> Vec<SourceFile> {
             outer_joins,
             document_merges,
             tables,
+            test_inclusions,
         });
     }
 
@@ -885,6 +889,116 @@ fn latency_budgets_run_apart_from_the_default_test_run() {
 #[test]
 fn integration_tests_link_one_binary_per_crate() {
     report(integration_tests_outside_one_binary(&workspace_root()));
+}
+
+/// The lines of `text` that compile in a file from under a `tests` directory: a module at such a
+/// path, or one of the `include` macros naming one, however nested or wrapped.
+fn test_inclusions(text: &str) -> Vec<usize> {
+    let mut lines: Vec<usize> = ["include!(", "include_bytes!(", "include_str!(", "path ="]
+        .iter()
+        .flat_map(|inclusion| text.match_indices(inclusion))
+        .filter(|(at, _)| names_a_tests_directory_before_its_end(&text[*at..]))
+        .map(|(at, _)| text[..at].matches('\n').count() + 1)
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    lines
+}
+
+/// Whether a path quoted before the inclusion's end — the next `;`, `]` or `}` — has a `tests`
+/// directory in it.
+fn names_a_tests_directory_before_its_end(inclusion: &str) -> bool {
+    let end = inclusion.find([';', ']', '}']).unwrap_or(inclusion.len());
+    inclusion[..end].split('"').skip(1).step_by(2).any(|path| {
+        path.split(['/', '\\'])
+            .any(|directory| directory == "tests")
+    })
+}
+
+#[test]
+fn shipped_code_never_compiles_in_what_the_tests_hold() {
+    let mut violations = Vec::new();
+    for file in sources().iter().filter(|f| !f.is_a_test) {
+        for line in &file.test_inclusions {
+            violations.push(format!(
+                "{}:{} compiles in a file from under tests/ — what the tests hold never ships",
+                file.path.display(),
+                line
+            ));
+        }
+    }
+
+    report(violations);
+}
+
+#[test]
+fn including_bytes_from_under_tests_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(r#"const ROOT: &[u8] = include_bytes!("../tests/it/root.json");"#),
+        vec![1]
+    );
+}
+
+#[test]
+fn a_module_at_a_path_under_tests_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(r#"#[path = "../tests/it/own_sigstore.rs"] mod own_sigstore;"#),
+        vec![1]
+    );
+}
+
+#[test]
+fn including_from_under_tests_inside_another_macro_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(
+            r#"const ROOTS: Vec<&[u8]> = vec![include_bytes!("../tests/it/root.json")];"#
+        ),
+        vec![1]
+    );
+}
+
+#[test]
+fn including_from_under_tests_in_a_macro_definition_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(r#"macro_rules! root { () => { include_str!("../tests/it/root.json") } }"#),
+        vec![1]
+    );
+}
+
+#[test]
+fn a_module_at_a_conditional_path_under_tests_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(
+            r#"#[cfg_attr(test, path = "../tests/it/own_sigstore.rs")] mod own_sigstore;"#
+        ),
+        vec![1]
+    );
+}
+
+#[test]
+fn including_from_a_directory_merely_ending_in_tests_compiles_in_nothing_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(r#"const RULES: &str = include_str!("contests/rules.md");"#),
+        Vec::<usize>::new()
+    );
+}
+
+#[test]
+fn including_from_under_tests_with_the_path_on_the_next_line_compiles_in_what_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(
+            "const ROOT: &str =\n    include_str!(\n        \"../tests/it/root.json\"\n    );"
+        ),
+        vec![2]
+    );
+}
+
+#[test]
+fn including_a_file_beside_the_source_compiles_in_nothing_the_tests_hold() {
+    assert_eq!(
+        test_inclusions(r#"const ROOT: &[u8] = include_bytes!("sigstore_trusted_root.json");"#),
+        Vec::<usize>::new()
+    );
 }
 
 /// Where a file merges an API document: `.merge(…openapi())`, as a router's `.merge(…)` never is.
