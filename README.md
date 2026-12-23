@@ -526,6 +526,9 @@ CIDR block, which matches only an address written as one in a setting. Never thr
 the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
 address is kept in clear in the pods, so it holds no password.
 
+The proxy itself must refuse loopback, private, link-local and unique-local destinations, and its
+own address.
+
 The authority is trusted beside the public ones, for every TLS connection Vauban opens: PostgreSQL's
 with `sslmode=verify-full` and the store's too.
 
