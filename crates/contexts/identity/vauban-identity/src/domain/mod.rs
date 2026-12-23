@@ -1,4 +1,5 @@
 mod chosen_password;
+mod client_repository;
 mod factor_name;
 mod grant;
 mod invitation;
@@ -21,6 +22,7 @@ mod totp_keyring;
 pub use chosen_password::{
     ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
 };
+pub use client_repository::{ClientEcosystem, RepositoryShape};
 pub use factor_name::{FactorName, InvalidFactorName};
 pub use grant::{Grant, InvalidGrant};
 pub use invitation::{INVITATION_LIFETIME, InvitationHash, InvitationSecret};

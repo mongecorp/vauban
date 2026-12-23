@@ -1,0 +1,317 @@
+//! An image signed in its upstream is pulled through a remote repository that requires a signature,
+//! and its signature is read there as cosign looks for it.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::http::{HeaderValue, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+use tempfile::NamedTempFile;
+use time::OffsetDateTime;
+use uuid::Uuid;
+use vauban_policy::application::port::Policies;
+use vauban_policy::domain::{AuthoredRule, Policy, Rule};
+use vauban_policy::infrastructure::postgres::PostgresPolicies;
+use vauban_provenance::application::port::TrustPolicies;
+use vauban_provenance::domain::TrustPolicy;
+use vauban_provenance::infrastructure::PostgresTrustPolicies;
+
+use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore};
+use crate::served_registry::ServedRegistry;
+
+const MIRROR: &str = "team/mirror";
+const LOCAL: &str = "team/local";
+const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+const INDEX: &str = "application/vnd.oci.image.index.v1+json";
+const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
+const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
+const EMPTY: &[u8] = b"{}";
+
+/// A layer that adds nothing.
+fn no_file() -> Vec<u8> {
+    let empty = tar::Builder::new(Vec::new());
+    empty.into_inner().expect("a layer")
+}
+
+fn digest_of(content: &[u8]) -> String {
+    let hash = Sha256::digest(content);
+    let hex: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
+/// Another vendor's registry holding one image, and what is attached to it.
+#[derive(Clone, Default)]
+struct Upstream {
+    held: HashMap<String, (&'static str, Vec<u8>)>,
+    cannot_list_referrers: bool,
+}
+
+impl Upstream {
+    /// Holds an image tagged `1.0`, and answers its manifest.
+    fn holding_an_image() -> (Self, Vec<u8>) {
+        let mut upstream = Self::default();
+        let config = json!({
+            "architecture": "amd64", "os": "linux", "author": Uuid::now_v7(),
+            "rootfs": { "type": "layers", "diff_ids": [] },
+        });
+        let config = config.to_string().into_bytes();
+        let manifest = json!({
+            "schemaVersion": 2, "mediaType": IMAGE,
+            "config": upstream.blob("application/vnd.oci.image.config.v1+json", &config),
+            "layers": [upstream.blob(LAYER, &no_file())],
+        });
+        let manifest = manifest.to_string().into_bytes();
+        upstream.manifest("1.0", IMAGE, &manifest);
+        (upstream, manifest)
+    }
+
+    /// Holds `content` as a blob, and answers its descriptor.
+    fn blob(&mut self, media_type: &str, content: &[u8]) -> Value {
+        let digest = digest_of(content);
+        let held = ("application/octet-stream", content.to_vec());
+        self.held.insert(format!("/v2/app/blobs/{digest}"), held);
+        json!({ "mediaType": media_type, "digest": digest, "size": content.len() })
+    }
+
+    fn manifest(&mut self, tag: &str, media_type: &'static str, content: &[u8]) {
+        for reference in [tag, &digest_of(content)] {
+            let path = format!("/v2/app/manifests/{reference}");
+            self.held.insert(path, (media_type, content.to_vec()));
+        }
+    }
+
+    /// Signs `image` as cosign 3 does: a Sigstore bundle that refers to it.
+    fn sign_by_a_referrer(&mut self, sigstore: &OwnSigstore, image: &[u8]) {
+        let bundle = sigstore.signed(image, CERTIFIED_FROM + 60);
+        let manifest = json!({
+            "schemaVersion": 2, "mediaType": IMAGE, "artifactType": BUNDLE,
+            "config": self.blob("application/vnd.oci.empty.v1+json", EMPTY),
+            "layers": [self.blob(BUNDLE, &bundle)],
+            "subject": { "mediaType": IMAGE, "digest": digest_of(image), "size": image.len() },
+        });
+        let manifest = manifest.to_string().into_bytes();
+        let digest = digest_of(&manifest);
+        self.manifest(&digest, IMAGE, &manifest);
+        let referrers = json!({
+            "schemaVersion": 2, "mediaType": INDEX,
+            "manifests": [{
+                "mediaType": IMAGE, "digest": digest, "size": manifest.len(), "artifactType": BUNDLE,
+            }],
+        });
+        let path = format!("/v2/app/referrers/{}", digest_of(image));
+        let held = (INDEX, referrers.to_string().into_bytes());
+        self.held.insert(path, held);
+    }
+
+    /// Signs `image` as cosign 2 does, under its tag, and answers the signature's manifest.
+    fn sign_under_its_tag(&mut self, sigstore: &OwnSigstore, image: &[u8]) -> Vec<u8> {
+        let digest = digest_of(image).parse().expect("a digest");
+        let signed = sigstore.image_signed_under_tag(digest, CERTIFIED_FROM + 60);
+        self.blob("application/vnd.oci.image.config.v1+json", EMPTY);
+        self.blob(LAYER, &signed.payload);
+        self.manifest(&signature_tag(image), IMAGE, &signed.manifest);
+        signed.manifest
+    }
+
+    fn answer(&self, asked: &Uri) -> Response {
+        if self.cannot_list_referrers && asked.path().contains("/referrers/") {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        let Some((media_type, content)) = self.held.get(asked.path()) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let digest = HeaderValue::from_str(&digest_of(content)).expect("a digest is a header");
+        let content_type = HeaderValue::from_static(media_type);
+        let headers = [
+            ("content-type", content_type),
+            ("docker-content-digest", digest),
+        ];
+        (headers, content.clone()).into_response()
+    }
+
+    /// Serves it on a local port, and answers its address, and what it holds from then on.
+    async fn served(self) -> (String, Arc<Mutex<Self>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("a free port");
+        let address = listener.local_addr().expect("a bound address");
+        let held = Arc::new(Mutex::new(self));
+        let upstream = held.clone();
+        let router = Router::new().fallback(move |asked: Uri| async move {
+            let upstream = upstream.lock().expect("no spec panics holding it");
+            upstream.answer(&asked)
+        });
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        (format!("http://{address}/app"), held)
+    }
+}
+
+fn signature_tag(image: &[u8]) -> String {
+    format!("{}.sig", digest_of(image).replace(':', "-"))
+}
+
+/// The registry, where [`MIRROR`] is a remote of an upstream and requires a signature by the specs'
+/// own signer.
+struct Mirroring {
+    registry: ServedRegistry,
+    upstream: Arc<Mutex<Upstream>>,
+    _trusted_root: NamedTempFile,
+}
+
+impl Mirroring {
+    async fn of(upstream: Upstream, sigstore: &OwnSigstore) -> Self {
+        let mut trusted_root = NamedTempFile::new().expect("a temporary file");
+        trusted_root
+            .write_all(&sigstore.trusted_root())
+            .expect("the trusted root is written");
+        let registry = ServedRegistry::trusting(&[MIRROR, LOCAL], trusted_root.path()).await;
+        for shared_with_other_specs in [EMPTY, &no_file()] {
+            registry.uploads(LOCAL, shared_with_other_specs);
+        }
+        let pool = registry.database.pool().await;
+        let signed = AuthoredRule {
+            id: "signed".to_owned(),
+            author: "operator".to_owned(),
+            modified_at: OffsetDateTime::now_utc(),
+            disabled_for: vec![],
+            rule: Rule::SignatureRequired,
+        };
+        PostgresPolicies::new(pool.clone())
+            .supersede(0, &Policy::new(vec![signed]).expect("one rule"))
+            .await
+            .expect("the policy is kept");
+        let (address, upstream) = upstream.served().await;
+        let mirror: Uuid = sqlx::query_scalar(
+            "UPDATE repository SET kind = 'remote', upstream = $2, is_enforcement_enabled = true
+             WHERE name = $1 RETURNING id",
+        )
+        .bind(MIRROR)
+        .bind(address)
+        .fetch_one(&pool)
+        .await
+        .expect("the repository is a remote that enforces policy");
+        let trust = TrustPolicy {
+            repository: mirror,
+            version: 1,
+            signers: vec![OwnSigstore::signer()],
+            keys: vec![],
+        };
+        PostgresTrustPolicies::new(pool)
+            .keep(&trust, MIRROR)
+            .await
+            .expect("the trust policy is kept");
+        Self {
+            registry,
+            upstream,
+            _trusted_root: trusted_root,
+        }
+    }
+
+    fn pulled(&self, reference: &str) -> (u16, String) {
+        let path = format!("/v2/{MIRROR}/manifests/{reference}");
+        let answer = self.registry.asks("GET", &path, IMAGE, b"");
+        (answer.status, answer.body)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_pull_of_an_image_a_referrer_signs_upstream_is_served() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, image) = Upstream::holding_an_image();
+    upstream.sign_by_a_referrer(&sigstore, &image);
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.as_bytes(), image);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_pull_of_an_image_cosign_2_signed_upstream_is_served() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, image) = Upstream::holding_an_image();
+    upstream.sign_under_its_tag(&sigstore, &image);
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.as_bytes(), image);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_signature_of_an_image_signed_upstream_is_read_through_the_remote_repository() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, image) = Upstream::holding_an_image();
+    let signature = upstream.sign_under_its_tag(&sigstore, &image);
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+    mirroring.pulled("1.0");
+
+    let (status, body) = mirroring.pulled(&signature_tag(&image));
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.as_bytes(), signature);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_whose_upstream_has_no_signature_is_refused_as_unsigned() {
+    let sigstore = OwnSigstore::new();
+    let (upstream, _) = Upstream::holding_an_image();
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 403, "{body}");
+    assert!(body.contains("It is unsigned."), "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_whose_upstream_cannot_say_what_signs_it_is_refused_saying_so() {
+    let sigstore = OwnSigstore::new();
+    let (mut upstream, _) = Upstream::holding_an_image();
+    upstream.cannot_list_referrers = true;
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+
+    let (status, body) = mirroring.pulled("1.0");
+
+    assert_eq!(status, 403, "{body}");
+    assert!(
+        body.contains("could not be asked for its signatures"),
+        "{body}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_signed_upstream_after_it_was_refused_is_served_without_anyone_acting() {
+    let sigstore = OwnSigstore::new();
+    let (upstream, image) = Upstream::holding_an_image();
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+    assert_eq!(mirroring.pulled("1.0").0, 403);
+    let signing = || {
+        mirroring
+            .upstream
+            .lock()
+            .expect("no spec panics holding it")
+    };
+    signing().sign_under_its_tag(&sigstore, &image);
+    let pool = mirroring.registry.database.pool().await;
+    sqlx::query("UPDATE attachments_asked_again SET asked_at = now() - interval '11 minutes'")
+        .execute(&pool)
+        .await
+        .expect("ten minutes go by");
+
+    let refused = mirroring.pulled("1.0").0;
+    let asked = Instant::now();
+    let mut pulled = refused;
+    while pulled != 200 && asked.elapsed() < Duration::from_secs(30) {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        pulled = mirroring.pulled("1.0").0;
+    }
+
+    assert_eq!((refused, pulled), (403, 200));
+}

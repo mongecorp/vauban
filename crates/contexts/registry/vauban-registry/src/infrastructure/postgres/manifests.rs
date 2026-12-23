@@ -7,7 +7,7 @@ use super::usage::{quota_held, usage_of};
 use crate::application::port::{
     Manifests, ManifestsError, RemovedFetches, RepositoryUsage, UncomposedManifests, UsageError,
 };
-use crate::contract::{ARTEFACT_INGESTED, ArtefactIngested};
+use crate::contract::{ARTEFACT_INGESTED, ATTACHMENTS_WANTED, ArtefactIngested, AttachmentsWanted};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Digest, UploadId};
 
@@ -339,6 +339,64 @@ impl Manifests for PostgresManifests {
         Ok(())
     }
 
+    async fn want_attachments(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+        interval: std::time::Duration,
+    ) -> Result<bool, ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let is_asked = sqlx::query!(
+            "INSERT INTO attachments_asked_again AS asked (repository_id, artefact_id)
+             SELECT manifest.repository_id, manifest.artefact_id
+               FROM manifest
+               JOIN repository ON repository.id = manifest.repository_id
+               JOIN artefact ON artefact.id = manifest.artefact_id
+              WHERE repository.name = $1 AND repository.kind = 'remote' AND artefact.digest = $2
+             ON CONFLICT (artefact_id, repository_id) DO UPDATE SET asked_at = now()
+              WHERE asked.asked_at < now() - make_interval(secs => $3)",
+            repository.to_string(),
+            digest.to_string(),
+            interval.as_secs_f64(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .rows_affected()
+            > 0;
+        if is_asked {
+            let wanted = AttachmentsWanted {
+                repository: repository.to_string(),
+                digest: digest.to_string(),
+            };
+            vauban_outbox::enqueue(&mut transaction, ATTACHMENTS_WANTED, &wanted)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_asked)
+    }
+
+    async fn forget_attachments_to_ask(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "DELETE FROM attachments_to_ask
+             USING repository, artefact
+             WHERE repository.id = attachments_to_ask.repository_id
+               AND artefact.id = attachments_to_ask.artefact_id
+               AND repository.name = $1 AND artefact.digest = $2",
+            repository.to_string(),
+            digest.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn tagged(
         &self,
         repository: &RepositoryName,
@@ -491,6 +549,25 @@ async fn record(
         .map_err(unavailable)
 }
 
+async fn keep_attachments_to_ask(
+    transaction: &mut PgConnection,
+    repository: &str,
+    digest: &str,
+) -> Result<(), ManifestsError> {
+    sqlx::query!(
+        "INSERT INTO attachments_to_ask (repository_id, artefact_id)
+         SELECT repository.id, artefact.id
+         FROM repository, artefact
+         WHERE repository.name = $1 AND artefact.digest = $2",
+        repository,
+        digest,
+    )
+    .execute(transaction)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 /// The manifest, its references, its tag and its place among its subject's referrers.
 async fn keep(
     transaction: &mut PgConnection,
@@ -532,6 +609,9 @@ async fn keep(
     if inserted.is_some() {
         count_references(transaction, manifest).await?;
         keep_listed(transaction, manifest).await?;
+        if manifest.has_attachments_to_ask {
+            keep_attachments_to_ask(transaction, &repository, &digest).await?;
+        }
         publish_holdings_changed(transaction, &digest)
             .await
             .map_err(unavailable)?;

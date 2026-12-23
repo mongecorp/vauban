@@ -26,19 +26,21 @@ use vauban_composition::infrastructure::{
     PostgresLineage, StoredAwaitedCompositions, StoredImageManifests, StoredLayerTraversal,
     TemporaryRpmSqlite,
 };
+use vauban_ecosystem::contract::Ecosystem;
 use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
 use vauban_ecosystem::infrastructure::http::maven::{self, Maven};
 use vauban_ecosystem::infrastructure::http::npm::{self, Npm};
 use vauban_identity::application::{
-    Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
-    appoint_install_administrator, bootstrap_principal, close_ended_passkey_ceremonies,
-    close_ended_pending_sessions, close_ended_provider_sign_ins, close_ended_sessions,
-    declare_repository_grants, forget_expired_invitations, forget_expired_reset_links,
-    forget_expired_sign_up_requests, forget_quiet_attempts, require_second_factors_from_install,
-    reseal_totp_secrets,
+    DeclaredMember, DeclaredRepository, Holder, IdentityStoreError, LocalAuthorisation,
+    RepositoryDirectory, appoint_install_administrator, bootstrap_principal,
+    close_ended_passkey_ceremonies, close_ended_pending_sessions, close_ended_provider_sign_ins,
+    close_ended_sessions, declare_repository_grants, forget_expired_invitations,
+    forget_expired_reset_links, forget_expired_sign_up_requests, forget_quiet_attempts,
+    require_second_factors_from_install, reseal_totp_secrets,
 };
 use vauban_identity::domain::{
-    PasskeyRelyingParty, Password, PrincipalName, RegistryHost, SessionLifetime, TotpKeyring,
+    ClientEcosystem, PasskeyRelyingParty, Password, PrincipalName, RegistryHost, RepositoryShape,
+    SessionLifetime, TotpKeyring,
 };
 use vauban_identity::infrastructure::audit::{
     AuditPartitions, PostgresAudit, PostgresAuditRecords,
@@ -93,10 +95,10 @@ use vauban_policy::application::port::{
     HourlyPullLog, PolicyPreviews, ReevaluateReleased, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
-    ArtefactJudging, AttachmentsBeside, CurrentVerdictKeys, DraftPreview, EnforcementPreview,
-    HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals, NewlyEnforcedJudging,
-    PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement, PullLimits,
-    RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
+    ArtefactJudging, AttachedStates, AttachmentsBeside, CurrentVerdictKeys, DraftPreview,
+    EnforcementPreview, HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals,
+    NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement,
+    PullLimits, RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
     expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers,
     remove_superseded_verdicts,
 };
@@ -135,7 +137,8 @@ use vauban_provenance::application::{
 use vauban_provenance::application::{check_provenances_again, check_signatures_again};
 use vauban_provenance::contract::{KEY_CHECKS_PAGE, PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
-    self as provenance_http, RepositoryTrustApi, repository_trust_router,
+    self as provenance_http, ArtefactSignaturesApi, RepositoryTrustApi, artefact_signatures_router,
+    repository_trust_router,
 };
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler as ProvenanceRecordingHandler, KeyChecks, KeyChecksPageHandler,
@@ -155,17 +158,21 @@ use vauban_registry::application::{
     expire_idle_uploads, ingest_uncomposed_package_versions, keep_flushing,
     publish_what_versions_are_held_as, retire_undeclared_repositories,
 };
+use vauban_registry::contract::ATTACHMENTS_WANTED;
 use vauban_registry::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ENFORCEMENT_ENABLED, HOLDINGS_CHANGED,
     MAVEN_SBOM_SUPPLIED, REPOSITORY_HOLDINGS_CHANGED, ReferencedBlobs, UPSTREAM_PACKUMENT_STALE,
 };
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations};
+use vauban_registry::domain::{
+    Repository, RepositoryDeclaration, RepositoryId, RepositoryKind, ResolutionOrder, declarations,
+};
 
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
     forget_artifacts_upstreams_lack, ingest_uncomposed_maven_files,
 };
+use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
 use vauban_registry::infrastructure::postgres::{PostgresMavenFiles, PostgresRemoteMavenVersions};
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
@@ -256,9 +263,17 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_TRUST_CHANGED.to_owned(),
             ],
         ),
-        (REGISTRY, vec![UPSTREAM_PACKUMENT_STALE.to_owned()]),
+        (
+            REGISTRY,
+            vec![
+                ATTACHMENTS_WANTED.to_owned(),
+                UPSTREAM_PACKUMENT_STALE.to_owned(),
+            ],
+        ),
     ]
 }
+/// How many signatures, attestations and SBOMs `work` downloads at once.
+const ATTACHMENTS_DOWNLOADED_AT_ONCE: usize = 2;
 /// How often `work` reads the outbox backlog it exports.
 const BACKLOG_PERIOD: Duration = Duration::from_secs(10);
 const BACKLOG_UNPOISONED: &str = "no thread panics while holding the backlog";
@@ -314,6 +329,8 @@ enum Cmd {
         /// read it.
         #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
         audit_database_url: String,
+        #[command(flatten)]
+        oci_upstream: OciUpstreamSettings,
         #[command(flatten)]
         npm_upstream: NpmUpstreamSettings,
         #[command(flatten)]
@@ -399,6 +416,23 @@ impl NpmUpstreamSettings {
     }
 }
 
+/// How the upstreams of remote OCI repositories are pulled from.
+#[derive(clap::Args)]
+struct OciUpstreamSettings {
+    /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
+    #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
+    upstream_credentials: Option<PathBuf>,
+}
+
+impl OciUpstreamSettings {
+    fn upstream(&self) -> Result<HttpUpstream, Box<dyn std::error::Error>> {
+        Ok(match &self.upstream_credentials {
+            Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
+            None => HttpUpstream::new(),
+        })
+    }
+}
+
 /// The OCI registry at `/v2`, off unless enabled: every request is decided as the principal its
 /// bearer token names, and `/v2/token` issues those tokens.
 #[derive(clap::Args)]
@@ -422,9 +456,8 @@ struct RegistrySettings {
     /// every one verifies, so a key is rotated by listing a new one first.
     #[arg(long, env = "VAUBAN_TOKEN_SIGNING_KEYS", hide_env_values = true)]
     token_signing_keys: Option<String>,
-    /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
-    #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
-    upstream_credentials: Option<PathBuf>,
+    #[command(flatten)]
+    oci_upstream: OciUpstreamSettings,
     /// How many layers this process downloads at once from one upstream registry; each other one may
     /// add a download.
     #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
@@ -870,6 +903,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             durable,
             extraction,
             audit_database_url,
+            oci_upstream,
             npm_upstream,
             signatures,
         } => {
@@ -878,6 +912,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 durable,
                 extraction,
                 &audit_database_url,
+                &oci_upstream,
                 &npm_upstream,
                 signatures.checks()?,
             )
@@ -1099,6 +1134,7 @@ async fn work(
     durable: DurableSettings,
     extraction: ExtractionSettings,
     audit_database_url: &str,
+    oci_upstream: &OciUpstreamSettings,
     npm_upstream: &NpmUpstreamSettings,
     signatures: SigstoreSignatures,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1165,6 +1201,16 @@ async fn work(
             HOLDINGS_CHANGED,
             INTEL,
             HoldingsChangedHandler::new(exposure_refresh(pool.clone())),
+        )
+        .subscribe(
+            ATTACHMENTS_WANTED,
+            REGISTRY,
+            AttachmentsWantedHandler(RemoteFetches::new(
+                PostgresRepositories::new(pool.clone()),
+                PostgresManifests::new(pool.clone()),
+                custody.clone(),
+                UpstreamDownloads::new(oci_upstream.upstream()?, ATTACHMENTS_DOWNLOADED_AT_ONCE),
+            )),
         )
         .subscribe(
             UPSTREAM_PACKUMENT_STALE,
@@ -1298,6 +1344,7 @@ async fn work(
                 judging: artefact_judging(pool.clone(), manifests.clone()),
                 policies: PostgresPolicies::new(pool.clone()),
                 previews: PostgresPolicyPreviews::new(pool.clone()),
+                attachments: read_attachments(&pool),
             }),
         )
         .subscribe(
@@ -1520,10 +1567,7 @@ async fn oci_registry(
         )
         .await?,
     );
-    let upstream = match &settings.upstream_credentials {
-        Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
-        None => HttpUpstream::new(),
-    };
+    let upstream = settings.oci_upstream.upstream()?;
     let downloads = UpstreamDownloads::new(upstream.clone(), settings.upstream_downloads.get());
     let npm_pull_through = || settings.npm_upstream.pull_through(&pool);
     let enforcement = Arc::new(
@@ -1654,11 +1698,7 @@ async fn oci_registry(
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
     );
     let trail = trail();
-    let attachments = ReadAttachments::new(
-        PostgresProvenance::new(pool.clone()),
-        PostgresArtefactHoldings::new(pool.clone()),
-        PostgresPlacements::new(pool.clone()),
-    );
+    let attachments = read_attachments(&pool);
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
     let unavailable = enforcement.unavailable();
@@ -1708,6 +1748,17 @@ async fn oci_registry(
 
 /// The read cache's running signals, as it reports them now.
 type ObservedCache = Arc<dyn Fn() -> CacheSignals + Send + Sync>;
+
+/// What provenance read as attached to an image, and where the registry holds that image.
+fn read_attachments(
+    pool: &PgPool,
+) -> ReadAttachments<PostgresProvenance, PostgresArtefactHoldings, PostgresPlacements> {
+    ReadAttachments::new(
+        PostgresProvenance::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
+    )
+}
 
 type VerdictKeys = CurrentVerdictKeys<
     PostgresCompositionRecords,
@@ -2313,6 +2364,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone(), manifests.clone()),
+                read_attachments(&pool),
                 AuthorisedWaiverAccess::new(authorisation()),
                 PromotionPreviews {
                     placements: ReadablePlacements::new(
@@ -2336,6 +2388,7 @@ async fn web_session(
                     RegistryReading::new(authorisation()),
                 ),
                 artefact_judging(pool.clone(), manifests.clone()),
+                read_attachments(&pool),
                 AuthorisedWaiverAccess::new(authorisation()),
                 PromotionPreviews {
                     placements: ReadablePlacements::new(
@@ -2424,19 +2477,23 @@ async fn web_session(
                 PostgresRepositories::new(pool.clone()),
                 RegistryReading::new(authorisation()),
             ),
-            PageVerdicts::new(
-                PostgresCompositionRecords::new(pool.clone()),
-                PostgresFindings::new(pool.clone()),
-                PostgresProvenance::new(pool.clone()),
-                PostgresAdvisorySets::new(pool.clone()),
-                PostgresPolicies::new(pool.clone()),
-                PostgresWaivers::new(pool.clone()),
-                PostgresVerdictCache::new(pool.clone()),
-            ),
+            AttachedStates {
+                states: PageVerdicts::new(
+                    PostgresCompositionRecords::new(pool.clone()),
+                    PostgresFindings::new(pool.clone()),
+                    PostgresProvenance::new(pool.clone()),
+                    PostgresAdvisorySets::new(pool.clone()),
+                    PostgresPolicies::new(pool.clone()),
+                    PostgresWaivers::new(pool.clone()),
+                    PostgresVerdictCache::new(pool.clone()),
+                ),
+                attachments: read_attachments(&pool),
+            },
             PostgresCompositionRecords::new(pool.clone()),
             vauban_composition::contract::composition_of,
             vauban_intel::contract::findings_of,
             vauban_provenance::contract::provenance_of,
+            vauban_provenance::contract::signatures_of,
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(oci::repository_enforcement_router(
@@ -2449,6 +2506,7 @@ async fn web_session(
                     pulls: PostgresPullLog::new(pool.clone()),
                     judging: artefact_judging(pool.clone(), manifests.clone()),
                     advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                    attachments: read_attachments(&pool),
                 },
                 AuditedTrail::new(authorisation(), audit.clone()),
                 SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
@@ -2486,6 +2544,16 @@ async fn web_session(
             DeclaredRepositories(PostgresRepositories::new(pool.clone())),
             authorisation(),
             audit.clone(),
+            SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+        )))
+        .merge(artefact_signatures_router(ArtefactSignaturesApi::new(
+            ReadablePlacements::new(
+                PostgresPlacements::new(pool.clone()),
+                PostgresRepositories::new(pool.clone()),
+                RegistryReading::new(authorisation()),
+            ),
+            PostgresProvenance::new(pool.clone()),
+            PostgresTrustPolicies::new(pool.clone()),
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
         )))
         .merge(policy_router(PolicyApi::new(
@@ -2539,12 +2607,56 @@ impl RepositoryDirectory for DeclaredRepositories {
         Ok(name.map(|name| name.to_string()))
     }
 
-    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
-        let declared = self.0.declared().await.map_err(directory_error)?;
-        Ok(declared
-            .into_iter()
-            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
+        let listed = self.0.listed().await.map_err(directory_error)?;
+        Ok(listed
+            .iter()
+            .map(|repository| DeclaredRepository {
+                id: repository.id().as_uuid(),
+                name: repository.name().to_string(),
+                ecosystem: client_ecosystem(repository.ecosystem()),
+                shape: repository_shape(repository.kind()),
+                members: members_of(&listed, repository),
+            })
             .collect())
+    }
+}
+
+/// A virtual repository's members among `listed`, in the order a pull resolves through them.
+fn members_of(listed: &[Repository], repository: &Repository) -> Vec<DeclaredMember> {
+    let named = repository
+        .members()
+        .iter()
+        .filter_map(|member| listed.iter().find(|kept| kept.name() == member))
+        .cloned()
+        .collect();
+    ResolutionOrder::new(named)
+        .repositories()
+        .iter()
+        .map(|member| DeclaredMember {
+            name: member.name().to_string(),
+            authority: member.authority().as_uuid(),
+            authority_name: listed
+                .iter()
+                .find(|kept| kept.id() == member.authority())
+                .map_or_else(|| member.name().to_string(), |kept| kept.name().to_string()),
+        })
+        .collect()
+}
+
+fn client_ecosystem(ecosystem: Ecosystem) -> ClientEcosystem {
+    match ecosystem {
+        Ecosystem::Oci => ClientEcosystem::Oci,
+        Ecosystem::Npm => ClientEcosystem::Npm,
+        Ecosystem::Maven => ClientEcosystem::Maven,
+    }
+}
+
+fn repository_shape(kind: RepositoryKind) -> RepositoryShape {
+    match kind {
+        RepositoryKind::Local => RepositoryShape::Local,
+        RepositoryKind::Remote => RepositoryShape::Remote,
+        RepositoryKind::Virtual => RepositoryShape::Virtual,
     }
 }
 
@@ -3297,4 +3409,51 @@ fn lineage(pool: PgPool, lifetime: SessionLifetime) -> Router {
         )),
         SessionCaller::new(PostgresSessions::new(pool), lifetime),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(name: &str) -> Repository {
+        Repository::local(name.parse().expect("a repository name"), Ecosystem::Oci)
+    }
+
+    fn remote(name: &str) -> Repository {
+        let upstream = "registry-1.docker.io".parse().expect("an upstream");
+        Repository::remote(
+            name.parse().expect("a repository name"),
+            Ecosystem::Oci,
+            upstream,
+        )
+    }
+
+    #[test]
+    fn names_a_virtual_repository_s_members_as_a_pull_resolves_through_them_each_under_its_authority()
+     {
+        let (hub, team) = (remote("dockerhub"), local("team"));
+        let docker = Repository::virtual_over(
+            "docker".parse().expect("a repository name"),
+            Ecosystem::Oci,
+            vec![hub.name().clone(), team.name().clone()],
+        );
+        let listed = vec![docker.clone(), hub.clone(), team.clone()];
+
+        let members: Vec<_> = members_of(&listed, &docker)
+            .into_iter()
+            .map(|member| (member.name, member.authority, member.authority_name))
+            .collect();
+
+        assert_eq!(
+            members,
+            [
+                ("team".to_owned(), team.id().as_uuid(), "team".to_owned()),
+                (
+                    "dockerhub".to_owned(),
+                    hub.id().as_uuid(),
+                    "dockerhub".to_owned()
+                ),
+            ]
+        );
+    }
 }

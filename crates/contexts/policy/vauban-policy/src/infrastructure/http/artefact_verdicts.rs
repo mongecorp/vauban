@@ -19,26 +19,35 @@ use vauban_storage::contract::Digest;
 
 use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
 use super::waivers::CONSEQUENCES;
-use crate::application::port::{ForeseeJudgement, WaiverAccess};
+use crate::application::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
 use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, W, T, S> {
+pub struct ArtefactVerdictsApi<P, J, B, W, T, S> {
     placements: P,
     judging: J,
+    attachments: B,
     waivers: W,
     targets: T,
     sessions: S,
 }
 
-impl<P, J, W, T, S> ArtefactVerdictsApi<P, J, W, T, S> {
-    pub fn new(placements: P, judging: J, waivers: W, targets: T, sessions: S) -> Self {
+impl<P, J, B, W, T, S> ArtefactVerdictsApi<P, J, B, W, T, S> {
+    pub fn new(
+        placements: P,
+        judging: J,
+        attachments: B,
+        waivers: W,
+        targets: T,
+        sessions: S,
+    ) -> Self {
         Self {
             placements,
             judging,
+            attachments,
             waivers,
             targets,
             sessions,
@@ -46,7 +55,7 @@ impl<P, J, W, T, S> ArtefactVerdictsApi<P, J, W, T, S> {
     }
 }
 
-type Shared<P, J, W, T, S> = State<Arc<ArtefactVerdictsApi<P, J, W, T, S>>>;
+type Shared<P, J, B, W, T, S> = State<Arc<ArtefactVerdictsApi<P, J, B, W, T, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -109,10 +118,15 @@ pub(super) struct RepositoryVerdictView {
     #[schema(example = "released/app")]
     repository: String,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
-    /// recorded or not matched, or `given-up` once either failed for good.
+    /// recorded or not matched, `given-up` once either failed for good, or `attached`: signatures
+    /// or attestations, served beside the image they are about and not judged.
     #[schema(example = "non-compliant")]
     verdict: &'static str,
     as_of: VerdictAsOfView,
+    /// The image it is served beside, present when attached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
+    attached_to: Option<String>,
     /// Present when non-compliant.
     #[serde(skip_serializing_if = "Option::is_none")]
     refusal: Option<VerdictRefusalView>,
@@ -133,8 +147,8 @@ pub(super) struct RepositoryVerdictView {
 
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
 /// promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
-/// `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
-/// `keys-not-verified` as an earlier version kept it.
+/// `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
+/// `check-under-way`, or `keys-not-verified` as an earlier version kept it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictSignatureView {
@@ -234,6 +248,7 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             waiver_set: key.waiver_set_version,
         };
         let (verdict, refusal, unevaluable) = match judged.decision {
+            PullDecision::Serve if judged.attached_to.is_some() => ("attached", None, None),
             PullDecision::Serve => ("compliant", None, None),
             PullDecision::Refuse(refusal) => (
                 "non-compliant",
@@ -261,6 +276,7 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
             repository: judged.repository,
             verdict,
             as_of,
+            attached_to: judged.attached_to.map(|image| image.to_string()),
             refusal,
             unevaluable,
             findings: judged
@@ -329,14 +345,15 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, W, T, S>(
-    State(api): Shared<P, J, W, T, S>,
+pub async fn read<P, J, B, W, T, S>(
+    State(api): Shared<P, J, B, W, T, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
     J: ForeseeJudgement,
+    B: Attachments,
     W: WaiverAccess,
     T: PromotionTargets,
     S: Sessions,
@@ -351,6 +368,7 @@ where
         &api.placements,
         &VerdictReading {
             judging: &api.judging,
+            attachments: &api.attachments,
             access: &api.waivers,
             targets: &api.targets,
         },
@@ -375,16 +393,19 @@ where
     }
 }
 
-pub fn artefact_verdicts_router<P, J, W, T, S>(api: ArtefactVerdictsApi<P, J, W, T, S>) -> Router
+pub fn artefact_verdicts_router<P, J, B, W, T, S>(
+    api: ArtefactVerdictsApi<P, J, B, W, T, S>,
+) -> Router
 where
     P: ArtefactPlacements + 'static,
     J: ForeseeJudgement + 'static,
+    B: Attachments + 'static,
     W: WaiverAccess + 'static,
     T: PromotionTargets + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, W, T, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, B, W, T, S>))
         .with_state(Arc::new(api))
 }
 

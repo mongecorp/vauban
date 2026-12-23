@@ -4,8 +4,8 @@ use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
 use vauban_policy::domain::{
-    ArtefactFacts, AuthoredRule, Finding, Judged, Policy, ProvenanceShortfall, Rule, Severity,
-    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    ArtefactFacts, AuthoredRule, Finding, Judged, Policy, ProvenanceShortfall, RefusalKind, Rule,
+    Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{
@@ -389,7 +389,30 @@ fn refuses_an_artefact_with_no_provenance_attached_saying_none_is() {
 
     assert_eq!(
         provenance_shortfall(verdict),
-        Some(ProvenanceShortfall::NoneAttached)
+        Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+            required_builder: None,
+            required_source: None,
+        })
+    );
+}
+
+#[test]
+fn refuses_an_image_whose_upstream_could_not_be_asked_for_a_provenance_saying_so() {
+    let facts = ArtefactFacts {
+        provenance: ProvenanceRead::UpstreamNotAsked,
+        ..clean_facts()
+    };
+
+    let verdict = required(None, None).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true,
+            required_builder: None,
+            required_source: None,
+        })
     );
 }
 
@@ -436,6 +459,8 @@ fn refuses_provenance_whose_signature_does_not_hold_naming_the_attestation_and_w
         Some(ProvenanceShortfall::Unverified {
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
+            required_builder: None,
+            required_source: None,
         })
     );
 }
@@ -1043,6 +1068,35 @@ fn pushed_ten_days_ago() -> ArtefactFacts {
 }
 
 #[test]
+fn a_refusal_for_what_an_upstream_could_not_be_asked_for_holds_five_minutes() {
+    let unasked = SignatureStanding::Untrusted(SignatureShortfall::UpstreamNotAsked);
+    let without_signature = ArtefactFacts {
+        signature: unasked,
+        ..clean_facts()
+    };
+    let without_provenance = ArtefactFacts {
+        provenance: ProvenanceRead::UpstreamNotAsked,
+        ..clean_facts()
+    };
+
+    let until = Some(NOW + Duration::minutes(5));
+    let signed = only(Rule::SignatureRequired);
+    assert_eq!(held_until(&signed, &without_signature), until);
+    let vouched_for = required(None, None);
+    assert_eq!(held_until(&vouched_for, &without_provenance), until);
+}
+
+#[test]
+fn a_refusal_of_an_unsigned_artefact_holds_until_its_inputs_change() {
+    let unsigned = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..clean_facts()
+    };
+
+    assert_eq!(held_until(&only(Rule::SignatureRequired), &unsigned), None);
+}
+
+#[test]
 fn a_verdict_holds_until_the_artefact_reaches_its_maximum_age() {
     let policy = only(Rule::ArtefactStaleness {
         maximum_age_days: 30,
@@ -1174,4 +1228,151 @@ fn a_signature_refusal_names_the_repository_whose_trust_judged_it() {
     };
 
     assert_eq!(denial.trusted_by.as_deref(), Some("acme/releases"));
+}
+
+#[test]
+fn a_refusal_for_no_provenance_names_the_builder_and_source_required() {
+    let verdict = required(Some(CI), Some(SOURCE)).judge(key(), &provenanced(Vec::new()), NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+            required_builder: Some(CI.to_owned()),
+            required_source: Some(SOURCE.to_owned()),
+        })
+    );
+}
+
+#[test]
+fn a_refusal_for_unverified_provenance_names_the_builder_and_source_required() {
+    let unverified = AttestationStanding::Unverified("it is about another artefact".to_owned());
+    let facts = provenanced(vec![attached(ATTESTATION, unverified)]);
+
+    let verdict = required(None, Some(SOURCE)).judge(key(), &facts, NOW);
+
+    assert_eq!(
+        provenance_shortfall(verdict),
+        Some(ProvenanceShortfall::Unverified {
+            attestation: ATTESTATION.to_owned(),
+            why: "it is about another artefact".to_owned(),
+            required_builder: None,
+            required_source: Some(SOURCE.to_owned()),
+        })
+    );
+}
+
+#[test]
+fn a_refusal_for_provenance_names_the_repository_whose_trust_judged_it() {
+    let facts = ArtefactFacts {
+        trusted_by: Some("acme/releases".to_owned()),
+        ..provenanced(Vec::new())
+    };
+
+    let verdict = required(None, None).judge(key(), &facts, NOW);
+
+    assert_eq!(trusted_by(verdict), Some("acme/releases".to_owned()));
+}
+
+fn trusted_by(verdict: Verdict) -> Option<String> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.trusted_by,
+        _ => None,
+    }
+}
+
+fn kind_refused(verdict: Verdict) -> Option<RefusalKind> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.kind,
+        _ => None,
+    }
+}
+
+#[test]
+fn a_refusal_for_a_finding_is_of_the_finding_kind() {
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(
+        key(),
+        &with_finding(finding("openssl", Severity::Critical)),
+        NOW,
+    );
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::Finding));
+}
+
+#[test]
+fn a_refusal_for_a_licence_is_of_the_licence_kind() {
+    let rule = Rule::LicenceDeny {
+        licences: licences(&["GPL-3.0-only"]),
+    };
+
+    let verdict = only(rule).judge(key(), &licensed(expression("GPL-3.0-only")), NOW);
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::Licence));
+}
+
+#[test]
+fn a_refusal_for_the_composition_is_of_the_composition_kind() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Partial { reasons: vec![] },
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::CompositionQuality {
+        refuses_partial: true,
+    })
+    .judge(key(), &facts, NOW);
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::Composition));
+}
+
+#[test]
+fn a_refusal_for_the_artefact_s_age_is_of_the_age_kind() {
+    let facts = ArtefactFacts {
+        aged_from: NOW - Duration::days(31),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::ArtefactStaleness {
+        maximum_age_days: 30,
+    })
+    .judge(key(), &facts, NOW);
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::Age));
+}
+
+#[test]
+fn a_refusal_for_stale_advisory_data_is_of_the_advisory_data_kind() {
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::hours(25),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::AdvisoryDataStaleness {
+        maximum_age_hours: 24,
+    })
+    .judge(key(), &facts, NOW);
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::AdvisoryData));
+}
+
+#[test]
+fn a_refusal_for_a_signature_is_of_the_signature_kind() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..clean_facts()
+    };
+
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::Signature));
+}
+
+#[test]
+fn a_refusal_for_provenance_is_of_the_provenance_kind() {
+    let verdict = required(None, None).judge(key(), &provenanced(Vec::new()), NOW);
+
+    assert_eq!(kind_refused(verdict), Some(RefusalKind::Provenance));
 }

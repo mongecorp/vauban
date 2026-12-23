@@ -597,6 +597,23 @@ pub trait Manifests: Send + Sync {
         upstream: &Digest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
+    /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, once per
+    /// `interval` however many ask, where it is a remote repository that holds it; whether this ask
+    /// was the one.
+    fn want_attachments(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+        interval: std::time::Duration,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Forgets that the upstream of `repository` could not be asked what is attached to `digest`.
+    fn forget_attachments_to_ask(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
     /// The digest `tag` points at in `repository`, if the tag exists.
     fn tagged(
         &self,

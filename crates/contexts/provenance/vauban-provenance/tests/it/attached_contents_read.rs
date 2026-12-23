@@ -155,6 +155,29 @@ async fn an_image_is_attached_to_nothing() {
 }
 
 #[tokio::test]
+async fn among_many_manifests_only_those_attached_to_an_image_are_answered_with_it() {
+    let pool = pool().await;
+    let layer = b"a filesystem among many";
+    let signatures = ingested(SIGNATURES, &[PAYLOAD], &pool).await;
+    let image = ingested(
+        &holding("application/vnd.oci.image.layer.v1.tar", layer),
+        &[layer],
+        &pool,
+    )
+    .await;
+
+    let attached = PostgresProvenance::new(pool)
+        .attached_among(&[signatures.clone(), image])
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(
+        attached,
+        [(signatures, SIGNED_IMAGE.parse().expect("a digest"))]
+    );
+}
+
+#[tokio::test]
 async fn an_ingestion_delivered_again_changes_nothing() {
     let pool = pool().await;
     let pushed = pushed(SIGNATURES, &[PAYLOAD]).await;

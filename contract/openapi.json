@@ -273,7 +273,7 @@
           {
             "name": "verdict",
             "in": "query",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the\ninputs as they are now. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs\nas they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per\nrequest: a page may hold fewer rows than a full one, or none, and still name a `next`.",
             "required": false,
             "schema": {
               "type": "string"
@@ -897,6 +897,67 @@
           },
           "503": {
             "description": "The provenance cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/artefacts/{digest}/signatures": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_signatures",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signatures attached to the artefact, and whether each verifies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactSignaturesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The signatures cannot be read for now",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8275,6 +8336,17 @@
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
+          "signatures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The signatures attached to it, and whether each verifies."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "verdicts": {
             "oneOf": [
               {
@@ -8376,6 +8448,25 @@
           },
           "reading": {
             "$ref": "#/components/schemas/ProvenanceReading"
+          }
+        }
+      },
+      "ArtefactSignaturesView": {
+        "type": "object",
+        "required": [
+          "reading",
+          "signatures"
+        ],
+        "properties": {
+          "reading": {
+            "$ref": "#/components/schemas/SignatureReading"
+          },
+          "signatures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignatureView"
+            },
+            "description": "Those attached in a repository the caller may read; none unless `reading` is `read`."
           }
         }
       },
@@ -8819,6 +8910,14 @@
           }
         }
       },
+      "ClientEcosystemView": {
+        "type": "string",
+        "enum": [
+          "oci",
+          "npm",
+          "maven"
+        ]
+      },
       "ComponentView": {
         "type": "object",
         "description": "A component at one path of the artefact; one per path, never merged.",
@@ -9186,6 +9285,7 @@
         "required": [
           "reference",
           "rule",
+          "kind",
           "ruleAuthor",
           "ruleModifiedAt",
           "waivable",
@@ -9235,6 +9335,11 @@
             ],
             "description": "The version that fixes the finding, as known when it was judged."
           },
+          "kind": {
+            "type": "string",
+            "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
+            "example": "provenance"
+          },
           "links": {
             "$ref": "#/components/schemas/DenialLinks"
           },
@@ -9242,6 +9347,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "provenance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProvenanceShortfallView",
+                "description": "Why no provenance counted, for a rule requiring one."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "reference": {
@@ -9287,7 +9403,7 @@
               "string",
               "null"
             ],
-            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\n`signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`,\n`upstream-not-asked` when the registry it comes from could not be asked for one,\n`signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
             "example": "signed-by-untrusted"
           },
           "signedBy": {
@@ -9319,7 +9435,7 @@
               "string",
               "null"
             ],
-            "description": "The declared repository whose trust judged the signatures, for a refusal requiring one:\nthe repository judged, or the declared one above it.",
+            "description": "The declared repository whose trust judged the signatures or the provenance, for a refusal\nrequiring one: the repository judged, or the declared one above it.",
             "example": "acme/releases"
           },
           "waivable": {
@@ -10374,6 +10490,25 @@
           }
         }
       },
+      "KeyView": {
+        "type": "object",
+        "description": "A public key a repository's trust declares.",
+        "required": [
+          "fingerprint",
+          "algorithm"
+        ],
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "description": "`ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` or `rsa`.",
+            "example": "ecdsa-p256"
+          },
+          "fingerprint": {
+            "type": "string",
+            "example": "sha256:921f1ae0c8e16057c4fd74ee4f55c678f5aece5f049b8ed4e6454e895f5a9577"
+          }
+        }
+      },
       "LackingView": {
         "type": "object",
         "required": [
@@ -10487,7 +10622,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs\nas they are now, which is never compliant.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they\nare now, or `attached`: signatures or attestations served beside their image, not judged.\nNeither of the last two is compliant.",
             "example": "pending"
           }
         }
@@ -10512,6 +10647,13 @@
             "example": "linux/arm64/v8"
           }
         }
+      },
+      "LogProof": {
+        "type": "string",
+        "enum": [
+          "inclusion-proof",
+          "signed-promise"
+        ]
       },
       "LookUpResetLink": {
         "type": "object",
@@ -11642,6 +11784,14 @@
           "targets"
         ],
         "properties": {
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why none is a target, when the caller may promote only into repositories that cannot be.",
+            "example": "Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable."
+          },
           "targets": {
             "type": "array",
             "items": {
@@ -11735,6 +11885,85 @@
           "never-read-for-this-kind"
         ]
       },
+      "ProvenanceShortfallView": {
+        "type": "object",
+        "description": "Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`,\n`upstream-not-asked` when the registry it comes from could not be asked for one, `unverified`,\n`signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.",
+        "required": [
+          "shortfall"
+        ],
+        "properties": {
+          "attestation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "builder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the provenance claims, for `built-elsewhere`."
+          },
+          "notVerifiedBecause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A sentence, for `unverified`.",
+            "example": "It is about another artefact."
+          },
+          "requiredBuilder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the rule requires, where it requires it."
+          },
+          "requiredSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shortfall": {
+            "type": "string",
+            "example": "built-elsewhere"
+          },
+          "signedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProvenanceSignerView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProvenanceSignerView": {
+        "type": "object",
+        "description": "The identity a keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          }
+        }
+      },
       "ReEnrolmentView": {
         "type": "object",
         "description": "The session began with a recovery code: how many are left, and where to enrol a factor again.",
@@ -11757,7 +11986,9 @@
         "type": "object",
         "required": [
           "repository",
-          "actions"
+          "actions",
+          "ecosystem",
+          "kind"
         ],
         "properties": {
           "actions": {
@@ -11766,9 +11997,41 @@
               "$ref": "#/components/schemas/ScopeAction"
             }
           },
+          "clientUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where this ecosystem's client is pointed at for the repository, from the install's public\nURL; null for OCI, whose clients log in to `registry`, or when the install names none.",
+            "example": "https://vauban.example/npm/team-a/"
+          },
+          "ecosystem": {
+            "$ref": "#/components/schemas/ClientEcosystemView"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RepositoryKindView"
+          },
           "repository": {
             "type": "string",
             "example": "team-a/api"
+          },
+          "unreachedMembers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "A virtual repository's members its owner may read and the token would not."
+          },
+          "withheldMembers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many of a virtual repository's members its owner may not read, and so are not named.",
+            "minimum": 0
           }
         }
       },
@@ -11876,6 +12139,14 @@
             }
           }
         }
+      },
+      "RepositoryKindView": {
+        "type": "string",
+        "enum": [
+          "local",
+          "remote",
+          "virtual"
+        ]
       },
       "RepositoryLinks": {
         "type": "object",
@@ -12150,6 +12421,14 @@
           "asOf": {
             "$ref": "#/components/schemas/VerdictAsOfView"
           },
+          "attachedTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The image it is served beside, present when attached.",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
           "findings": {
             "type": "array",
             "items": {
@@ -12192,7 +12471,7 @@
           },
           "verdict": {
             "type": "string",
-            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, or `given-up` once either failed for good.",
+            "description": "`compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not\nrecorded or not matched, `given-up` once either failed for good, or `attached`: signatures\nor attestations, served beside the image they are about and not judged.",
             "example": "non-compliant"
           }
         }
@@ -12985,6 +13264,81 @@
           }
         }
       },
+      "SignatureReading": {
+        "type": "string",
+        "description": "How far the artefact's signatures are read.",
+        "enum": [
+          "read",
+          "not-read-yet",
+          "never-read-for-this-kind"
+        ]
+      },
+      "SignatureView": {
+        "type": "object",
+        "description": "A signature attached to the artefact, and whether it verifies. Verifying says who signed it,\nnot that a repository trusts them.",
+        "required": [
+          "digest",
+          "verifies"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+          },
+          "loggedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the transparency log took it in; present with `signedBy`.",
+            "example": "2026-12-01T08:59:30Z"
+          },
+          "notVerifiedBecause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when it does not verify: a sentence.",
+            "example": "It is about another artefact."
+          },
+          "proof": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LogProof",
+                "description": "What vouched that it was logged; present with `signedBy`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignerView",
+                "description": "Who signed it, keyless; present when it verifies so."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signedWithKey": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KeyView",
+                "description": "The key it was made with; present when it verifies with a key a repository the caller may\nread trusts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verifies": {
+            "type": "boolean"
+          }
+        }
+      },
       "SignedOutAffordances": {
         "type": "object",
         "required": [
@@ -13427,7 +13781,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root` or `unreadable-layer`.",
+            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root`, `unreadable-layer` or `unreadable-manifest`.",
             "example": "limit-crossed"
           }
         }
@@ -13597,7 +13951,7 @@
       },
       "VerdictSignatureView": {
         "type": "object",
-        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or\n`keys-not-verified` as an earlier version kept it.",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,\n`check-under-way`, or `keys-not-verified` as an earlier version kept it.",
         "required": [
           "standing"
         ],

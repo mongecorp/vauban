@@ -322,6 +322,18 @@ pub async fn upstream_serving_a_manifest_of(size: usize) -> Served {
     .await
 }
 
+/// An upstream answering every reference with an image manifest that names no config.
+pub async fn upstream_serving_an_image_manifest_naming_no_config() -> Served {
+    let manifest =
+        serde_json::json!({ "schemaVersion": 2, "mediaType": OCI_MANIFEST, "layers": [] })
+            .to_string();
+    serve(Router::new().fallback(move || {
+        let manifest = manifest.clone();
+        async move { ([("content-type", OCI_MANIFEST)], manifest) }
+    }))
+    .await
+}
+
 /// An upstream whose tag `deep` names an index of an index, `depth` indexes deep.
 pub async fn upstream_serving_indexes_nested(depth: usize) -> Served {
     let mut by_reference = HashMap::new();
@@ -900,6 +912,11 @@ impl Response {
         let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
         errors["errors"][0]["code"].as_str().map(str::to_owned)
     }
+
+    pub fn error_message(&self) -> Option<String> {
+        let errors: serde_json::Value = serde_json::from_slice(&self.body).ok()?;
+        errors["errors"][0]["message"].as_str().map(str::to_owned)
+    }
 }
 
 /// Content and its digest, written as the specification spells it.
@@ -980,6 +997,14 @@ impl Registry {
         let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
         let client = HttpUpstream::new().giving_up_after(patience, patience);
         Self::declaring_with(name.clone(), &format!("{name}={upstream}"), client).await
+    }
+
+    /// The same, waiting `longest` at most for what is attached to an image.
+    pub async fn mirroring_asking_within(upstream: &str, longest: std::time::Duration) -> Self {
+        let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+        let downloads = downloads().asking_for_attachments_within(longest);
+        let declaration = format!("{name}={upstream}");
+        Self::declaring_each(name, &[declaration], downloads).await
     }
 
     /// The same, downloading `at_once` blobs at most from its upstreams.
@@ -1584,6 +1609,14 @@ impl Registry {
     /// Pushes a fresh manifest under `tag` and returns its bytes and digest.
     pub async fn pushed_manifest(&self, tag: &str) -> (Vec<u8>, String) {
         self.pushed_manifest_into(&self.name, tag).await
+    }
+
+    /// Pushes `index` under `tag`; what it lists is held already.
+    pub async fn pushed_index(&self, tag: &str, index: &[u8]) {
+        let uri = format!("/v2/{}/manifests/{tag}", self.name);
+        let headers = [("content-type", OCI_INDEX)];
+        let response = self.send(Method::PUT, &uri, &headers, index.to_vec()).await;
+        assert_eq!(response.status, StatusCode::CREATED);
     }
 
     /// The same, into another repository this registry declares.
@@ -2245,6 +2278,13 @@ impl Registry {
 
     /// The fetches a promotion out of this registry's repository asks for.
     pub fn fetches(&self) -> impl MissingManifests + use<> {
+        self.remote_fetches()
+    }
+
+    /// The same, as `work` asks an upstream again with them.
+    pub fn remote_fetches(
+        &self,
+    ) -> RemoteFetches<PostgresRepositories, PostgresManifests, MemoryStore> {
         RemoteFetches::new(
             PostgresRepositories::new(self.pool.clone()),
             PostgresManifests::new(self.pool.clone()),
@@ -2487,6 +2527,43 @@ impl Registry {
         serve(limited).await
     }
 
+    /// Serves this registry, answering `status` to every path `is_refused` picks.
+    pub async fn serve_refusing(
+        &self,
+        status: StatusCode,
+        is_refused: impl Fn(&str) -> bool + Clone + Send + Sync + 'static,
+    ) -> Served {
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let is_refused = is_refused(request.uri().path());
+                async move {
+                    if is_refused {
+                        return status.into_response();
+                    }
+                    next.run(request).await
+                }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry, giving other bytes than its own for the manifest under `digest`.
+    pub async fn serve_other_bytes_under(&self, digest: &str) -> Served {
+        let path = format!("/manifests/{digest}");
+        let gate = axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let is_replaced = request.uri().path().ends_with(&path);
+                async move {
+                    if is_replaced {
+                        return ([("content-type", OCI_MANIFEST)], "{}").into_response();
+                    }
+                    next.run(request).await
+                }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
     /// A manifest by tag or digest, read through this registry's repository.
     pub async fn manifest(&self, reference: &str) -> Response {
         let uri = format!("/v2/{}/manifests/{reference}", self.name);
@@ -2567,6 +2644,19 @@ impl Registry {
             .cancel(upload_at(location))
             .await
             .expect("the store holds the upload");
+    }
+
+    /// Makes the last ask of an upstream about `digest` that many `minutes` older.
+    pub async fn asked_earlier(&self, digest: &str, minutes: i32) {
+        sqlx::query(
+            "UPDATE attachments_asked_again SET asked_at = asked_at - make_interval(mins => $2)
+              WHERE artefact_id = (SELECT id FROM artefact WHERE digest = $1)",
+        )
+        .bind(digest)
+        .bind(minutes)
+        .execute(&self.pool)
+        .await
+        .expect("the ask is dated earlier");
     }
 
     /// Makes a manifest of this registry's repository look pushed `days` ago.

@@ -6,6 +6,7 @@ mod artefact_tags;
 mod attach_referrer;
 mod attached_manifests;
 mod held_artefacts;
+mod image_manifest;
 mod ingest_activity;
 mod promotion_targets;
 mod readable_authorities;
@@ -28,6 +29,7 @@ pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use attached_manifests::{AttachedManifest, AttachedManifests, AttachedPage, ManifestCursor};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
+pub use image_manifest::{Descriptor, ImageManifest, UnreadableManifest};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use promotion_targets::{PROMOTION_TARGETS, PromotionTargets, PromotionTargetsError};
 pub use readable_authorities::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
@@ -135,6 +137,17 @@ impl HeldAs {
             version: version.to_owned(),
         }
     }
+}
+
+/// The outbox topic of [`AttachmentsWanted`].
+pub const ATTACHMENTS_WANTED: &str = "registry.attachments_wanted";
+
+/// An image a remote repository holds was refused for want of a signature or a provenance: a worker
+/// asks its upstream again what is attached to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentsWanted {
+    pub repository: String,
+    pub digest: String,
 }
 
 /// The outbox topic of [`UpstreamPackumentStale`].

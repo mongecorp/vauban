@@ -47,10 +47,13 @@ pub struct ArtefactsApi<P, R, A, V, C, S> {
     findings_of: fn(&str) -> String,
     /// Where the composition root says an artefact's provenance is answered.
     provenance_of: fn(&str) -> String,
+    /// Where the composition root says an artefact's signatures are answered.
+    signatures_of: fn(&str) -> String,
     sessions: S,
 }
 
 impl<P, R, A, V, C, S> ArtefactsApi<P, R, A, V, C, S> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         placements: ReadablePlacements<P, R, A>,
         verdicts: V,
@@ -58,6 +61,7 @@ impl<P, R, A, V, C, S> ArtefactsApi<P, R, A, V, C, S> {
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
         provenance_of: fn(&str) -> String,
+        signatures_of: fn(&str) -> String,
         sessions: S,
     ) -> Self {
         Self {
@@ -67,6 +71,7 @@ impl<P, R, A, V, C, S> ArtefactsApi<P, R, A, V, C, S> {
             composition_of,
             findings_of,
             provenance_of,
+            signatures_of,
             sessions,
         }
     }
@@ -139,6 +144,9 @@ pub struct ArtefactLinks {
     /// The SLSA provenances attached to it, and whether they verify.
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<Affordance>,
+    /// The signatures attached to it, and whether each verifies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signatures: Option<Affordance>,
     /// The images it lists, offered by a multi-arch image.
     #[serde(skip_serializing_if = "Option::is_none")]
     images: Option<Affordance>,
@@ -164,6 +172,7 @@ impl ArtefactView {
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
         provenance_of: fn(&str) -> String,
+        signatures_of: fn(&str) -> String,
     ) -> Self {
         let is_index = placements.first().is_some_and(Placement::is_index);
         Self {
@@ -219,6 +228,10 @@ impl ArtefactView {
                     method: "GET",
                     href: provenance_of(&digest.to_string()),
                 }),
+                signatures: Some(Affordance {
+                    method: "GET",
+                    href: signatures_of(&digest.to_string()),
+                }),
                 images: is_index.then(|| Affordance {
                     method: "GET",
                     href: format!("{ARTEFACTS}/{digest}/images"),
@@ -238,8 +251,8 @@ pub struct ListQuery {
     repository: Option<String>,
     /// `oci` or `npm`.
     ecosystem: Option<String>,
-    /// `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
-    /// inputs as they are now. A list narrowed so reads a bounded number of placements per
+    /// `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
+    /// as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
     /// request: a page may hold fewer rows than a full one, or none, and still name a `next`.
     verdict: Option<String>,
     /// `undetermined`, for the artefacts whose composition is recorded partial or unknown;
@@ -268,8 +281,9 @@ pub struct ListedArtefactView {
     is_released: bool,
     #[schema(example = "2026-12-01T09:00:00Z")]
     pushed_at: String,
-    /// `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
-    /// as they are now, which is never compliant.
+    /// `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
+    /// are now, or `attached`: signatures or attestations served beside their image, not judged.
+    /// Neither of the last two is compliant.
     #[schema(example = "pending")]
     verdict: &'static str,
     links: ListedArtefactLinks,
@@ -426,6 +440,7 @@ fn verdict_text(verdict: VerdictState) -> &'static str {
         VerdictState::NonCompliant => "non-compliant",
         VerdictState::Unevaluable => "unevaluable",
         VerdictState::Pending => "pending",
+        VerdictState::Attached => "attached",
     }
 }
 
@@ -435,6 +450,7 @@ fn verdict_from(text: &str) -> Option<VerdictState> {
         "non-compliant" => Some(VerdictState::NonCompliant),
         "unevaluable" => Some(VerdictState::Unevaluable),
         "pending" => Some(VerdictState::Pending),
+        "attached" => Some(VerdictState::Attached),
         _ => None,
     }
 }
@@ -553,6 +569,7 @@ where
             api.composition_of,
             api.findings_of,
             api.provenance_of,
+            api.signatures_of,
         ))
         .into_response(),
         Err(error) => {
