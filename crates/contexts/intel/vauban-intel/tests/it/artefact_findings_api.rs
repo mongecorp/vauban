@@ -198,11 +198,17 @@ async fn gives_the_score_its_advisory_states_beside_the_severity() {
 
     let (_, findings) = get(vec![placement("released/app")], vec![scored], DIGEST).await;
 
-    assert_eq!(findings["findings"][0]["score"], json!(9.8));
+    assert_eq!(
+        (
+            findings["findings"][0]["score"].clone(),
+            findings["findings"][0]["isScoreStated"].clone()
+        ),
+        (json!(9.8), json!(true))
+    );
 }
 
 #[tokio::test]
-async fn leaves_out_a_score_the_advisory_does_not_state() {
+async fn says_its_advisory_states_no_score() {
     let unscored = PublishedFinding {
         scoring: Scoring::NoneStated,
         ..finding(Some("HIGH"), None)
@@ -210,7 +216,31 @@ async fn leaves_out_a_score_the_advisory_does_not_state() {
 
     let (_, findings) = get(vec![placement("released/app")], vec![unscored], DIGEST).await;
 
-    assert_eq!(findings["findings"][0].get("score"), None);
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
+        ),
+        (None, Some(&json!(false)))
+    );
+}
+
+#[tokio::test]
+async fn claims_nothing_of_a_score_not_read_yet() {
+    let (_, findings) = get(
+        vec![placement("released/app")],
+        vec![finding(Some("HIGH"), None)],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
+        ),
+        (None, None)
+    );
 }
 
 #[tokio::test]

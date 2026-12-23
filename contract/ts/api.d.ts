@@ -2168,6 +2168,8 @@ export interface components {
              * @example 7.8.2
              */
             fixedVersion?: string | null;
+            /** @description Whether its advisory states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
             /**
@@ -3068,6 +3070,8 @@ export interface components {
             firstFoundIn?: number | null;
             /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
+            /** @description Whether it states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
              * Format: int64

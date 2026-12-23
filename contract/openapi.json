@@ -9735,6 +9735,13 @@
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether its advisory states a score; absent until the score is read."
+          },
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
@@ -12313,6 +12320,13 @@
           "isFixAvailable": {
             "type": "boolean",
             "description": "A version that fixes it is published for a component the caller may read of."
+          },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it states a score; absent until the score is read."
           },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"

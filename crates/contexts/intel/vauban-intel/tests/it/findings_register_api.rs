@@ -266,7 +266,13 @@ async fn gives_the_score_an_advisory_states_beside_its_severity() {
 
     let body = read(register, "/api/findings").await;
 
-    assert_eq!(body["advisories"][0]["score"], json!(7.5));
+    assert_eq!(
+        (
+            body["advisories"][0]["score"].clone(),
+            body["advisories"][0]["isScoreStated"].clone()
+        ),
+        (json!(7.5), json!(true))
+    );
 }
 
 #[tokio::test]
@@ -278,7 +284,30 @@ async fn states_no_score_where_the_advisory_states_none() {
 
     let body = read(register, "/api/findings").await;
 
-    assert_eq!(body["advisories"][0].get("score"), None);
+    assert_eq!(
+        (
+            body["advisories"][0].get("score"),
+            body["advisories"][0].get("isScoreStated")
+        ),
+        (None, Some(&json!(false)))
+    );
+}
+
+#[tokio::test]
+async fn claims_nothing_of_a_score_not_read_yet() {
+    let body = read(
+        vec![found("GHSA-7fh5-64p2-3v2j", Some("HIGH"))],
+        "/api/findings",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            body["advisories"][0].get("score"),
+            body["advisories"][0].get("isScoreStated")
+        ),
+        (None, None)
+    );
 }
 
 #[tokio::test]

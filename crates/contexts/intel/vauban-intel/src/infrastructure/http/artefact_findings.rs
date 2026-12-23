@@ -96,6 +96,9 @@ pub struct FindingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 7.5)]
     score: Option<f64>,
+    /// Whether its advisory states a score; absent until the score is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_score_stated: Option<bool>,
     /// The first version that fixes it; absent when none is published.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "7.8.2")]
@@ -111,6 +114,7 @@ impl From<PublishedFinding> for FindingView {
             path: finding.path,
             severity: finding.severity,
             score: finding.scoring.stated().map(BaseScore::value),
+            is_score_stated: finding.scoring.is_stated(),
             fixed_version: finding.fixed_version,
         }
     }
