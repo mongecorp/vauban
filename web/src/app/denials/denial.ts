@@ -84,18 +84,18 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           </h2>
           <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
             @if (denial.signature; as signature) {
-              @let trusting = denial.trustDeclaredBy;
+              @let trusting = denial.trustDeclaredBy ?? denial.repository;
               @switch (signature) {
                 @case ('signed-by-untrusted') {
                   @if (denial.signedByIssuer; as issuer) {
-                    <p class="font-semibold" i18n>
-                      It is signed only by {{ denial.signedBy }}, identity issued by {{ issuer }}, a
-                      signer {{ trusting }} does not trust.
+                    <p class="font-semibold break-all" i18n>
+                      It is signed only by <bdi>{{ denial.signedBy }}</bdi>, identity issued by
+                      <bdi>{{ issuer }}</bdi>, a signer {{ trusting }} does not trust.
                     </p>
                   } @else {
-                    <p class="font-semibold" i18n>
-                      It is signed only by {{ denial.signedBy }}, a signer {{ trusting }} does not
-                      trust.
+                    <p class="font-semibold break-all" i18n>
+                      It is signed only by <bdi>{{ denial.signedBy }}</bdi>, a signer
+                      {{ trusting }} does not trust.
                     </p>
                   }
                   <p i18n>
@@ -226,6 +226,10 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.repository) {
               <dt class="text-muted-foreground" i18n>Repository</dt>
               <dd class="break-all">{{ denial.repository }}</dd>
+            }
+            @if (denial.trustDeclaredBy && denial.trustDeclaredBy !== denial.repository) {
+              <dt class="text-muted-foreground" i18n>Trust declared by</dt>
+              <dd class="break-all">{{ denial.trustDeclaredBy }}</dd>
             }
             @if (denial.advisorySet !== null && denial.advisorySet !== undefined) {
               <dt class="text-muted-foreground" i18n>Judged against</dt>

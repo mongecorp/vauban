@@ -324,6 +324,43 @@ describe('Denial', () => {
     );
   });
 
+  it('names the repository that refused as the trusting one for a denial kept without it', async () => {
+    const fixture = await opened(signatureDenial({ trustDeclaredBy: null }));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'team-a/api serves only what a signer it trusts has signed.',
+    );
+  });
+
+  it('names both the repository that refused and the one whose trust judged, when they differ', async () => {
+    const fixture = await opened(signatureDenial());
+
+    expect(fact(fixture, 'Repository')).toBe('team-a/api');
+    expect(fact(fixture, 'Trust declared by')).toBe('released/api');
+  });
+
+  it('says nothing more of the trust when the repository that refused declared it', async () => {
+    const fixture = await opened(signatureDenial({ trustDeclaredBy: 'team-a/api' }));
+
+    expect(fact(fixture, 'Trust declared by')).toBeUndefined();
+  });
+
+  it('keeps the untrusted signer’s identity and issuer from turning the sentence around them', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'signed-by-untrusted',
+        signedBy: 'release@acme.example',
+        signedByIssuer: 'https://accounts.google.com',
+      }),
+    );
+
+    const isolated = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('bdi'),
+      (element) => element.textContent,
+    );
+    expect(isolated).toEqual(['release@acme.example', 'https://accounts.google.com']);
+  });
+
   it('offers the pusher no remedy when the repository trusts keys alone', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 
