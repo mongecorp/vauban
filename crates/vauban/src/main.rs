@@ -1228,11 +1228,14 @@ async fn work(
         .subscribe(
             PROVENANCE_CHANGED,
             POLICY,
-            ProvenanceChangedHandler::new(where_enforced_judging(
-                pool.clone(),
-                manifests.clone(),
-                PostgresUnjudgedArtefacts::new(pool.clone()),
-            )),
+            ProvenanceChangedHandler::new(
+                where_enforced_judging(
+                    pool.clone(),
+                    manifests.clone(),
+                    PostgresUnjudgedArtefacts::new(pool.clone()),
+                ),
+                PostgresPlacements::new(pool.clone()),
+            ),
         )
         .subscribe(
             HOLDINGS_CHANGED,
