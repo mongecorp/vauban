@@ -5,7 +5,7 @@ use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, PrincipalId};
-use vauban_policy_contract::VerdictState;
+use vauban_policy_contract::{HeldArtefact, VerdictState, WantedVerdict};
 use vauban_registry::contract::{Holding, HoldingCursor};
 use vauban_storage::contract::Digest;
 
@@ -104,6 +104,25 @@ pub trait CachedVerdictStates: Send + Sync {
         keys: &[VerdictKey],
     ) -> impl Future<Output = Result<Vec<Option<VerdictState>>, VerdictCacheError>> + Send;
 }
+
+/// The verdicts asked for, each asked once at a time however many pages and replicas want it.
+pub trait VerdictRequests: Send + Sync {
+    /// Asks for the verdict of each of `held` not asked for already, or asked for and given up on.
+    fn want(
+        &self,
+        held: &[HeldArtefact],
+    ) -> impl Future<Output = Result<(), VerdictsUnasked>> + Send;
+
+    /// Ends the requests answered, so that a later page may ask again.
+    fn forget(
+        &self,
+        answered: &[WantedVerdict],
+    ) -> impl Future<Output = Result<(), VerdictsUnasked>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the verdicts wanted cannot be recorded: {0}")]
+pub struct VerdictsUnasked(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 #[derive(Debug, thiserror::Error)]
 pub enum VerdictCacheError {

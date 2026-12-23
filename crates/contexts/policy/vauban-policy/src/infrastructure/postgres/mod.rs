@@ -14,6 +14,7 @@ mod unavailable_pulls;
 mod unevaluated_pulls;
 mod unjudged_artefacts;
 mod verdict_cache;
+mod verdict_requests;
 mod versions_in_force;
 mod waivers;
 
@@ -31,5 +32,6 @@ pub use unavailable_pulls::PostgresUnavailablePulls;
 pub use unevaluated_pulls::PostgresUnevaluatedPulls;
 pub use unjudged_artefacts::PostgresUnjudgedArtefacts;
 pub use verdict_cache::PostgresVerdictCache;
+pub use verdict_requests::PostgresVerdictRequests;
 pub use versions_in_force::PostgresVersionsInForce;
 pub use waivers::PostgresWaivers;
