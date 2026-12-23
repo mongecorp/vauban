@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact.digest\n                 FROM (SELECT referrer.artefact_id\n                         FROM artefact AS subject\n                         JOIN manifest ON manifest.artefact_id = subject.id\n                         JOIN referrer ON referrer.repository_id = manifest.repository_id\n                                      AND referrer.subject_digest = subject.digest\n                        WHERE subject.digest = $1 AND referrer.artifact_type LIKE ANY ($2)\n                       UNION\n                       SELECT tag.artefact_id\n                         FROM artefact AS subject\n                         JOIN manifest ON manifest.artefact_id = subject.id\n                         JOIN tag ON tag.repository_id = manifest.repository_id\n                                 AND tag.name = ANY ($3)\n                        WHERE subject.digest = $1) AS attached\n                 JOIN artefact ON artefact.id = attached.artefact_id\n                ORDER BY artefact.digest\n                LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cb3d0261e178d2bcd397535f0e05acab1ecca50d3a02055d43736539e878b620"
+}

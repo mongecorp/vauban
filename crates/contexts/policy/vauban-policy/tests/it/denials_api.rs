@@ -120,6 +120,10 @@ impl VerdictKeys for Current {
 }
 
 impl VerdictCache for Current {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(self.verdict.map(|verdict| verdict(key.clone())))
     }
@@ -714,6 +718,19 @@ async fn a_reader_gets_why_no_signature_was_trusted_for_a_refusal_requiring_one(
     let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
 
     assert_eq!(body["signature"], serde_json::json!("keys-not-verified"));
+}
+
+#[tokio::test]
+async fn a_reader_gets_when_the_age_is_counted_from_for_a_refusal_for_age() {
+    let denial = Denial {
+        age_counted_from: Some(datetime!(2026-11-01 09:00 UTC)),
+        ..kept()
+    };
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(body["ageCountedFrom"], "2026-11-01T09:00:00Z");
 }
 
 #[tokio::test]

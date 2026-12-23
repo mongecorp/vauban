@@ -1,4 +1,4 @@
-use time::OffsetDateTime;
+use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use vauban_provenance::contract::SignatureShortfall;
@@ -46,6 +46,8 @@ pub struct Denial {
     pub signature: Option<SignatureShortfall>,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// When the artefact's age is counted from, for a refusal for its age.
+    pub age_counted_from: Option<OffsetDateTime>,
     /// Why no provenance the artefact carries counted for a refusal requiring one.
     pub provenance: Option<ProvenanceShortfall>,
     /// The kind of rule that refused; `None` for a denial kept before it was recorded.
@@ -172,6 +174,7 @@ impl Denial {
             fixed_version: None,
             signature: None,
             trusted_by: None,
+            age_counted_from: None,
             provenance: None,
             kind: None,
         }
@@ -187,6 +190,8 @@ impl Denial {
                 Some(RefusalKind::Signature)
             } else if self.provenance.is_some() {
                 Some(RefusalKind::Provenance)
+            } else if self.age_counted_from.is_some() {
+                Some(RefusalKind::Age)
             } else if self.component.is_some() {
                 Some(RefusalKind::Licence)
             } else {
@@ -201,8 +206,8 @@ impl Denial {
         self.advisory.is_some() && self.component.is_some()
     }
 
-    /// What a client is told of a refusal for its signature or its provenance, and what clears
-    /// it, naming the repository that refused; none for another refusal.
+    /// What a client is told of a refusal for its signature, its provenance or its age, and what
+    /// clears it, naming the repository that refused; none for another refusal.
     pub fn explanation(&self) -> Option<String> {
         let refusing = self
             .judged
@@ -211,6 +216,9 @@ impl Denial {
         if let Some(shortfall) = &self.signature {
             return Some(signature_explanation(shortfall, refusing));
         }
+        if let Some(counted_from) = self.age_counted_from {
+            return Some(age_explanation(counted_from, refusing));
+        }
         self.provenance
             .as_ref()
             .map(|shortfall| provenance_explanation(shortfall, refusing))
@@ -218,6 +226,14 @@ impl Denial {
 }
 
 const NOT_A_VULNERABILITY: &str = "That is not a known vulnerability.";
+
+fn age_explanation(counted_from: OffsetDateTime, refusing: &str) -> String {
+    let date = counted_from.to_offset(UtcOffset::UTC).date();
+    format!(
+        "It is older than {refusing} allows: its age is counted from {date}. {NOT_A_VULNERABILITY} \
+         Moving to a newer build clears it, as does {refusing}'s policy allowing an older one."
+    )
+}
 
 fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> String {
     let not_a_vulnerability = NOT_A_VULNERABILITY;
@@ -282,7 +298,7 @@ fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> St
         } => format!(
             "Its provenance does not verify. {} {not_a_vulnerability} Attaching one that \
              verifies, signed by a signer {refusing} trusts{}, clears it.",
-            sentence(&printable(why)),
+            as_a_sentence(&printable(why)),
             built_as_required(required_builder.as_deref(), required_source.as_deref())
         ),
         ProvenanceShortfall::SignedByUntrusted {
@@ -334,8 +350,9 @@ fn built_as_required(builder: Option<&str>, source: Option<&str>) -> String {
     }
 }
 
-/// `why`, begun with a capital and ended with a full stop.
-fn sentence(why: &str) -> String {
+/// `why`, begun with a capital and ended with a full stop, as a denial's page and its explanation
+/// both say it.
+pub(crate) fn as_a_sentence(why: &str) -> String {
     let mut letters = why.chars();
     let begun: String = letters
         .next()
@@ -674,7 +691,25 @@ mod tests {
     }
 
     #[test]
-    fn explains_no_refusal_but_one_for_a_signature() {
+    fn tells_a_refusal_for_age_the_date_it_is_counted_from() {
+        let denial = Denial {
+            signature: None,
+            age_counted_from: Some(datetime!(2026-11-01 23:30 -02:00)),
+            ..refused_for(SignatureShortfall::Unsigned)
+        };
+
+        assert_eq!(
+            denial.explanation().as_deref(),
+            Some(
+                "It is older than acme/releases-mirror allows: its age is counted from 2026-11-02. \
+                 That is not a known vulnerability. Moving to a newer build clears it, as does \
+                 acme/releases-mirror's policy allowing an older one."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_no_refusal_but_one_for_a_signature_or_an_age() {
         let denial = Denial::mint(
             "no-critical".to_owned(),
             "alice".to_owned(),
@@ -682,5 +717,98 @@ mod tests {
         );
 
         assert_eq!(denial.explanation(), None);
+    }
+
+    fn kept_before_its_kind() -> Denial {
+        Denial::mint(
+            "a-rule".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        )
+    }
+
+    #[test]
+    fn every_kind_reads_back_as_itself_from_how_it_is_kept() {
+        let kinds = [
+            RefusalKind::Finding,
+            RefusalKind::Licence,
+            RefusalKind::Composition,
+            RefusalKind::Age,
+            RefusalKind::AdvisoryData,
+            RefusalKind::Signature,
+            RefusalKind::Provenance,
+        ];
+
+        assert_eq!(
+            kinds.map(|kind| RefusalKind::from_kept(kind.as_str())),
+            kinds.map(Some)
+        );
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_an_advisory_is_of_the_finding_kind() {
+        let denial = Denial {
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Finding));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_a_component_alone_is_of_the_licence_kind() {
+        let denial = Denial {
+            component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Licence));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_a_signature_shortfall_is_of_the_signature_kind() {
+        let denial = Denial {
+            signature: Some(SignatureShortfall::Unsigned),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Signature));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_a_provenance_shortfall_is_of_the_provenance_kind() {
+        let denial = Denial {
+            provenance: Some(ProvenanceShortfall::NotReadForPackages),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Provenance));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_naming_when_its_age_is_counted_from_is_of_the_age_kind() {
+        let denial = Denial {
+            age_counted_from: Some(datetime!(2026-11-01 00:00 UTC)),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Age));
+    }
+
+    #[test]
+    fn a_denial_kept_before_its_kind_that_tells_nothing_has_no_kind() {
+        assert_eq!(kept_before_its_kind().refusal_kind(), None);
+    }
+
+    #[test]
+    fn the_kind_recorded_is_the_kind_whatever_the_denial_holds() {
+        let denial = Denial {
+            kind: Some(RefusalKind::Composition),
+            component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+            ..kept_before_its_kind()
+        };
+
+        assert_eq!(denial.refusal_kind(), Some(RefusalKind::Composition));
     }
 }

@@ -33,7 +33,8 @@ pub struct Platform {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromotedImage {
     pub digest: Digest,
-    pub pushed_at: OffsetDateTime,
+    /// When its age is counted from in the repository it is promoted from.
+    pub aged_from: OffsetDateTime,
     /// How the index lists it; none for an artefact promoted by itself.
     pub listed: Option<ListedManifest>,
 }

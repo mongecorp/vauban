@@ -52,6 +52,8 @@ struct DenialRow {
     signature_signer: Option<String>,
     signature_signer_issuer: Option<String>,
     signature_trusted_by: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    age_counted_from: Option<OffsetDateTime>,
     provenance: Option<Json<ProvenanceShortfall>>,
     rule_kind: Option<String>,
 }
@@ -139,6 +141,31 @@ impl VerdictCache for PostgresVerdictCache {
             denial: row.denial,
         };
         verdict_of(key.clone(), verdict)
+    }
+
+    async fn ever_judged(&self, key: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        let judged = self.ever_judged_among(std::slice::from_ref(key)).await?;
+        Ok(judged == [true])
+    }
+
+    async fn ever_judged_among(&self, keys: &[VerdictKey]) -> Result<Vec<bool>, VerdictCacheError> {
+        let (repositories, digests): (Vec<String>, Vec<String>) = keys
+            .iter()
+            .map(|key| (key.repository.clone(), key.artefact_digest.clone()))
+            .unzip();
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM verdict v
+                               WHERE v.repository = asked.repository
+                                 AND v.artefact_digest = asked.digest) AS "judged!"
+                 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY
+                      AS asked(repository, digest, n)
+                ORDER BY asked.n"#,
+            &repositories,
+            &digests,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
     }
 
     async fn find_among(
@@ -309,11 +336,12 @@ async fn keep_denials(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
             repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
-            signature_signer, signature_signer_issuer, signature_trusted_by, provenance, rule_kind)
+            signature_signer, signature_signer_issuer, signature_trusted_by, provenance,
+            age_counted_from, rule_kind)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, fixed_version,
                 signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                provenance, rule_kind
+                provenance, age_counted_from, rule_kind
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -439,6 +467,7 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         signature_signer: signer.map(|(identity, _)| identity.to_owned()),
         signature_signer_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
         signature_trusted_by: denial.trusted_by.clone(),
+        age_counted_from: denial.age_counted_from,
         provenance: denial.provenance.clone().map(Json),
         rule_kind: denial.kind.map(|kind| kind.as_str().to_owned()),
     })?;
@@ -493,6 +522,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
         UnevaluableReason::CompositionUnknown => "composition_unknown",
         UnevaluableReason::CompositionNotRecorded => "composition_not_recorded",
         UnevaluableReason::FindingsNotMatched => "findings_not_matched",
+        UnevaluableReason::AttachmentsNotRead => "attachments_not_read",
         UnevaluableReason::CompositionGivenUp => "composition_given_up",
         UnevaluableReason::MatchingGivenUp => "matching_given_up",
         UnevaluableReason::CompositionPartial => "composition_partial",
@@ -529,7 +559,8 @@ pub(super) async fn denial_under(
         r#"SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
                   repository, artefact_digest, advisory_set_version, severity, fixed_version,
                   signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                  provenance AS "provenance: Json<ProvenanceShortfall>", rule_kind
+                  provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
+                  rule_kind
            FROM denial WHERE ref = $1"#,
         reference,
     )
@@ -567,6 +598,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             )
         }),
         trusted_by: row.signature_trusted_by,
+        age_counted_from: row.age_counted_from,
         provenance: row.provenance.map(|Json(shortfall)| shortfall),
         kind: row.rule_kind.as_deref().and_then(RefusalKind::from_kept),
     }

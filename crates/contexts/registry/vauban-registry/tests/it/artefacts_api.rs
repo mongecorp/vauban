@@ -47,6 +47,7 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }
@@ -380,6 +381,7 @@ async fn list_composed(composed: Composed, uri: &str) -> Value {
         composed,
         composition_of,
         findings_of,
+        provenance_of,
         Session,
     ));
     let request = Request::get(uri)
@@ -407,6 +409,7 @@ async fn get_judged(
         Composed::default(),
         composition_of,
         findings_of,
+        provenance_of,
         Session,
     ));
     let request = Request::get(uri)
@@ -437,6 +440,11 @@ fn composition_of(digest: &str) -> String {
 /// Where the composition root says an artefact's findings are answered.
 fn findings_of(digest: &str) -> String {
     format!("/findings/of/{digest}")
+}
+
+/// Where the composition root says an artefact's provenance is answered.
+fn provenance_of(digest: &str) -> String {
+    format!("/provenance/of/{digest}")
 }
 
 fn artefact_address() -> String {
@@ -477,6 +485,7 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
                     "waivers": { "method": "GET", "href": format!("{}/waivers", artefact_address()) },
                     "composition": { "method": "GET", "href": composition_of(DIGEST) },
                     "findings": { "method": "GET", "href": findings_of(DIGEST) },
+                    "provenance": { "method": "GET", "href": provenance_of(DIGEST) },
                 },
             })
         )
@@ -640,6 +649,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
         Composed::default(),
         composition_of,
         findings_of,
+        provenance_of,
         Session,
     ));
     let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")
@@ -679,6 +689,7 @@ async fn resolved_through_members_for(readable: Vec<uuid::Uuid>) -> (StatusCode,
         Composed::default(),
         composition_of,
         findings_of,
+        provenance_of,
         Session,
     ));
     let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")

@@ -31,6 +31,7 @@ fn placement(repository: &str) -> Placement {
         tags: Vec::new(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }
