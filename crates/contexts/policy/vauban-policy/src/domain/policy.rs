@@ -53,13 +53,12 @@ pub enum InvalidPolicy {
     DuplicateRule(String),
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct PolicyText {
     rules: Vec<AuthoredRule>,
 }
 
-/// A policy as someone writes it: who wrote each rule, and when, is not theirs to say.
+/// A policy's text as read: who wrote each rule, and when, if it says.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WrittenPolicy {
@@ -70,10 +69,9 @@ struct WrittenPolicy {
 #[serde(deny_unknown_fields)]
 struct WrittenRule {
     id: String,
-    #[serde(default, rename = "author")]
-    _author: Option<toml::Value>,
-    #[serde(default, rename = "modified_at")]
-    _modified_at: Option<toml::Value>,
+    author: Option<String>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    modified_at: Option<OffsetDateTime>,
     #[serde(default)]
     disabled_for: Vec<String>,
     rule: Rule,
@@ -147,7 +145,11 @@ impl Policy {
 
     /// A policy this install kept, authors included.
     pub fn from_kept_text(text: &str) -> Result<Self, InvalidPolicy> {
-        Self::new(rules_of(text)?)
+        let rules = rules_of(text)?
+            .into_iter()
+            .map(kept)
+            .collect::<Result<_, _>>()?;
+        Self::new(rules)
     }
 
     /// The text's rules, in its order; a rule the text changes is signed by `importer`.
@@ -157,10 +159,7 @@ impl Policy {
         importer: &str,
         at: OffsetDateTime,
     ) -> Result<Self, InvalidPolicy> {
-        let written: WrittenPolicy =
-            toml::from_str(text).map_err(|error| unreadable(text, &error))?;
-        let rules = written
-            .rules
+        let rules = rules_of(text)?
             .into_iter()
             .map(|written| self.authored(written, importer, at))
             .collect();
@@ -185,9 +184,26 @@ impl Policy {
     }
 }
 
-fn rules_of(text: &str) -> Result<Vec<AuthoredRule>, InvalidPolicy> {
-    let read: PolicyText = toml::from_str(text).map_err(|error| unreadable(text, &error))?;
+fn rules_of(text: &str) -> Result<Vec<WrittenRule>, InvalidPolicy> {
+    let read: WrittenPolicy = toml::from_str(text).map_err(|error| unreadable(text, &error))?;
     Ok(read.rules)
+}
+
+/// A rule this install kept, which always names who last changed it and when.
+fn kept(written: WrittenRule) -> Result<AuthoredRule, InvalidPolicy> {
+    let (Some(author), Some(modified_at)) = (written.author, written.modified_at) else {
+        return Err(InvalidPolicy::Unreadable(format!(
+            "the kept rule `{}` names no author or date",
+            written.id
+        )));
+    };
+    Ok(AuthoredRule {
+        id: written.id,
+        author,
+        modified_at,
+        disabled_for: written.disabled_for,
+        rule: written.rule,
+    })
 }
 
 fn unreadable(text: &str, error: &toml::de::Error) -> InvalidPolicy {
