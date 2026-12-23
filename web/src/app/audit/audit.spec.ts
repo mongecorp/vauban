@@ -341,6 +341,16 @@ describe('Audit', () => {
     expect(link?.getAttribute('href')).toBe(EXPORT.href);
   });
 
+  it('says the audit record is not open to the person when the home offers none', async () => {
+    const fixture = TestBed.createComponent(Audit);
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: {} }, OK);
+    await settled(fixture);
+
+    expect(text(fixture)).toContain('No audit record is open to you.');
+    expect(text(fixture)).not.toContain('This install serves no audit record.');
+  });
+
   it('says what fills an empty record, rather than showing an empty table', async () => {
     const fixture = await opened(page({ records: [] }));
 
@@ -423,13 +433,7 @@ describe('Audit', () => {
 
     expect([
       document.querySelector('[role="alert"]')?.textContent?.trim(),
-      text(fixture).includes('This install serves no audit record.'),
+      text(fixture).includes('No audit record is open to you.'),
     ]).toEqual(['The audit record is unavailable for now. Try again in a moment.', false]);
-  });
-
-  it('says the install keeps no audit record here when the home offers none', async () => {
-    const fixture = await opened(page(), {});
-
-    expect(text(fixture)).toContain('This install serves no audit record.');
   });
 });

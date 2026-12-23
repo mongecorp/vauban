@@ -95,7 +95,8 @@ test('issuing new recovery codes more than five minutes after signing in asks to
   await page.getByRole('button', { name: 'Create the passkey' }).click();
   await expect(page.getByRole('region', { name: 'Passkeys' })).toContainText('Work laptop');
   letFiveMinutesPass(name);
-  await page.getByRole('button', { name: 'Issue new recovery codes' }).click();
+  await page.getByRole('button', { name: 'Issue new recovery codes…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Issue new codes' }).click();
 
   await expect(page.getByRole('dialog', { name: 'Prove it is you' })).toBeVisible();
   await expectAccessible(page, 'Your second factors, proof asked');
@@ -122,7 +123,11 @@ test('new recovery codes are shown once, and leaving is said to lose them', asyn
 }) => {
   await joined(browser, page);
   await page.goto('/supply/settings/second-factors');
-  await page.getByRole('button', { name: 'Issue new recovery codes' }).click();
+  await page.getByRole('button', { name: 'Issue new recovery codes…' }).click();
+  const asking = page.getByRole('dialog', { name: 'Replace your recovery codes?' });
+  await expect(asking).toContainText('The codes you hold now stop working at once.');
+  await expectAccessible(page, 'Your second factors, asked before replacing the codes');
+  await asking.getByRole('button', { name: 'Issue new codes' }).click();
 
   await expect(page.getByText('New recovery codes issued — shown once, here, now')).toBeVisible();
   await expect(page.getByText('Leaving this page loses these.')).toBeVisible();

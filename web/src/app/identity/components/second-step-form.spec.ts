@@ -154,6 +154,27 @@ describe('SecondStepForm', () => {
     expect(element(offered).querySelector('#code')).not.toBeNull();
   });
 
+  it('puts focus in the code field when it asks for a code', async () => {
+    const fixture = await openedWith({ verifyTotp: VERIFY_TOTP });
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(element(fixture).querySelector('#code'));
+  });
+
+  it('puts focus on the passkey when the server offers one and asks for no code', async () => {
+    const fixture = await openedWith({ usePasskey: USE_PASSKEY });
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(button(fixture, 'Use a passkey'));
+  });
+
+  it('puts focus in the recovery code field when it offers nothing else', async () => {
+    const fixture = await openedWith({});
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(element(fixture).querySelector('#recovery-code'));
+  });
+
   it('asks for no code when the server offers none', async () => {
     const fixture = await openedWith({});
 

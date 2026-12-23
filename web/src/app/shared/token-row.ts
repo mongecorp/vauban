@@ -1,5 +1,14 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { components } from '@contract';
+import { Confirmation } from '@shared/confirmation';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 
@@ -12,14 +21,14 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A token: live with its revocation, or revoked and kept for audit. */
 @Component({
   selector: 'vb-token-row',
-  imports: [HlmButtonImports, Refusal],
+  imports: [Confirmation, HlmButtonImports, Refusal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="flex flex-col gap-2 p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-col">
           <span [class.text-muted-foreground]="token().revokedAt">{{ token().name }}</span>
-          <span class="text-muted-foreground text-sm" i18n>
+          <span #state tabindex="-1" class="text-muted-foreground text-sm" i18n>
             @if (token().revokedAt; as revokedAt) {
               revoked {{ day(revokedAt) }} · kept for audit
             } @else if (hasExpired()) {
@@ -39,11 +48,21 @@ const EXPIRY_NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
             size="sm"
             type="button"
             [attr.aria-label]="revokeLabel()"
-            (click)="revoke()"
+            (click)="isAskingToRevoke.set(true)"
             i18n
           >
-            Revoke
+            Revoke…
           </button>
+          <vb-confirmation
+            [question]="revokeQuestion()"
+            consequence="Anything still using it is refused from its next request."
+            i18n-consequence
+            action="Revoke"
+            i18n-action
+            [isAsking]="isAskingToRevoke()"
+            (confirmed)="revoke()"
+            (cancelled)="isAskingToRevoke.set(false)"
+          />
         }
       </div>
       @if (refusal(); as refusal) {
@@ -60,6 +79,20 @@ export class TokenRow {
   public readonly revoking = input.required<(token: TokenView) => Promise<Problem | undefined>>();
 
   protected readonly refusal = signal<Problem | undefined>(undefined);
+  protected readonly isAskingToRevoke = signal(false);
+  private readonly state = viewChild.required<ElementRef<HTMLElement>>('state');
+  /** Whether this row revoked its token and keeps focus until the row says so. */
+  private isRevoking = false;
+
+  constructor() {
+    afterRenderEffect(() => {
+      const isRevoked = Boolean(this.token().revokedAt);
+      if (isRevoked && this.isRevoking) {
+        this.isRevoking = false;
+        this.state().nativeElement.focus();
+      }
+    });
+  }
 
   protected hasExpired(): boolean {
     return this.timeLeft() <= 0;
@@ -75,7 +108,11 @@ export class TokenRow {
   }
 
   protected revokeLabel(): string {
-    return $localize`Revoke ${this.token().name}:name:`;
+    return $localize`Revoke ${this.token().name}:name:…`;
+  }
+
+  protected revokeQuestion(): string {
+    return $localize`Revoke the token ${this.token().name}:name:?`;
   }
 
   protected day(instant: string): string {
@@ -93,6 +130,12 @@ export class TokenRow {
   }
 
   protected async revoke() {
-    this.refusal.set(await this.revoking()(this.token()));
+    this.isAskingToRevoke.set(false);
+    this.isRevoking = true;
+    const refusal = await this.revoking()(this.token());
+    if (refusal) {
+      this.isRevoking = false;
+    }
+    this.refusal.set(refusal);
   }
 }

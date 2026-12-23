@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { form, FormField, FormRoot, pattern, required } from '@angular/forms/signals';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -115,6 +123,13 @@ import { SecondStep } from '../second-step.service';
 })
 export class SecondStepForm {
   protected readonly secondStep = inject(SecondStep);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  constructor() {
+    afterNextRender(() =>
+      this.host.nativeElement.querySelector<HTMLElement>('input, button')?.focus(),
+    );
+  }
 
   /** The URL the person was on before signing in was asked of them. */
   public readonly returnTo = input<string>();

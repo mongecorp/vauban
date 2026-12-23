@@ -25,7 +25,8 @@ does yet.
 | One virtual npm or Maven repository reached | "npm, pnpm and Yarn read through {name}, the one virtual npm repository…" | `scenarios/npm-journeys.spec.ts` › "npm signs in with the .npmrc lines…"                      |
 | Several virtual ones reached, or none       | "npm repository" or "Maven repository", each with its kind                | `scenarios/maven-artefacts.spec.ts` › "Get set up offers the Maven repositories…"             |
 | Expired, or expiring within 7 days          | "expired {day}" / "expires {day}, within 7 days"                          | `scenarios/token-screen.spec.ts`                                                              |
-| Revoked                                     | "revoked {day} · kept for audit"                                          | `journeys/get-set-up.spec.ts`                                                                 |
+| Asked before revoking                       | "Revoke the token {name}?"                                                | `journeys/get-set-up.spec.ts`                                                                 |
+| Revoked                                     | "revoked {day} · kept for audit", focus on it                             | `journeys/get-set-up.spec.ts`                                                                 |
 | Revocation refused                          | the server's words in the row                                             | `scenarios/token-states.spec.ts` › "revoking a token already revoked elsewhere…"              |
 
 ## Checks

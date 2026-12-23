@@ -142,6 +142,13 @@ describe('LoginForm', () => {
     expect(element(fixture).textContent).not.toMatch(/log ?in/i);
   });
 
+  it('puts focus in the name field', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN });
+    await fixture.whenStable();
+
+    expect(document.activeElement).toBe(element(fixture).querySelector('#name'));
+  });
+
   it('offers no link that leads back to the screen it is on', async () => {
     const fixture = await openedWith({ signIn: SIGN_IN, signUp: SIGN_UP });
     const here = new URL(TestBed.inject(Router).url, document.baseURI).href;

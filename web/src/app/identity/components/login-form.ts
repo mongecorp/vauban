@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -54,7 +64,14 @@ import { SecondStepForm } from './second-step-form';
           }
           <hlm-field>
             <label hlmFieldLabel for="name" i18n>Name (required)</label>
-            <input hlmInput type="text" id="name" autocomplete="username" [formField]="form.name" />
+            <input
+              #name
+              hlmInput
+              type="text"
+              id="name"
+              autocomplete="username"
+              [formField]="form.name"
+            />
             @if (form.name().touched()) {
               @for (error of form.name().errors(); track error) {
                 <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -128,6 +145,11 @@ export class LoginForm {
   protected readonly signIn = inject(SignIn);
   protected readonly secondStep = inject(SecondStep);
   protected readonly enrolment = inject(Enrolment);
+  private readonly name = viewChild<ElementRef<HTMLInputElement>>('name');
+
+  constructor() {
+    afterNextRender(() => this.name()?.nativeElement.focus());
+  }
 
   /** The problem type a refused sign-in came back with. */
   public readonly problem = input<string>();

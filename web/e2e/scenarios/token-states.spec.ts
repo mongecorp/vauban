@@ -77,13 +77,15 @@ test('revoking a token already revoked elsewhere is refused in its row', async (
   await page.goto('/supply/settings/tokens');
   const elsewhere = await page.context().newPage();
   await elsewhere.goto('/supply/settings/tokens');
-  await elsewhere.getByRole('button', { name: `Revoke ${name}` }).click();
+  await elsewhere.getByRole('button', { name: `Revoke ${name}…` }).click();
+  await elsewhere.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
   await expect(elsewhere.getByRole('listitem').filter({ hasText: name })).toContainText(
     'kept for audit',
   );
   await elsewhere.close();
 
-  await page.getByRole('button', { name: `Revoke ${name}` }).click();
+  await page.getByRole('button', { name: `Revoke ${name}…` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
 
   await expect(
     page.getByRole('listitem').filter({ hasText: name }).getByRole('alert'),
