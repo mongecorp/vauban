@@ -27,6 +27,7 @@ const COVERS = [{ record: 'GHSA-2026-aaaa-bbbb', alsoKnownAs: ['CVE-2026-9999'] 
 function denial(overrides: object = {}) {
   return {
     reference: REFERENCE,
+    kind: 'finding',
     rule: 'no-critical',
     ruleAuthor: '01a263f8-4343-7407-b44e-3b6f6a39c127',
     ruleAuthorName: 'bob',
@@ -203,6 +204,7 @@ describe('Denial', () => {
     const fixture = await opened(
       denial({
         rule: 'known-composition',
+        kind: 'composition',
         advisory: null,
         severity: null,
         component: null,
@@ -219,6 +221,7 @@ describe('Denial', () => {
     const fixture = await opened(
       denial({
         rule: 'known-composition',
+        kind: 'composition',
         advisory: null,
         severity: null,
         component: null,
@@ -248,6 +251,7 @@ describe('Denial', () => {
     const fixture = await opened(
       denial({
         rule: 'known-composition',
+        kind: 'composition',
         advisory: null,
         severity: null,
         component: null,
@@ -265,10 +269,349 @@ describe('Denial', () => {
     expect(link?.getAttribute('href')).toBe(`/supply/artefacts/${ARTEFACT}`);
   });
 
+  function signatureDenial(overrides: object = {}) {
+    return denial({
+      rule: 'signed-only',
+      kind: 'signature',
+      advisory: null,
+      severity: null,
+      component: null,
+      path: null,
+      fixedVersion: null,
+      waivable: false,
+      repository: 'team-a/api',
+      trustDeclaredBy: 'released/api',
+      signature: 'unsigned',
+      links: {
+        self: { method: 'GET', href: `/api/denials/${REFERENCE}` },
+        trust: { method: 'GET', href: '/api/repository-trust/released/api' },
+      },
+      ...overrides,
+    });
+  }
+
+  it('explains an unsigned artefact by the trust of the repository that declared it, and how signing clears it', async () => {
+    const fixture = await opened(signatureDenial());
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is unsigned.');
+    expect(remedy).toContain(
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts, and pushing the signature, clears it.',
+    );
+    expect(remedy).not.toContain('composition');
+  });
+
+  it('names the untrusted signer with the issuer that vouched for it', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'signed-by-untrusted',
+        signedBy: 'https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main',
+        signedByIssuer: 'https://token.actions.githubusercontent.com',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'It is signed only by https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main, identity issued by https://token.actions.githubusercontent.com, a signer released/api does not trust.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+    );
+  });
+
+  it('names the untrusted signer alone for a refusal kept without its issuer', async () => {
+    const fixture = await opened(
+      signatureDenial({ signature: 'signed-by-untrusted', signedBy: 'release@acme.example' }),
+    );
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'It is signed only by release@acme.example, a signer released/api does not trust.',
+    );
+  });
+
+  it('names the repository that refused as the trusting one for a denial kept without it', async () => {
+    const fixture = await opened(signatureDenial({ trustDeclaredBy: null }));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'team-a/api serves only what a signer it trusts has signed.',
+    );
+  });
+
+  it('names both the repository that refused and the one whose trust judged, when they differ', async () => {
+    const fixture = await opened(signatureDenial());
+
+    expect(fact(fixture, 'Repository')).toBe('team-a/api');
+    expect(fact(fixture, 'Trust declared by')).toBe('released/api');
+  });
+
+  it('says nothing more of the trust when the repository that refused declared it', async () => {
+    const fixture = await opened(signatureDenial({ trustDeclaredBy: 'team-a/api' }));
+
+    expect(fact(fixture, 'Trust declared by')).toBeUndefined();
+  });
+
+  it('keeps the untrusted signer’s identity and issuer from turning the sentence around them', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'signed-by-untrusted',
+        signedBy: 'release@acme.example',
+        signedByIssuer: 'https://accounts.google.com',
+      }),
+    );
+
+    const isolated = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('bdi'),
+      (element) => element.textContent,
+    );
+    expect(isolated).toEqual(['release@acme.example', 'https://accounts.google.com']);
+  });
+
+  it('says the registry it comes from could not be asked for its signatures, never that it is unsigned', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'upstream-not-asked' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('The registry it comes from could not be asked for its signatures.');
+    expect(remedy).toContain(
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. A signature released/api trusts, pulled through released/api, clears it.',
+    );
+    expect(remedy).not.toContain('unsigned');
+  });
+
+  it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'It was refused when Vauban did not verify signatures made with a key.',
+    );
+    expect(remedy).toContain('That is not a known vulnerability. Vauban does now: pull it again.');
+  });
+
+  it('says a refused signature made with a key the repository does not trust, and what clears it', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'signed-with-untrusted-key' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is signed only with a key released/api does not trust.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this key.',
+    );
+  });
+
+  it('says to retry shortly while a newly declared key is still being checked', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'check-under-way' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'released/api has just declared a key, and checking this digest’s signatures against it is still under way.',
+    );
+    expect(remedy).toContain('That is not a known vulnerability. Retry shortly.');
+  });
+
+  it('says no trusted signature was found for a reason it does not know yet, never nothing', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'a-reason-not-known-yet' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Vauban found no signature released/api trusts.');
+    expect(remedy).toContain('That is not a known vulnerability.');
+  });
+
+  it('leads from a signature refusal to what the repository that declared it trusts', async () => {
+    const fixture = await opened(signatureDenial());
+
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (anchor) => anchor.textContent?.trim() === 'What released/api trusts',
+    );
+    expect(link?.getAttribute('href')).toBe('/supply/repositories/released/api#trusted-signers');
+  });
+
+  it('offers no way to what the repository trusts when the server offers none', async () => {
+    const fixture = await opened(
+      signatureDenial({ links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` } } }),
+    );
+
+    expect(page(fixture)).not.toContain('What released/api trusts');
+  });
+
+  function refused(kind: string, overrides: object = {}) {
+    return denial({
+      kind,
+      rule: 'required',
+      advisory: null,
+      severity: null,
+      component: null,
+      path: null,
+      fixedVersion: null,
+      waivable: false,
+      ...overrides,
+    });
+  }
+
+  it('names the rule alone for a refusal of a kind it does not know', async () => {
+    const fixture = await opened(refused('unknown'));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Refused by rule required.');
+    expect(remedy).not.toContain('composition');
+  });
+
+  it('says an artefact too old for the repository is not a vulnerability, and what clears it', async () => {
+    const fixture = await opened(refused('age'));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'It is older than team-a/api allows. That is not a known vulnerability. Moving to a newer build clears it, as does team-a/api’s policy allowing an older one.',
+    );
+  });
+
+  it('says an artefact judged against advisory data too old is cleared once the feeds sync', async () => {
+    const fixture = await opened(refused('advisory-data'));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'It was judged against advisory data older than team-a/api allows: advisory set 42. That is not a known vulnerability. It clears once the advisory feeds sync and it is judged again.',
+    );
+  });
+
+  it('names the component whose licence the policy refuses, and what clears it', async () => {
+    const fixture = await opened(
+      refused('licence', { component: OPENSSL, path: '/var/lib/dpkg/status' }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      `${OPENSSL} carries a licence team-a/api’s policy refuses. That is not a known vulnerability. Replacing ${OPENSSL} clears it, as does team-a/api’s policy accepting its licence.`,
+    );
+    expect(remedy).toContain('Found at /var/lib/dpkg/status');
+  });
+
+  function provenanceRefused(provenance: object) {
+    return refused('provenance', { trustDeclaredBy: 'released/api', provenance });
+  }
+
+  it('names the rule alone for a provenance shortfall it does not know yet', async () => {
+    const fixture = await opened(provenanceRefused({ shortfall: 'a-shortfall-not-known-yet' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Refused by rule required.');
+    expect(remedy).not.toContain('composition');
+  });
+
+  it('says Vauban reads no provenance for an artefact of this kind, and only the policy clears it', async () => {
+    const fixture = await opened(provenanceRefused({ shortfall: 'never-read-for-this-kind' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'Vauban does not read provenance for this kind of artefact, so a rule requiring one refuses it.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Only team-a/api’s policy no longer requiring provenance clears it.',
+    );
+  });
+
+  it('says the registry it comes from could not be asked for its provenance, never that none is attached', async () => {
+    const fixture = await opened(provenanceRefused({ shortfall: 'upstream-not-asked' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('The registry it comes from could not be asked for its provenance.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Attaching a provenance signed by a signer released/api trusts clears it.',
+    );
+    expect(remedy).not.toContain('No provenance is attached');
+  });
+
+  it('says no provenance is attached, and attaching one signed by a trusted signer clears it', async () => {
+    const fixture = await opened(provenanceRefused({ shortfall: 'none-attached' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('No provenance is attached to it.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Attaching a provenance signed by a signer released/api trusts clears it.',
+    );
+  });
+
+  it('names the builder and the source the rule requires in what clears a missing provenance', async () => {
+    const fixture = await opened(
+      provenanceRefused({
+        shortfall: 'none-attached',
+        requiredBuilder: 'https://github.com/acme/workflows',
+        requiredSource: 'https://github.com/acme/app',
+      }),
+    );
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'Attaching a provenance signed by a signer released/api trusts, built by https://github.com/acme/workflows from https://github.com/acme/app, clears it.',
+    );
+  });
+
+  it('names only the builder the rule requires when it requires no source', async () => {
+    const fixture = await opened(
+      provenanceRefused({
+        shortfall: 'none-attached',
+        requiredBuilder: 'https://github.com/acme/workflows',
+      }),
+    );
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'Attaching a provenance signed by a signer released/api trusts, built by https://github.com/acme/workflows, clears it.',
+    );
+  });
+
+  it('says why a provenance does not verify, and attaching one a trusted signer signed clears it', async () => {
+    const fixture = await opened(
+      provenanceRefused({
+        shortfall: 'unverified',
+        notVerifiedBecause: 'It is about another artefact.',
+        requiredSource: 'https://github.com/acme/app',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Its provenance does not verify. It is about another artefact.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Attaching one that verifies, signed by a signer released/api trusts, built from https://github.com/acme/app, clears it.',
+    );
+  });
+
+  it('names the untrusted signer of a provenance, and what clears it', async () => {
+    const fixture = await opened(
+      provenanceRefused({
+        shortfall: 'signed-by-untrusted',
+        signedBy: { identity: 'dev@contractor.example', issuer: 'https://accounts.google.com' },
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'Its provenance is signed only by dev@contractor.example, identity issued by https://accounts.google.com, a signer released/api does not trust.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Attaching one signed by a signer released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+    );
+  });
+
+  it('names what a provenance claims against what the rule requires, and what clears it', async () => {
+    const fixture = await opened(
+      provenanceRefused({
+        shortfall: 'built-elsewhere',
+        builder: 'https://ci.contractor.example',
+        source: 'https://git.contractor.example/app',
+        requiredBuilder: 'https://github.com/acme/workflows',
+        requiredSource: 'https://github.com/acme/app',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'Its provenance names the builder https://ci.contractor.example and the source https://git.contractor.example/app, where team-a/api requires the builder https://github.com/acme/workflows and the source https://github.com/acme/app.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Building it where team-a/api requires, and attaching that provenance, clears it.',
+    );
+  });
+
   it('explains a refusal for age by the date the age is counted from, not as a composition', async () => {
     const fixture = await opened(
       denial({
         rule: 'recent',
+        kind: 'age',
         advisory: null,
         severity: null,
         component: null,

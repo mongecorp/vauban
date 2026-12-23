@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Writes the signed images the scenarios push, with no network: two Debian 12 images, and Sigstore
+# Writes the signed images the scenarios push, with no network: two Debian 12 images, Sigstore
 # bundles from an authority made for this run alone and forgotten after it, so no private key is
-# kept. Run it again only to change what is signed.
+# kept, and a SLSA provenance of the first image its signer attests. Run it again only to change
+# what is signed, and keep the builder and source in step with SCENARIO_BUILD.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
@@ -45,4 +46,12 @@ image() {
 signed=$(image signed amd64)
 stranger=$(image signed-by-a-stranger amd64)
 cargo test --quiet -p vauban-provenance --test airgap-fixtures -- \
-  "$into" "$signed" "$stranger" >"$into/signer"
+  "$into" "$signed" "$stranger" \
+  https://ci.specs.example/builder 'git+https://git.specs.example/app@refs/heads/main' >"$into/signer"
+
+# The same provenance with its builder changed after it was signed, so its signature no longer
+# verifies.
+altered=$(jq -r .dsseEnvelope.payload "$into/provenance.bundle.json" | base64 -d |
+  jq -c '.predicate.runDetails.builder.id = "https://ci.elsewhere.example/builder"' | base64 -w0)
+jq --arg payload "$altered" '.dsseEnvelope.payload = $payload' "$into/provenance.bundle.json" \
+  >"$into/altered-provenance.bundle.json"

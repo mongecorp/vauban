@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.name AS \"repository!\", coalesce(r.declared_by, r.id) AS \"authority!\",\n                    m.media_type AS \"media_type!\", r.is_immutable AS \"is_immutable!\",\n                    m.pushed_at AS \"pushed_at!\",\n                    coalesce(m.first_fetched_at, m.pushed_at) AS \"aged_from!\",\n                    array(SELECT t.name FROM tag t\n                           WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id\n                           ORDER BY t.name) AS \"tags!\",\n                    NULL::text AS \"package?\", NULL::text AS \"version?\"\n               FROM artefact a\n               JOIN manifest m ON m.artefact_id = a.id\n               JOIN repository r ON r.id = m.repository_id\n              WHERE a.digest = $1\n             UNION ALL\n             SELECT r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,\n                    v.published_at,\n                    array(SELECT t.tag FROM package_tag t\n                           WHERE t.repository_id = v.repository_id AND t.package = v.package\n                             AND t.version = v.version\n                           ORDER BY t.tag),\n                    v.package, v.version\n               FROM artefact a\n               JOIN package_version v ON v.artefact_id = a.id\n               JOIN repository r ON r.id = v.repository_id\n              WHERE a.digest = $1\n             UNION ALL\n             SELECT r.name, coalesce(r.declared_by, r.id), $3, r.is_immutable, f.deployed_at,\n                    f.deployed_at, '{}'::text[], f.group_id || ':' || f.artifact_id, f.version\n               FROM artefact a\n               JOIN maven_file f ON f.held_artefact_id = a.id\n               JOIN repository r ON r.id = f.repository_id\n              WHERE a.digest = $1\n              ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "authority!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "media_type!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "is_immutable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "pushed_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "aged_from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "tags!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "package?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "version?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9d14198bf1fc87393483b90e736e86be64bbf9608c5be91d1c6774bda0bcd632"
+}
