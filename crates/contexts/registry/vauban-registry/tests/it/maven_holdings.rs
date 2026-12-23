@@ -219,3 +219,43 @@ async fn a_release_of_a_pom_alone_is_neither_held_nor_read_in_its_repository() {
         (Vec::new(), Vec::new())
     );
 }
+
+#[tokio::test]
+async fn the_database_takes_for_a_release_s_main_archive_what_the_registry_takes_for_it() {
+    let name = format!("java/{}", uuid::Uuid::now_v7().simple());
+    let registry = Registry::declaring_all(&[format!("{name};ecosystem=maven")]).await;
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    let pool = sqlx::PgPool::connect(&url)
+        .await
+        .expect("the migrated database");
+    let files = [
+        "jar", "war", "ear", "aar", "pom", "zip", "jar.asc", "pom.asc",
+    ]
+    .map(|extension| file(None, extension))
+    .into_iter()
+    .chain([file(Some("sources"), "jar"), file(Some("classes"), "war")]);
+    let mut disagreements = Vec::new();
+    for coordinates in files {
+        let bytes = format!("a {coordinates:?} {}", uuid::Uuid::now_v7()).into_bytes();
+        registry
+            .deployed(None, coordinates.clone(), &bytes)
+            .await
+            .expect("the file is deployed");
+        let is_held_by_the_database: bool = sqlx::query_scalar(
+            "SELECT f.held_artefact_id IS NOT NULL
+               FROM maven_file f JOIN repository r ON r.id = f.repository_id
+              WHERE r.name = $1 AND f.classifier = $2 AND f.extension = $3",
+        )
+        .bind(&name)
+        .bind(coordinates.classifier.as_deref().unwrap_or_default())
+        .bind(&coordinates.extension)
+        .fetch_one(&pool)
+        .await
+        .expect("the file is held");
+        if is_held_by_the_database != coordinates.is_main_archive() {
+            disagreements.push(coordinates);
+        }
+    }
+
+    assert_eq!(disagreements, Vec::<MavenCoordinates>::new());
+}

@@ -6286,6 +6286,7 @@ dependencies = [
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
+ "xmlparser",
 ]
 
 [[package]]
