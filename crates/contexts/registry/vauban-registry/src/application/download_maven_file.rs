@@ -489,19 +489,22 @@ fn pull_failed(failed: MavenPullThroughFailed) -> PackageReadingUnavailable {
     }
 }
 
-/// The versions an upstream lists, then those held it no longer lists; none when neither lists any.
+/// The versions and plugins an upstream lists, then the versions held it no longer lists; none
+/// when neither lists any.
 fn listed_with(
     upstream: Option<KeptUpstreamVersions>,
     held: Option<ArtifactVersions>,
 ) -> Option<ArtifactVersions> {
-    let Some(upstream) = upstream.filter(|upstream| !upstream.versions.is_empty()) else {
+    let Some(upstream) = upstream.filter(lists_any) else {
         return held;
     };
     let last_updated = upstream.last_updated.unwrap_or(upstream.fetched_at);
     let mut versions = upstream.versions;
+    let plugins = upstream.plugins;
     let Some(held) = held else {
         return Some(ArtifactVersions {
             versions,
+            plugins,
             last_updated,
         });
     };
@@ -512,11 +515,13 @@ fn listed_with(
     }
     Some(ArtifactVersions {
         versions,
+        plugins,
         last_updated: last_updated.max(held.last_updated),
     })
 }
 
-/// `listed` merged into `merged`: each version once, in the order first listed, the latest change.
+/// `listed` merged into `merged`: each version once, in the order first listed, each plugin prefix
+/// as first listed, the latest change.
 fn merged_with(
     merged: Option<ArtifactVersions>,
     listed: Option<ArtifactVersions>,
@@ -529,6 +534,15 @@ fn merged_with(
             merged.versions.push(version);
         }
     }
+    for plugin in listed.plugins {
+        if !merged
+            .plugins
+            .iter()
+            .any(|kept| kept.prefix == plugin.prefix)
+        {
+            merged.plugins.push(plugin);
+        }
+    }
     merged.last_updated = merged.last_updated.max(listed.last_updated);
     Some(merged)
 }
@@ -536,3 +550,7 @@ fn merged_with(
 #[derive(Debug, thiserror::Error)]
 #[error("whether the caller may read a member cannot be told")]
 struct Undecidable;
+
+fn lists_any(upstream: &KeptUpstreamVersions) -> bool {
+    !upstream.versions.is_empty() || !upstream.plugins.is_empty()
+}
