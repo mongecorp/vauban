@@ -1,6 +1,6 @@
 //! In a repository that enforces policy, a signature pushed beside an image is served, recognised
 //! by what it holds, though policy refuses it as an image; what holds anything else is judged as
-//! an image.
+//! an image, and an SBOM pushed as a referrer is served as it is.
 
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,9 @@ use crate::served_registry::{Answer, ServedRegistry};
 const APP: &str = "team/app";
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const SIMPLE_SIGNING: &str = "application/vnd.dev.cosign.simplesigning.v1+json";
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
+/// The media type cosign 2 gives an SPDX JSON document it attaches under an image's tag.
+const SPDX_UNDER_A_TAG: &str = "text/spdx+json";
 const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
 const DEBIAN: &str = "ID=debian\nVERSION_ID=\"12\"\n";
 
@@ -166,4 +169,46 @@ async fn a_signature_about_an_image_the_repository_does_not_hold_is_judged_as_an
     let signature = signed(&registry, &elsewhere);
 
     assert_eq!(pulled(&registry, &signature).status, 403);
+}
+
+#[tokio::test]
+async fn an_sbom_pushed_as_a_referrer_of_an_image_is_served() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    let manifest = manifest_of(
+        &registry,
+        &[(CYCLONEDX, cyclonedx())],
+        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": image, "size": 1 } }),
+    );
+
+    let sbom = registry.pushes(APP, IMAGE, &manifest);
+
+    assert_eq!(pulled(&registry, &sbom).status, 200);
+}
+
+#[tokio::test]
+async fn an_sbom_cosign_2_stores_under_an_image_s_tag_is_judged_as_an_image() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    let manifest = manifest_of(&registry, &[(SPDX_UNDER_A_TAG, spdx())], json!({}));
+
+    let sbom = pushed_under(
+        &registry,
+        &format!("{}.sbom", image.replace(':', "-")),
+        &manifest,
+    );
+
+    assert_eq!(pulled(&registry, &sbom).status, 403);
+}
+
+fn cyclonedx() -> Vec<u8> {
+    json!({ "bomFormat": "CycloneDX", "specVersion": "1.6", "components": [] })
+        .to_string()
+        .into_bytes()
+}
+
+fn spdx() -> Vec<u8> {
+    json!({ "spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT", "packages": [] })
+        .to_string()
+        .into_bytes()
 }

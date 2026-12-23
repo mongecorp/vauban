@@ -29,7 +29,8 @@ promise, and a signature that promise vouches for is kept as vouched for by a pr
 In a repository that enforces policy, a manifest holding only signatures or attestations about an
 image that repository holds is served beside it, recognised by what it holds: each layer one whole
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
-in one, it is judged like an image.
+in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
+`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
 
 > **Status — before the first release candidate.** Vauban installs from its published Helm chart
 > and works as a registry today. [Installing](#installing) walks through a first install;
