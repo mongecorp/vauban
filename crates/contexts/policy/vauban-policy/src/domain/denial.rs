@@ -203,6 +203,24 @@ impl Denial {
         })
     }
 
+    /// Whether a signature or a provenance attached to the artefact could clear it.
+    pub fn is_cleared_by_an_attachment(&self) -> bool {
+        let is_unread = self.provenance == Some(ProvenanceShortfall::NotReadForPackages);
+        self.signature.is_some() || (self.provenance.is_some() && !is_unread)
+    }
+
+    /// Whether it is refused only for what its upstream could not be asked for.
+    pub fn is_awaiting_its_upstream(&self) -> bool {
+        let is_unasked_for_provenance = matches!(
+            self.provenance,
+            Some(ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: true,
+                ..
+            })
+        );
+        self.signature == Some(SignatureShortfall::UpstreamNotAsked) || is_unasked_for_provenance
+    }
+
     /// Whether a waiver can clear it: only a refusal naming a finding, since only findings are
     /// waived.
     pub fn is_waivable(&self) -> bool {
@@ -480,6 +498,29 @@ mod tests {
                  trusts, built from git+https://git.example/app, clears it."
             )
         );
+    }
+
+    #[test]
+    fn is_cleared_by_an_attachment_where_a_signature_or_a_provenance_is_wanting() {
+        assert!(refused_for(SignatureShortfall::Unsigned).is_cleared_by_an_attachment());
+        let shortfall = ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+            required_builder: None,
+            required_source: None,
+        };
+        assert!(refused_for_provenance(shortfall).is_cleared_by_an_attachment());
+    }
+
+    #[test]
+    fn is_not_cleared_by_an_attachment_where_none_would_be_read_or_asked_for() {
+        let unread = refused_for_provenance(ProvenanceShortfall::NotReadForPackages);
+        let by_another_rule = Denial::mint(
+            "no-critical".to_owned(),
+            "alice".to_owned(),
+            datetime!(2026-12-01 09:00 UTC),
+        );
+        assert!(!unread.is_cleared_by_an_attachment());
+        assert!(!by_another_rule.is_cleared_by_an_attachment());
     }
 
     #[test]
