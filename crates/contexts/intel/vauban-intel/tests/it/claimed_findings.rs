@@ -13,7 +13,9 @@ use vauban_composition::contract::{
 };
 use vauban_intel::application::port::{AdvisorySets, Findings, MatchingError, MatchingTurns};
 use vauban_intel::application::{ClaimsMatching, match_artefact};
-use vauban_intel::contract::{ClaimedFindings, FindingsOfClaims, PublishedFinding, Scoring};
+use vauban_intel::contract::{
+    BaseScore, ClaimedFindings, FindingsOfClaims, PublishedFinding, Scoring,
+};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisoryRanges, PostgresAdvisorySets};
 
@@ -214,6 +216,27 @@ async fn a_claim_is_found_with_the_severity_and_fix_the_record_states() {
             is_version_compared: true,
         }]
     );
+}
+
+#[tokio::test]
+async fn a_claim_is_found_with_the_score_its_record_states() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    let scored = serde_json::json!({
+        "severity": [
+            { "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N" }
+        ],
+    });
+    kept(&pool, &[filed(&unique("GHSA"), &package, "2.0.0", scored)]).await;
+
+    let claimed = claimed(&pool, &[format!("pkg:npm/{package}@1.0.0")]).await;
+
+    let scores: Vec<Scoring> = claimed
+        .findings
+        .iter()
+        .map(|finding| finding.scoring)
+        .collect();
+    assert_eq!(scores, vec![Scoring::read(BaseScore::new(5.4))]);
 }
 
 #[tokio::test]
