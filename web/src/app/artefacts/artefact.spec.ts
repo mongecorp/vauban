@@ -488,10 +488,10 @@ describe('Artefact', () => {
     );
   });
 
-  it('says an artefact is unsigned where its signature is judged', async () => {
+  it('says nothing under a repository’s verdict of an unsigned artefact, which its signatures say once', async () => {
     const fixture = await signedIn('team/app', { standing: 'unsigned' });
 
-    expect(heldIn(fixture, 'team/app')).toContain('It is unsigned.');
+    expect(heldIn(fixture, 'team/app')).not.toContain('unsigned');
   });
 
   it('says a repository is still checking its signatures against a key it has just declared', async () => {
