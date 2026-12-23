@@ -15,6 +15,7 @@ use super::{Oci, Use, Who, in_service};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
+use crate::application::want_attachments;
 use crate::contract::{ImageManifest, OCI_INDEX_TYPES, OCI_MANIFEST_TYPES};
 use crate::domain::{
     LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
@@ -273,10 +274,13 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
         .await;
     match decision {
         PullDecision::Serve => Ok(()),
-        PullDecision::Refuse(refusal) => Err(OciError::RefusedByPolicy {
-            address: oci.denial_address(refusal.reference.as_str()),
-            refusal: Box::new(refusal),
-        }),
+        PullDecision::Refuse(refusal) => {
+            want_attachments(&oci.manifests, holder, digest, &refusal).await;
+            Err(OciError::RefusedByPolicy {
+                address: oci.denial_address(refusal.reference.as_str()),
+                refusal: Box::new(refusal),
+            })
+        }
         PullDecision::ServeUnevaluated => {
             tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
             Ok(())
