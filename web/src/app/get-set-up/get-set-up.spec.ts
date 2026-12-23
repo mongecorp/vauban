@@ -43,7 +43,15 @@ function tokens(overrides: object = {}) {
   return {
     tokens: [LAPTOP, OLD_CI],
     registry: 'vauban.example',
-    reachable: [{ repository: 'team-a/api', actions: ['read', 'write'] }],
+    reachable: [
+      {
+        repository: 'team-a/api',
+        actions: ['read', 'write'],
+        ecosystem: 'oci',
+        kind: 'local',
+        clientUrl: null,
+      },
+    ],
     affordances: { mint: MINT },
     ...overrides,
   };
@@ -98,6 +106,29 @@ const GRADLE_REPOSITORY = `dependencyResolutionManagement {
   repositories {
     maven {
       url = uri("https://vauban.example/maven/maven")
+      credentials {
+        username = "jordan"
+        password = System.getenv("VAUBAN_TOKEN")
+      }
+    }
+  }
+}`;
+
+const MAVEN_DISTRIBUTION = `<distributionManagement>
+  <repository>
+    <id>vauban</id>
+    <url>https://vauban.example/maven/maven-team</url>
+  </repository>
+  <snapshotRepository>
+    <id>vauban</id>
+    <url>https://vauban.example/maven/maven-team</url>
+  </snapshotRepository>
+</distributionManagement>`;
+
+const GRADLE_PUBLISHING = `publishing {
+  repositories {
+    maven {
+      url = uri("https://vauban.example/maven/maven-team")
       credentials {
         username = "jordan"
         password = System.getenv("VAUBAN_TOKEN")
@@ -442,14 +473,112 @@ describe('GetSetUp', () => {
       reached('team-a/api', 'oci', 'local', { clientUrl: null }),
     ],
     ['the install names no public address', reached('npm', 'npm', 'virtual', { clientUrl: null })],
-    ['nothing may be read', reached('npm-team', 'npm', 'local', { actions: ['write'] })],
-  ])('gives docker alone where %s', async (_, reachable) => {
+    ['nothing may be read', reached('npm', 'npm', 'virtual', { actions: ['write'] })],
+  ])('gives no package client’s lines where %s', async (_, reachable) => {
     const fixture = await opened(tokens({ reachable: [reachable] }));
 
-    expect(control('Copy the docker login command')).toBeDefined();
     expect(control('Copy the .npmrc lines')).toBeUndefined();
     expect(control('Copy the settings.xml')).toBeUndefined();
     expect(text(fixture)).not.toContain('VAUBAN_TOKEN');
+  });
+
+  it('gives docker login only where the token reaches an OCI repository', async () => {
+    await opened(
+      tokens({
+        reachable: [reached('npm', 'npm', 'virtual'), reached('maven', 'maven', 'virtual')],
+      }),
+    );
+
+    expect(control('Copy the docker login command')).toBeUndefined();
+  });
+
+  it('says in one sentence that a token reaching no repository has no client to point', async () => {
+    const fixture = await opened(tokens({ reachable: [] }));
+
+    expect(control('Copy the docker login command')).toBeUndefined();
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /This token reaches no repository a client can be pointed at\.$/,
+    );
+  });
+
+  it('gives what npm, pnpm and Yarn publish with where the token may write to a local npm repository', async () => {
+    await opened(
+      tokens({
+        reachable: [
+          reached('npm', 'npm', 'virtual'),
+          reached('npm-team', 'npm', 'local', { actions: ['read', 'write'] }),
+        ],
+      }),
+    );
+
+    expect([
+      snippet('the .npmrc line to publish'),
+      snippet('the publishConfig'),
+      snippet('the .yarnrc.yml line to publish'),
+    ]).toEqual([
+      '//vauban.example/npm/npm-team/:_authToken=${VAUBAN_TOKEN}',
+      '"publishConfig": { "registry": "https://vauban.example/npm/npm-team/" }',
+      'npmPublishRegistry: "https://vauban.example/npm/npm-team/"',
+    ]);
+  });
+
+  it('gives what Maven deploys and Gradle publishes with where the token may write to a local Maven repository', async () => {
+    await opened(
+      tokens({
+        reachable: [
+          reached('maven', 'maven', 'virtual'),
+          reached('maven-team', 'maven', 'local', { actions: ['read', 'write'] }),
+        ],
+      }),
+    );
+
+    expect([snippet('the distributionManagement'), snippet('the Gradle publishing')]).toEqual([
+      MAVEN_DISTRIBUTION,
+      GRADLE_PUBLISHING,
+    ]);
+  });
+
+  it('offers each local repository the token may write to, to publish to the one chosen', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [
+          reached('npm-a', 'npm', 'local', { actions: ['read', 'write'] }),
+          reached('npm-b', 'npm', 'local', { actions: ['read', 'write'] }),
+        ],
+      }),
+    );
+    expect(options('npm repository to publish to')).toEqual(['npm-a', 'npm-b']);
+
+    choose('npm repository to publish to', 'npm-b');
+    await settled(fixture);
+
+    expect(snippet('the .npmrc line to publish')).toBe(
+      '//vauban.example/npm/npm-b/:_authToken=${VAUBAN_TOKEN}',
+    );
+  });
+
+  it('says where the publishing lines read the token from, where they are all it gives', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reached('npm-team', 'npm', 'local', { actions: ['write'] })] }),
+    );
+
+    expect(text(fixture)).toContain('These read the token from');
+  });
+
+  it('gives nothing to publish with where the token may write to no local repository', async () => {
+    await opened(
+      tokens({
+        reachable: [
+          reached('npm', 'npm', 'virtual', { actions: ['read', 'write'] }),
+          reached('maven-team', 'maven', 'local'),
+        ],
+      }),
+    );
+
+    expect([
+      control('Copy the .npmrc line to publish'),
+      control('Copy the distributionManagement'),
+    ]).toEqual([undefined, undefined]);
   });
 
   it('points clients at what a token narrowed as ticked would reach', async () => {

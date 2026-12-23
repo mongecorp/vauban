@@ -68,3 +68,47 @@ export function gradleRepository(url: string, principal: string): string {
   }
 }`;
 }
+
+/** The `.npmrc` line with which npm, pnpm and Yarn 1 publish to `url`. */
+export function npmrcPublishLine(url: string): string {
+  return `${url.replace(/^https?:/, '')}:_authToken=\${VAUBAN_TOKEN}`;
+}
+
+/** What a `package.json` names to publish to `url`. */
+export function publishConfig(url: string): string {
+  return `"publishConfig": { "registry": "${url}" }`;
+}
+
+/** The `.yarnrc.yml` line with which Yarn 2 and later publishes to `url`. */
+export function yarnrcPublishLine(url: string): string {
+  return `npmPublishRegistry: "${url}"`;
+}
+
+/** What a `pom.xml` deploys to `url` with, under the server id `settings.xml` signs in as. */
+export function mavenDistribution(url: string): string {
+  return `<distributionManagement>
+  <repository>
+    <id>vauban</id>
+    <url>${url}</url>
+  </repository>
+  <snapshotRepository>
+    <id>vauban</id>
+    <url>${url}</url>
+  </snapshotRepository>
+</distributionManagement>`;
+}
+
+/** What makes Gradle's `maven-publish` publish to `url`, as `principal`. */
+export function gradlePublishing(url: string, principal: string): string {
+  return `publishing {
+  repositories {
+    maven {
+      url = uri("${url}")
+      credentials {
+        username = "${principal}"
+        password = System.getenv("VAUBAN_TOKEN")
+      }
+    }
+  }
+}`;
+}
