@@ -43,6 +43,13 @@ describe('the verdict vocabulary', () => {
     );
   });
 
+  it('says a signature beside its image is attached and not judged, with an icon of its own', () => {
+    expect(verdictSaid('attached')).toEqual({
+      said: 'Attached to an image — not judged',
+      icon: 'lucidePaperclip',
+    });
+  });
+
   it('says an untranslated verdict in English, the source language', () => {
     expect(verdictSaid('compliant').said).toBe('Compliant');
   });

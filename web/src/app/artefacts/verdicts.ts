@@ -19,6 +19,10 @@ const verdicts = (): Readonly<Record<string, VerdictSaid>> => ({
     icon: 'lucideCircleX',
   },
   pending: { said: $localize`:@@verdict.pending:Pending`, icon: 'lucideClock' },
+  attached: {
+    said: $localize`:@@verdict.attached:Attached to an image — not judged`,
+    icon: 'lucidePaperclip',
+  },
 });
 
 const unevaluableReasons = (): Readonly<Record<string, string>> => ({

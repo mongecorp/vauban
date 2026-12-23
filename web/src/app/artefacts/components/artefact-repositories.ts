@@ -2,7 +2,13 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock } from '@ng-icons/lucide';
+import {
+  lucideCircleCheck,
+  lucideCircleHelp,
+  lucideCircleX,
+  lucideClock,
+  lucidePaperclip,
+} from '@ng-icons/lucide';
 import { unevaluableBecause, verdictSaid } from '../verdicts';
 
 type ArtefactPlacementView = components['schemas']['ArtefactPlacementView'];
@@ -19,7 +25,15 @@ export interface Holding {
 @Component({
   selector: 'vb-artefact-repositories',
   imports: [NgIcon, RouterLink],
-  providers: [provideIcons({ lucideCircleCheck, lucideCircleHelp, lucideCircleX, lucideClock })],
+  providers: [
+    provideIcons({
+      lucideCircleCheck,
+      lucideCircleHelp,
+      lucideCircleX,
+      lucideClock,
+      lucidePaperclip,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let count = holdings().length;
@@ -57,18 +71,29 @@ export interface Holding {
                 @if (verdict.unevaluable; as reason) {
                   <p>{{ whyUnjudged(verdict.verdict, reason) }}</p>
                 }
-                <p class="text-muted-foreground text-xs" i18n>
-                  As of
-                  <a
-                    class="underline"
-                    [routerLink]="['/supply/advisories', verdict.asOf.advisorySet]"
-                    [attr.aria-label]="
-                      judgedAgainst(verdict.asOf.advisorySet, holding.placement.repository)
-                    "
-                    >advisory set {{ verdict.asOf.advisorySet }}</a
-                  >, policy version {{ verdict.asOf.policyVersion }}, waiver set
-                  {{ verdict.asOf.waiverSet }}.
-                </p>
+                @if (verdict.attachedTo; as image) {
+                  <p i18n>
+                    It holds only signatures or attestations about the image
+                    <a
+                      class="font-mono text-xs underline underline-offset-4"
+                      [routerLink]="['/supply/artefacts', image]"
+                      [title]="image"
+                      >{{ short(image) }}</a>, and is served with it.
+                  </p>
+                } @else {
+                  <p class="text-muted-foreground text-xs" i18n>
+                    As of
+                    <a
+                      class="underline"
+                      [routerLink]="['/supply/advisories', verdict.asOf.advisorySet]"
+                      [attr.aria-label]="
+                        judgedAgainst(verdict.asOf.advisorySet, holding.placement.repository)
+                      "
+                      >advisory set {{ verdict.asOf.advisorySet }}</a
+                    >, policy version {{ verdict.asOf.policyVersion }}, waiver set
+                    {{ verdict.asOf.waiverSet }}.
+                  </p>
+                }
               </div>
             }
           </li>
@@ -79,6 +104,10 @@ export interface Holding {
 })
 export class ArtefactRepositories {
   public readonly holdings = input.required<readonly Holding[]>();
+
+  protected short(digest: string): string {
+    return digest.slice(0, 'sha256:'.length + 12);
+  }
 
   protected judgedAgainst(advisorySet: number, repository: string): string {
     return $localize`advisory set ${advisorySet}:advisorySet:, which the verdict in ${repository}:repository: was judged against`;

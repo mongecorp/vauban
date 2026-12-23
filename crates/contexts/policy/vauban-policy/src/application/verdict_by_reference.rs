@@ -6,15 +6,15 @@ use vauban_policy_contract::PullDecision;
 use vauban_registry::contract::{PromotionTargets, PulledPlacements};
 
 use super::artefact_verdicts::{VerdictReading, verdict_in};
-use super::port::{ForeseeJudgement, WaiverAccess};
+use super::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use super::{ArtefactVerdictsError, RepositoryVerdict};
 
 /// The verdict a pull of `reference` from `repository` would meet: the first refusal where policy
 /// is enforced on it, else the repository's own verdict; none alike for a reference the
 /// repository does not hold and one in a repository the caller may not read.
-pub async fn verdict_by_reference<J, A, T>(
+pub async fn verdict_by_reference<J, B, A, T>(
     placements: &impl PulledPlacements,
-    reading: &VerdictReading<'_, J, A, T>,
+    reading: &VerdictReading<'_, J, B, A, T>,
     caller: &Caller,
     repository: &str,
     reference: &str,
@@ -22,6 +22,7 @@ pub async fn verdict_by_reference<J, A, T>(
 ) -> Result<Option<RepositoryVerdict>, ArtefactVerdictsError>
 where
     J: ForeseeJudgement,
+    B: Attachments,
     A: WaiverAccess,
     T: PromotionTargets,
 {

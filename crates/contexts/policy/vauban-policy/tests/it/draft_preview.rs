@@ -28,6 +28,8 @@ use vauban_registry::contract::{
 };
 use vauban_storage::contract::Digest;
 
+use crate::attached::Attached;
+
 const NEVER: &str = "a preview changes nothing";
 const HUB: (Uuid, &str) = (Uuid::from_u128(7), "remote/hub");
 const LOCAL: (Uuid, &str) = (Uuid::from_u128(8), "local");
@@ -329,7 +331,7 @@ fn pages<'a>(
     pulls: Pulls,
     judging: &'a Decide,
     kept: &'a Kept,
-) -> PreviewPages<Declared, Holdings, Pulls, &'a Decide, InForce, &'a Kept> {
+) -> PreviewPages<Declared, Holdings, Pulls, &'a Decide, InForce, &'a Kept, Attached> {
     PreviewPages {
         names,
         holdings: held,
@@ -337,6 +339,7 @@ fn pages<'a>(
         judging,
         policies: InForce,
         previews: kept,
+        attachments: Attached::default(),
     }
 }
 
@@ -360,16 +363,25 @@ async fn read(kept: &Kept, id: Uuid) -> PreviewProgress {
 }
 
 async fn previewed(held: Vec<Holding>, pulls: Pulls, judging: &Decide) -> PreviewProgress {
+    previewed_with(Attached::default(), held, pulls, judging).await
+}
+
+async fn previewed_with(
+    attachments: Attached,
+    held: Vec<Holding>,
+    pulls: Pulls,
+    judging: &Decide,
+) -> PreviewProgress {
     let kept = Kept::default();
     let started = starting(&kept)
         .start(&bob(), &draft(), AT)
         .await
         .expect("a readable draft");
-    judge_every_page(
-        &pages(declared(), holdings(held), pulls, judging, &kept),
-        &kept,
-    )
-    .await;
+    let pages = PreviewPages {
+        attachments,
+        ..pages(declared(), holdings(held), pulls, judging, &kept)
+    };
+    judge_every_page(&pages, &kept).await;
     read(&kept, started.preview.id).await
 }
 
@@ -467,6 +479,21 @@ async fn each_holding_is_decided_under_the_draft_read_over_the_policy_in_force()
             format!("{}/library/a", HUB.1),
             HUB.0
         )]
+    );
+}
+
+#[tokio::test]
+async fn a_signature_beside_its_image_is_held_and_not_refused() {
+    let judging = refusing_everything(&["a".to_owned(), "c".to_owned()]);
+    let (signature, judged) = (holding(HUB, "a", false), holding(HUB, "c", false));
+    let attached = Attached(Some((signature.digest.clone(), judged.digest.clone())));
+
+    let previewed =
+        previewed_with(attached, vec![signature, judged], Pulls(vec![]), &judging).await;
+
+    assert_eq!(
+        (previewed.counted.judged, previewed.counted.refused),
+        (2, 1)
     );
 }
 

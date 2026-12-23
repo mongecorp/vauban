@@ -41,7 +41,7 @@ impl<A: Attachments, E: Enforcement> Enforcement for AttachmentsBeside<A, E> {
             return decision;
         }
         match self.attachments.standing(repository, digest).await {
-            Ok(Attachment::BesideItsSubject) => PullDecision::Serve,
+            Ok(Attachment::BesideItsSubject(_)) => PullDecision::Serve,
             Ok(Attachment::NotReadYet) => PullDecision::RefuseUnjudged,
             Ok(Attachment::NotBesideItsSubject) => decision,
             Err(error) => {

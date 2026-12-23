@@ -41,6 +41,7 @@ struct Standing(Option<Attachment>);
 impl Attachments for Standing {
     async fn standing(&self, _: &str, _: &Digest) -> Result<Attachment, AttachmentsUnavailable> {
         self.0
+            .clone()
             .ok_or_else(|| AttachmentsUnavailable("the readings are unreachable".into()))
     }
 }
@@ -52,6 +53,12 @@ impl Enforcement for Deciding {
     async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
         self.0.clone()
     }
+}
+
+fn image() -> Digest {
+    format!("sha256:{}", "b".repeat(64))
+        .parse()
+        .expect("a digest")
 }
 
 async fn pulled(attachment: Option<Attachment>) -> PullDecision {
@@ -80,7 +87,7 @@ async fn pulled_counting_in(
 #[tokio::test]
 async fn serves_an_attachment_beside_its_subject_that_policy_refuses() {
     assert_eq!(
-        pulled(Some(Attachment::BesideItsSubject)).await,
+        pulled(Some(Attachment::BesideItsSubject(image()))).await,
         PullDecision::Serve
     );
 }

@@ -20,15 +20,17 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, PREVIEW_PAGE, PreviewPages, PreviewProgress,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
-use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresVersionsInForce,
     PostgresWaivers,
 };
+use vauban_policy::infrastructure::{NothingVerified, ReadAttachments};
 use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_registry::contract::HoldingCursor;
-use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPullLog};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresPlacements, PostgresPullLog,
+};
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PREVIEW_BUDGET: Duration = Duration::from_secs(1);
@@ -178,6 +180,11 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
         },
         policies: PostgresPolicies::new(pool.clone()),
         previews: PostgresPolicyPreviews::new(pool.clone()),
+        attachments: ReadAttachments::new(
+            PostgresProvenance::new(pool.clone()),
+            PostgresArtefactHoldings::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
+        ),
     }
 }
 

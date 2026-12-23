@@ -2,6 +2,7 @@ mod advisory_set_report;
 mod artefact_judging;
 mod artefact_verdicts;
 mod artefact_waivers;
+mod attached_states;
 mod attachments_beside;
 mod author_names;
 mod denial_reading;
@@ -42,6 +43,7 @@ pub use artefact_verdicts::{
 pub use artefact_waivers::{
     ArtefactWaiversError, CoveringWaiver, RepositoryWaivers, artefact_waivers,
 };
+pub use attached_states::AttachedStates;
 pub use attachments_beside::AttachmentsBeside;
 pub use author_names::{AuthorNames, author_names, authors_of};
 pub use denial_reading::{

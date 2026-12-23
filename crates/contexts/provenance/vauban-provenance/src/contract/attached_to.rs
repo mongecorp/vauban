@@ -20,6 +20,12 @@ pub trait ProvenanceAttachments: Send + Sync {
         &self,
         manifest: &Digest,
     ) -> impl Future<Output = Result<AttachedTo, ReadModelError>> + Send;
+
+    /// Those of `manifests` read as attached to an image, each before that image.
+    fn attached_among(
+        &self,
+        manifests: &[Digest],
+    ) -> impl Future<Output = Result<Vec<(Digest, Digest)>, ReadModelError>> + Send;
 }
 
 /// How far reading the signatures and attestations held is.
