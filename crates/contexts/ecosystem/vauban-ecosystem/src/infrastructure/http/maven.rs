@@ -16,7 +16,7 @@ use base64::engine::general_purpose::STANDARD;
 use vauban_identity_contract::{
     BasicCredentials, BasicSignIn, Caller, Identity, IdentityError, PrincipalId,
 };
-use vauban_public_origin::TrustedProxies;
+use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
 use super::maven_deploy::deploy;
 use super::maven_download::download;
@@ -37,6 +37,8 @@ pub struct Maven<I, B, R, D, L> {
     deployments: D,
     downloads: L,
     proxies: TrustedProxies,
+    /// Where the install is reached, as the denial a refusal names is addressed.
+    origin: PublicOrigin,
 }
 
 impl<I, B, R, D, L> Maven<I, B, R, D, L> {
@@ -48,12 +50,18 @@ impl<I, B, R, D, L> Maven<I, B, R, D, L> {
             deployments,
             downloads,
             proxies: TrustedProxies::default(),
+            origin: PublicOrigin::default(),
         }
     }
 
     /// Reads the client's address through `proxies`, for refusals to be counted per client.
     pub fn behind(self, proxies: TrustedProxies) -> Self {
         Self { proxies, ..self }
+    }
+
+    /// The same protocol, addressing a refusal's denial where `origin` says the install is reached.
+    pub fn reached_through(self, origin: PublicOrigin) -> Self {
+        Self { origin, ..self }
     }
 }
 
@@ -134,6 +142,7 @@ async fn answer<
         &addressed.repository,
         addressed.request,
         method == Method::HEAD,
+        &maven.origin,
     )
     .await
 }

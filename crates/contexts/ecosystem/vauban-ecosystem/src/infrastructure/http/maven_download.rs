@@ -8,6 +8,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::Caller;
+use vauban_public_origin::PublicOrigin;
 use vauban_telemetry::RefusedOnPurpose;
 
 use super::maven::{malformed, not_found, plain};
@@ -25,6 +26,7 @@ pub(super) async fn download(
     repository: &MavenRepository,
     request: &str,
     is_head: bool,
+    origin: &PublicOrigin,
 ) -> Response {
     let Ok(read) = MavenWrite::read(request) else {
         return malformed();
@@ -41,7 +43,7 @@ pub(super) async fn download(
         MavenWrite::File(file) => {
             let downloaded = downloads.file(caller, repository, &file).await;
             match downloaded {
-                Ok(downloaded) => answered(&file, downloaded),
+                Ok(downloaded) => answered(&file, downloaded, origin),
                 Err(failed) => unavailable(&failed),
             }
         }
@@ -124,7 +126,7 @@ fn metadata(document: String, checksum: Option<ChecksumAlgorithm>, is_head: bool
     served(content_type, size, body)
 }
 
-fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
+fn answered(file: &MavenPath, downloaded: MavenFileDownload, origin: &PublicOrigin) -> Response {
     match downloaded {
         MavenFileDownload::Served { size, content } => served(
             content_type(file),
@@ -136,6 +138,10 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
             denial,
             explanation,
         } => {
+            let denial = match origin.public_url() {
+                Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
+                None => denial,
+            };
             let refused =
                 format!("The download is refused by policy: rule `{rule}`, denial {denial}");
             let message = match explanation {
