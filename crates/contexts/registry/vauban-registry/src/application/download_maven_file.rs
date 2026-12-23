@@ -16,6 +16,7 @@ use super::port::{
 use super::pull_through_maven_file::{
     MavenPullThrough, MavenPullThroughFailed, PulledFile, pull_through,
 };
+use super::pull_through_package::record;
 use super::read_package_versions::{PackageReadingUnavailable, readable, unavailable};
 use crate::domain::{
     ArtifactVersions, HeldSnapshotFile, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository,
@@ -166,7 +167,11 @@ where
             .versions(repository, group, artifact)
             .await
             .map_err(unavailable)?;
-        let upstream = match self.pull_through.versions(kept, group, artifact).await {
+        let upstream = match self
+            .pull_through
+            .versions(&self.repositories, kept, group, artifact)
+            .await
+        {
             Ok(upstream) => upstream,
             Err(failed) if held.is_some() && !matches!(failed, MavenPullThroughFailed::Kept(_)) => {
                 tracing::warn!(repository = %repository, %failed, "a remote lists the versions it holds alone as its upstream fails it");
@@ -343,9 +348,11 @@ where
             coordinates,
             LARGEST_MAVEN_FILE,
         )
-        .await
-        .map_err(pull_failed)?;
-        if pulled == PulledFile::NotUpstream {
+        .await;
+        let is_reached =
+            !matches!(&pulled, Err(failed) if !matches!(failed, MavenPullThroughFailed::Kept(_)));
+        record(&self.repositories, repository, is_reached).await;
+        if pulled.map_err(pull_failed)? == PulledFile::NotUpstream {
             return Ok(None);
         }
         self.kept(name, coordinates).await

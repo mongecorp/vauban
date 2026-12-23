@@ -221,7 +221,11 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
 }
 
 /// Keeps whether its upstream answered; failing to keep it never fails the read.
-async fn record(repositories: &impl Repositories, repository: &Repository, is_reached: bool) {
+pub(super) async fn record(
+    repositories: &impl Repositories,
+    repository: &Repository,
+    is_reached: bool,
+) {
     let outcome = match is_reached {
         true => UpstreamOutcome::Reached,
         false => UpstreamOutcome::Failed,

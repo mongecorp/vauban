@@ -8,11 +8,15 @@ use crate::maven_remote::{
 };
 use crate::npm_remote::Unenforced;
 use crate::oci::Registry;
+use vauban_registry::application::port::Repositories;
 use vauban_registry::application::{
     MavenDownloaded, PackageReadingUnavailable, forget_artifacts_upstreams_lack,
 };
 use vauban_registry::domain::ArtifactVersions;
-use vauban_registry::infrastructure::postgres::PostgresRemoteMavenVersions;
+use vauban_registry::domain::UpstreamStanding;
+use vauban_registry::infrastructure::postgres::{
+    PostgresRemoteMavenVersions, PostgresRepositories,
+};
 
 const METADATA_PATH: &str = "/maven2/com/acme/app/maven-metadata.xml";
 const JAR_PATH: &str = "/maven2/com/acme/app/1.0/app-1.0.jar";
@@ -232,4 +236,46 @@ async fn forgets_an_artifact_its_upstream_does_not_have_after_a_while() {
         .expect("the kept versions are forgotten");
 
     assert_eq!(kept_artifacts(&registry).await, [("app".to_owned(), 1)]);
+}
+
+async fn standing(registry: &Registry) -> UpstreamStanding {
+    let repositories = PostgresRepositories::new(registry.pool());
+    let repository = repositories
+        .find(&registry.repository())
+        .await
+        .expect("the repositories answer")
+        .expect("a declared repository");
+    repositories
+        .upstream_standing(repository.authority())
+        .await
+        .expect("the standing is readable")
+}
+
+#[tokio::test]
+async fn stands_reachable_once_its_upstream_answered_a_file() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+
+    served_bytes(&registry).await;
+
+    assert!(matches!(
+        standing(&registry).await,
+        UpstreamStanding::Reachable { .. }
+    ));
+}
+
+#[tokio::test]
+async fn stands_serving_from_what_it_holds_once_its_upstream_failed() {
+    let upstream = an_upstream().await;
+    upstream.fail();
+    let registry = mirroring(&upstream).await;
+
+    downloaded(&registry).await.ok();
+
+    assert!(matches!(
+        standing(&registry).await,
+        UpstreamStanding::ServingFromCache { .. }
+    ));
 }

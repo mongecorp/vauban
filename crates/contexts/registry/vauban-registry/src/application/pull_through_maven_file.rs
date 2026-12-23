@@ -14,8 +14,9 @@ use time::OffsetDateTime;
 
 use super::port::{
     KeptUpstreamVersions, MavenFiles, MavenFilesError, MavenUpstream, MavenUpstreamError,
-    RemoteMavenVersions, RemoteMavenVersionsError,
+    RemoteMavenVersions, RemoteMavenVersionsError, Repositories,
 };
+use super::pull_through_package::record;
 use crate::domain::{
     HeldMavenFile, ListedVersions, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
     Upstream, versions_listed_in,
@@ -115,6 +116,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
     /// remote.
     pub(super) async fn versions(
         &self,
+        repositories: &impl Repositories,
         repository: &Repository,
         group: &str,
         artifact: &str,
@@ -134,6 +136,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
             return Ok(kept);
         }
         let read = tokio::time::timeout(LONGEST_METADATA_READ, self.listed(remote, &path)).await;
+        record(repositories, repository, matches!(read, Ok(Ok(_)))).await;
         let listed = match read {
             Ok(Ok(listed)) => listed,
             Ok(Err(failed)) => return stale_or(kept, failed, name),
