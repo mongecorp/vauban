@@ -718,7 +718,8 @@ and all. A project deploys to the local repository, under the same server id:
 
 Gradle reads the same repositories with the credentials in `~/.gradle/gradle.properties`, as
 `vaubanUsername=jordan` and `vaubanPassword=the-token`, and this in `settings.gradle`, which leaves
-a project no other repository to ask:
+a project's dependencies no other repository to ask; a plugin in a `plugins` block that isn't one of
+Gradle's own is still fetched from the Gradle Plugin Portal:
 
 ```groovy
 dependencyResolutionManagement {
