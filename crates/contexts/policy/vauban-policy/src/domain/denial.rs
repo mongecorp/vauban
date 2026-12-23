@@ -292,7 +292,7 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
         ),
         SignatureShortfall::KeysNotVerified => format!(
             "It was refused when Vauban did not verify signatures made with a key. \
-             {not_a_vulnerability} It does now: pull it again."
+             {not_a_vulnerability} Vauban does now: pull it again."
         ),
     }
 }
@@ -735,7 +735,7 @@ mod tests {
                 .as_deref(),
             Some(
                 "It was refused when Vauban did not verify signatures made with a key. That is \
-                 not a known vulnerability. It does now: pull it again."
+                 not a known vulnerability. Vauban does now: pull it again."
             )
         );
     }
