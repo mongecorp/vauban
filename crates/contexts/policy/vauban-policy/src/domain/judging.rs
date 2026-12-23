@@ -131,8 +131,8 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
 }
 
 /// Why no provenance a trusted signer vouches for names the `builder` and `source` required,
-/// naming the one that came closest: vouched for, then signed by an untrusted signer, then
-/// unverified; none when one does.
+/// naming the one that came closest: vouched for, then by an algorithm not accepted, then
+/// signed by an untrusted signer, then unverified; none when one does.
 fn unvouched(
     read: &ProvenanceRead,
     builder: Option<&str>,
@@ -165,8 +165,9 @@ fn unvouched(
         .iter()
         .min_by_key(|provenance| match provenance.standing {
             AttestationStanding::Trusted { .. } => 0,
-            AttestationStanding::SignedByUntrusted { .. } => 1,
-            AttestationStanding::Unverified(_) => 2,
+            AttestationStanding::Unaccepted { .. } => 1,
+            AttestationStanding::SignedByUntrusted { .. } => 2,
+            AttestationStanding::Unverified(_) => 3,
         });
     let Some(closest) = closest else {
         return Some(ProvenanceShortfall::NoneAttached {
@@ -194,6 +195,17 @@ fn unvouched(
         AttestationStanding::Unverified(why) => ProvenanceShortfall::Unverified {
             attestation,
             why: why.clone(),
+            is_yet_to_read: false,
+            required_builder,
+            required_source,
+        },
+        AttestationStanding::Unaccepted {
+            why,
+            is_yet_to_read,
+        } => ProvenanceShortfall::Unverified {
+            attestation,
+            why: why.clone(),
+            is_yet_to_read: *is_yet_to_read,
             required_builder,
             required_source,
         },

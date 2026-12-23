@@ -142,7 +142,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       '@acme/ui@2.3.1',
-      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-released2026-12-01 09:00 UTCCompliant',
+      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -151,7 +151,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       'com.acme:billing-core:2.4.0',
-      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releases2026-12-01 09:00 UTCCompliant',
+      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -487,6 +487,91 @@ describe('Artefacts', () => {
     await settled(fixture);
     expect(field('Repository').value).toBe('');
     expect(field('Search').value).toBe('api');
+  });
+
+  async function narrowedToNonCompliant(fixture: ComponentFixture<Artefacts>, answer: object) {
+    type('Search', 'api');
+    type('Verdict', 'non-compliant');
+    await filtered(fixture);
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(answer, OK);
+    await settled(fixture);
+  }
+
+  function leftOut() {
+    return document
+      .querySelector('[aria-label="Artefacts left out"]')
+      ?.textContent?.replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  it('says how many artefacts not judged yet a narrowed page leaves out, and how to see them', async () => {
+    const fixture = await opened();
+
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+
+    expect(leftOut()).toBe(
+      '3 artefacts not judged yet are left out of this page. Narrow to Pending to see them.',
+    );
+  });
+
+  it('says it of one artefact not judged yet in the singular', async () => {
+    const fixture = await opened();
+
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 1 }));
+
+    expect(leftOut()).toBe(
+      '1 artefact not judged yet is left out of this page. Narrow to Pending to see it.',
+    );
+  });
+
+  it('counts the artefacts not judged yet left out of every page shown', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 2, next: NEXT }));
+
+    control('Show more')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: NEXT.href })
+      .flush(page({ artefacts: [PENDING], pendingLeftOut: 1 }), OK);
+    await settled(fixture);
+
+    expect(leftOut()).toContain('3 artefacts not judged yet are left out of this page.');
+  });
+
+  it('narrows to Pending, keeping the other filters, to show those left out', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('verdict')).toBe('pending');
+    expect(asked.request.params.get('q')).toBe('api');
+    asked.flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    expect(field('Verdict').value).toBe('pending');
+    expect(leftOut()).toBe('');
+  });
+
+  it('says nothing of artefacts left out when the page leaves none out', async () => {
+    const fixture = await opened();
+
+    await narrowedToNonCompliant(fixture, page());
+
+    expect(leftOut()).toBe('');
+    expect(control('Narrow to Pending')).toBeUndefined();
+  });
+
+  it('says the artefacts left out where a screen reader was already listening', async () => {
+    const fixture = await opened();
+    const listening = document.querySelector('[aria-label="Artefacts left out"]');
+    expect(listening?.getAttribute('role')).toBe('status');
+
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+
+    expect(listening?.isConnected).toBe(true);
+    expect(listening?.textContent).toContain('3 artefacts not judged yet');
   });
 
   it('offers the verdicts in the words the rows use', async () => {

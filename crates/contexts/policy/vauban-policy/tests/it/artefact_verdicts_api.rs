@@ -892,6 +892,21 @@ async fn says_why_no_signature_was_trusted() {
 }
 
 #[tokio::test]
+async fn names_the_algorithm_not_accepted() {
+    let signature = signature_judged_on(Some(SignatureStanding::Untrusted(
+        SignatureShortfall::AlgorithmNotAccepted {
+            algorithm: "ecdsa-p256".to_owned(),
+        },
+    )))
+    .await;
+
+    assert_eq!(
+        signature,
+        json!({ "standing": "algorithm-not-accepted", "algorithm": "ecdsa-p256" })
+    );
+}
+
+#[tokio::test]
 async fn names_no_signature_for_a_verdict_judged_on_none() {
     assert_eq!(signature_judged_on(None).await, Value::Null);
 }

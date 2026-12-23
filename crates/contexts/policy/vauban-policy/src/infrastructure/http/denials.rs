@@ -159,8 +159,10 @@ pub struct DenialView {
     fixed_version: Option<String>,
     /// Why no signature was trusted, for a rule requiring one: `unsigned`,
     /// `upstream-not-asked` when the registry it comes from could not be asked for one,
-    /// `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
-    /// `keys-not-verified` as an earlier version kept it.
+    /// `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key
+    /// is being checked, `algorithm-not-accepted` or `log-algorithm-not-accepted` with that
+    /// algorithm, `algorithm-not-known` until it is read, or `keys-not-verified` as an earlier version
+    /// kept it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "signed-by-untrusted")]
     signature: Option<&'static str>,
@@ -170,6 +172,10 @@ pub struct DenialView {
     /// The issuer that vouched for that identity: with it, the signer not trusted.
     #[serde(skip_serializing_if = "Option::is_none")]
     signed_by_issuer: Option<String>,
+    /// The algorithm the repository does not accept, of the signature's key or of its log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "ecdsa-p256")]
+    signature_algorithm: Option<String>,
     /// Why no provenance counted, for a rule requiring one.
     #[serde(skip_serializing_if = "Option::is_none")]
     provenance: Option<ProvenanceShortfallView>,
@@ -299,6 +305,7 @@ impl From<ProvenanceShortfall> for ProvenanceShortfallView {
                 why,
                 required_builder,
                 required_source,
+                ..
             } => Self {
                 shortfall: "unverified",
                 attestation: Some(attestation),
@@ -449,6 +456,11 @@ impl DenialView {
             signed_by: signer.map(|(identity, _)| identity.to_owned()),
             signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
             licence,
+            signature_algorithm: denial
+                .signature
+                .as_ref()
+                .and_then(SignatureShortfall::algorithm)
+                .map(str::to_owned),
             provenance: denial.provenance.map(ProvenanceShortfallView::from),
             trust_declared_by: denial.trusted_by.clone(),
             age_counted_from: denial.age_counted_from.map(rfc3339),

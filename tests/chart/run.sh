@@ -320,8 +320,8 @@ declare="$declare_job | .spec.template.spec"
 expect "serve never carries the repository list" "$(env "$serve" VAUBAN_REPOSITORIES) | .name" ""
 expect "a Job applies the declaration after every install and upgrade" \
   "$declare_job | .metadata.annotations[\"helm.sh/hook\"]" post-install,post-upgrade
-expect "a failed declaration Job is kept, so its log can be read" \
-  "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation,hook-succeeded
+expect "a finished declare Job stays, so its log can be read, until the next one replaces it" \
+  "$declare_job | .metadata.annotations[\"helm.sh/hook-delete-policy\"]" before-hook-creation
 expect "the Job applies the declaration and nothing else" "$declare | .containers[0].args[1]" --apply-declaration
 declared_list='select(.kind == "ConfigMap" and .metadata.name == "vauban-repositories")'
 listed="$declared_list | .data.repositories"
@@ -348,6 +348,51 @@ expect "the Job audits as the audit writer" \
   "$(env "$declare" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit
 expect "no Job runs while nothing is declared" "$declare_job | .metadata.name" "" --set-json 'registry.repositories=[]'
 expect "no Job runs while the registry is off" "$declare_job | .metadata.name" "" --set registry.enabled=false
+
+through=(--set outbound.proxy.url=http://proxy.example:3128
+  --set 'outbound.proxy.exceptions={login.example,10.0.0.0/8}')
+trusting=(--set outbound.certificateAuthorityConfigMap.name=company-ca)
+authority() { echo "$1 | .volumes[]? | select(.name == \"certificate-authority\")"; }
+for process in serve work maintain migrate declare; do
+  expect "$process goes out through the proxy" \
+    "$(env "${!process}" HTTPS_PROXY) | .value" http://proxy.example:3128 "${through[@]}"
+  expect "$process goes out through the proxy without TLS too" \
+    "$(env "${!process}" HTTP_PROXY) | .value" http://proxy.example:3128 "${through[@]}"
+  expect "$process reaches the cluster, the store, the collector and the exceptions directly" \
+    "$(env "${!process}" NO_PROXY) | .value" \
+    localhost,127.0.0.1,.svc,.cluster.local,s3.example,otel.example,login.example,10.0.0.0/8 "${through[@]}"
+  expect "$process trusts the company's certificate authority" \
+    "$(env "${!process}" SSL_CERT_FILE) | .value" /etc/vauban/certificate-authority/ca.crt "${trusting[@]}"
+  expect "$process trusts the image's own roots beside it" \
+    "$(env "${!process}" SSL_CERT_DIR) | .value" /etc/ssl/certs "${trusting[@]}"
+  expect "$process mounts the authority's ConfigMap, whatever its key" \
+    "$(authority "${!process}") | .configMap | .name + \" \" + .items[0].key + \" \" + .items[0].path" \
+    "company-ca bundle.pem ca.crt" "${trusting[@]}" --set outbound.certificateAuthorityConfigMap.key=bundle.pem
+  expect "$process mounts it where it reads it, read-only" \
+    "${!process} | .containers[0].volumeMounts[]? | select(.name == \"certificate-authority\") | .mountPath + \" \" + (.readOnly | tostring)" \
+    "/etc/vauban/certificate-authority true" "${trusting[@]}"
+done
+expect "the store and the collector are left out of the exceptions when there is none" \
+  "$(env "$migrate" NO_PROXY) | .value" localhost,127.0.0.1,.svc,.cluster.local \
+  --set outbound.proxy.url=http://proxy.example:3128 --set registry.enabled=false --set telemetry.otlp.endpoint=
+expect "nothing is given a proxy or an authority unless the operator names one" \
+  '.. | .name? | select(. == "HTTPS_PROXY" or . == "HTTP_PROXY" or . == "NO_PROXY" or . == "SSL_CERT_FILE" or . == "SSL_CERT_DIR" or . == "certificate-authority")' ""
+refuses "a proxy is reached over HTTP or HTTPS" "outbound.proxy.url must start with http:// or https://" \
+  --set outbound.proxy.url=ftp://proxy.example
+refuses "a proxy is named with its scheme" "outbound.proxy.url must start with http:// or https://" \
+  --set outbound.proxy.url=proxy.example:3128
+refuses "a proxy's address holds no password" "outbound.proxy.url must hold no user or password" \
+  --set outbound.proxy.url=http://robot:hunter2@proxy.example:3128
+refuses "an exception names a host, not an address" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["https://login.example"]'
+refuses "an exception names a domain without a wildcard" "outbound.proxy.exceptions are hosts, domains or CIDR blocks" \
+  --set outbound.proxy.url=http://proxy.example:3128 --set-json 'outbound.proxy.exceptions=["*.corp.example"]'
+refuses "the exceptions are a list" "outbound.proxy.exceptions must be a list" \
+  "${through[@]}" --set outbound.proxy.exceptions=login.example
+refuses "the store is reached directly by its host" "registry.store.endpoint must be a URL naming its host" \
+  "${through[@]}" --set registry.store.endpoint=garage.storage:3900
+refuses "the collector is reached directly by its host" "telemetry.otlp.endpoint must be a URL naming its host" \
+  "${through[@]}" --set telemetry.otlp.endpoint=otel-collector:4318
 
 # Settings the binary reads, which the chart passes only when the operator sets them.
 expect "serve signs in to upstreams with the Docker config.json from a Secret" \

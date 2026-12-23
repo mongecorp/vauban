@@ -31,7 +31,39 @@ import { ArtefactRows } from './components/artefact-rows';
       </header>
       @if (available.isServed()) {
         <vb-artefact-filters />
-        <p class="text-sm" aria-live="polite">{{ available.statement() }}</p>
+        <div class="flex flex-col gap-2">
+          <p class="text-sm" aria-live="polite">{{ available.statement() }}</p>
+          <div class="flex flex-wrap items-center gap-3">
+            <p role="status" aria-label="Artefacts left out" i18n-aria-label class="text-sm">
+              @if (available.pendingLeftOut() > 0) {
+                <ng-container i18n>
+                  {available.pendingLeftOut(), plural,
+                    =1 {
+                      1 artefact not judged yet is left out of this page. Narrow to Pending to see
+                      it.
+                    }
+                    other {
+                      {{ available.pendingLeftOut() }} artefacts not judged yet are left out of this
+                      page. Narrow to Pending to see them.
+                    }
+                  }
+                </ng-container>
+              }
+            </p>
+            @if (available.pendingLeftOut() > 0) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                (click)="available.narrowToPending()"
+                i18n
+              >
+                Narrow to Pending
+              </button>
+            }
+          </div>
+        </div>
         @if (available.refusal(); as refusal) {
           <vb-refusal [problem]="refusal" />
         } @else if (available.artefacts(); as artefacts) {
