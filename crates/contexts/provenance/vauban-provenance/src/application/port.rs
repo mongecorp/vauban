@@ -8,7 +8,7 @@ use crate::contract::{
     AttachedProvenance, HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding,
 };
 use crate::domain::{
-    Assurance, AttachedContent, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
+    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
     TrustPolicy, VerifiedSignature,
 };
 
@@ -451,12 +451,44 @@ pub trait KeptProvenances: Send + Sync {
         &self,
         artefact: &str,
     ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
+}
 
-    /// Whether what was pushed of the artefact has been read for its provenance.
+/// Whether what was pushed of an artefact has been read for what is attached to it.
+pub trait IngestionSettlements: Send + Sync {
     fn is_settled(
         &self,
         artefact: &str,
     ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}
+
+/// A signature kept for an artefact: its own digest, the document it was read from, and what
+/// checking it came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptSignature {
+    pub signature_digest: String,
+    pub bundle_digest: String,
+    pub check: KeptCheck,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeptCheck {
+    /// Keyless, and verified against the trusted root, whoever signed it.
+    Verified {
+        signer: Signer,
+        logged_at: OffsetDateTime,
+        assurance: Assurance,
+    },
+    /// Made with a key, and checked against each key in force as said.
+    WithKey(KeyChecks),
+    Refused(SignatureRefusal),
+}
+
+/// The signatures kept for an artefact.
+pub trait KeptSignatures: Send + Sync {
+    fn kept_signatures(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<Vec<KeptSignature>, ReadModelError>> + Send;
 }
 
 /// Each provenance kept for an artefact, as it stands under the trust of the repository holding it.

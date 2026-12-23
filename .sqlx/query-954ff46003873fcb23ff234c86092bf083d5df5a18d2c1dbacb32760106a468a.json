@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.signature_digest, s.bundle_digest, s.identity, s.issuer,\n                      s.integrated_at, s.assurance, s.refusal, s.detail,\n                      array(SELECT k.key_fingerprint FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest\n                             ORDER BY 1) AS \"fingerprints!\",\n                      array(SELECT k.is_verified FROM key_signature_fact k\n                             WHERE k.artefact_digest = s.artefact_digest\n                               AND k.signature_digest = s.signature_digest\n                             ORDER BY k.key_fingerprint) AS \"verified!\"\n                 FROM signature_fact s\n                WHERE s.artefact_digest = $1\n                ORDER BY s.signature_digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signature_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "signature_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bundle_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "bundle_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "identity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "identity"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "issuer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "issuer"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "integrated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "integrated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "assurance",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "assurance"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "refusal",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "refusal"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "signature_fact",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "fingerprints!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "verified!",
+        "type_info": "BoolArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "954ff46003873fcb23ff234c86092bf083d5df5a18d2c1dbacb32760106a468a"
+}

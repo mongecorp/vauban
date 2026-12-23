@@ -1,4 +1,5 @@
 mod artefact_provenance_api;
+mod artefact_signatures_api;
 mod attached_content;
 mod attached_contents_read;
 mod attached_read_before;
@@ -7,6 +8,7 @@ mod attestations_pushed;
 mod certificate_validity;
 mod claimed_levels;
 mod kept_keys_rewritten;
+mod kept_signatures;
 mod key_bundles_told_apart;
 mod key_signature_verification;
 mod key_signatures_checked;

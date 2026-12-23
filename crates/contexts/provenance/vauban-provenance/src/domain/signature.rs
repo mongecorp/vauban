@@ -80,6 +80,38 @@ pub enum SignatureRefusal {
     Invalid(String),
 }
 
+impl SignatureRefusal {
+    /// Why a signature does not verify, as a sentence a person reads.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            SignatureRefusal::NotABundle(_) => "It is not a Sigstore bundle Vauban can read.",
+            SignatureRefusal::NotASignature | SignatureRefusal::NotAnAttestation => {
+                "It is not a signature over the artefact."
+            }
+            SignatureRefusal::NotInTheLog => "It is not in the transparency log.",
+            SignatureRefusal::UntimedEntry => {
+                "Its log entry carries no time the transparency log signed."
+            }
+            SignatureRefusal::UnknownLog => {
+                "It was logged by a transparency log the trusted root does not hold."
+            }
+            SignatureRefusal::UnknownAuthority => {
+                "Its certificate comes from an authority the trusted root does not hold."
+            }
+            SignatureRefusal::OverAnotherArtefact(_) => "It is about another artefact.",
+            SignatureRefusal::AmbiguousSigner => {
+                "Its certificate does not name exactly one identity and one issuer."
+            }
+            SignatureRefusal::UntrustedSigner(_) | SignatureRefusal::Invalid(_) => {
+                "It does not verify."
+            }
+            SignatureRefusal::SignedWithAKey => {
+                "It is signed with a key, which the trusted root cannot vouch for."
+            }
+        }
+    }
+}
+
 /// Whether a DSSE envelope's payload is cosign's signature statement, not another attestation.
 pub fn is_cosign_signature(payload_type: &str, payload: &[u8]) -> bool {
     InTotoStatement::read(payload_type, payload)
