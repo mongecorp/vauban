@@ -3,13 +3,13 @@ use vauban_policy_contract::{PromotionGate, Refusal};
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    Access, AuditTrail, Manifests, ManifestsError, PromotedImages, PromotedImagesError,
-    Repositories, RepositoriesError, RepositoryAccess,
+    Access, AuditTrail, JsonDocuments, Manifests, ManifestsError, PromotedImages,
+    PromotedImagesError, Repositories, RepositoriesError, RepositoryAccess,
 };
 use super::promoted_images::{Decided, decided};
 use crate::domain::{
-    KeptManifest, ListedManifest, PushedManifest, Referrer, Repository, RepositoryName, TagName,
-    Unjudgeable,
+    Attachment, KeptManifest, LARGEST_MANIFEST, ListedManifest, PushedManifest, Referrer,
+    Repository, RepositoryName, TagName, Unjudgeable,
 };
 
 /// An artefact asked to enter `target` from `source`, under `tag`.
@@ -65,19 +65,22 @@ impl From<ManifestsError> for PromotionError {
 
 /// Moves an artefact into another repository when policy, judging it for that repository, lets
 /// it; no bytes move, and a refusal is accounted for.
-pub struct PromoteArtefact<R, M, I, T, A, G> {
+pub struct PromoteArtefact<R, M, I, T, A, G, D> {
     pub repositories: R,
     pub manifests: M,
+    /// The manifests' documents, read to tell what a tag cosign 2 attached carries.
+    pub documents: D,
     pub images: I,
     pub trail: T,
     pub access: A,
     pub gate: G,
 }
 
-impl<R, M, I, T, A, G> PromoteArtefact<R, M, I, T, A, G>
+impl<R, M, I, T, A, G, D> PromoteArtefact<R, M, I, T, A, G, D>
 where
     R: Repositories,
     M: Manifests,
+    D: JsonDocuments,
     I: PromotedImages,
     T: AuditTrail,
     A: RepositoryAccess,
@@ -132,6 +135,7 @@ where
         }
         let copies = Copies {
             manifests: &self.manifests,
+            documents: &self.documents,
             source: source.name(),
             target: target.name(),
             is_target_immutable: target.rules().is_immutable,
@@ -179,15 +183,16 @@ const ATTACHED_UNDER: [&str; 3] = ["sig", "att", "sbom"];
 
 /// What a promotion records in its target: the manifests an index lists before the index, then
 /// what is attached to each.
-struct Copies<'a, M> {
+struct Copies<'a, M, D> {
     manifests: &'a M,
+    documents: &'a D,
     source: &'a RepositoryName,
     target: &'a RepositoryName,
     is_target_immutable: bool,
     actor: PrincipalId,
 }
 
-impl<M: Manifests> Copies<'_, M> {
+impl<M: Manifests, D: JsonDocuments> Copies<'_, M, D> {
     async fn collect(
         &self,
         digest: &Digest,
@@ -267,7 +272,7 @@ impl<M: Manifests> Copies<'_, M> {
             let Some(kept) = self.manifests.kept(self.source, &attached).await? else {
                 continue;
             };
-            if self.keeps_its_own(&tag, &attached, &kept).await? {
+            if self.keeps_its_own(&tag, &attached).await? {
                 continue;
             }
             into.push(self.pushed(&attached, kept, Some(tag), None));
@@ -276,29 +281,44 @@ impl<M: Manifests> Copies<'_, M> {
     }
 
     /// Whether the target's `tag` stays where it is rather than move to `attached`: it points
-    /// at another manifest, and the target is immutable or that manifest carries something
-    /// `attached` does not.
+    /// at another manifest, and the target is immutable, that manifest carries something
+    /// `attached` does not, or either cannot be read.
     async fn keeps_its_own(
         &self,
         tag: &TagName,
         attached: &Digest,
-        kept: &KeptManifest,
     ) -> Result<bool, ManifestsError> {
         let Some(held) = self.manifests.tagged(self.target, tag).await? else {
             return Ok(false);
         };
-        if held == *attached {
+        if held == *attached || self.manifests.kept(self.target, &held).await?.is_none() {
             return Ok(false);
         }
         if self.is_target_immutable {
             return Ok(true);
         }
-        let Some(held) = self.manifests.kept(self.target, &held).await? else {
-            return Ok(false);
+        let (Some(holding), Some(offered)) = (
+            self.attachment(&held).await,
+            self.attachment(attached).await,
+        ) else {
+            return Ok(true);
         };
-        Ok(!held
-            .references
-            .iter()
-            .all(|reference| kept.references.contains(reference)))
+        if holding.holds_all_of(&offered) {
+            return Ok(true);
+        }
+        if offered.holds_all_of(&holding) {
+            return Ok(false);
+        }
+        tracing::warn!(
+            target = %self.target,
+            %tag,
+            "the target's tag and the source's each carry something the other does not: the target's is kept"
+        );
+        Ok(true)
+    }
+
+    async fn attachment(&self, digest: &Digest) -> Option<Attachment> {
+        let document = self.documents.read(digest, LARGEST_MANIFEST).await.ok()??;
+        Attachment::of(&document)
     }
 }

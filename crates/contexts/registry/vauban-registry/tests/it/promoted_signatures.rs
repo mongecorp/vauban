@@ -49,6 +49,56 @@ async fn signed_under_its_tag(
     manifest
 }
 
+/// Pushes into `repository`, under `image`'s signature tag, a manifest as cosign 2 writes it: one
+/// layer per signature, each the same payload, told apart by the signature it is annotated with.
+async fn signed_as_cosign_2_does(
+    registry: &Registry,
+    repository: &str,
+    image: &str,
+    signatures: &[&str],
+) -> Vec<u8> {
+    let payload =
+        format!("{{\"critical\":{{\"image\":{{\"docker-manifest-digest\":\"{image}\"}}}}}}");
+    registry.stored_blob_of(payload.as_bytes()).await;
+    let (size, payload) = (payload.len(), oci::blob_digest(payload.as_bytes()));
+    let config = format!(
+        "{{\"rootfs\":{{\"type\":\"layers\",\"diff_ids\":{:?}}}}}",
+        vec![&payload; signatures.len()]
+    );
+    registry.stored_blob_of(config.as_bytes()).await;
+    let config = oci::blob_digest(config.as_bytes());
+    let layers: Vec<_> = signatures
+        .iter()
+        .map(|signature| {
+            serde_json::json!({
+                "mediaType": "application/vnd.dev.cosign.simplesigning.v1+json",
+                "digest": payload,
+                "size": size,
+                "annotations": { "dev.cosignproject.cosign/signature": signature },
+            })
+        })
+        .collect();
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_MANIFEST,
+        "config": { "mediaType": "application/vnd.oci.image.config.v1+json", "digest": config, "size": 1 },
+        "layers": layers,
+    }))
+    .expect("a manifest serialises");
+    registry.holding_blobs_of(repository, &manifest).await;
+    let uri = format!("/v2/{repository}/manifests/{}", signature_tag(image));
+    let response = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest.clone(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED);
+    manifest
+}
+
 /// Pushes a signature referring to `image` into the source; answers its digest.
 async fn signed_by_a_referrer(registry: &Registry, image: &[u8], digest: &str) -> String {
     let referrer = oci::referrer_manifest(image, digest, SIGNATURE, &registry.empty_config().await);
@@ -164,6 +214,47 @@ async fn promoting_again_takes_a_signature_added_since() {
 
     let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
     assert_eq!(served.body, both);
+}
+
+#[tokio::test]
+async fn promoting_again_takes_a_signature_added_since_as_cosign_2_writes_it() {
+    let (registry, target) = promoting("").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    signed_as_cosign_2_does(&registry, &registry.name, &digest, &["first"]).await;
+    registry.promote(&target, &digest, "1.0", None).await;
+    let both =
+        signed_as_cosign_2_does(&registry, &registry.name, &digest, &["first", "second"]).await;
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!(served.body, both);
+}
+
+#[tokio::test]
+async fn never_replaces_the_target_s_signatures_with_fewer_as_cosign_2_writes_them() {
+    let (registry, target) = promoting("").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    signed_as_cosign_2_does(&registry, &registry.name, &digest, &["first"]).await;
+    let held = signed_as_cosign_2_does(&registry, &target, &digest, &["first", "second"]).await;
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!(served.body, held);
+}
+
+#[tokio::test]
+async fn keeps_the_target_s_signatures_where_each_holds_one_the_other_lacks() {
+    let (registry, target) = promoting("").await;
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+    signed_as_cosign_2_does(&registry, &registry.name, &digest, &["first", "second"]).await;
+    let held = signed_as_cosign_2_does(&registry, &target, &digest, &["first", "third"]).await;
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    let served = registry.manifest_in(&target, &signature_tag(&digest)).await;
+    assert_eq!(served.body, held);
 }
 
 #[tokio::test]
