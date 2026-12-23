@@ -196,6 +196,31 @@ pub trait VerdictKeys: Send + Sync {
             Ok(keys)
         }
     }
+
+    /// The `signing_indexes` of `current`'s key, read again. An adapter overrides it to read only
+    /// those.
+    fn signing_indexes(
+        &self,
+        repository: &str,
+        authority: uuid::Uuid,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<String, VerdictKeysError>> + Send {
+        async move {
+            let key = self.current(repository, authority, digest).await?;
+            Ok(key.signing_indexes)
+        }
+    }
+
+    /// `signing_indexes` for each of a page of holdings, in the order asked.
+    fn signing_indexes_among(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<Vec<String>, VerdictKeysError>> + Send {
+        async move {
+            let keys = self.current_among(holdings).await?;
+            Ok(keys.into_iter().map(|key| key.signing_indexes).collect())
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

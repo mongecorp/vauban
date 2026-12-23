@@ -61,7 +61,8 @@ where
     /// The verdict cached under the current key, or the one judged now and kept there. The key is
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
     /// is already unreachable; but for the policy and the waiver set, whose versions it is judged
-    /// by.
+    /// by, and the indexes listing it, which can come back: a verdict whose indexes moved while it
+    /// was judged is answered and not kept.
     pub async fn judge(
         &self,
         repository: &str,
@@ -81,6 +82,7 @@ where
         let Reached {
             verdict,
             valid_until,
+            signed_index,
             ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now)
@@ -88,7 +90,27 @@ where
         if verdict.is_provisional() {
             return Ok(verdict);
         }
+        let listed = &verdict.key().signing_indexes;
+        if (signed_index.is_some() || !listed.is_empty())
+            && self
+                .listing_moved(listed, repository, authority, digest)
+                .await?
+        {
+            return Ok(verdict);
+        }
         self.cache.keep(&verdict, valid_until).await.map_err(failed)
+    }
+
+    /// Whether the indexes listing the artefact are no longer those `listed` says.
+    async fn listing_moved(
+        &self,
+        listed: &str,
+        repository: &str,
+        authority: Uuid,
+        digest: &Digest,
+    ) -> Result<bool, JudgingError> {
+        let now = self.keys.signing_indexes(repository, authority, digest);
+        Ok(now.await.map_err(failed)? != listed)
     }
 
     async fn judged(

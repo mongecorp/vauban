@@ -181,6 +181,41 @@ where
         let repositories = holdings.iter().map(|holding| holding.repository.as_str());
         self.keys(held, repositories).await
     }
+
+    async fn signing_indexes(
+        &self,
+        repository: &str,
+        authority: uuid::Uuid,
+        digest: &Digest,
+    ) -> Result<String, VerdictKeysError> {
+        let held = [HeldUnder {
+            artefact: digest.to_string(),
+            authority,
+        }];
+        let repositories = [repository.to_owned()];
+        let signing = signing_indexes_of(&self.indexes, &self.provenance, &held, &repositories);
+        let signing = signing.await.map_err(unavailable)?;
+        Ok(signing.into_iter().next().unwrap_or_default())
+    }
+
+    async fn signing_indexes_among(
+        &self,
+        holdings: &[Holding],
+    ) -> Result<Vec<String>, VerdictKeysError> {
+        let held: Vec<HeldUnder> = holdings
+            .iter()
+            .map(|holding| HeldUnder {
+                artefact: holding.digest.to_string(),
+                authority: holding.authority,
+            })
+            .collect();
+        let repositories: Vec<String> = holdings
+            .iter()
+            .map(|holding| holding.repository.clone())
+            .collect();
+        let signing = signing_indexes_of(&self.indexes, &self.provenance, &held, &repositories);
+        signing.await.map_err(unavailable)
+    }
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> VerdictKeysError {

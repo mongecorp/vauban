@@ -182,6 +182,13 @@ impl VerdictKeys for &Install {
             .map(|holding| Install::key(&holding.repository, &holding.digest))
             .collect())
     }
+    async fn signing_indexes_among(
+        &self,
+        page: &[Holding],
+    ) -> Result<Vec<String>, VerdictKeysError> {
+        self.count("indexes listing the page, read again");
+        Ok(page.iter().map(|_| String::new()).collect())
+    }
 }
 
 impl VerdictCache for Install {
@@ -506,6 +513,7 @@ async fn a_page_reads_each_input_once() {
         "when advisories were refreshed",
         "occurrences of the page",
         "findings of the page",
+        "indexes listing the page, read again",
         "kept verdicts of the page",
     ];
     assert_eq!(install.reads(), HashMap::from(once.map(|input| (input, 1))));
