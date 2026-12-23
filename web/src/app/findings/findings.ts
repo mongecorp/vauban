@@ -85,7 +85,12 @@ import { FindingsRegister } from './findings-register';
           <p class="text-muted-foreground text-sm" i18n>
             Counted where held: an artefact in three repositories counts three times.
           </p>
-          <div class="overflow-x-auto" role="region" aria-labelledby="findings" tabindex="0">
+          <div
+            class="@container overflow-x-auto"
+            role="region"
+            aria-labelledby="findings"
+            tabindex="0"
+          >
             <table vbTable class="min-w-220">
               <thead vbTableHead>
                 <tr>
@@ -162,7 +167,9 @@ import { FindingsRegister } from './findings-register';
                   @if (row.links.affected && register.isExpanded(row)) {
                     <tr>
                       <td vbCell colspan="6">
-                        <vb-affected-artefacts [link]="row.links.affected" />
+                        <div class="sticky left-3 max-w-[calc(100cqw-1.5rem)]">
+                          <vb-affected-artefacts [link]="row.links.affected" />
+                        </div>
                       </td>
                     </tr>
                   }

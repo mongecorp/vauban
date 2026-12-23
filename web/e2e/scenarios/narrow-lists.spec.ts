@@ -1,7 +1,7 @@
 import { Page } from '@playwright/test';
 import { pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, test } from './scenario';
+import { applyDeclaration, expect, syncAdvisory, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const LONG = 'scenarios/averyveryverylongrepositorysegmentwithnowheretobreak';
@@ -96,3 +96,37 @@ for (const width of [320, 420]) {
     }
   }
 }
+
+test('an advisory opened in the findings register shows what it affects without scrolling sideways, 320 px wide', async ({
+  page,
+}) => {
+  const at = Date.now();
+  const advisory = `SCENARIOS-NARROW-${at}`;
+  const affected = { name: `scenarios-a-package-with-a-long-name-${at}`, version: '1.0' };
+  syncAdvisory({
+    id: advisory,
+    modified: new Date().toISOString(),
+    summary: `A flaw in ${affected.name}.`,
+    affected: [
+      {
+        package: { ecosystem: 'Debian:12', name: affected.name },
+        ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }],
+      },
+    ],
+  });
+  await opened(page, '/supply/artefacts', 320, 'light');
+  await pushedImage(page.request, OPERATOR, LONG, `narrow-${at}`, [affected]);
+  const row = page.getByRole('row').filter({ hasText: advisory });
+  await expect(async () => {
+    await page.goto('/supply/findings');
+    await expect(row).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+
+  await row.getByRole('button', { name: advisory }).click();
+
+  const region = page.getByRole('region', { name: 'Findings' });
+  const detail = region.locator('vb-affected-artefacts');
+  await expect(detail.getByText(LONG).first()).toBeVisible();
+  const [shown, within] = await Promise.all([detail.boundingBox(), region.boundingBox()]);
+  expect(shown!.x + shown!.width).toBeLessThanOrEqual(within!.x + within!.width + 1);
+});
