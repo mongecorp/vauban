@@ -15,6 +15,7 @@ type FindingView = components['schemas']['FindingView'];
 type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
 type PromotionTargetView = components['schemas']['PromotionTargetView'];
+type PromotionTargetsView = components['schemas']['PromotionTargetsView'];
 type RepositoryWaiversView = components['schemas']['RepositoryWaiversView'];
 type RepositoryVerdictView = components['schemas']['RepositoryVerdictView'];
 type Problem = components['schemas']['Problem'];
@@ -54,7 +55,7 @@ export class ArtefactPage {
   });
   readonly waivers = signal<RepositoryWaiversView[] | undefined>(undefined);
   /** Where it could be promoted, by the repository it would be promoted from. */
-  readonly targets = signal<Readonly<Record<string, PromotionTargetView[]>>>({});
+  readonly targets = signal<Readonly<Record<string, PromotionTargetsView>>>({});
   /** What policy said of each promotion previewed, by its source, then its target. */
   readonly previews = signal<Readonly<Record<string, Record<string, PromotionPreviewView>>>>({});
   /** The promotion being asked about, until it is made or dismissed. */
@@ -210,8 +211,8 @@ export class ArtefactPage {
     if (!offered) {
       return;
     }
-    const { targets } = await this.answer(this.server.promotionTargets(offered));
-    this.targets.update((reached) => ({ ...reached, [from]: targets }));
+    const reached = await this.answer(this.server.promotionTargets(offered));
+    this.targets.update((all) => ({ ...all, [from]: reached }));
   }
 
   private async find(offered: Affordance | null | undefined): Promise<void> {
