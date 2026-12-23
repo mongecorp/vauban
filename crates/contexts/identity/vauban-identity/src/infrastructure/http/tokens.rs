@@ -12,9 +12,9 @@ use utoipa::ToSchema;
 use vauban_identity_contract::{Action, Audit, Authorisation, PrincipalId, Reach, Resource};
 
 use super::invitations::name_invalid;
+use super::never_stored::never_stored;
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem};
-use super::shown_once::shown_once;
 use super::{TokensApi, cookie};
 use crate::application::{
     self, FreshProofRequired, HeldSession, HeldToken, Principals, RepositoryDirectory, Sessions,
@@ -574,10 +574,13 @@ async fn answer_minted<S: Sessions, P, K, Z, A, D: RepositoryDirectory>(
     revoke_href: Option<String>,
 ) -> Response {
     match api.view(minted.token, revoke_href).await {
-        Ok(token) => shown_once(MintedTokenView {
-            token,
-            secret: minted.secret.to_text(),
-        }),
+        Ok(token) => never_stored((
+            StatusCode::CREATED,
+            Json(MintedTokenView {
+                token,
+                secret: minted.secret.to_text(),
+            }),
+        )),
         Err(problem) => problem.into_response(),
     }
 }

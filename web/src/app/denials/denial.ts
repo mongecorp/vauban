@@ -13,6 +13,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
 import { authorSaid } from '@shared/author-said';
+import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
 import { severitySaid } from '@shared/severity';
@@ -133,6 +134,39 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                       against it is still under way.
                     </p>
                     <p i18n>That is not a known vulnerability. Retry shortly.</p>
+                  }
+                  @case ('algorithm-not-accepted') {
+                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                    <p class="font-semibold" i18n>
+                      It is signed with {{ algorithm }}, which {{ trusting }} does not accept.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Signing this digest again with an algorithm
+                      {{ trusting }} accepts clears it. So does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
+                    </p>
+                  }
+                  @case ('log-algorithm-not-accepted') {
+                    @let algorithm = algorithmSaid(denial.signatureAlgorithm);
+                    <p class="font-semibold" i18n>
+                      The log that recorded its signature signs with {{ algorithm }}, which
+                      {{ trusting }} does not accept.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Signing this digest with a key
+                      {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy
+                      accepting {{ algorithm }}.
+                    </p>
+                  }
+                  @case ('algorithm-not-known') {
+                    <p class="font-semibold" i18n>
+                      Which algorithm its signature was made with is not read yet.
+                    </p>
+                    <p i18n>
+                      That is not a known vulnerability. Vauban reads it within a day of its
+                      upgrade; pull it again then. Signing this digest again with an algorithm
+                      {{ trusting }} accepts clears it at once.
+                    </p>
                   }
                   @case ('upstream-not-asked') {
                     <p class="font-semibold" i18n>
@@ -409,6 +443,7 @@ export class Denial {
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
   protected readonly severitySaid = severitySaid;
+  protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
   protected provenanceSaid(denial: DenialView) {

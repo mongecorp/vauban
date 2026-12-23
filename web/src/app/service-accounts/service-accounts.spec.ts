@@ -334,6 +334,19 @@ describe('ServiceAccounts', () => {
     expect(text(fixture)).not.toContain('also needs read');
   });
 
+  it('says that a push also needs read with the box it is about', async () => {
+    const fixture = await opened({ 'ci-releases': granted('oci') });
+    await press(fixture, 'Issue a token to ci-releases');
+
+    field('write on released/api').click();
+    await settled(fixture);
+
+    const described = field('write on released/api').getAttribute('aria-describedby');
+    expect(document.getElementById(described ?? '')?.textContent?.trim()).toBe(
+      'docker push also needs read on this repository.',
+    );
+  });
+
   it('says nothing of docker push where write alone is ticked on another ecosystem’s repository', async () => {
     const fixture = await opened({ 'ci-releases': granted('npm') });
     await press(fixture, 'Issue a token to ci-releases');

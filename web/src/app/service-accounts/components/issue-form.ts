@@ -12,6 +12,7 @@ import {
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { isSameEntry, ScopeChoices } from '@shared/scope-choices';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -28,7 +29,15 @@ const EXPIRIES = [30, 90, 180, 365] as const;
 /** Issues a token to one service account, narrowed if asked to some of what it is granted. */
 @Component({
   selector: 'vb-issue-token',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
+  imports: [
+    FormRoot,
+    FormField,
+    HlmButtonImports,
+    HlmFieldImports,
+    HlmInputImports,
+    Refusal,
+    ScopeChoices,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="issueForm" class="flex flex-col gap-4 rounded-md border p-4">
@@ -67,28 +76,12 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       @if (reachable().length > 0) {
         <fieldset class="flex flex-col gap-2">
           <legend class="text-sm font-medium" i18n>Narrow it to (optional)</legend>
-          @for (entry of choices(); track entry.repository + entry.action) {
-            <div class="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                [id]="'service-scope-' + $index"
-                [checked]="isChosen(entry)"
-                (change)="toggle(entry)"
-              />
-              <label [for]="'service-scope-' + $index" i18n
-                >{{ entry.action }} on {{ entry.repository }}</label
-              >
-            </div>
-            @if (isImageWrite(entry)) {
-              <p role="status" class="text-sm">
-                @if (
-                  isChosen(entry) && !isChosen({ repository: entry.repository, action: 'read' })
-                ) {
-                  <ng-container i18n>docker push also needs read on this repository.</ng-container>
-                }
-              </p>
-            }
-          }
+          <vb-scope-choices
+            [reachable]="reachable()"
+            [chosen]="chosen()"
+            [idPrefix]="'service-scope-'"
+            (toggled)="toggle($event)"
+          />
           <p class="text-muted-foreground text-sm" i18n>
             Nothing ticked, the token reaches everything {{ account().name }} is granted.
           </p>
@@ -128,7 +121,7 @@ export class IssueForm {
 
   protected readonly expiries = EXPIRIES;
   protected readonly refusal = signal<Problem | undefined>(undefined);
-  private readonly chosen = signal<ScopeEntry[]>([]);
+  protected readonly chosen = signal<ScopeEntry[]>([]);
 
   public readonly issueForm = form(
     signal({ name: '', expiresInDays: '90' }),
@@ -158,33 +151,11 @@ export class IssueForm {
     afterNextRender(() => this.tokenName().nativeElement.focus());
   }
 
-  protected choices(): ScopeEntry[] {
-    return this.reachable().flatMap(({ repository, actions }) =>
-      actions.map((action) => ({ repository, action })),
-    );
-  }
-
-  /** Whether this writes to an image repository, which `docker push` also has to read. */
-  protected isImageWrite({ repository, action }: ScopeEntry): boolean {
-    return (
-      action === 'write' &&
-      this.reachable().some(
-        (reached) => reached.repository === repository && reached.ecosystem === 'oci',
-      )
-    );
-  }
-
-  protected isChosen(entry: ScopeEntry): boolean {
-    return this.chosen().some((chosen) => isSame(chosen, entry));
-  }
-
   protected toggle(entry: ScopeEntry) {
     this.chosen.update((chosen) =>
-      this.isChosen(entry) ? chosen.filter((kept) => !isSame(kept, entry)) : [...chosen, entry],
+      chosen.some((kept) => isSameEntry(kept, entry))
+        ? chosen.filter((kept) => !isSameEntry(kept, entry))
+        : [...chosen, entry],
     );
   }
-}
-
-function isSame(left: ScopeEntry, right: ScopeEntry): boolean {
-  return left.repository === right.repository && left.action === right.action;
 }

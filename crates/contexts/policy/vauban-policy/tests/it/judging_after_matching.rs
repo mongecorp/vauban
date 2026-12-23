@@ -14,6 +14,8 @@ use vauban_policy::application::{Rejudged, RejudgingError};
 use vauban_policy::infrastructure::{
     CompositionUndeterminedHandler, FindingsMatchedHandler, ProvenanceChangedHandler,
 };
+use vauban_registry::contract::{ListingIndexes, PlacementsError};
+use vauban_storage::contract::Digest;
 
 const DIGEST: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -70,16 +72,48 @@ async fn every_artefact_a_matching_wrote_is_judged_where_policy_is_enforced() {
     assert_eq!(judging.asked(), [DIGEST, OTHER]);
 }
 
+/// Lists [`OTHER`] in an index whose digest is [`DIGEST`].
+struct IndexListingOther;
+
+impl ListingIndexes for IndexListingOther {
+    async fn listing(
+        &self,
+        asked: &[(String, String)],
+    ) -> Result<Vec<Vec<Digest>>, PlacementsError> {
+        Ok(vec![Vec::new(); asked.len()])
+    }
+
+    async fn listed_by(&self, index: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(if index.to_string() == DIGEST {
+            vec![OTHER.parse().expect("a well-formed digest")]
+        } else {
+            Vec::new()
+        })
+    }
+}
+
 #[tokio::test]
 async fn an_artefact_whose_provenance_changed_is_judged_where_policy_is_enforced() {
     let judging = Judging::default();
 
-    ProvenanceChangedHandler::new(&judging)
+    ProvenanceChangedHandler::new(&judging, IndexListingOther)
+        .handle(&json!({ "artefact": OTHER }))
+        .await
+        .expect("the event is handled");
+
+    assert_eq!(judging.asked(), [OTHER]);
+}
+
+#[tokio::test]
+async fn the_images_an_index_lists_are_judged_with_it_when_its_provenance_changed() {
+    let judging = Judging::default();
+
+    ProvenanceChangedHandler::new(&judging, IndexListingOther)
         .handle(&json!({ "artefact": DIGEST }))
         .await
         .expect("the event is handled");
 
-    assert_eq!(judging.asked(), [DIGEST]);
+    assert_eq!(judging.asked(), [DIGEST, OTHER]);
 }
 
 #[tokio::test]

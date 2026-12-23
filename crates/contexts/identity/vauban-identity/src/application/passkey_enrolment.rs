@@ -1,14 +1,17 @@
 use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
+use super::recovery_codes::hashes_of;
 use super::second_factor_policy::is_last_required_factor;
 use super::{
-    FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
-    OwnCredentialsError, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, ProofError,
-    SecondFactorPolicy, SignInThrottle, SignedInPrincipal, TotpFactors,
+    EnrolledAs, Enrolment, EnrolmentOutcome, FreshProof, FreshProofCheck, HeldSession,
+    IdentityStoreError, OwnCredentials, OwnCredentialsError, PasskeyCeremonies,
+    PasskeyCeremonyKind, Passkeys, ProofError, SecondFactorPolicy, SignInThrottle,
+    SignedInPrincipal, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, FactorName, PASSKEY_CEREMONY_LIFETIME, PasskeyRefused,
-    PasskeyRegistration, PasskeyRelyingParty, RegisterPublicKeyCredential, SessionHash,
+    PasskeyRegistration, PasskeyRelyingParty, RecoveryCode, RegisterPublicKeyCredential,
+    SessionHash,
 };
 
 /// Where a session's passkey ceremonies are verified and kept: the relying party, if the install
@@ -32,6 +35,8 @@ pub enum PasskeyEnrolmentError {
     /// Another principal, or this one, already holds the credential.
     #[error("the passkey is already enrolled")]
     AlreadyHeld,
+    #[error("the principal holds another second factor, and this one was to be its first")]
+    AnotherHeld,
     #[error("the principal holds no passkey by that id")]
     NoSuchPasskey,
     /// The install requires a second factor, and this is the principal's last.
@@ -96,26 +101,22 @@ pub(super) async fn begin_registration(
     Ok(options)
 }
 
-/// Enrols the passkey that answers the session's registration in flight, which it uses up.
-pub async fn finish_passkey_enrolment(
-    ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
-    passkeys: &impl Passkeys,
-    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
-    session: &HeldSession,
-    credential: &RegisterPublicKeyCredential,
-) -> Result<uuid::Uuid, PasskeyEnrolmentError> {
-    enrol_answered_passkey(ceremony, passkeys, own, session.principal.id, credential).await
+/// The passkey a principal enrolled, and the recovery codes issued with a first factor.
+pub struct EnrolledPasskey {
+    pub id: uuid::Uuid,
+    pub recovery_codes: Option<Vec<RecoveryCode>>,
 }
 
 /// Enrols for the principal the passkey that answers the ceremony session's registration in
 /// flight, which it uses up; audited.
-pub(super) async fn enrol_answered_passkey(
+pub async fn enrol_answered_passkey(
     ceremony: PasskeyCeremony<'_, impl PasskeyCeremonies>,
     passkeys: &impl Passkeys,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
     principal: PrincipalId,
     credential: &RegisterPublicKeyCredential,
-) -> Result<uuid::Uuid, PasskeyEnrolmentError> {
+    enrolled_as: EnrolledAs,
+) -> Result<EnrolledPasskey, PasskeyEnrolmentError> {
     let relying_party = ceremony
         .relying_party
         .ok_or(PasskeyEnrolmentError::Unavailable)?;
@@ -133,11 +134,24 @@ pub(super) async fn enrol_answered_passkey(
     let decision = own.decide(principal).await?;
     let passkey = relying_party.finish_registration(credential, &state)?;
     let id = uuid::Uuid::now_v7();
-    if !passkeys.add(principal, id, &passkey).await? {
-        return Err(PasskeyEnrolmentError::AlreadyHeld);
-    }
+    let codes = RecoveryCode::issue();
+    let enrolment = Enrolment {
+        principal,
+        factor: id,
+        enrolled_as,
+        first_codes: &hashes_of(&codes),
+    };
+    let recovery_codes = match passkeys.add(&enrolment, &passkey).await? {
+        EnrolmentOutcome::First => Some(codes),
+        EnrolmentOutcome::Further => None,
+        EnrolmentOutcome::AnotherHeld => return Err(PasskeyEnrolmentError::AnotherHeld),
+        EnrolmentOutcome::Refused => return Err(PasskeyEnrolmentError::AlreadyHeld),
+    };
     own.record(&decision, AuditCode::PasskeyEnrolled).await;
-    Ok(id)
+    if recovery_codes.is_some() {
+        own.record(&decision, AuditCode::RecoveryCodesIssued).await;
+    }
+    Ok(EnrolledPasskey { id, recovery_codes })
 }
 
 /// Removes one of the session's principal's passkeys, given a fresh proof of its second factor;

@@ -13,12 +13,12 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
+use super::never_stored::never_stored;
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{
     Affordance, Problem, SecondFactorEnrolmentDueView, SessionView, come_back_after,
     second_factor_enrolment_due, view,
 };
-use super::shown_once::shown_once;
 use super::{InvitationsApi, cookie};
 use crate::application::{
     self, Acceptance, AcceptanceError, Accepted, BreachedPasswords, FreshProofRequired,
@@ -196,16 +196,19 @@ pub async fn invite<S: Sessions, I: Invitations, H, T, Z: Authorisation, A: Audi
     )
     .await;
     match issued {
-        Ok(issued) => shown_once(IssuedInvitationView {
-            name: name.to_string(),
-            link: api
-                .public_url
-                .as_ref()
-                .map(|public_url| format!("{public_url}/join#{}", issued.secret.to_text())),
-            secret: issued.secret.to_text(),
-            expires_at: epoch_seconds(SystemTime::now() + crate::domain::INVITATION_LIFETIME),
-            accept: Affordance::post(ACCEPTANCES),
-        }),
+        Ok(issued) => never_stored((
+            StatusCode::CREATED,
+            Json(IssuedInvitationView {
+                name: name.to_string(),
+                link: api
+                    .public_url
+                    .as_ref()
+                    .map(|public_url| format!("{public_url}/join#{}", issued.secret.to_text())),
+                secret: issued.secret.to_text(),
+                expires_at: epoch_seconds(SystemTime::now() + crate::domain::INVITATION_LIFETIME),
+                accept: Affordance::post(ACCEPTANCES),
+            }),
+        )),
         Err(error) => refused(error).into_response(),
     }
 }

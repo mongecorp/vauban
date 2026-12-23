@@ -31,7 +31,7 @@ use vauban_policy_contract::{
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_registry::contract::{ENFORCEMENT_ENABLED, HOLDINGS_CHANGED};
 use vauban_registry::infrastructure::postgres::{
-    PostgresArtefactHoldings, PostgresPullLog, PostgresRepositories,
+    PostgresArtefactHoldings, PostgresPlacements, PostgresPullLog, PostgresRepositories,
 };
 
 use crate::contexts::policy::{Judging, artefact_judging, read_attachments, released_reevaluation};
@@ -110,7 +110,7 @@ fn judging_what_changed(worker: Worker, pool: &PgPool, manifests: &InstalledMani
         .subscribe(
             PROVENANCE_CHANGED,
             POLICY,
-            ProvenanceChangedHandler::new(where_enforced()),
+            ProvenanceChangedHandler::new(where_enforced(), PostgresPlacements::new(pool.clone())),
         )
         .subscribe(
             COMPOSITION_UNDETERMINED,
