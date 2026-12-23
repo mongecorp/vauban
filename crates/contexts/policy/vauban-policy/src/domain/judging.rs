@@ -182,42 +182,25 @@ impl RequiredProvenance<'_> {
     }
 
     /// The first provenance a trusted signer vouches for naming what is required, the artefact's own
-    /// before an index's; else one of an index naming it whose algorithm is not read yet; else the
+    /// before an index's; else the first naming it whose algorithm is not read yet; else the
     /// artefact's own shortfall; else, where it has none, that of the closest of its indexes.
     fn judged(&self, facts: &ArtefactFacts) -> ProvenanceJudged {
-        let own = attached(&facts.provenance);
-        let of_indexes: Vec<(&str, &AttachedProvenance)> = facts
-            .index_provenances
-            .iter()
-            .flat_map(|listing| {
-                let attached = attached(&listing.provenance).iter();
-                attached.map(|provenance| (listing.index.as_str(), provenance))
-            })
-            .collect();
-        let vouches = |provenance: &AttachedProvenance| {
+        let carried = carried(facts);
+        let vouching = carried.iter().find(|(_, provenance)| {
             matches!(provenance.standing, AttestationStanding::Trusted { .. })
                 && self.is_named_by(provenance)
-        };
-        if own.iter().any(vouches) {
+        });
+        if let Some((index, _)) = vouching {
             return ProvenanceJudged {
                 shortfall: None,
-                index: None,
+                index: index.map(str::to_owned),
             };
         }
-        if let Some((index, _)) = of_indexes
-            .iter()
-            .find(|(_, provenance)| vouches(provenance))
-        {
-            return ProvenanceJudged {
-                shortfall: None,
-                index: Some((*index).to_owned()),
-            };
-        }
-        let awaited = of_indexes
+        let awaited = carried
             .iter()
             .find(|(_, provenance)| is_yet_to_read(provenance) && self.is_named_by(provenance));
         let closest_of_indexes = || {
-            of_indexes
+            carried
                 .iter()
                 .min_by_key(|(_, provenance)| distance(provenance))
                 .filter(|_| facts.provenance == ProvenanceRead::Attached(Vec::new()))
@@ -225,7 +208,7 @@ impl RequiredProvenance<'_> {
         if let Some((index, provenance)) = awaited.or_else(closest_of_indexes) {
             return ProvenanceJudged {
                 shortfall: Some(self.shortfall_of(provenance)),
-                index: Some((*index).to_owned()),
+                index: index.map(str::to_owned),
             };
         }
         ProvenanceJudged {
@@ -287,6 +270,17 @@ impl RequiredProvenance<'_> {
             },
         }
     }
+}
+
+/// Each provenance that may count for an artefact, its own first, then those of the indexes listing
+/// it, each with its index.
+fn carried(facts: &ArtefactFacts) -> Vec<(Option<&str>, &AttachedProvenance)> {
+    let own = attached(&facts.provenance).iter().map(|own| (None, own));
+    let of_indexes = facts.index_provenances.iter().flat_map(|listing| {
+        let attached = attached(&listing.provenance).iter();
+        attached.map(|provenance| (Some(listing.index.as_str()), provenance))
+    });
+    own.chain(of_indexes).collect()
 }
 
 fn attached(read: &ProvenanceRead) -> &[AttachedProvenance] {
