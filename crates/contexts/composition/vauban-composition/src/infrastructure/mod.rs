@@ -11,6 +11,7 @@ mod rpm_sqlite;
 mod sbom_holdings_changed;
 mod stored_layers;
 mod stored_manifests;
+mod supplied_sbom_settling;
 
 pub use artefact_held_as::ArtefactHeldAsHandler;
 pub use artefact_ingested::{ArtefactIngestedHandler, COMPOSITION};
@@ -23,3 +24,4 @@ pub use rpm_sqlite::TemporaryRpmSqlite;
 pub use sbom_holdings_changed::SbomHoldingsChangedHandler;
 pub use stored_layers::StoredLayerTraversal;
 pub use stored_manifests::{LARGEST_SUPPLIED_SBOM_READ, StoredImageManifests};
+pub use supplied_sbom_settling::SuppliedSbomSettling;

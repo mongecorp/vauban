@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT artefact_digest FROM supplied_sbom\n              WHERE sbom_digest = $1 AND deleted_at IS NULL\n              ORDER BY artefact_digest",
+  "query": "SELECT artefact_digest FROM supplied_sbom WHERE sbom_digest = $1 ORDER BY artefact_digest",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "f1ee91503b004bb343ba236cfed4b3e081c7f2caff8d1c304d44d627940f42e0"
+  "hash": "c888815c9e78e20ab0e23d3da0c98c7c6317143f966f9647c3604e979766574b"
 }

@@ -12,7 +12,7 @@ use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
     CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
     PostgresLineage, SbomHoldingsChangedHandler, StoredImageManifests, StoredLayerTraversal,
-    TemporaryRpmSqlite, http as composition_http,
+    SuppliedSbomSettling, TemporaryRpmSqlite, http as composition_http,
 };
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::http::SessionCaller;
@@ -90,7 +90,11 @@ pub fn subscribed(
         .subscribe(
             ARTEFACT_INGESTED,
             COMPOSITION,
-            ArtefactIngestedHandler::new(composer()),
+            SuppliedSbomSettling::new(
+                ArtefactIngestedHandler::new(composer()),
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+            ),
         )
         .subscribe(
             ARTEFACT_HELD_AS,

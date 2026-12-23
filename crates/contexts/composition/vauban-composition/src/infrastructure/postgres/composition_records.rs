@@ -3,13 +3,15 @@
 
 use std::collections::HashMap;
 
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use vauban_outbox::Settlement;
 use vauban_registry::contract::ARTEFACT_INGESTED;
 use vauban_storage::contract::Digest;
 
-use crate::application::port::{CompositionRecords, GivenUpCompositions, RecordsError};
+use crate::application::port::{
+    CompositionRecords, GivenUpCompositions, RecordsError, SupplySettling,
+};
 use crate::contract::{
     ArtefactCompositions, ArtefactOccurrence, COMPONENTS_EXTRACTED, COMPOSITION_RECORDED,
     COMPOSITION_UNDETERMINED, CompleteCompositions, Component, ComponentsExtracted,
@@ -160,73 +162,110 @@ impl CompositionRecords for PostgresCompositionRecords {
             if supplied.rows_affected() == 1 && recorded.quality == "unknown" {
                 let quality =
                     read_quality(&recorded.quality, recorded.reasons).map_err(unavailable)?;
-                undetermined_again(&mut transaction, repository, &subject, quality).await?;
+                undetermined_again(&mut transaction, Some(repository), &subject, quality).await?;
             }
         }
         transaction.commit().await.map_err(unavailable)
     }
 
-    async fn supplied_by(&self, sbom: &Digest) -> Result<Vec<Digest>, RecordsError> {
-        let subjects = sqlx::query_scalar!(
-            "SELECT artefact_digest FROM supplied_sbom
-              WHERE sbom_digest = $1 AND deleted_at IS NULL
-              ORDER BY artefact_digest",
-            sbom.to_string(),
+    type Settling = PostgresSupplySettling;
+
+    async fn settling(&self, sbom: &Digest) -> Result<PostgresSupplySettling, RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let sbom = sbom.to_string();
+        sqlx::query!(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 1))",
+            sbom
         )
-        .fetch_all(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        subjects
-            .into_iter()
-            .map(|subject| subject.parse().map_err(unavailable))
-            .collect()
+        let subjects = sqlx::query_scalar!(
+            "SELECT artefact_digest FROM supplied_sbom WHERE sbom_digest = $1 ORDER BY artefact_digest",
+            sbom,
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .into_iter()
+        .map(|subject| subject.parse().map_err(unavailable))
+        .collect::<Result<_, _>>()?;
+        Ok(PostgresSupplySettling {
+            transaction,
+            sbom,
+            subjects,
+        })
+    }
+}
+
+/// One SBOM's supplied rows, under its lock until settled.
+pub struct PostgresSupplySettling {
+    transaction: Transaction<'static, Postgres>,
+    sbom: String,
+    subjects: Vec<Digest>,
+}
+
+impl SupplySettling for PostgresSupplySettling {
+    fn subjects(&self) -> &[Digest] {
+        &self.subjects
     }
 
-    async fn forget_supplied(
-        &self,
-        sbom: &Digest,
+    async fn settle(
+        mut self,
+        is_held: bool,
         held: &[(Digest, String)],
     ) -> Result<(), RecordsError> {
-        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
-        let forgotten = sqlx::query!(
-            r#"UPDATE supplied_sbom SET deleted_at = now()
-                WHERE sbom_digest = $1 AND deleted_at IS NULL
+        for subject in &self.subjects {
+            lock_subject(&mut self.transaction, &subject.to_string()).await?;
+        }
+        let changed = sqlx::query!(
+            r#"UPDATE supplied_sbom
+                  SET deleted_at = CASE WHEN $2 THEN NULL ELSE now() END
+                WHERE sbom_digest = $1 AND (deleted_at IS NULL) = NOT $2
             RETURNING artefact_digest,
                       (SELECT quality FROM artefact_composition c
                         WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,
                       (SELECT reasons FROM artefact_composition c
                         WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons"#,
-            sbom.to_string(),
+            self.sbom,
+            is_held,
         )
-        .fetch_all(&mut *transaction)
+        .fetch_all(&mut *self.transaction)
         .await
         .map_err(unavailable)?;
-        for row in forgotten {
+        for row in changed {
             let (Some("unknown"), Some(reasons)) = (row.quality.as_deref(), row.reasons) else {
                 continue;
             };
-            let Some((_, repository)) = held
+            let quality = read_quality("unknown", reasons).map_err(unavailable)?;
+            let repository = held
                 .iter()
                 .find(|(subject, _)| subject.to_string() == row.artefact_digest)
-            else {
-                continue;
-            };
-            let quality = read_quality("unknown", reasons).map_err(unavailable)?;
-            undetermined_again(&mut transaction, repository, &row.artefact_digest, quality).await?;
+                .map(|(_, repository)| repository.as_str());
+            undetermined_again(
+                &mut self.transaction,
+                repository,
+                &row.artefact_digest,
+                quality,
+            )
+            .await?;
         }
-        transaction.commit().await.map_err(unavailable)
+        self.transaction.commit().await.map_err(unavailable)
     }
 }
 
-/// Moves the facts of `digest`, recorded `quality`, and announces it undetermined, so it is judged
-/// again.
+/// Moves the facts of `digest`, recorded `quality`, and announces it undetermined in `repository`
+/// where one holds it, so it is judged again.
 async fn undetermined_again(
     transaction: &mut PgConnection,
-    repository: &str,
+    repository: Option<&str>,
     digest: &str,
     quality: CompositionQuality,
 ) -> Result<(), RecordsError> {
     let facts_version = bump_facts_version(transaction, digest).await?;
+    let Some(repository) = repository else {
+        return Ok(());
+    };
     let undetermined = CompositionUndetermined {
         repository: repository.to_owned(),
         digest: digest.to_owned(),

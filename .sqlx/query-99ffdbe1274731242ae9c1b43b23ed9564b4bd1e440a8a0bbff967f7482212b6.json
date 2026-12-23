@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE supplied_sbom SET deleted_at = now()\n                WHERE sbom_digest = $1 AND deleted_at IS NULL\n            RETURNING artefact_digest,\n                      (SELECT quality FROM artefact_composition c\n                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,\n                      (SELECT reasons FROM artefact_composition c\n                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons",
+  "query": "UPDATE supplied_sbom\n                  SET deleted_at = CASE WHEN $2 THEN NULL ELSE now() END\n                WHERE sbom_digest = $1 AND (deleted_at IS NULL) = NOT $2\n            RETURNING artefact_digest,\n                      (SELECT quality FROM artefact_composition c\n                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS quality,\n                      (SELECT reasons FROM artefact_composition c\n                        WHERE c.artefact_digest = supplied_sbom.artefact_digest) AS reasons",
   "describe": {
     "columns": [
       {
@@ -29,7 +29,8 @@
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -38,5 +39,5 @@
       null
     ]
   },
-  "hash": "6ade5112f6b5d17ee0a9592759f633f314d946782765c52e14a5ffeca4c0b440"
+  "hash": "99ffdbe1274731242ae9c1b43b23ed9564b4bd1e440a8a0bbff967f7482212b6"
 }

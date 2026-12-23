@@ -1,4 +1,5 @@
-//! The outbox handler for the registry's `artefact.holdings_changed`, for a supplied SBOM deleted.
+//! The outbox handler for the registry's `artefact.holdings_changed`, for a supplied SBOM deleted or
+//! held again.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -6,8 +7,8 @@ use vauban_outbox::{Failure, Handler, Handling};
 use vauban_registry::contract::{ArtefactHoldings, HoldingsChanged};
 use vauban_storage::contract::Digest;
 
-use crate::application::forget_deleted_sbom;
 use crate::application::port::CompositionRecords;
+use crate::application::settle_supplied_sbom;
 
 pub struct SbomHoldingsChangedHandler<H, R> {
     holdings: H,
@@ -30,7 +31,7 @@ impl<H: ArtefactHoldings, R: CompositionRecords> Handler for SbomHoldingsChanged
                 .digest
                 .parse()
                 .map_err(|error| Failure::new(format!("not an artefact's digest: {error}")))?;
-            forget_deleted_sbom(&self.holdings, &self.records, &digest)
+            settle_supplied_sbom(&self.holdings, &self.records, &digest)
                 .await
                 .map_err(|failure| Failure::new(failure.to_string()))
         })
