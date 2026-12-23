@@ -698,3 +698,19 @@ test('a published version says Vauban does not read provenance for its kind', as
   ).toBeVisible();
   await expectAccessible(page, 'Artefact, an npm version, its provenance');
 });
+
+test('a published version says Vauban does not read signatures for its kind', async ({ page }) => {
+  await signedIn(page);
+  const npm = await developersNpm(page);
+  const name = `@scenarios/${newPackageName()}`;
+  expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
+  await page.goto(`/supply/artefacts?q=${encodeURIComponent(name)}`);
+  await page.getByRole('link', { name: `${name}@1.0.0` }).click();
+
+  await page.getByRole('tab', { name: 'Provenance' }).click();
+
+  await expect(
+    page.getByText('Vauban does not read signatures for this kind of artefact.'),
+  ).toBeVisible();
+  await expectAccessible(page, 'Artefact, an npm version, its signatures');
+});
