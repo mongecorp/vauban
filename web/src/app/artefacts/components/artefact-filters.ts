@@ -15,7 +15,7 @@ import { AvailableArtefacts, NO_FILTERS } from '../available-artefacts';
 import { verdictSaid } from '../verdicts';
 
 /** The verdicts a list may be narrowed to, as the server names them. */
-const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending'] as const;
+const VERDICTS = ['compliant', 'non-compliant', 'unevaluable', 'pending', 'attached'] as const;
 
 /** Narrows the list by name, tag or digest, and by repository, ecosystem and verdict. */
 @Component({
@@ -93,7 +93,7 @@ export class ArtefactFilters {
   });
 
   protected said(verdict: string): string {
-    return verdictSaid(verdict).said;
+    return verdict === 'attached' ? $localize`Attached to an image` : verdictSaid(verdict).said;
   }
 
   protected clear() {

@@ -21,7 +21,7 @@ use crate::application::{
 };
 use vauban_provenance::contract::SignatureShortfall;
 
-use crate::domain::DenialRef;
+use crate::domain::{DenialRef, ProvenanceShortfall, RefusalKind, as_a_sentence};
 
 /// Where provenance answers whom a declared repository trusts.
 const REPOSITORY_TRUST: &str = "/api/repository-trust";
@@ -131,6 +131,11 @@ pub struct DenialView {
     reference: String,
     #[schema(example = "no-critical")]
     rule: String,
+    /// The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
+    /// `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
+    /// was recorded whose kind nothing it holds tells.
+    #[schema(example = "provenance")]
+    kind: &'static str,
     /// Who last changed the rule, as kept: a principal's id, or a name such as `vauban`.
     rule_author: String,
     /// The name that author signs in with now; absent when their principal was removed.
@@ -152,8 +157,9 @@ pub struct DenialView {
     /// The version that fixes the finding, as known when it was judged.
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_version: Option<String>,
-    /// Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-    /// `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+    /// Why no signature was trusted, for a rule requiring one: `unsigned`,
+    /// `upstream-not-asked` when the registry it comes from could not be asked for one,
+    /// `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
     /// `keys-not-verified` as an earlier version kept it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "signed-by-untrusted")]
@@ -164,8 +170,11 @@ pub struct DenialView {
     /// The issuer that vouched for that identity: with it, the signer not trusted.
     #[serde(skip_serializing_if = "Option::is_none")]
     signed_by_issuer: Option<String>,
-    /// The declared repository whose trust judged the signatures, for a refusal requiring one:
-    /// the repository judged, or the declared one above it.
+    /// Why no provenance counted, for a rule requiring one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<ProvenanceShortfallView>,
+    /// The declared repository whose trust judged the signatures or the provenance, for a refusal
+    /// requiring one: the repository judged, or the declared one above it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "acme/releases")]
     trust_declared_by: Option<String>,
@@ -188,6 +197,114 @@ pub struct DenialView {
     /// Whether a waiver can clear the refusal: only one naming a finding can.
     waivable: bool,
     links: DenialLinks,
+}
+
+/// Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`,
+/// `upstream-not-asked` when the registry it comes from could not be asked for one, `unverified`,
+/// `signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProvenanceShortfallView {
+    #[schema(example = "built-elsewhere")]
+    shortfall: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attestation: Option<String>,
+    /// A sentence, for `unverified`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "It is about another artefact.")]
+    not_verified_because: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signed_by: Option<ProvenanceSignerView>,
+    /// What the provenance claims, for `built-elsewhere`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    builder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    /// What the rule requires, where it requires it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required_builder: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    required_source: Option<String>,
+}
+
+/// The identity a keyless certificate names, and the issuer that vouched.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProvenanceSignerView {
+    identity: String,
+    issuer: String,
+}
+
+impl From<ProvenanceShortfall> for ProvenanceShortfallView {
+    fn from(shortfall: ProvenanceShortfall) -> Self {
+        let none = Self {
+            shortfall: "",
+            attestation: None,
+            not_verified_because: None,
+            signed_by: None,
+            builder: None,
+            source: None,
+            required_builder: None,
+            required_source: None,
+        };
+        match shortfall {
+            ProvenanceShortfall::NotReadForPackages => Self {
+                shortfall: "never-read-for-this-kind",
+                ..none
+            },
+            ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask,
+                required_builder,
+                required_source,
+            } => Self {
+                shortfall: if is_upstream_to_ask {
+                    "upstream-not-asked"
+                } else {
+                    "none-attached"
+                },
+                required_builder,
+                required_source,
+                ..none
+            },
+            ProvenanceShortfall::Unverified {
+                attestation,
+                why,
+                required_builder,
+                required_source,
+            } => Self {
+                shortfall: "unverified",
+                attestation: Some(attestation),
+                not_verified_because: Some(as_a_sentence(&why)),
+                required_builder,
+                required_source,
+                ..none
+            },
+            ProvenanceShortfall::SignedByUntrusted {
+                attestation,
+                identity,
+                issuer,
+            } => Self {
+                shortfall: "signed-by-untrusted",
+                attestation: Some(attestation),
+                signed_by: Some(ProvenanceSignerView { identity, issuer }),
+                ..none
+            },
+            ProvenanceShortfall::BuiltElsewhere {
+                attestation,
+                builder,
+                source,
+                required_builder,
+                required_source,
+            } => Self {
+                shortfall: "built-elsewhere",
+                attestation: Some(attestation),
+                builder: Some(builder),
+                source: Some(source),
+                required_builder,
+                required_source,
+                ..none
+            },
+        }
+    }
 }
 
 /// Whether the refusal still stands, refused alike under its current verdict, or the outcome has
@@ -280,10 +397,12 @@ impl DenialView {
             .signature
             .as_ref()
             .and_then(SignatureShortfall::signer);
+        let kind = denial.refusal_kind().map_or("unknown", RefusalKind::as_str);
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
             rule: denial.rule,
+            kind,
             rule_author_name: names.of(&denial.rule_author),
             rule_author: denial.rule_author,
             rule_modified_at: rfc3339(denial.rule_modified_at),
@@ -298,6 +417,7 @@ impl DenialView {
                 .map(|shortfall| shortfall.as_str()),
             signed_by: signer.map(|(identity, _)| identity.to_owned()),
             signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
+            provenance: denial.provenance.map(ProvenanceShortfallView::from),
             trust_declared_by: denial.trusted_by.clone(),
             age_counted_from: denial.age_counted_from.map(rfc3339),
             repository: judged.as_ref().map(|judged| judged.repository.clone()),

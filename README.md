@@ -32,6 +32,8 @@ image that repository holds is served beside it, recognised by what it holds: ea
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
 `sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
+What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
+would refuse leaves it out.
 
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
@@ -112,7 +114,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `npm-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it cannot be judged, then served once waived. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
@@ -425,9 +427,10 @@ store named, records every `connect()` each one makes, and fails on any destinat
 On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
 it and meets a verdict. Under a trusted root the suite makes for itself, given by
 `VAUBAN_TRUSTED_ROOT`, `work` verifies the signature of an image signed by a signer it knows, and
-refuses one whose log the root does not name. Under a policy requiring a signature, from a
-repository trusting that signer, the signed image is compliant, and the one a stranger signed and
-an unsigned one are refused.
+the SLSA provenance that signer attests for it, and refuses a signature whose log the root does not
+name. Under a policy requiring a signature and a provenance from a given builder and source, from
+repositories trusting that signer, the signed image is compliant and is promoted, while the one a
+stranger signed and an unsigned one are refused, and the unsigned one's promotion with them.
 
 ### Verifying what you install
 
@@ -600,6 +603,12 @@ holding them: through a virtual repository, a member they may read.
 Where a rule requires a signature or provenance, an image is first judged once the signatures and
 attestations held with it have been read, and a pull waits for that as for the rest of its evaluation. One
 attached to an image already judged has it judged again, and the image keeps its verdict until then.
+
+A remote repository fetches with an image what its upstream has attached to it, as referrers or under
+the tags cosign 2 uses, and holds it before the image: 64 referrers at most, the signatures first. What
+it cannot have within ten seconds is left out, and the image is held all the same. A rule requiring a
+signature or provenance then refuses the image saying that its upstream could not be asked, not that it
+is unsigned.
 
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
@@ -861,6 +870,8 @@ tests/
 ├─ airgap/run.sh         serve with egress blocked, in a namespace with loopback only
 ├─ conformance/run.sh    the OCI suite: pull, push, content discovery and content management
 ├─ enforcement/run.sh    a refused pull and an outage, as docker and crane tell them apart
+├─ gradle-clients/run.sh Gradle publishing a library of two variants and resolving the one its module metadata names
+├─ maven-clients/run.sh  mvn and Gradle deploying and resolving through a virtual repository, unmodified
 ├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
@@ -916,6 +927,8 @@ decay into a convention:
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
 | `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
+| `gradle-clients` | Gradle cannot publish a library of two variants to Vauban, or resolve the variant only its module metadata names |
+| `maven-clients` | mvn cannot deploy a release or a SNAPSHOT build to Vauban, or mvn or Gradle cannot resolve them, their plugins or a plugin's prefix through a virtual repository, with the README's settings |
 | `enforcement` | docker or crane cannot tell a pull refused by policy from one served through a policy outage, or the outage goes uncounted |
 
 AXE covers the colour half of WCAG AA as well as focus order, labels and roles in `e2e`;

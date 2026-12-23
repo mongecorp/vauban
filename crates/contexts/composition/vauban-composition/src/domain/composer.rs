@@ -8,12 +8,12 @@ use vauban_registry::contract::{
 };
 use vauban_storage::contract::Digest;
 
-use super::{Component, Occurrence, Package, PackageType, SuppliedClaims};
+use super::{Component, Composition, Occurrence, Package, PackageType, SuppliedClaims};
 use crate::application::port::{
     ComposeArtefact, CompositionFailure, CompositionRecords, ExtractComposition, ImageManifests,
     ManifestError, SuppliedDocument,
 };
-use crate::contract::Licence;
+use crate::contract::{Licence, UnknownReason};
 
 pub struct Composer<M, E, R, H> {
     manifests: M,
@@ -116,9 +116,13 @@ where
         let composition = match ingested.media_type.as_str() {
             MAVEN_JAR => self.extractor.extract_java_archive(digest).await?,
             NPM_TARBALL => self.extractor.extract_npm_tarball(digest).await?,
-            media_type => match self.manifests.layers(digest, media_type).await? {
-                Some(layers) => self.extractor.extract(&layers).await?,
-                None => return Ok(()),
+            media_type => match self.manifests.layers(digest, media_type).await {
+                Ok(Some(layers)) => self.extractor.extract(&layers).await?,
+                Ok(None) => return Ok(()),
+                Err(ManifestError::Unreadable { detail, .. }) => {
+                    Composition::unknown(UnknownReason::UnreadableManifest { detail })
+                }
+                Err(error) => return Err(error.into()),
             },
         };
         let composition = composition.holding_as(held_as.clone());
