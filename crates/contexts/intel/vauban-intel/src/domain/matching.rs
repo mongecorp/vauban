@@ -58,11 +58,10 @@ impl Candidate {
 }
 
 impl AdvisoryRange {
-    /// Range containment, per ecosystem: never decided on the characters alone.
+    /// Range containment, per ecosystem: never decided on the characters alone, and never
+    /// spared where the versions cannot be ordered.
     pub fn affects(&self, candidate: &Candidate) -> bool {
-        let family = self.ecosystem.split(':').next().unwrap_or_default();
-        let Some((_, ordering, _)) = ECOSYSTEMS.into_iter().find(|(name, _, _)| *name == family)
-        else {
+        let Some(ordering) = self.ordering() else {
             return false;
         };
         candidate
@@ -91,7 +90,36 @@ impl AdvisoryRange {
         })
     }
 
+    /// Whether the candidate's version and the range's bounds are all ones its ecosystem orders.
+    pub fn compares(&self, candidate: &Candidate) -> bool {
+        self.ordering()
+            .is_some_and(|ordering| self.orders(ordering, &candidate.version))
+    }
+
+    fn ordering(&self) -> Option<PackageEcosystem> {
+        let family = self.ecosystem.split(':').next().unwrap_or_default();
+        ECOSYSTEMS
+            .into_iter()
+            .find(|(name, _, _)| *name == family)
+            .map(|(_, ordering, _)| ordering)
+    }
+
+    fn orders(&self, ordering: PackageEcosystem, version: &str) -> bool {
+        let introduced = (self.introduced != "0").then_some(self.introduced.as_str());
+        let upper = match &self.upper {
+            UpperBound::Fixed(bound) | UpperBound::LastAffected(bound) => Some(bound.as_str()),
+            UpperBound::Open => None,
+        };
+        [Some(version), introduced, upper]
+            .into_iter()
+            .flatten()
+            .all(|version| ordering.is_orderable(version))
+    }
+
     fn contains(&self, ordering: PackageEcosystem, version: &str) -> bool {
+        if !self.orders(ordering, version) {
+            return true;
+        }
         let is_introduced =
             self.introduced == "0" || ordering.compare_versions(version, &self.introduced).is_ge();
         let is_before_the_end = match &self.upper {

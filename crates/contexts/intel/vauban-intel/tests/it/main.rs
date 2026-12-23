@@ -32,6 +32,7 @@ mod rematching;
 mod unlisted_advisories;
 mod unlisting_limit;
 mod version_ordering;
+mod version_validity;
 
 /// The advisory set is one for the whole install, so every test that opens one takes its turn.
 static THE_ADVISORY_SET: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

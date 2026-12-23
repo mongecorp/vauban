@@ -173,4 +173,13 @@ impl VersionOrdering for Apk {
         }
         right_token.cmp(&left_token)
     }
+
+    /// As `apk_version_validate`: its tokens read to the end, none out of order.
+    fn follows_the_rules(&self, version: &str) -> bool {
+        let mut cursor = Cursor::new(version);
+        while !matches!(cursor.token, Token::End | Token::Invalid) {
+            cursor.take_value();
+        }
+        cursor.token == Token::End
+    }
 }
