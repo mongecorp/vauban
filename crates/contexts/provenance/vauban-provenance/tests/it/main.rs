@@ -9,6 +9,7 @@ mod certificate_validity;
 mod claimed_levels;
 mod kept_keys_rewritten;
 mod kept_signatures;
+mod key_bundles_told_apart;
 mod key_signature_verification;
 mod key_signatures_checked;
 mod own_sigstore;
