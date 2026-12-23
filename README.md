@@ -120,7 +120,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
-| `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. Run by `candidates` |
+| `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. After the run it prints what serve and work logged during each attempt that failed, a retried one included, with every setting's value masked. Run by `candidates` |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
@@ -1189,8 +1189,8 @@ crates/
 ├─ adapters/             vauban-api (axum + utoipa) · vauban-federation.
 │                        Only the binary may depend on either
 ├─ architecture/         the rules below, as tests
-└─ vauban/src/main.rs    the binary and the composition root: the four subcommands, and the
-                         only file that chooses an adapter
+└─ vauban/src/           the binary and the composition root, the only crate that chooses an
+                         adapter: one file per subcommand, one module per context
 contract/                openapi.json generated from the axum handlers, plus the generated
                          TypeScript client. Committed, diff-checked, never hand-edited
 migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary

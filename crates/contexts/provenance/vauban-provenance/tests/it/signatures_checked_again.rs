@@ -10,9 +10,11 @@ use vauban_provenance::infrastructure::{
     PostgresProvenance, SigstoreSignatures, StoredAttestations, TrustRoot,
 };
 
+use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore, digest_of};
 use crate::signatures_pushed::{
     BUNDLE, COSIGN_RELEASE, GOOGLE, SIGNED_IMAGE, Signed, TRUSTED_ROOT, TRUSTED_ROOT_DIGEST,
-    another_image, checked_against, deliver_under, kept, pool, signed,
+    algorithms, another_image, checked_against, deliver_under, forget_algorithms, kept, pool,
+    signed,
 };
 use crate::support::{MemoryStore, Untagged};
 
@@ -91,6 +93,19 @@ async fn a_signature_whose_authority_was_unknown_is_verified_once_the_root_knows
 }
 
 #[tokio::test]
+async fn a_signature_verified_once_the_root_knows_its_log_takes_its_algorithms() {
+    let pool = pool().await;
+    let signed = refused_without(LOG, &pool).await;
+
+    check_again_under(TRUSTED_ROOT, &signed.store, &pool).await;
+
+    assert_eq!(
+        algorithms(&pool, SIGNED_IMAGE, &signed.signature).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p256" })
+    );
+}
+
+#[tokio::test]
 async fn a_signature_still_unknown_is_kept_as_refused_by_the_root_it_was_checked_against_last() {
     let pool = pool().await;
     let signed = refused_without(LOG, &pool).await;
@@ -141,6 +156,33 @@ async fn a_signature_accepted_before_stays_accepted_under_a_root_that_does_not_k
     assert_eq!(
         kept(&pool, SIGNED_IMAGE, &signed.signature).await,
         verified()
+    );
+}
+
+#[tokio::test]
+async fn a_signature_kept_before_stays_without_algorithms_once_its_log_is_unknown() {
+    let pool = pool().await;
+    let sigstore = OwnSigstore::new();
+    let artefact = uuid::Uuid::now_v7().to_string();
+    let subject = digest_of(artefact.as_bytes()).to_string();
+    let signed = signed(
+        &subject,
+        &sigstore.signed(artefact.as_bytes(), CERTIFIED_FROM + 3600),
+    );
+    deliver_under(&signed, &pool, &sigstore.trusted_root()).await;
+    forget_algorithms(&pool, &subject).await;
+
+    deliver_under(&signed, &pool, &OwnSigstore::new().trusted_root()).await;
+
+    assert_eq!(
+        (
+            algorithms(&pool, &subject, &signed.signature).await,
+            kept(&pool, &subject, &signed.signature)
+                .await
+                .expect("a kept signature")["refusal"]
+                .clone()
+        ),
+        (json!({ "key": null, "log": null }), Value::Null)
     );
 }
 

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE signature_fact SET key_algorithm = $4, log_algorithm = $5\n                  WHERE artefact_digest = $1 AND signature_digest = $2 AND log_id = $3\n                    AND key_algorithm IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4a9c7a9ba938bcb0e90356cd03e9b430cd9e3d734cac93c3527e28c36eff790"
+}
