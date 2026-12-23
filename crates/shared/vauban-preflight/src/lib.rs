@@ -43,7 +43,7 @@ pub async fn database_gaps(
     gaps.extend(schema_gap(connection).await?);
     gaps.extend(missing_roles(&mut *connection, roles).await?);
     if let Some(capacity) = storage_capacity {
-        gaps.extend(storage_gap(connection, capacity).await?);
+        gaps.extend(headroom_gap(capacity, rebuild_sizes(connection).await?));
     }
     Ok(gaps)
 }
@@ -74,21 +74,29 @@ async fn schema_gap(connection: &mut PgConnection) -> Result<Option<Gap>, sqlx::
     }))
 }
 
-async fn storage_gap(
-    connection: &mut PgConnection,
-    capacity: u64,
-) -> Result<Option<Gap>, sqlx::Error> {
+/// What the database holds, and what a full rebuild of the findings writes beside it at its peak:
+/// the tables it replaces once more, the sort that counts them, and the write-ahead log, which goes
+/// somewhat past its limit; in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RebuildSizes {
+    pub database: u64,
+    pub rebuild: u64,
+}
+
+pub async fn rebuild_sizes(connection: &mut PgConnection) -> Result<RebuildSizes, sqlx::Error> {
     let sizes = sqlx::query!(
         r#"SELECT pg_database_size(current_database()) AS "database!",
-                  COALESCE(pg_total_relation_size(to_regclass('finding')), 0) AS "finding!""#
+                  COALESCE(pg_total_relation_size(to_regclass('finding'))
+                           + pg_total_relation_size(to_regclass('advisory_summary'))
+                           + pg_table_size(to_regclass('finding')), 0)
+                  + pg_size_bytes(current_setting('max_wal_size')) * 5 / 4 AS "rebuild!""#
     )
     .fetch_one(connection)
     .await?;
-    Ok(headroom_gap(
-        capacity,
-        sizes.database.unsigned_abs(),
-        sizes.finding.unsigned_abs(),
-    ))
+    Ok(RebuildSizes {
+        database: sizes.database.unsigned_abs(),
+        rebuild: sizes.rebuild.unsigned_abs(),
+    })
 }
 
 async fn missing_roles(
@@ -129,17 +137,17 @@ pub fn floor_gap(server_version_num: i32) -> Option<Gap> {
     })
 }
 
-/// A gap when the declared storage cannot hold a second `finding` table beside the first, as a
-/// full rebuild writes it.
-pub fn headroom_gap(capacity: u64, database_size: u64, finding_size: u64) -> Option<Gap> {
-    if database_size.saturating_add(finding_size) <= capacity {
+/// A gap when the declared storage cannot hold what a full rebuild writes beside the database.
+pub fn headroom_gap(capacity: u64, sizes: RebuildSizes) -> Option<Gap> {
+    let RebuildSizes { database, rebuild } = sizes;
+    if database.saturating_add(rebuild) <= capacity {
         return None;
     }
     Some(Gap {
         prerequisite: "room for a second finding table".to_owned(),
         remedy: format!(
-            "the database holds {database_size} of the {capacity} bytes declared in \
-             VAUBAN_DATABASE_STORAGE_BYTES, and a rebuild needs {finding_size} more beside it: \
+            "the database holds {database} of the {capacity} bytes declared in \
+             VAUBAN_DATABASE_STORAGE_BYTES, and a rebuild needs {rebuild} more beside it: \
              grow the volume, or declare its real size"
         ),
     })
@@ -148,6 +156,10 @@ pub fn headroom_gap(capacity: u64, database_size: u64, finding_size: u64) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sizes(database: u64, rebuild: u64) -> RebuildSizes {
+        RebuildSizes { database, rebuild }
+    }
 
     #[test]
     fn refuses_a_server_older_than_the_floor() {
@@ -174,7 +186,7 @@ mod tests {
 
     #[test]
     fn names_too_little_room_for_a_second_finding_table() {
-        let gap = headroom_gap(1_000, 900, 200).expect("100 bytes free cannot hold 200");
+        let gap = headroom_gap(1_000, sizes(900, 200)).expect("100 bytes free cannot hold 200");
 
         assert_eq!(gap.prerequisite, "room for a second finding table");
         for number in ["1000", "900", "200"] {
@@ -183,12 +195,12 @@ mod tests {
     }
 
     #[test]
-    fn accepts_room_for_exactly_a_second_finding_table() {
-        assert_eq!(headroom_gap(1_000, 800, 200), None);
+    fn accepts_room_for_exactly_what_a_rebuild_writes() {
+        assert_eq!(headroom_gap(1_000, sizes(800, 200)), None);
     }
 
     #[test]
     fn names_a_database_already_larger_than_its_declared_storage() {
-        assert!(headroom_gap(1_000, 1_200, 0).is_some());
+        assert!(headroom_gap(1_000, sizes(1_200, 0)).is_some());
     }
 }

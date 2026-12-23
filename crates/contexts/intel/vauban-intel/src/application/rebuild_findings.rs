@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 use vauban_composition::contract::ComponentsNamed;
 
 use super::affected_versions::affected_versions;
-use super::port::{FindingsRebuilds, MatchingError, MatchingTurns, PackageKey, RangesInOrder};
+use super::port::{
+    FindingsRebuilds, MatchingError, MatchingTurns, PackageKey, RangesInOrder, RoomToRebuild,
+};
 
 /// How many packages' ranges are matched against the corpus at a time.
 const PACKAGES_AT_A_TIME: i64 = 1_000;
@@ -24,18 +26,21 @@ pub struct Phase {
 
 /// When a rebuild was requested, matches every advisory kept against the whole corpus, writes
 /// the findings beside those in use and swaps them in. One that fails leaves nothing beside them,
-/// nor does one that was killed, once the next run takes its request up.
+/// nor does one that was killed, once the next run takes its request up. Without the room for it,
+/// none starts and the request stays.
 pub async fn rebuild_findings(
     rebuilds: &impl FindingsRebuilds,
     ranges: &impl RangesInOrder,
     components: &impl ComponentsNamed,
     turns: &impl MatchingTurns,
+    room: &impl RoomToRebuild,
 ) -> Result<Option<Rebuilt>, MatchingError> {
     let Some(request) = rebuilds.requested().await? else {
         return Ok(None);
     };
     let _turn = turns.exclusive().await?;
     rebuilds.abandon().await?;
+    room.check().await?;
     let rebuilt = rebuilt(rebuilds, ranges, components, request).await;
     if rebuilt.is_err()
         && let Err(error) = rebuilds.abandon().await

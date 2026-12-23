@@ -23,6 +23,7 @@ mod idle_uploads;
 mod install_administration;
 mod lineage_reading;
 mod listed_manifests_backfill;
+mod maintain_steps;
 mod maven_findings;
 mod maven_findings_register;
 mod maven_judged;

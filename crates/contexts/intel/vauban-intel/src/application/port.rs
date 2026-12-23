@@ -242,6 +242,12 @@ pub trait FindingsRebuilds: Send + Sync {
     fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
+/// The room a rebuild of the finding projection has beside the one in use.
+pub trait RoomToRebuild: Send + Sync {
+    /// Refuses a rebuild that would fill the disk with [`MatchingError::NoRoomToRebuild`].
+    fn check(&self) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
 /// A component version an advisory's range affects, by the handle composition gave it for this
 /// read: a finding wherever it occurs.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -282,6 +288,8 @@ pub enum MatchingError {
     Composition(#[from] vauban_composition::contract::ReadModelError),
     #[error("the advisories or findings are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the findings are not rebuilt: {0}")]
+    NoRoomToRebuild(String),
 }
 
 /// Matching's in-port: an artefact's findings brought up to its composition.

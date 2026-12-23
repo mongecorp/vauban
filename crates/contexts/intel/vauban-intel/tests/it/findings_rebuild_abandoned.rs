@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use vauban_composition::contract::{ComponentsNamed, NamedComponent, PackageName, ReadModelError};
 use vauban_intel::application::port::{
     AffectedVersion, FiledRange, FindingsRebuilds, MatchingError, MatchingTurns, PackageKey,
-    RangesInOrder,
+    RangesInOrder, RoomToRebuild,
 };
 use vauban_intel::application::rebuild_findings;
 
@@ -33,7 +33,9 @@ impl FailingAt {
 
     /// Why the rebuild failed, and the steps it took.
     async fn rebuilt(self) -> (Option<String>, Vec<&'static str>) {
-        let failure = rebuild_findings(&self, &self, &self, &self).await.err();
+        let failure = rebuild_findings(&self, &self, &self, &self, &self)
+            .await
+            .err();
         let taken = self.taken.into_inner().expect("not poisoned");
         (failure.map(|failure| failure.to_string()), taken)
     }
@@ -86,6 +88,12 @@ impl MatchingTurns for FailingAt {
     }
 }
 
+impl RoomToRebuild for FailingAt {
+    async fn check(&self) -> Result<(), MatchingError> {
+        self.take("check the room")
+    }
+}
+
 fn unavailable(step: &str) -> Option<String> {
     Some(format!(
         "the advisories or findings are unavailable: {step} failed"
@@ -97,7 +105,10 @@ async fn a_rebuild_that_fails_on_the_way_leaves_nothing_and_says_why() {
     let (failure, taken) = FailingAt::step("read").rebuilt().await;
 
     assert_eq!(failure, unavailable("read"));
-    assert_eq!(taken, ["abandon", "begin", "read", "abandon"]);
+    assert_eq!(
+        taken,
+        ["abandon", "check the room", "begin", "read", "abandon"]
+    );
 }
 
 #[tokio::test]
@@ -105,7 +116,17 @@ async fn a_rebuild_that_cannot_be_put_in_use_leaves_nothing_and_says_why() {
     let (failure, taken) = FailingAt::step("swap").rebuilt().await;
 
     assert_eq!(failure, unavailable("swap"));
-    assert_eq!(taken, ["abandon", "begin", "read", "swap", "abandon"]);
+    assert_eq!(
+        taken,
+        [
+            "abandon",
+            "check the room",
+            "begin",
+            "read",
+            "swap",
+            "abandon"
+        ]
+    );
 }
 
 #[tokio::test]
@@ -113,5 +134,16 @@ async fn a_rebuild_starts_by_clearing_what_a_killed_one_left() {
     let (failure, taken) = FailingAt::step("none").rebuilt().await;
 
     assert_eq!(failure, None);
-    assert_eq!(taken, ["abandon", "begin", "read", "swap"]);
+    assert_eq!(
+        taken,
+        ["abandon", "check the room", "begin", "read", "swap"]
+    );
+}
+
+#[tokio::test]
+async fn a_rebuild_without_the_room_for_it_does_not_start_once_what_was_left_is_cleared() {
+    let (failure, taken) = FailingAt::step("check the room").rebuilt().await;
+
+    assert_eq!(failure, unavailable("check the room"));
+    assert_eq!(taken, ["abandon", "check the room"]);
 }
