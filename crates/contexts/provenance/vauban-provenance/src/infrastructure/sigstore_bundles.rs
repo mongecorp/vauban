@@ -2,7 +2,7 @@
 //! alone: no transparency-log or certificate-authority call is ever made. Everything checked is
 //! read from the one parsed bundle the verifier is handed.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -15,17 +15,20 @@ use sigstore::crypto::{CosignVerificationKey, Signature};
 use sigstore::rekor::models::InclusionProof;
 use sigstore::rekor::models::checkpoint::SignedCheckpoint;
 use sigstore_protobuf_specs::dev::sigstore::bundle::v1::bundle::Content;
+use sigstore_protobuf_specs::dev::sigstore::bundle::v1::verification_material::Content as Material;
 use sigstore_protobuf_specs::dev::sigstore::rekor::v1::TransparencyLogEntry;
 use vauban_storage::contract::Digest;
 use x509_cert::Certificate;
 
-use super::cosign_tag_signatures::{signed_layer, verify_tag_signature};
+use super::cosign_tag_signatures::{
+    signed_layer, tag_signature_is_signed_with, verify_tag_signature,
+};
 use super::signing_certificate::signer_named;
 use super::trust_root::{TrustRoot, milliseconds};
-use crate::application::port::{SignatureCheck, SignatureChecks, TagSignature};
+use crate::application::port::{KeySigned, SignatureCheck, SignatureChecks, TagSignature};
 use crate::domain::{
     Assurance, Attestation, AttestationVerdict, InTotoStatement, SignatureRefusal,
-    SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature,
+    SignatureVerdict, Signer, VerifiedSignature, is_cosign_signature, is_signed_with,
     names_each_field_once_in_either_spelling,
 };
 
@@ -52,13 +55,16 @@ pub async fn verify_signature(
 
 /// Signatures checked against the trusted root alone: a signer verified there is kept, trusted or
 /// not, for policy to judge.
+#[derive(Clone)]
 pub struct SigstoreSignatures {
-    root: TrustRoot,
+    root: Arc<TrustRoot>,
 }
 
 impl SigstoreSignatures {
     pub fn new(root: TrustRoot) -> Self {
-        Self { root }
+        Self {
+            root: Arc::new(root),
+        }
     }
 }
 
@@ -78,6 +84,15 @@ impl SignatureChecks for SigstoreSignatures {
         }
     }
 
+    async fn checked_attestation(&self, bundle: &[u8], subject: &Digest) -> SignatureCheck {
+        let outcome = verified_attestation(bundle, subject, &self.root).await;
+        SignatureCheck {
+            trusted_root: self.root.digest.clone(),
+            assurance: Assurance::InclusionProof,
+            outcome: outcome.map(|(verified, _, _)| verified),
+        }
+    }
+
     async fn checked_under_tag(&self, signed: &TagSignature) -> SignatureCheck {
         let outcome = match signed_layer(&signed.manifest_content, &signed.signature) {
             Some(layer) => {
@@ -91,6 +106,17 @@ impl SignatureChecks for SigstoreSignatures {
             trusted_root: self.root.digest.clone(),
             assurance: Assurance::SignedPromise,
             outcome,
+        }
+    }
+
+    fn is_signed_with(&self, signed: &KeySigned<'_>, key: &str) -> bool {
+        match signed {
+            KeySigned::Bundle { bundle, subject } => bundle_is_signed_with(bundle, subject, key),
+            KeySigned::UnderTag(signed) => {
+                signed_layer(&signed.manifest_content, &signed.signature).is_some_and(|layer| {
+                    tag_signature_is_signed_with(&layer, &signed.payload, &signed.image, key)
+                })
+            }
         }
     }
 }
@@ -120,7 +146,52 @@ async fn verified_signature(
     if let Some(statement) = statement_of(&parsed) {
         about(&statement, artefact)?;
     }
+    if is_signed_with_a_key(&parsed) {
+        return Err(SignatureRefusal::SignedWithAKey);
+    }
     verified_signer(parsed, artefact, root, Assurance::InclusionProof).await
+}
+
+/// Whether `bundle`'s envelope signs `subject` with the PEM public `key`; no log entry is read.
+pub fn bundle_is_signed_with(bundle: &[u8], subject: &Digest, key: &str) -> bool {
+    let Ok(parsed) = parsed(bundle) else {
+        return false;
+    };
+    let Some(Content::DsseEnvelope(envelope)) = &parsed.content else {
+        return false;
+    };
+    let is_about_subject = statement_of(&parsed).is_some_and(|statement| {
+        statement.is_about(subject)
+            && is_cosign_signature(&envelope.payload_type, &envelope.payload)
+    });
+    let signed = pre_authentication_encoding(&envelope.payload_type, &envelope.payload);
+    is_about_subject
+        && envelope
+            .signatures
+            .iter()
+            .any(|signature| is_signed_with(key, &signature.sig, &signed))
+}
+
+fn is_signed_with_a_key(bundle: &Bundle) -> bool {
+    matches!(
+        bundle
+            .verification_material
+            .as_ref()
+            .and_then(|material| material.content.as_ref()),
+        Some(Material::PublicKey(_))
+    )
+}
+
+/// What a DSSE signature signs: the payload, bound to its type.
+fn pre_authentication_encoding(payload_type: &str, payload: &[u8]) -> Vec<u8> {
+    let mut encoded = format!(
+        "DSSEv1 {} {payload_type} {} ",
+        payload_type.len(),
+        payload.len()
+    )
+    .into_bytes();
+    encoded.extend_from_slice(payload);
+    encoded
 }
 
 async fn attested(
@@ -129,6 +200,21 @@ async fn attested(
     trusted: &[Signer],
     root: &TrustRoot,
 ) -> Result<Attestation, SignatureRefusal> {
+    let (verified, statement, signed) = verified_attestation(bundle, artefact, root).await?;
+    Ok(Attestation {
+        signer: trusted_signer(verified.signer, trusted)?,
+        predicate_type: statement.predicate_type,
+        statement: signed,
+    })
+}
+
+/// Who signed the attestation `bundle` holds about `artefact`, as the trusted root verifies it,
+/// whether or not they are trusted; with its statement, and the statement's bytes as signed.
+async fn verified_attestation(
+    bundle: &[u8],
+    artefact: &Digest,
+    root: &TrustRoot,
+) -> Result<(VerifiedSignature, InTotoStatement, Vec<u8>), SignatureRefusal> {
     let parsed = parsed(bundle)?;
     let Some(Content::DsseEnvelope(envelope)) = &parsed.content else {
         return Err(SignatureRefusal::NotAnAttestation);
@@ -136,17 +222,8 @@ async fn attested(
     let signed = envelope.payload.clone();
     let statement = statement_of(&parsed).ok_or(SignatureRefusal::NotAnAttestation)?;
     about(&statement, artefact)?;
-    let signer = trusted_signer(
-        verified_signer(parsed, artefact, root, Assurance::InclusionProof)
-            .await?
-            .signer,
-        trusted,
-    )?;
-    Ok(Attestation {
-        signer,
-        predicate_type: statement.predicate_type,
-        statement: signed,
-    })
+    let verified = verified_signer(parsed, artefact, root, Assurance::InclusionProof).await?;
+    Ok((verified, statement, signed))
 }
 
 /// The bundle, read once and strictly: never larger than a bundle needs, no field named twice.

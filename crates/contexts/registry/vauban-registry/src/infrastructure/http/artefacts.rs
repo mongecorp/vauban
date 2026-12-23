@@ -45,6 +45,8 @@ pub struct ArtefactsApi<P, R, A, V, C, S> {
     composition_of: fn(&str) -> String,
     /// Where the composition root says an artefact's findings are answered.
     findings_of: fn(&str) -> String,
+    /// Where the composition root says an artefact's provenance is answered.
+    provenance_of: fn(&str) -> String,
     sessions: S,
 }
 
@@ -55,6 +57,7 @@ impl<P, R, A, V, C, S> ArtefactsApi<P, R, A, V, C, S> {
         compositions: C,
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
+        provenance_of: fn(&str) -> String,
         sessions: S,
     ) -> Self {
         Self {
@@ -63,6 +66,7 @@ impl<P, R, A, V, C, S> ArtefactsApi<P, R, A, V, C, S> {
             compositions,
             composition_of,
             findings_of,
+            provenance_of,
             sessions,
         }
     }
@@ -132,6 +136,9 @@ pub struct ArtefactLinks {
     /// The advisories that affect what it is made of.
     #[serde(skip_serializing_if = "Option::is_none")]
     findings: Option<Affordance>,
+    /// The SLSA provenances attached to it, and whether they verify.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance: Option<Affordance>,
     /// The images it lists, offered by a multi-arch image.
     #[serde(skip_serializing_if = "Option::is_none")]
     images: Option<Affordance>,
@@ -156,6 +163,7 @@ impl ArtefactView {
         placements: Vec<Placement>,
         composition_of: fn(&str) -> String,
         findings_of: fn(&str) -> String,
+        provenance_of: fn(&str) -> String,
     ) -> Self {
         let is_index = placements.first().is_some_and(Placement::is_index);
         Self {
@@ -206,6 +214,10 @@ impl ArtefactView {
                 findings: Some(Affordance {
                     method: "GET",
                     href: findings_of(&digest.to_string()),
+                }),
+                provenance: Some(Affordance {
+                    method: "GET",
+                    href: provenance_of(&digest.to_string()),
                 }),
                 images: is_index.then(|| Affordance {
                     method: "GET",
@@ -541,6 +553,7 @@ where
             placements,
             api.composition_of,
             api.findings_of,
+            api.provenance_of,
         ))
         .into_response(),
         Err(error) => {

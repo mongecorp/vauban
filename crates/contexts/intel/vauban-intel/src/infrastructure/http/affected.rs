@@ -203,6 +203,7 @@ fn cause_name(cause: UndeterminedCause) -> &'static str {
         UndeterminedCause::LimitCrossed => "limit-crossed",
         UndeterminedCause::EscapesRoot => "escapes-root",
         UndeterminedCause::UnreadableLayer => "unreadable-layer",
+        UndeterminedCause::UnreadableManifest => "unreadable-manifest",
     }
 }
 

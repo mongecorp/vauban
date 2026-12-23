@@ -61,6 +61,9 @@ pub struct Placement {
     /// Held by a repository declared `immutable`.
     pub is_released: bool,
     pub pushed_at: OffsetDateTime,
+    /// When its age is counted from there: earlier than `pushed_at` for an image a remote
+    /// repository fetched again.
+    pub aged_from: OffsetDateTime,
     /// The package version it is held as; none for an image.
     pub package: Option<HeldPackage>,
 }

@@ -24,11 +24,11 @@ const TRUSTED_ROOT: &[u8] = include_bytes!("../signatures/trusted_root.json");
 /// then a keyless one.
 const SIGNATURES: &[u8] = include_bytes!("../signatures/cosign2-tag-signature.manifest.json");
 const PAYLOAD: &[u8] = include_bytes!("../signatures/cosign2-tag-signature.payload.json");
-const SIGNED_IMAGE: &str =
+pub(crate) const SIGNED_IMAGE: &str =
     "sha256:b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31";
 const COSIGN_RELEASE: &str = "keyless@projectsigstore.iam.gserviceaccount.com";
 const GOOGLE: &str = "https://accounts.google.com";
-const KEYED: usize = 0;
+pub(crate) const KEYED: usize = 0;
 const KEYLESS: usize = 1;
 
 async fn pool() -> PgPool {
@@ -53,7 +53,7 @@ fn tag_of(image: &str) -> String {
 }
 
 /// Signatures pushed as `manifest` under `tag`, in a store of their own.
-struct Pushed {
+pub(crate) struct Pushed {
     store: Arc<MemoryStore>,
     manifest: Digest,
     tag: String,
@@ -76,11 +76,11 @@ async fn pushed_under(tag: &str, manifest: &[u8]) -> Pushed {
 }
 
 /// The release's signatures, as cosign 2 pushed them under its image's tag.
-async fn released() -> Pushed {
+pub(crate) async fn released() -> Pushed {
     pushed_under(&tag_of(SIGNED_IMAGE), SIGNATURES).await
 }
 
-async fn deliver(pushed: &Pushed, pool: &PgPool) {
+pub(crate) async fn deliver(pushed: &Pushed, pool: &PgPool) {
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/app".to_owned(),
         digest: pushed.manifest.to_string(),
@@ -101,7 +101,7 @@ async fn deliver(pushed: &Pushed, pool: &PgPool) {
 }
 
 /// How the signature of `layer` is told apart: by its own signature, which no other has.
-fn signature_of(layer: usize) -> String {
+pub(crate) fn signature_of(layer: usize) -> String {
     let manifest: Value = serde_json::from_slice(SIGNATURES).expect("a JSON manifest");
     let signature = manifest["layers"][layer]["annotations"]["dev.cosignproject.cosign/signature"]
         .as_str()

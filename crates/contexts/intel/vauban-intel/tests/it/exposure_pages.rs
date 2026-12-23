@@ -28,7 +28,7 @@ fn held(repository: &str, count: usize) -> Vec<Holding> {
             repository: repository.to_owned(),
             authority: Uuid::nil(),
             is_released: true,
-            pushed_at: OffsetDateTime::UNIX_EPOCH,
+            aged_from: OffsetDateTime::UNIX_EPOCH,
         })
         .collect()
 }

@@ -2,6 +2,7 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use vauban_composition::contract::{CompositionQuality, UnknownReason};
 use vauban_policy::domain::{ArtefactFacts, AuthoredRule, Policy, Rule, Verdict, VerdictKey};
+use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 const NOW: OffsetDateTime = datetime!(2026-12-05 12:00 UTC);
@@ -30,8 +31,8 @@ fn unsigned_facts() -> ArtefactFacts {
         occurrences: vec![],
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
         trusted_by: None,
-        provenance: None,
-        pushed_at: NOW,
+        provenance: ProvenanceRead::Attached(Vec::new()),
+        aged_from: NOW,
         advisories_refreshed_at: NOW,
     }
 }

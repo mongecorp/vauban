@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
+use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Caller, PrincipalId, PrincipalNames, Sessions};
@@ -152,7 +153,8 @@ pub struct DenialView {
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_version: Option<String>,
     /// Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-    /// or `keys-not-verified` where the repository trusts keys alone.
+    /// `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+    /// `keys-not-verified` as an earlier version kept it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "signed-by-untrusted")]
     signature: Option<&'static str>,
@@ -167,6 +169,10 @@ pub struct DenialView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "acme/releases")]
     trust_declared_by: Option<String>,
+    /// When the artefact's age is counted from, for a refusal for its age.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "2026-11-01T09:00:00Z")]
+    age_counted_from: Option<String>,
     /// The repository it was judged for. Absent, like what follows, for a denial kept before it
     /// was recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -246,6 +252,12 @@ impl From<CurrentVerdict> for DenialCurrentVerdictView {
     }
 }
 
+fn rfc3339(instant: OffsetDateTime) -> String {
+    instant
+        .format(&Rfc3339)
+        .expect("a kept instant renders as RFC 3339")
+}
+
 fn link_to(reference: &DenialRef) -> Affordance {
     Affordance {
         method: "GET",
@@ -274,10 +286,7 @@ impl DenialView {
             rule: denial.rule,
             rule_author_name: names.of(&denial.rule_author),
             rule_author: denial.rule_author,
-            rule_modified_at: denial
-                .rule_modified_at
-                .format(&Rfc3339)
-                .expect("a kept instant renders as RFC 3339"),
+            rule_modified_at: rfc3339(denial.rule_modified_at),
             advisory: denial.advisory,
             component: denial.component,
             path: denial.path,
@@ -290,6 +299,7 @@ impl DenialView {
             signed_by: signer.map(|(identity, _)| identity.to_owned()),
             signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
             trust_declared_by: denial.trusted_by.clone(),
+            age_counted_from: denial.age_counted_from.map(rfc3339),
             repository: judged.as_ref().map(|judged| judged.repository.clone()),
             artefact: judged.as_ref().map(|judged| judged.artefact.clone()),
             advisory_set: judged.as_ref().map(|judged| judged.advisory_set),

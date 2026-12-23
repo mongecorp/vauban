@@ -1,5 +1,7 @@
 import { APIRequestContext, expect, request as requests } from '@playwright/test';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
 const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
@@ -243,4 +245,75 @@ export async function pulledManifest(
     return { status: 403, refusal: (await pulled.json()) as Pulled['refusal'] };
   }
   return { status: pulled.status() };
+}
+
+/** The signed images tests/scenarios/signatures/make.sh writes, which the scenarios' serve trusts. */
+const SIGNED = join(__dirname, '../../../tests/scenarios/signatures');
+const SIGSTORE_BUNDLE = 'application/vnd.dev.sigstore.bundle.v0.3+json';
+
+/** A signed image the scenarios push: one that verifies, and one by a signer nobody trusts. */
+export type SignedImage = 'signed' | 'signed-by-a-stranger';
+
+/** Who signed the images that verify, as their certificate names them. */
+export const SCENARIO_SIGNER = {
+  identity: 'signer@specs.example',
+  issuer: 'https://issuer.specs.example',
+};
+
+function signedFile(name: string): Buffer {
+  return readFileSync(join(SIGNED, name));
+}
+
+/**
+ * Pushes `image` to `repository` under `tag`, as the principal `app` is signed in as, with its
+ * signature attached as cosign attaches a Sigstore bundle; answers its digest.
+ */
+export async function pushedSigned(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+  image: SignedImage,
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const put = async (reference: string, mediaType: string, content: Buffer) => {
+    const answer = await request.put(`/v2/${repository}/manifests/${reference}`, {
+      headers: { authorization: `Bearer ${bearer}`, 'content-type': mediaType },
+      data: content,
+    });
+    expect(answer.status(), await answer.text()).toBe(201);
+  };
+  const manifest = signedFile(`${image}.manifest.json`);
+  const { config, layers } = JSON.parse(manifest.toString()) as {
+    config: { digest: string };
+    layers: { digest: string }[];
+  };
+  for (const { digest } of [config, ...layers]) {
+    await pushedBlob(request, bearer, repository, signedFile(`blobs/${digest.slice(7)}`));
+  }
+  await put(tag, OCI_MANIFEST, manifest);
+  const bundle = signedFile(`${image}.bundle.json`);
+  const empty = Buffer.from('{}');
+  const [bundleDigest, emptyDigest] = [
+    await pushedBlob(request, bearer, repository, bundle),
+    await pushedBlob(request, bearer, repository, empty),
+  ];
+  const signature = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_MANIFEST,
+      artifactType: SIGSTORE_BUNDLE,
+      config: {
+        mediaType: 'application/vnd.oci.empty.v1+json',
+        digest: emptyDigest,
+        size: empty.length,
+      },
+      layers: [{ mediaType: SIGSTORE_BUNDLE, digest: bundleDigest, size: bundle.length }],
+      subject: { mediaType: OCI_MANIFEST, digest: digestOf(manifest), size: manifest.length },
+    }),
+  );
+  await put(digestOf(signature), OCI_MANIFEST, signature);
+  await request.dispose();
+  return digestOf(manifest);
 }

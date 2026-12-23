@@ -2,20 +2,27 @@
 //! move, in one transaction.
 
 use sqlx::{PgConnection, PgPool};
-use vauban_registry::contract::ManifestCursor;
+use vauban_outbox::Settlement;
+use vauban_registry::contract::{ARTEFACT_INGESTED, ManifestCursor};
 use vauban_storage::contract::Digest;
 
-use super::PostgresTrustPolicies;
+use super::{PROVENANCE, PostgresTrustPolicies};
 use crate::application::port::{
-    AttachedReading, AttachedReadings, KeptSignatureStandings, Pass, ProvenanceRecords,
-    RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords,
+    AttachedReading, AttachedReadings, BundlesKeptBefore, KeptProvenance, KeptProvenanceStandings,
+    KeptProvenances, KeptSignatureStandings, KeyBundleReading, KeyCheck, KeyCheckPages,
+    KeySignatures, Pass, ProvenanceRecords, ProvenanceSignature, RecordsError, RefusedProvenance,
+    RefusedProvenances, RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords,
     TrustPolicies,
 };
 use crate::contract::{
-    ClaimedLevels, ClaimedProvenance, HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged,
-    ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding,
+    AttachedProvenance, AttachedTo, AttachmentsReading, AttestationStanding, ClaimedLevels,
+    ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
+    PROVENANCE_CHANGED, ProvenanceAttachments, ProvenanceChanged, ProvenanceClaims,
+    ProvenanceRevisions, ReadModelError, SignatureStanding,
 };
-use crate::domain::{Assurance, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
+use crate::domain::{
+    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
+};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -40,18 +47,34 @@ impl ProvenanceRecords for PostgresProvenance {
         &self,
         subject: &Digest,
         attestation: &Digest,
+        bundle: &Digest,
         claim: &ProvenanceClaim,
+        check: &SignatureCheck,
     ) -> Result<(), RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let subject = subject.to_string();
         let kept = sqlx::query!(
-            "INSERT INTO provenance_claim (artefact_digest, attestation_digest, builder, source)
-             VALUES ($1, $2, $3, $4)
-             ON CONFLICT (artefact_digest, attestation_digest) DO NOTHING",
+            "INSERT INTO provenance_claim
+                    (artefact_digest, attestation_digest, builder, source, bundle_digest,
+                     trusted_root, identity, issuer, refusal, detail)
+             VALUES ($1, $2, $3, $4, $10, $5, $6, $7, $8, $9)
+             ON CONFLICT (artefact_digest, attestation_digest) DO UPDATE
+                SET bundle_digest = excluded.bundle_digest,
+                    trusted_root = excluded.trusted_root, identity = excluded.identity,
+                    issuer = excluded.issuer, refusal = excluded.refusal, detail = excluded.detail
+              WHERE provenance_claim.trusted_root IS NULL",
             subject,
             attestation.to_string(),
             claim.builder,
             claim.source,
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
+            bundle.to_string(),
         )
         .execute(&mut *transaction)
         .await
@@ -86,6 +109,69 @@ impl ProvenanceRecords for PostgresProvenance {
             revise(&mut transaction, &subject).await?;
         }
         transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn keep_attached_content(
+        &self,
+        manifest: &Digest,
+        content: &AttachedContent,
+    ) -> Result<(), RecordsError> {
+        let attached_to = match content {
+            AttachedContent::OnlyAttachments { subject } => Some(subject.to_string()),
+            AttachedContent::NotOnlyAttachments | AttachedContent::Unreadable => None,
+        };
+        sqlx::query!(
+            "INSERT INTO attached_content (manifest_digest, attached_to) VALUES ($1, $2)
+             ON CONFLICT (manifest_digest) DO NOTHING",
+            manifest.to_string(),
+            attached_to,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+}
+
+impl ProvenanceAttachments for PostgresProvenance {
+    async fn attached_to(&self, manifest: &Digest) -> Result<AttachedTo, ReadModelError> {
+        let manifest = manifest.to_string();
+        let read = sqlx::query_scalar!(
+            "SELECT attached_to FROM attached_content WHERE manifest_digest = $1",
+            manifest,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        if let Some(attached_to) = read {
+            return attached_to.map_or(Ok(AttachedTo::Nothing), |image| {
+                image.parse().map(AttachedTo::Image).map_err(unreadable)
+            });
+        }
+        let settlement =
+            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, &manifest)
+                .await
+                .map_err(unreadable)?;
+        Ok(match settlement {
+            Settlement::Awaited => AttachedTo::NotReadYet,
+            Settlement::Settled | Settlement::GivenUp => AttachedTo::Nothing,
+        })
+    }
+}
+
+impl AttachmentsReading for PostgresProvenance {
+    async fn is_any_unread(&self, manifests: &[Digest]) -> Result<bool, ReadModelError> {
+        if manifests.is_empty() {
+            return Ok(false);
+        }
+        let manifests: Vec<String> = manifests.iter().map(Digest::to_string).collect();
+        let unsettled =
+            vauban_outbox::unsettled_among(&self.pool, ARTEFACT_INGESTED, PROVENANCE, &manifests)
+                .await
+                .map_err(unreadable)?;
+        Ok(unsettled
+            .values()
+            .any(|settlement| *settlement == Settlement::Awaited))
     }
 }
 
@@ -252,6 +338,309 @@ impl RefusedSignatures for PostgresProvenance {
     }
 }
 
+/// How long after one page of key checks the next is due: longer than `work` takes over one, so
+/// what is pushed meanwhile goes between them.
+const BETWEEN_KEY_CHECK_PAGES: time::Duration = time::Duration::seconds(5);
+
+impl KeySignatures for PostgresProvenance {
+    async fn keys_in_force(&self) -> Result<Vec<String>, RecordsError> {
+        sqlx::query_scalar!(
+            r#"SELECT DISTINCT unnest(keys) AS "key!"
+                 FROM (SELECT DISTINCT ON (repository) keys FROM trust_policy
+                        ORDER BY repository, version DESC) AS in_force"#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn signed_with_a_key(
+        &self,
+        in_force: &[String],
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> Result<Vec<(RefusedSignature, Vec<String>)>, RecordsError> {
+        if in_force.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = sqlx::query!(
+            r#"SELECT s.artefact_digest, s.signature_digest, s.bundle_digest, s.assurance,
+                      array(SELECT k.key_fingerprint FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest) AS "checked!"
+                 FROM signature_fact s
+                WHERE s.refusal = 'signed-with-a-key'
+                  AND ($1::text IS NULL OR (s.artefact_digest, s.signature_digest) > ($1, $2))
+                  AND EXISTS (SELECT 1 FROM unnest($4::text[]) AS in_force (fingerprint)
+                               WHERE NOT EXISTS (
+                                     SELECT 1 FROM key_signature_fact k
+                                      WHERE k.artefact_digest = s.artefact_digest
+                                        AND k.signature_digest = s.signature_digest
+                                        AND k.key_fingerprint = in_force.fingerprint))
+                ORDER BY s.artefact_digest, s.signature_digest
+                LIMIT $3"#,
+            after.map(|after| after.artefact.as_str()),
+            after.map(|after| after.signature.as_str()),
+            i64::try_from(limit).map_err(unavailable)?,
+            in_force,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let signature = RefusedSignature {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    signature: row.signature_digest.parse().map_err(unavailable)?,
+                    document: row.bundle_digest.parse().map_err(unavailable)?,
+                    assurance: assurance_kept(&row.assurance)?,
+                };
+                Ok((signature, row.checked))
+            })
+            .collect()
+    }
+
+    async fn keep_key_checks(
+        &self,
+        subject: &Digest,
+        signature: &Digest,
+        checks: &[KeyCheck],
+    ) -> Result<(), RecordsError> {
+        if checks.is_empty() {
+            return Ok(());
+        }
+        let fingerprints: Vec<&str> = checks
+            .iter()
+            .map(|check| check.key_fingerprint.as_str())
+            .collect();
+        let verified: Vec<bool> = checks.iter().map(|check| check.is_verified).collect();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = subject.to_string();
+        let kept = sqlx::query!(
+            "INSERT INTO key_signature_fact
+                    (artefact_digest, signature_digest, key_fingerprint, is_verified)
+             SELECT $1, $2, checked.fingerprint, checked.is_verified
+               FROM unnest($3::text[], $4::bool[]) AS checked(fingerprint, is_verified)
+             ON CONFLICT (artefact_digest, signature_digest, key_fingerprint)
+             DO UPDATE SET is_verified = true
+              WHERE NOT key_signature_fact.is_verified AND EXCLUDED.is_verified",
+            subject,
+            signature.to_string(),
+            &fingerprints as &[&str],
+            &verified,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if kept.rows_affected() > 0 {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)
+    }
+}
+
+/// The refusals a bundle made with a key was given before it was told apart.
+const REFUSED_BEFORE_KEYS: [&str; 5] = [
+    "not-in-the-log",
+    "untimed-entry",
+    "unknown-log",
+    "unknown-authority",
+    "invalid",
+];
+
+impl BundlesKeptBefore for PostgresProvenance {
+    async fn key_bundle_reading(&self) -> Result<Option<KeyBundleReading>, RecordsError> {
+        let row = sqlx::query!(
+            "SELECT began_at, is_second_pass, artefact_digest, signature_digest, is_done
+               FROM key_bundle_reading"
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(row.map(|row| KeyBundleReading {
+            began_at: row.began_at,
+            pass: if row.is_second_pass {
+                Pass::Second
+            } else {
+                Pass::First
+            },
+            after: row
+                .artefact_digest
+                .zip(row.signature_digest)
+                .map(|(artefact, signature)| KeyCheckedUpTo {
+                    artefact,
+                    signature,
+                }),
+            is_done: row.is_done,
+        }))
+    }
+
+    async fn keep_key_bundle_reading(
+        &self,
+        reading: &KeyBundleReading,
+    ) -> Result<(), RecordsError> {
+        sqlx::query!(
+            "INSERT INTO key_bundle_reading
+                    (began_at, is_second_pass, artefact_digest, signature_digest, is_done)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (is_the_only_row)
+             DO UPDATE SET began_at = EXCLUDED.began_at, is_second_pass = EXCLUDED.is_second_pass,
+                           artefact_digest = EXCLUDED.artefact_digest,
+                           signature_digest = EXCLUDED.signature_digest,
+                           is_done = EXCLUDED.is_done",
+            reading.began_at,
+            reading.pass == Pass::Second,
+            reading.after.as_ref().map(|after| after.artefact.as_str()),
+            reading.after.as_ref().map(|after| after.signature.as_str()),
+            reading.is_done,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn refused_before(
+        &self,
+        after: Option<&KeyCheckedUpTo>,
+        limit: usize,
+    ) -> Result<Vec<RefusedSignature>, RecordsError> {
+        let rows = sqlx::query!(
+            "SELECT artefact_digest, signature_digest, bundle_digest FROM signature_fact
+              WHERE assurance = 'inclusion-proof' AND refusal = ANY($4)
+                AND ($1::text IS NULL OR (artefact_digest, signature_digest) > ($1, $2))
+              ORDER BY artefact_digest, signature_digest
+              LIMIT $3",
+            after.map(|after| after.artefact.as_str()),
+            after.map(|after| after.signature.as_str()),
+            i64::try_from(limit).map_err(unavailable)?,
+            &REFUSED_BEFORE_KEYS as &[&str],
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(RefusedSignature {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    signature: row.signature_digest.parse().map_err(unavailable)?,
+                    document: row.bundle_digest.parse().map_err(unavailable)?,
+                    assurance: Assurance::InclusionProof,
+                })
+            })
+            .collect()
+    }
+
+    async fn tell_apart_as_made_with_a_key(
+        &self,
+        refused: &RefusedSignature,
+    ) -> Result<bool, RecordsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = refused.subject.to_string();
+        let told = sqlx::query!(
+            "UPDATE signature_fact SET refusal = 'signed-with-a-key', detail = NULL
+              WHERE artefact_digest = $1 AND signature_digest = $2 AND refusal = ANY($3)",
+            subject,
+            refused.signature.to_string(),
+            &REFUSED_BEFORE_KEYS as &[&str],
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let is_told = told.rows_affected() == 1;
+        if is_told {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_told)
+    }
+}
+
+impl KeyCheckPages for PostgresProvenance {
+    async fn continue_after(&self, last: &KeyCheckedUpTo) -> Result<(), RecordsError> {
+        let next = KeyChecksPage {
+            after: Some(last.clone()),
+        };
+        let due = time::OffsetDateTime::now_utc() + BETWEEN_KEY_CHECK_PAGES;
+        let mut connection = self.pool.acquire().await.map_err(unavailable)?;
+        vauban_outbox::enqueue_at(&mut connection, KEY_CHECKS_PAGE, &next, due)
+            .await
+            .map_err(unavailable)
+    }
+}
+
+impl RefusedProvenances for PostgresProvenance {
+    async fn refused_provenances(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedProvenance>,
+        limit: usize,
+    ) -> Result<Vec<RefusedProvenance>, RecordsError> {
+        let rows = sqlx::query!(
+            r#"SELECT artefact_digest, attestation_digest, bundle_digest AS "bundle_digest!"
+                 FROM provenance_claim
+                WHERE refusal IN ('unknown-log', 'unknown-authority') AND trusted_root <> $1
+                  AND bundle_digest IS NOT NULL
+                  AND ($2::text IS NULL OR (artefact_digest, attestation_digest) > ($2, $3))
+                ORDER BY artefact_digest, attestation_digest
+                LIMIT $4"#,
+            trusted_root,
+            after.map(|after| after.subject.to_string()),
+            after.map(|after| after.attestation.to_string()),
+            i64::try_from(limit).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(RefusedProvenance {
+                    subject: row.artefact_digest.parse().map_err(unavailable)?,
+                    attestation: row.attestation_digest.parse().map_err(unavailable)?,
+                    bundle: row.bundle_digest.parse().map_err(unavailable)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn judge_provenance_again(
+        &self,
+        refused: &RefusedProvenance,
+        check: &SignatureCheck,
+    ) -> Result<bool, RecordsError> {
+        let verified = check.outcome.as_ref().ok();
+        let refusal = check.outcome.as_ref().err();
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let subject = refused.subject.to_string();
+        let is_changed = sqlx::query_scalar!(
+            r#"UPDATE provenance_claim
+                  SET trusted_root = $3, identity = $4, issuer = $5, refusal = $6, detail = $7
+                 FROM (SELECT refusal FROM provenance_claim
+                        WHERE artefact_digest = $1 AND attestation_digest = $2
+                          AND refusal IN ('unknown-log', 'unknown-authority')
+                          FOR UPDATE) AS before
+                WHERE artefact_digest = $1 AND attestation_digest = $2
+            RETURNING before.refusal IS DISTINCT FROM provenance_claim.refusal AS "is_changed!""#,
+            subject,
+            refused.attestation.to_string(),
+            check.trusted_root,
+            verified.map(|verified| verified.signer.identity.as_str()),
+            verified.map(|verified| verified.signer.issuer.as_str()),
+            refusal.map(refusal_text),
+            refusal.and_then(refusal_detail),
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .unwrap_or(false);
+        if is_changed {
+            revise(&mut transaction, &subject).await?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(is_changed)
+    }
+}
+
 fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
     match refusal {
         SignatureRefusal::NotABundle(_) => "not-a-bundle",
@@ -266,6 +655,31 @@ fn refusal_text(refusal: &SignatureRefusal) -> &'static str {
         SignatureRefusal::UntrustedSigner(_) => "untrusted-signer",
         SignatureRefusal::SignedWithAKey => "signed-with-a-key",
         SignatureRefusal::Invalid(_) => "invalid",
+    }
+}
+
+/// Why a provenance's signature does not hold, in words, from the refusal it was kept with.
+fn unverified_because(refusal: Option<&str>, detail: Option<&str>) -> String {
+    let because = match refusal {
+        None => "its signature was not checked when it was kept",
+        Some("not-a-bundle") => "it is not a Sigstore bundle",
+        Some("not-a-signature" | "not-an-attestation") => "it holds no signed in-toto statement",
+        Some("not-in-the-log") => "its signature is not proved to be in the transparency log",
+        Some("untimed-entry") => "its log entry carries no signed timestamp",
+        Some("unknown-log") => "its signature was logged by a log the trusted root does not name",
+        Some("unknown-authority") => {
+            "its certificate was issued by an authority the trusted root does not name"
+        }
+        Some("over-another-artefact") => "it is about another artefact",
+        Some("ambiguous-signer") => "its certificate names no single signer",
+        Some("signed-with-a-key") => {
+            "it is signed with a key, which the trusted root cannot vouch for"
+        }
+        Some(_) => "its signature does not hold",
+    };
+    match detail {
+        Some(detail) => format!("{because}: {detail}"),
+        None => because.to_owned(),
     }
 }
 
@@ -374,6 +788,90 @@ impl ProvenanceClaims for PostgresProvenance {
     }
 }
 
+impl KeptProvenances for PostgresProvenance {
+    async fn kept(&self, artefact: &str) -> Result<Vec<KeptProvenance>, ReadModelError> {
+        let rows = sqlx::query!(
+            "SELECT attestation_digest, builder, source, trusted_root, identity, issuer, refusal,
+                    detail
+               FROM provenance_claim
+              WHERE artefact_digest = $1
+              ORDER BY attestation_digest",
+            artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| KeptProvenance {
+                attestation_digest: row.attestation_digest,
+                builder: row.builder,
+                source: row.source,
+                signature: match (row.identity, row.issuer, row.trusted_root) {
+                    (Some(identity), Some(issuer), _) => {
+                        ProvenanceSignature::Verified(Signer { identity, issuer })
+                    }
+                    (_, _, None) => ProvenanceSignature::Unchecked,
+                    _ => ProvenanceSignature::Unverified(unverified_because(
+                        row.refusal.as_deref(),
+                        row.detail.as_deref(),
+                    )),
+                },
+            })
+            .collect())
+    }
+
+    async fn is_settled(&self, artefact: &str) -> Result<bool, ReadModelError> {
+        let settlement =
+            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, artefact)
+                .await
+                .map_err(unreadable)?;
+        Ok(settlement != Settlement::Awaited)
+    }
+}
+
+impl KeptProvenanceStandings for PostgresProvenance {
+    async fn kept_provenances(
+        &self,
+        held: &HeldUnder,
+    ) -> Result<Vec<AttachedProvenance>, ReadModelError> {
+        let kept = self.kept(&held.artefact).await?;
+        let trust = PostgresTrustPolicies::new(self.pool.clone())
+            .current(held.authority)
+            .await
+            .map_err(unreadable)?;
+        Ok(kept
+            .into_iter()
+            .map(|provenance| {
+                let standing = match provenance.signature {
+                    ProvenanceSignature::Verified(signer) if trust.trusts(&signer) => {
+                        AttestationStanding::Trusted {
+                            identity: signer.identity,
+                            issuer: signer.issuer,
+                        }
+                    }
+                    ProvenanceSignature::Verified(signer) => {
+                        AttestationStanding::SignedByUntrusted {
+                            identity: signer.identity,
+                            issuer: signer.issuer,
+                        }
+                    }
+                    ProvenanceSignature::Unverified(why) => AttestationStanding::Unverified(why),
+                    ProvenanceSignature::Unchecked => {
+                        AttestationStanding::Unverified(unverified_because(None, None))
+                    }
+                };
+                AttachedProvenance {
+                    attestation_digest: provenance.attestation_digest,
+                    builder: provenance.builder,
+                    source: provenance.source,
+                    standing,
+                }
+            })
+            .collect())
+    }
+}
+
 impl KeptSignatureStandings for PostgresProvenance {
     async fn kept_standing(&self, held: &HeldUnder) -> Result<SignatureStanding, ReadModelError> {
         let signed_by: Vec<(Signer, Assurance)> = sqlx::query!(
@@ -400,10 +898,30 @@ impl KeptSignatureStandings for PostgresProvenance {
             }
         })
         .collect();
+        let keyed: Vec<KeyChecks> = sqlx::query!(
+            r#"SELECT array(SELECT k.key_fingerprint FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest
+                             ORDER BY 1) AS "fingerprints!",
+                      array(SELECT k.is_verified FROM key_signature_fact k
+                             WHERE k.artefact_digest = s.artefact_digest
+                               AND k.signature_digest = s.signature_digest
+                             ORDER BY k.key_fingerprint) AS "verified!"
+                 FROM signature_fact s
+                WHERE s.artefact_digest = $1 AND s.refusal = 'signed-with-a-key'
+                ORDER BY s.signature_digest"#,
+            held.artefact,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|row| KeyChecks(row.fingerprints.into_iter().zip(row.verified).collect()))
+        .collect();
         let trust = PostgresTrustPolicies::new(self.pool.clone())
             .current(held.authority)
             .await
             .map_err(unreadable)?;
-        Ok(trust.standing(&signed_by))
+        Ok(trust.standing(&signed_by, &keyed))
     }
 }

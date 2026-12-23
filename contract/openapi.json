@@ -847,6 +847,67 @@
         }
       }
     },
+    "/api/artefacts/{digest}/provenance": {
+      "get": {
+        "tags": [
+          "artefacts"
+        ],
+        "operationId": "read_artefact_provenance",
+        "parameters": [
+          {
+            "name": "digest",
+            "in": "path",
+            "description": "The artefact's digest, `sha256:` and all",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SLSA provenances attached to the artefact, and whether they verify",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtefactProvenanceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No artefact the caller may read is known under this digest",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provenance cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/artefacts/{digest}/verdicts": {
       "get": {
         "tags": [
@@ -8200,6 +8261,17 @@
               }
             ]
           },
+          "provenance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "The SLSA provenances attached to it, and whether they verify."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self": {
             "$ref": "#/components/schemas/Affordance"
           },
@@ -8288,6 +8360,25 @@
           }
         }
       },
+      "ArtefactProvenanceView": {
+        "type": "object",
+        "required": [
+          "reading",
+          "attestations"
+        ],
+        "properties": {
+          "attestations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttestationView"
+            },
+            "description": "Those attached in a repository the caller may read; none unless `reading` is `read`."
+          },
+          "reading": {
+            "$ref": "#/components/schemas/ProvenanceReading"
+          }
+        }
+      },
       "ArtefactVerdictsView": {
         "type": "object",
         "required": [
@@ -8368,6 +8459,50 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "AttestationView": {
+        "type": "object",
+        "description": "A SLSA provenance attached to the artefact: what it claims, and whether its signature\nverifies against the trusted root.",
+        "required": [
+          "digest",
+          "builder",
+          "source",
+          "verifies"
+        ],
+        "properties": {
+          "builder": {
+            "$ref": "#/components/schemas/ClaimedNameView"
+          },
+          "digest": {
+            "type": "string",
+            "example": "sha256:9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+          },
+          "notVerifiedBecause": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present when it does not verify: a sentence.",
+            "example": "It is about another artefact."
+          },
+          "signedBy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SignerView",
+                "description": "Who signed it; present when it verifies."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ClaimedNameView"
+          },
+          "verifies": {
+            "type": "boolean"
           }
         }
       },
@@ -8660,6 +8795,27 @@
         "properties": {
           "isRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "ClaimedNameView": {
+        "type": "object",
+        "description": "A builder or source as the provenance names it, in full. Verifying says who signed the\nprovenance, not that anyone trusts what it names.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name as a link; present when the provenance verifies and the name is an `https`\naddress.",
+            "example": "https://github.com/acme/app"
+          },
+          "name": {
+            "type": "string",
+            "example": "https://github.com/acme/app"
           }
         }
       },
@@ -9051,6 +9207,14 @@
             "format": "int64",
             "description": "The advisory set it was judged against."
           },
+          "ageCountedFrom": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the artefact's age is counted from, for a refusal for its age.",
+            "example": "2026-11-01T09:00:00Z"
+          },
           "artefact": {
             "type": [
               "string",
@@ -9123,7 +9287,7 @@
               "string",
               "null"
             ],
-            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\nor `keys-not-verified` where the repository trusts keys alone.",
+            "description": "Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,\n`signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or\n`keys-not-verified` as an earlier version kept it.",
             "example": "signed-by-untrusted"
           },
           "signedBy": {
@@ -10578,6 +10742,7 @@
           "outbox",
           "parkedDeliveries",
           "unevaluatedPulls",
+          "unavailablePulls",
           "degraded"
         ],
         "properties": {
@@ -10597,6 +10762,10 @@
           "parkedDeliveries": {
             "$ref": "#/components/schemas/OverviewCount",
             "description": "Deliveries of events given up on after failing every retry, which the outbox's age leaves\nout."
+          },
+          "unavailablePulls": {
+            "$ref": "#/components/schemas/OverviewCount",
+            "description": "Pulls refused since yesterday because policy could not be asked, each time a client asked. A\nreplica that dies loses those of its last minute, or since the database went away."
           },
           "unevaluatedPulls": {
             "$ref": "#/components/schemas/OverviewCount",
@@ -11328,7 +11497,7 @@
               "string",
               "null"
             ],
-            "description": "Why it would be refused when it cannot be judged: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
+            "description": "Why it would be refused when it cannot be judged: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable`,\n`policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,\n`lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,\n`lists-what-is-not-held`, `nests-too-deep` or `lists-too-many`."
           }
         }
       },
@@ -11556,6 +11725,15 @@
             "example": "urn:vauban:problem:second-factor-proof-required"
           }
         }
+      },
+      "ProvenanceReading": {
+        "type": "string",
+        "description": "How far the artefact's provenance is read.",
+        "enum": [
+          "read",
+          "not-read-yet",
+          "never-read-for-this-kind"
+        ]
       },
       "ReEnrolmentView": {
         "type": "object",
@@ -11927,7 +12105,7 @@
         "properties": {
           "areKeysVerified": {
             "type": "boolean",
-            "description": "Whether a signature made with a declared key is verified: not yet, so a repository trusting\nkeys alone has every artefact it holds refused where a signature is required."
+            "description": "Whether a signature made with a declared key is verified against it: it is."
           },
           "keys": {
             "type": "array",
@@ -12010,7 +12188,7 @@
               "string",
               "null"
             ],
-            "description": "Why it could not be judged, when it was not: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
+            "description": "Why it could not be judged, when it was not: `composition-unknown`,\n`composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,\n`matching-given-up`, `composition-partial`, `provenance-unverifiable` or\n`policy-inputs-unavailable`."
           },
           "verdict": {
             "type": "string",
@@ -12867,6 +13045,24 @@
           }
         }
       },
+      "SignerView": {
+        "type": "object",
+        "description": "The identity a keyless certificate names, and the issuer that vouched.",
+        "required": [
+          "identity",
+          "issuer"
+        ],
+        "properties": {
+          "identity": {
+            "type": "string",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+          },
+          "issuer": {
+            "type": "string",
+            "example": "https://token.actions.githubusercontent.com"
+          }
+        }
+      },
       "StandingView": {
         "type": "string",
         "description": "Where a waiver stands now.",
@@ -13231,7 +13427,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root` or `unreadable-layer`.",
+            "description": "`no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,\n`escapes-root`, `unreadable-layer` or `unreadable-manifest`.",
             "example": "limit-crossed"
           }
         }
@@ -13401,7 +13597,7 @@
       },
       "VerdictSignatureView": {
         "type": "object",
-        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or\n`keys-not-verified`.",
+        "description": "How an artefact's signatures stood: `trusted`, with the signer and whether the log only\npromised to include its signature, `trusted-key` with the key's fingerprint, or why none was:\n`unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or\n`keys-not-verified` as an earlier version kept it.",
         "required": [
           "standing"
         ],
@@ -13424,6 +13620,14 @@
               "string",
               "null"
             ]
+          },
+          "keyFingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Present for a signature made with a key the repository trusts: that key's fingerprint.",
+            "example": "sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577"
           },
           "standing": {
             "type": "string",

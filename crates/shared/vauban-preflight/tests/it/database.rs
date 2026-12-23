@@ -1,7 +1,7 @@
 //! What `vauban migrate` refuses to start without, read from the database.
 
 use sqlx::{Connection, PgConnection};
-use vauban_preflight::{REQUIRED_ROLES, database_gaps};
+use vauban_preflight::{REQUIRED_ROLES, database_gaps, rebuild_sizes};
 
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
@@ -92,14 +92,14 @@ async fn reports_every_gap_in_one_run_not_the_first() {
 }
 
 #[tokio::test]
-async fn names_declared_storage_too_small_for_a_second_finding_table() {
+async fn names_declared_storage_too_small_for_a_rebuild() {
     let mut migration = connected(MIGRATION).await;
 
     let gaps = database_gaps(&mut migration, REQUIRED_ROLES, Some(1))
         .await
         .unwrap();
 
-    assert_eq!(prerequisites(&gaps), ["room for a second finding table"]);
+    assert_eq!(prerequisites(&gaps), ["room for a rebuild of the findings"]);
 }
 
 #[tokio::test]
@@ -111,6 +111,26 @@ async fn finds_room_in_declared_storage_large_enough() {
         .unwrap();
 
     assert_eq!(prerequisites(&gaps), Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn counts_the_findings_of_a_schema_older_than_their_summary() {
+    let mut migration = connected(MIGRATION).await;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE finding AS SELECT generate_series(1, 10000) AS id;
+         SET search_path = pg_temp",
+    )
+    .execute(&mut migration)
+    .await
+    .unwrap();
+    let findings: i64 = sqlx::query_scalar("SELECT pg_total_relation_size('finding')")
+        .fetch_one(&mut migration)
+        .await
+        .unwrap();
+
+    let sizes = rebuild_sizes(&mut migration).await.unwrap();
+
+    assert_eq!(sizes.tables, 2 * findings.unsigned_abs());
 }
 
 #[tokio::test]

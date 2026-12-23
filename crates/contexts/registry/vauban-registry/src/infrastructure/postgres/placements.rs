@@ -9,8 +9,9 @@ use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
 };
 use crate::contract::{
-    AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes, HeldPackage, MAVEN_JAR,
-    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+    ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
+    HeldPackage, MAVEN_JAR, MOST_ATTACHMENTS, ManifestCursor, ManifestTags, NPM_TARBALL, Placement,
+    PlacementsError, SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -78,6 +79,44 @@ impl ManifestTags for PostgresPlacements {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)
+    }
+}
+
+impl ArtefactAttachments for PostgresPlacements {
+    async fn attached_to(&self, digest: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        let encoded = digest.to_string().replace(':', "-");
+        let tags = ["sig", "att"].map(|kind| format!("{encoded}.{kind}"));
+        let kinds = SIGNED_KINDS.map(|kind| format!("{kind}%"));
+        let attached = sqlx::query_scalar!(
+            r#"SELECT artefact.digest
+                 FROM (SELECT referrer.artefact_id
+                         FROM artefact AS subject
+                         JOIN manifest ON manifest.artefact_id = subject.id
+                         JOIN referrer ON referrer.repository_id = manifest.repository_id
+                                      AND referrer.subject_digest = subject.digest
+                        WHERE subject.digest = $1 AND referrer.artifact_type LIKE ANY ($2)
+                       UNION
+                       SELECT tag.artefact_id
+                         FROM artefact AS subject
+                         JOIN manifest ON manifest.artefact_id = subject.id
+                         JOIN tag ON tag.repository_id = manifest.repository_id
+                                 AND tag.name = ANY ($3)
+                        WHERE subject.digest = $1) AS attached
+                 JOIN artefact ON artefact.id = attached.artefact_id
+                ORDER BY artefact.digest
+                LIMIT $4"#,
+            digest.to_string(),
+            &kinds as &[String],
+            &tags as &[String],
+            i64::try_from(MOST_ATTACHMENTS).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        attached
+            .iter()
+            .map(|digest| digest.parse().map_err(unavailable))
+            .collect()
     }
 }
 
@@ -165,6 +204,7 @@ impl Placements for PostgresPlacements {
             r#"SELECT r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
                     m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                     m.pushed_at AS "pushed_at!",
+                    coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
                     array(SELECT t.name FROM tag t
                            WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                            ORDER BY t.name) AS "tags!",
@@ -175,6 +215,7 @@ impl Placements for PostgresPlacements {
               WHERE a.digest = $1
              UNION ALL
              SELECT r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
+                    v.published_at,
                     array(SELECT t.tag FROM package_tag t
                            WHERE t.repository_id = v.repository_id AND t.package = v.package
                              AND t.version = v.version
@@ -186,7 +227,7 @@ impl Placements for PostgresPlacements {
               WHERE a.digest = $1
              UNION ALL
              SELECT r.name, coalesce(r.declared_by, r.id), $3, r.is_immutable, f.deployed_at,
-                    '{}'::text[], f.group_id || ':' || f.artifact_id, f.version
+                    f.deployed_at, '{}'::text[], f.group_id || ':' || f.artifact_id, f.version
                FROM artefact a
                JOIN maven_file f ON f.held_artefact_id = a.id
                JOIN repository r ON r.id = f.repository_id
@@ -208,6 +249,7 @@ impl Placements for PostgresPlacements {
                 tags: row.tags,
                 is_released: row.is_immutable,
                 pushed_at: row.pushed_at,
+                aged_from: row.aged_from,
                 package: held_package(row.package, row.version),
             })
             .collect())
@@ -251,6 +293,7 @@ impl Placements for PostgresPlacements {
                      coalesce(r.declared_by, r.id) AS "authority!", r.ecosystem AS "ecosystem!",
                      m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                      m.pushed_at AS "pushed_at!",
+                     coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
                      array(SELECT t.name FROM tag t
                             WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                             ORDER BY t.name) AS "tags!",
@@ -275,7 +318,7 @@ impl Placements for PostgresPlacements {
                LIMIT $8)
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $9,
-                     r.is_immutable, v.published_at,
+                     r.is_immutable, v.published_at, v.published_at,
                      array(SELECT t.tag FROM package_tag t
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
@@ -302,7 +345,7 @@ impl Placements for PostgresPlacements {
                LIMIT $8)
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $10,
-                     r.is_immutable, f.deployed_at, '{}'::text[],
+                     r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
                      f.group_id || ':' || f.artifact_id, f.version
                 FROM maven_file f
                 JOIN artefact a ON a.id = f.held_artefact_id
@@ -358,6 +401,7 @@ impl Placements for PostgresPlacements {
                         tags: row.tags,
                         is_released: row.is_immutable,
                         pushed_at: row.pushed_at,
+                        aged_from: row.aged_from,
                         package: held_package(row.package, row.version),
                     },
                 })

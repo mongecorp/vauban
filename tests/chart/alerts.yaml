@@ -111,6 +111,73 @@ tests:
         eval_time: 5h
         exp_alerts: []
 
+  - name: a protocol serve keeps failing pages, until half an hour after its last failure, and no other does
+    interval: 30s
+    input_series:
+      - series: vauban_requests_failed_total{job="registry/vauban", pod="serve-1", protocol="oci", status="500"}
+        values: 0x20 20+20x39 800x100
+      - series: vauban_requests_answered_total{job="registry/vauban", pod="serve-1", protocol="oci"}
+        values: 0+20x160
+      - series: vauban_requests_failed_total{job="registry/vauban", pod="serve-1", protocol="npm", status="502"}
+        values: 0+5x160
+      - series: vauban_requests_answered_total{job="registry/vauban", pod="serve-1", protocol="npm"}
+        values: 0+5x160
+    alert_rule_test:
+      - alertname: VaubanServeFailing
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: VaubanServeFailing
+        eval_time: 17m
+        exp_alerts: [&failing { exp_labels: { severity: page, protocol: oci }, exp_annotations: { summary: "serve keeps failing oci requests.", runbook_url: *runbook } }]
+      - alertname: VaubanServeFailing
+        eval_time: 62m
+        exp_alerts: []
+
+  - name: one failure pages nobody, though nothing else is asked
+    interval: 30s
+    input_series:
+      - series: vauban_requests_failed_total{job="registry/vauban", protocol="oci", status="500"}
+        values: 0x20 1x120
+      - series: vauban_requests_answered_total{job="registry/vauban", protocol="oci"}
+        values: 0x20 1x120
+    alert_rule_test:
+      - alertname: VaubanServeFailing
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: VaubanServeFailing
+        eval_time: 25m
+        exp_alerts: []
+
+  - name: requests that all fail but come eight minutes apart page, without a break between them
+    interval: 30s
+    input_series:
+      - series: vauban_requests_failed_total{job="registry/vauban", protocol="oci", status="500"}
+        values: &eight_minutes_apart 0x20 1x15 2x15 3x15 4x15 5x15
+      - series: vauban_requests_answered_total{job="registry/vauban", protocol="oci"}
+        values: *eight_minutes_apart
+    alert_rule_test:
+      - alertname: VaubanServeFailing
+        eval_time: 22m
+        exp_alerts: [*failing]
+      - alertname: VaubanServeFailing
+        eval_time: 25m
+        exp_alerts: [*failing]
+      - alertname: VaubanServeFailing
+        eval_time: 33m
+        exp_alerts: [*failing]
+
+  - name: a failure a minute among hundreds of requests answered pages nobody
+    interval: 1m
+    input_series:
+      - series: vauban_requests_failed_total{job="registry/vauban", protocol="oci", status="500"}
+        values: 0+1x90
+      - series: vauban_requests_answered_total{job="registry/vauban", protocol="oci"}
+        values: 0+300x90
+    alert_rule_test:
+      - alertname: VaubanServeFailing
+        eval_time: 1h
+        exp_alerts: []
+
   - name: a suspended schedule is not overdue, as it has no next run
     interval: 1m
     input_series: [*succeeded_at_0100, *last_scheduled_at_0200]
@@ -164,3 +231,56 @@ tests:
       - alertname: VaubanMaintainOverdue
         eval_time: 23h
         exp_alerts: []
+
+  - name: pulls refused for five minutes because policy cannot be asked page, until half an hour after the last
+    interval: 30s
+    input_series:
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-1"}
+        values: 0x20 1+1x39 40x100
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-2"}
+        values: 0x160
+    alert_rule_test:
+      - alertname: VaubanPullsUnavailable
+        eval_time: 14m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 17m
+        exp_alerts: [&unavailable { exp_labels: { severity: page }, exp_annotations: { summary: "Pulls that policy guards are refused, because serve cannot ask policy.", runbook_url: *runbook } }]
+      - alertname: VaubanPullsUnavailable
+        eval_time: 62m
+        exp_alerts: []
+
+  - name: a few pulls refused within a minute page nobody
+    interval: 30s
+    input_series:
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-1"}
+        values: 0x20 3 7 7x100
+    alert_rule_test:
+      - alertname: VaubanPullsUnavailable
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 15m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 25m
+        exp_alerts: []
+
+  - name: pulls all refused but eight minutes apart page, without a break between them
+    interval: 30s
+    input_series:
+      - series: vauban_pulls_refused_unavailable_total{job="registry/vauban", pod="serve-1"}
+        values: 0x20 1x15 2x15 3x15 4x15 5x15
+    alert_rule_test:
+      - alertname: VaubanPullsUnavailable
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: VaubanPullsUnavailable
+        eval_time: 22m
+        exp_alerts: [*unavailable]
+      - alertname: VaubanPullsUnavailable
+        eval_time: 25m
+        exp_alerts: [*unavailable]
+      - alertname: VaubanPullsUnavailable
+        eval_time: 33m
+        exp_alerts: [*unavailable]
