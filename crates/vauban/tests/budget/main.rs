@@ -4,6 +4,7 @@ mod artefacts_list;
 mod audit_record;
 mod draft_preview;
 mod findings_register;
+mod images_by_artefact;
 mod matching;
 mod npm_remote;
 mod outbox_backlog;
