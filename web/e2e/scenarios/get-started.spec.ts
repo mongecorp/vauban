@@ -30,6 +30,22 @@ test('copying a command to get started is announced', async ({ page }) => {
   await expect.poll(() => announced(page)).toContain(copied);
 });
 
+test('landing on the overview while Get started is incomplete leaves focus at the top of the page', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  await page.goto('/supply');
+  await expect(page).toHaveURL(/\/supply\/start$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get started');
+  await page.waitForLoadState('networkidle');
+
+  await page.keyboard.press('Tab');
+
+  expect(await page.evaluate(() => document.activeElement?.closest('main') === null)).toBe(true);
+});
+
 test('the progress to get started is said as a count of five, on the page and in the rail', async ({
   page,
 }) => {

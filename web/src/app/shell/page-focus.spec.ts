@@ -80,6 +80,15 @@ describe('PageFocus', () => {
     ]);
   });
 
+  it('moves no focus when a page is opened in place of the one asked for', async () => {
+    const focused = document.activeElement;
+
+    await TestBed.inject(Router).navigateByUrl('/artefact', { replaceUrl: true });
+    await harness.fixture.whenStable();
+
+    expect(document.activeElement).toBe(focused);
+  });
+
   it('moves no focus when a link changes only what the page shows', async () => {
     await followed('Findings');
 

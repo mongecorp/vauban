@@ -2,7 +2,7 @@ import { afterNextRender, DOCUMENT, inject, Injectable, Injector } from '@angula
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
-/** Moves focus to the heading of each page navigation opens, so the page is named once. */
+/** Moves focus to the heading of each page navigation opens, but not one opened in its place. */
 @Injectable({ providedIn: 'root' })
 export class PageFocus {
   private readonly router = inject(Router);
@@ -16,8 +16,11 @@ export class PageFocus {
       .subscribe((event) => {
         const page = event.urlAfterRedirects.split(/[?#]/)[0];
         const isAnotherPage = shown !== undefined && page !== shown;
+        const navigation = this.router.getCurrentNavigation();
+        const isInPlace =
+          navigation?.trigger === 'imperative' && navigation.extras.replaceUrl === true;
         shown = page;
-        if (isAnotherPage) {
+        if (isAnotherPage && !isInPlace) {
           afterNextRender(() => this.focusHeading(), { injector: this.injector });
         }
       });

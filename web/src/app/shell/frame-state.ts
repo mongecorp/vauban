@@ -76,7 +76,7 @@ export class FrameState {
   /** A landing on the overview goes to Get started while it is incomplete. */
   private async leadToGetStarted(view: FrameView): Promise<void> {
     if (view.gettingStarted && this.router.url === OVERVIEW) {
-      await this.router.navigateByUrl(GET_STARTED);
+      await this.router.navigateByUrl(GET_STARTED, { replaceUrl: true });
     }
   }
 }
