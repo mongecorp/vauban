@@ -18,6 +18,10 @@ const SIGNER = {
   identity: 'https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main',
   issuer: 'https://token.actions.githubusercontent.com',
 };
+const WORKFLOW = {
+  workflow: 'https://github.com/acme/app/.github/workflows/release.yml',
+  issuer: 'https://token.actions.githubusercontent.com',
+};
 const READABLE = {
   isReadable: true,
   key: '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n-----END PUBLIC KEY-----',
@@ -115,6 +119,23 @@ describe('Repository, whom it trusts to sign', () => {
     expect(section(fixture)).toContain('Signers it trusts');
     expect(section(fixture)).toContain(SIGNER.identity);
     expect(section(fixture)).toContain(`identity issued by ${SIGNER.issuer}`);
+  });
+
+  it('says which signers it trusts on any version tag, apart from those named exactly', async () => {
+    const fixture = await opened((request) =>
+      request.flush(trust({ signers: [SIGNER, WORKFLOW] }), OK),
+    );
+
+    const said = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[aria-labelledby="trusted-signers"] li',
+      ),
+      (signer) => signer.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(said).toEqual([
+      `${SIGNER.identity} identity issued by ${SIGNER.issuer}`,
+      `${WORKFLOW.workflow} workflow on any version tag, identity issued by ${WORKFLOW.issuer}`,
+    ]);
   });
 
   it('says it trusts no signer, and what that means for a signature rule, when it names none', async () => {

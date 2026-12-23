@@ -54,6 +54,7 @@ async fn trusting(pool: &PgPool, keys: &[&str]) -> Uuid {
         repository,
         version: 1,
         signers: Vec::new(),
+        workflows: Vec::new(),
         keys: keys.iter().map(|key| (*key).to_owned()).collect(),
     };
     PostgresTrustPolicies::new(pool.clone())
