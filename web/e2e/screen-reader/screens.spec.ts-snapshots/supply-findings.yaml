@@ -71,4 +71,8 @@
     - button "Filter"
     - button "Clear"
   - paragraph: Showing every advisory found, the most released first.
-  - paragraph: No findings across the repositories you can read, as of advisory set <n>.
+  - paragraph:
+    - text: No findings across the repositories you can read, as of
+    - link "advisory set <n>":
+      - /url: /supply/advisories/<n>
+    - text: .
