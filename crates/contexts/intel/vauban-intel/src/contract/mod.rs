@@ -1,6 +1,7 @@
 mod addresses;
 mod advisory_records;
 mod advisory_set;
+mod claimed_findings;
 mod exposure_pages;
 mod findings;
 mod findings_changed;
@@ -12,6 +13,7 @@ pub use advisory_records::{AdvisoryRecords, NamedRecord};
 pub use advisory_set::{
     AdvisorySetChanges, AdvisorySetUnavailable, ChangedAdvisory, CurrentAdvisorySet, SetChanges,
 };
+pub use claimed_findings::{ClaimedFindings, FindingsOfClaims};
 pub use exposure_pages::{
     EXPOSURE_REBUILD_REQUESTED, ExposureRebuildRequested, REPOSITORY_EXPOSURE_PAGE, RebuiltUpTo,
     RepositoryExposurePage,

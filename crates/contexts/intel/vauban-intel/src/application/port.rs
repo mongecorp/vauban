@@ -144,6 +144,21 @@ pub trait RangesByKey: Send + Sync {
     ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
 }
 
+/// The ranges filed under advisory keys, read with the version of the set in force in one snapshot.
+pub trait RangesInForce: Send + Sync {
+    fn filed_in_force(
+        &self,
+        keys: &[PackageKey],
+    ) -> impl Future<Output = Result<RangesOfSet, MatchingError>> + Send;
+}
+
+/// The ranges filed under the keys asked, and the advisory set they are those of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangesOfSet {
+    pub advisory_set: i64,
+    pub ranges: Vec<FiledRange>,
+}
+
 /// The committed advisory sets whose delta is still to be matched.
 pub trait AdvisorySetDeltas: Send + Sync {
     /// Committed sets never matched, or changed since they were, oldest first.

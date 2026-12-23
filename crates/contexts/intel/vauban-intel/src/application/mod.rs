@@ -7,6 +7,7 @@ mod exposure_pages;
 mod feed_age;
 mod findings_register;
 mod match_artefact;
+mod match_claims;
 pub mod port;
 mod rebuild_findings;
 mod refresh_exposure;
@@ -26,6 +27,7 @@ pub use findings_register::{
     FindingsRegisterError, RegisterPage, RegisteredAdvisory, findings_register, register_total,
 };
 pub use match_artefact::{ArtefactMatching, match_artefact};
+pub use match_claims::ClaimsMatching;
 pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};
 pub use refresh_exposure::{ExposureRefresh, counted_by_authority};
 pub use rematch_advisories::{ADVISORIES_PER_PAGE, Rematched, rematch_advisories};

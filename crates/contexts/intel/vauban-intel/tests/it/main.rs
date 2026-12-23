@@ -8,6 +8,8 @@ mod affected_artefacts;
 mod affected_by;
 mod artefact_findings_api;
 mod artefact_matching;
+mod claimed_candidates;
+mod claimed_findings;
 mod components_extracted;
 mod exposure_events;
 mod exposure_page_queue;
