@@ -176,6 +176,7 @@ echo "→ without one object read from the store since the advisory"
 read_after="$(objects_read)"
 [[ "${read_after}" == "${read_before}" ]] \
   || fail "the store handed out $((read_after - read_before)) objects while the verdict flipped"
+work_started
 
 # ── #648: an enforcing repository refuses, answers 503 while it cannot judge, serves once waived ──
 
