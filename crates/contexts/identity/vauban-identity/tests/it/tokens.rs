@@ -253,6 +253,11 @@ impl Install {
     }
 
     async fn administrator(&self) -> String {
+        self.named_administrator().await.1
+    }
+
+    /// An install administrator's name and session.
+    async fn named_administrator(&self) -> (String, String) {
         let (name, cookie) = self.signed_in().await;
         appoint_install_administrator(
             &PostgresPrincipals::new(self.pool.clone()),
@@ -261,7 +266,7 @@ impl Install {
         )
         .await
         .unwrap();
-        cookie
+        (name, cookie)
     }
 
     /// A service account the administrator created; answers its name.
@@ -1115,7 +1120,8 @@ async fn a_service_account_s_tokens_list_the_repositories_it_may_read_and_write(
 #[tokio::test]
 async fn a_service_account_granted_nothing_reaches_nothing_whatever_its_administrator_reaches() {
     let install = install().await;
-    let administrator = install.administrator().await;
+    let (administrator_name, administrator) = install.named_administrator().await;
+    install.grant(&administrator_name, &[Action::Read]).await;
     let name = install.service_account(&administrator).await;
 
     let listed = install
