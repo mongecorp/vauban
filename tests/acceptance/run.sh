@@ -66,6 +66,31 @@ until_composed() {
   fail "work did not compose $1 within a minute"
 }
 
+# What the flip of the image $1 waits on, for a wait that ran out: its findings and verdicts, the
+# advisory sets, what the outbox still holds and when it was last analysed, and work's last words.
+flip_state() {
+  psql_as "${DATABASE_URL}" -P footer=off -F ' | ' -v digest="$1" <<'SQL' >&2
+\echo findings of the image
+SELECT feed, advisory_id, severity FROM finding WHERE artefact_digest = :'digest';
+\echo verdicts of the image
+SELECT repository, state, denial_ref, reason, advisory_set_version, matched_facts_version, valid_until
+  FROM verdict WHERE artefact_digest = :'digest';
+\echo latest advisory sets
+SELECT version, committed_at, rematched_at FROM advisory_set ORDER BY version DESC LIMIT 3;
+\echo events waiting in the outbox
+SELECT topic, count(*), max(attempts), min(available_at), count(parked_at), max(failure)
+  FROM outbox GROUP BY topic;
+\echo deliveries not made
+SELECT subscriber, topic, count(*), max(attempts), min(available_at), count(parked_at), max(failure)
+  FROM outbox_delivery WHERE delivered_at IS NULL GROUP BY subscriber, topic;
+\echo outbox statistics
+SELECT relname, n_live_tup, n_dead_tup, last_analyze, last_autoanalyze
+  FROM pg_stat_user_tables WHERE relname IN ('outbox', 'outbox_delivery');
+SQL
+  echo "the end of work's log:" >&2
+  tail -n 40 "${WORK}/work.log" >&2
+}
+
 # Every object the store has handed out so far, as the store itself counts them.
 objects_read() {
   curl -sf "${GARAGE_METRICS}" \
@@ -146,7 +171,8 @@ for _ in $(seq 60); do
   fi
   sleep 1
 done
-[[ "${flipped:-}" == yes ]] || { cat "${WORK}/docker.out" >&2; fail "the released image was not refused"; }
+[[ "${flipped:-}" == yes ]] \
+  || { cat "${WORK}/docker.out" >&2; flip_state "${digest}"; fail "the released image was not refused"; }
 
 echo "→ and its next promotion is refused"
 status="$(promoted "${NEXT}")"
