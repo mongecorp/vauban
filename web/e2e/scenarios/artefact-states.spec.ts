@@ -184,6 +184,27 @@ test('an artefact held where nothing may be promoted into says so', async ({ pag
   await expectAccessible(page, 'Artefact, nowhere to promote');
 });
 
+test('an artefact whose only promotion would go into a repository not declared immutable says what a target needs', async ({
+  page,
+}) => {
+  await signedIn(page);
+  applyDeclaration(
+    `${STAGING};read=${OPERATOR};write=${OPERATOR};promote=${OPERATOR},` +
+      `${RELEASE};read=${OPERATOR};promote=${OPERATOR}`,
+  );
+  const digest = await pushedImage(page.request, OPERATOR, STAGING, `mutable-${Date.now()}`, [
+    { name: 'scenarios-kept-lib', version: '1.0' },
+  ]);
+  await page.goto(`/supply/artefacts/${digest}`);
+
+  await expect(
+    page.getByText(
+      'Only a repository declared immutable can be promoted into, and none you may promote into is.',
+    ),
+  ).toBeVisible();
+  await expectAccessible(page, 'Artefact, no repository declared immutable to promote into');
+});
+
 test('a promotion that policy would refuse says so, and by which rule', async ({ page }) => {
   test.setTimeout(120_000);
   await signedIn(page);

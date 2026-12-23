@@ -11642,6 +11642,14 @@
           "targets"
         ],
         "properties": {
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why none is a target, when the caller may promote only into repositories that cannot be.",
+            "example": "Only a repository declared immutable can be promoted into, and none you may promote into is."
+          },
           "targets": {
             "type": "array",
             "items": {

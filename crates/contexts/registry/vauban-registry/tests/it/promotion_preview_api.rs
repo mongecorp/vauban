@@ -377,6 +377,55 @@ async fn lists_the_released_repositories_the_caller_may_promote_into_each_with_i
 }
 
 #[tokio::test]
+async fn says_a_target_is_declared_immutable_where_the_caller_may_promote_only_into_others() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+    let installed = vec![
+        declared(1, "team/app", false),
+        declared(4, "staging/app", false),
+    ];
+
+    let answer = get_in(
+        installed,
+        vec![placement("team/app")],
+        DecidedBy::Itself,
+        &foreseen,
+        &targets_of(DIGEST, "team/app"),
+    )
+    .await;
+
+    assert_eq!(
+        answer,
+        (
+            StatusCode::OK,
+            json!({
+                "targets": [],
+                "explanation": "Only a repository declared immutable can be promoted into, and none you may promote into is.",
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn says_nothing_more_where_the_caller_may_promote_nowhere() {
+    let foreseen = Foreseen::deciding(PromotionDecision::Promote);
+    let installed = vec![
+        declared(1, "team/app", false),
+        declared(3, "releases/other", true),
+    ];
+
+    let answer = get_in(
+        installed,
+        vec![placement("team/app")],
+        DecidedBy::Itself,
+        &foreseen,
+        &targets_of(DIGEST, "team/app"),
+    )
+    .await;
+
+    assert_eq!(answer, (StatusCode::OK, json!({ "targets": [] })));
+}
+
+#[tokio::test]
 async fn a_retired_target_is_previewed_but_offers_no_promotion() {
     let foreseen = Foreseen::deciding(PromotionDecision::Promote);
     let mut installed = install();
