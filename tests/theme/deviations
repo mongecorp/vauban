@@ -5,5 +5,4 @@
 light   muted-foreground            muted            4.08   upstream token value
 light   sidebar-primary-foreground  sidebar-primary  4.48   upstream token value
 light   input                       background       2.02   upstream token value
-dark    primary-foreground          primary          3.12   upstream token value
 dark    input                       background       1.90   upstream token value
