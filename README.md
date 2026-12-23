@@ -683,11 +683,23 @@ A 204 puts it in force; a 422 says on which line the text cannot be read.
 
 ### Naming whom a repository trusts
 
-Each repository names whom it trusts to sign what it holds: signers, matched exactly by the
-identity their keyless certificate names and the issuer that vouched for it, and up to 16 PEM
-public keys. One that names none trusts nobody, so a rule requiring a signature or a provenance
-refuses all it holds. No screen declares it: whoever may set the repository's policy does,
-through `/api/repository-trust/<repository>`, with a session signed in as
+Each repository names whom it trusts to sign what it holds: signers, each with the issuer that
+vouches for it, and up to 16 PEM public keys. A signer is either an `identity`, matched exactly with
+the one its keyless certificate names, or a `workflow`, trusted when it runs for a version tag,
+`v1.4.0` or `1.4.0`, and for no branch and no other tag; a pre-release tag, `v1.4.0-rc.1`, isn't one,
+and its exact identity is declared. So a release workflow is declared once, not again for each
+version: name it by its address, without the `@` and the ref that follow it.
+
+Trusting a workflow trusts whoever can have it run for a version tag, so on GitHub:
+
+- **Name a workflow that only your own repository runs.** The certificate names the workflow that ran,
+  not the repository that called it: a reusable workflow that others may call signs for them too.
+- **Protect the repository's version tags** with a tag ruleset, as the branch you release from. Whoever
+  may push such a tag may sign as the workflow.
+
+A repository that names nobody trusts nobody, so a rule requiring a signature or a provenance refuses
+all it holds. No screen declares it: whoever may set the repository's policy does, through
+`/api/repository-trust/<repository>`, with a session signed in as
 [for the policy](#writing-a-policy). A declaration replaces the one before, whole:
 
 ```json
@@ -695,6 +707,10 @@ through `/api/repository-trust/<repository>`, with a session signed in as
   "signers": [
     {
       "identity": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main",
+      "issuer": "https://token.actions.githubusercontent.com"
+    },
+    {
+      "workflow": "https://github.com/acme/app/.github/workflows/release.yml",
       "issuer": "https://token.actions.githubusercontent.com"
     }
   ],
@@ -883,6 +899,10 @@ an upgrade, if the policy has one of these limits, and judged again. To not wait
 Until `work` is through with them, a pull of an artefact not judged again yet judges it there and then,
 in about 40 ms. Each `serve` does so for 8 pulls at once; one more is answered 503 with `Retry-After`.
 One `work` judges about 20,000 artefacts in 75 s, and more replicas share the rest.
+
+Re-evaluation is measured up to 50,000 artefacts, at 300 findings each, on 4 cores with PostgreSQL 17's
+default settings. There, `maintain` takes in 200 changed advisories and judges the released artefacts
+they touch in 65 s, and rebuilds all the findings in 80 s. At 500,000 artefacts nothing is measured yet.
 
 Each change to what a verdict is judged on leaves the one before superseded. `maintain` removes it a
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays

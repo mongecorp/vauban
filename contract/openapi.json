@@ -9117,7 +9117,7 @@
       },
       "DeclareTrust": {
         "type": "object",
-        "description": "Whom a repository is to trust: signers matched exactly by identity and issuer, and PEM public\nkeys. Either may be left out, and nothing else may be named.",
+        "description": "Whom a repository is to trust: signers, by exact identity or as a workflow on any version tag,\neach with its issuer, and PEM public keys. Either may be left out, and nothing else may be named.",
         "properties": {
           "keys": {
             "type": "array",
@@ -9136,19 +9136,30 @@
       },
       "DeclaredSigner": {
         "type": "object",
-        "description": "A signer to trust: nothing but an identity and the issuer that vouches for it.",
+        "description": "A signer to trust: the issuer that vouches for it, and one of `identity` and `workflow`.",
         "required": [
-          "identity",
           "issuer"
         ],
         "properties": {
           "identity": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity its keyless certificate names, matched exactly.",
             "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
           },
           "issuer": {
             "type": "string",
             "example": "https://token.actions.githubusercontent.com"
+          },
+          "workflow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A workflow's https address without the `@` and the ref that follow it, trusted run for any\nversion tag, `v1.4.0` or `1.4.0`.",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml"
           }
         },
         "additionalProperties": false
@@ -13082,10 +13093,14 @@
       "ServiceAccountAffordances": {
         "type": "object",
         "required": [
-          "mintToken"
+          "mintToken",
+          "tokens"
         ],
         "properties": {
           "mintToken": {
+            "$ref": "#/components/schemas/Affordance"
+          },
+          "tokens": {
             "$ref": "#/components/schemas/Affordance"
           }
         }
@@ -13571,11 +13586,19 @@
         "type": "object",
         "required": [
           "tokens",
+          "reachable",
           "affordances"
         ],
         "properties": {
           "affordances": {
             "$ref": "#/components/schemas/TokensAffordances"
+          },
+          "reachable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReachableView"
+            },
+            "description": "The declared repositories the account may read or write."
           },
           "tokens": {
             "type": "array",
@@ -13695,19 +13718,29 @@
       },
       "TrustedSignerView": {
         "type": "object",
-        "description": "A signer trusted: the identity its keyless certificate names, and the issuer that vouched.",
+        "description": "A signer trusted: the issuer that vouches for it, and either the exact `identity` its keyless\ncertificate names or the `workflow` trusted on any version tag, never both.",
         "required": [
-          "identity",
           "issuer"
         ],
         "properties": {
           "identity": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
           },
           "issuer": {
             "type": "string",
             "example": "https://token.actions.githubusercontent.com"
+          },
+          "workflow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The workflow's address: it is trusted run for a tag such as `v1.4.0` or `1.4.0`, and for\nno branch and no other tag.",
+            "example": "https://github.com/acme/app/.github/workflows/release.yml"
           }
         }
       },
