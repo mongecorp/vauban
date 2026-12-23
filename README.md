@@ -416,7 +416,11 @@ Vauban reaches nothing its settings do not name. Every destination, and what nam
 `just airgap-test` runs `migrate`, `serve`, `work` and `maintain` with only the database and the
 store named, records every `connect()` each one makes, and fails on any destination outside them.
 On the way, `maintain` imports a feed from a mirror bundle, and a pushed image is found affected by
-it and meets a verdict.
+it and meets a verdict. Under a trusted root the suite makes for itself, given by
+`VAUBAN_TRUSTED_ROOT`, `work` verifies the signature of an image signed by a signer it knows, and
+refuses one whose log the root does not name. Under a policy requiring a signature, from a
+repository trusting that signer, the signed image is compliant, and the one a stranger signed and
+an unsigned one are refused.
 
 ### Verifying what you install
 

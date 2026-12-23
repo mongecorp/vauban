@@ -10,6 +10,8 @@ PORT="${VAUBAN_AIRGAP_PORT:-18080}"
 # Built outside the namespace, where cargo can still reach a registry.
 echo "→ building the binary"
 cargo build --quiet --bin vauban
+# What the suite signs with: a trusted root of its own, given to Vauban by VAUBAN_TRUSTED_ROOT alone.
+cargo test --quiet -p vauban-provenance --test airgap-fixtures --no-run
 
 if ! unshare -rn true 2>/dev/null; then
   echo "FAIL: unprivileged network namespaces are unavailable, so egress cannot be blocked" >&2
@@ -161,7 +163,7 @@ serve_traced() {
   shift 2
   env "$@" VAUBAN_OCI_ENABLED=true VAUBAN_BOOTSTRAP_PRINCIPAL="$PRINCIPAL" VAUBAN_BOOTSTRAP_PASSWORD="$PASSWORD" \
     VAUBAN_TOKEN_SIGNING_KEYS="airgap=$(openssl rand -base64 32 | tr -d '\n')" \
-    VAUBAN_REPOSITORIES="airgap/local;read=${PRINCIPAL};write=${PRINCIPAL}" \
+    VAUBAN_REPOSITORIES="airgap/local;read=${PRINCIPAL};write=${PRINCIPAL};set-policy=${PRINCIPAL}" \
     strace -f -qq -yy -e trace=connect -o "$traces/$name" \
     ./target/debug/vauban serve --listen "127.0.0.1:${port}" >"$traces/$name.log" 2>&1 &
   serving=$!
@@ -223,17 +225,59 @@ pulled_image=$(curl -sf -D - -o /dev/null -H "authorization: Bearer $bearer" \
   -H "accept: application/vnd.oci.image.manifest.v1+json" "$base/v2/airgap/local/manifests/airgap" |
   sed -n 's/^docker-content-digest: \(.*\)\r$/\1/Ip')
 [[ $pulled_image == "$image" ]] || { echo "FAIL: the image came back as '$pulled_image', not $image" >&2; exit 1; }
+
+# The same image signed by a signer the trusted root knows, and by one it does not: each told apart
+# by an annotation, its signature pushed beside it as cosign attaches a Sigstore bundle.
+push_manifest() {
+  local file=$1 reference=$2
+  curl -sf -o /dev/null -X PUT -H "authorization: Bearer $bearer" \
+    -H "content-type: application/vnd.oci.image.manifest.v1+json" \
+    --data-binary "@$file" "$base/v2/airgap/local/manifests/$reference"
+}
+annotated() {
+  jq -c --arg signed "$1" '. + {annotations: {"org.vauban.airgap.signed": $signed}}' "$traces/manifest" >"$traces/$1.manifest"
+  push_manifest "$traces/$1.manifest" "$1"
+  echo "sha256:$(sha256sum "$traces/$1.manifest" | cut -d' ' -f1)"
+}
+signed_image=$(annotated by-the-suite)
+stranger_image=$(annotated by-a-stranger)
+fixtures="$traces/fixtures"
+mkdir -p "$fixtures"
+signer=$(cargo test --quiet -p vauban-provenance --test airgap-fixtures -- \
+  "$fixtures" "$traces/by-the-suite.manifest" "$traces/by-a-stranger.manifest")
+export VAUBAN_TRUSTED_ROOT="$fixtures/trusted_root.json"
+printf '{}' >"$traces/empty"
+empty_digest=$(push_blob "$traces/empty")
+attach_signature() {
+  local subject=$1 bundle=$2 bundle_digest
+  bundle_digest=$(push_blob "$bundle")
+  jq -cn --arg empty "$empty_digest" --arg bundle "$bundle_digest" --argjson size "$(stat -c %s "$bundle")" \
+    --arg subject "$subject" --argjson subject_size "$(stat -c %s "$traces/$3.manifest")" '{
+      schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json",
+      artifactType: "application/vnd.dev.sigstore.bundle.v0.3+json",
+      config: {mediaType: "application/vnd.oci.empty.v1+json", digest: $empty, size: 2},
+      layers: [{mediaType: "application/vnd.dev.sigstore.bundle.v0.3+json", digest: $bundle, size: $size}],
+      subject: {mediaType: "application/vnd.oci.image.manifest.v1+json", digest: $subject, size: $subject_size}
+    }' >"$traces/$3.signature"
+  push_manifest "$traces/$3.signature" "sha256:$(sha256sum "$traces/$3.signature" | cut -d' ' -f1)"
+}
+attach_signature "$signed_image" "$fixtures/signed.bundle.json" by-the-suite
+attach_signature "$stranger_image" "$fixtures/signed-by-a-stranger.bundle.json" by-a-stranger
 stop_serving
 check serve
 
 # Work drains the deliveries the suites before left, oldest first, then records the image.
 matchings_owed() { psql "$DATABASE_URL" -Atc "SELECT count(*) FROM outbox WHERE topic = 'components.extracted' AND payload->>'digest' = '$1'"; }
 composition_of() { psql "$DATABASE_URL" -Atc "SELECT quality FROM artefact_composition WHERE artefact_digest = '$1'"; }
+signature_of() { psql "$DATABASE_URL" -Atc "SELECT coalesce(identity, refusal) FROM signature_fact WHERE artefact_digest = '$1'"; }
 strace -f -qq -yy -e trace=connect -o "$traces/work" \
   ./target/debug/vauban work --listen "127.0.0.1:${WORK_PORT}" >/dev/null &
 working=$!
 started=$SECONDS
-until [[ -n $(composition_of "$image") && $(matchings_owed "$image") == 0 ]] || ((SECONDS - started > 300)); do sleep 1; done
+is_reached() { [[ -n $(composition_of "$1") && $(matchings_owed "$1") == 0 ]]; }
+until { is_reached "$image" && is_reached "$signed_image" && is_reached "$stranger_image" &&
+  [[ -n $(signature_of "$signed_image") && -n $(signature_of "$stranger_image") ]]; } ||
+  ((SECONDS - started > 300)); do sleep 1; done
 echo "  work reached the image after $((SECONDS - started)) s"
 pkill -TERM -P "$working" 2>/dev/null || true
 wait "$working" 2>/dev/null || true
@@ -243,6 +287,20 @@ if [[ -n $recorded ]]; then
   echo "  work recorded the pushed image's composition ($recorded) with egress traced"
 else
   echo "FAIL: work recorded no composition for the pushed image $image" >&2; failures=$((failures + 1))
+fi
+kept_signature=$(signature_of "$signed_image")
+if [[ $kept_signature == "${signer% *}" ]]; then
+  echo "  work verified the signed image's signature offline, signed by $kept_signature"
+else
+  echo "FAIL: the signed image's signature was kept as '$kept_signature', not verified as signed by ${signer% *}" >&2
+  failures=$((failures + 1))
+fi
+kept_stranger=$(signature_of "$stranger_image")
+if [[ $kept_stranger == unknown-log ]]; then
+  echo "  a signature whose log the trusted root does not name was refused: $kept_stranger"
+else
+  echo "FAIL: a stranger's signature was kept as '$kept_stranger', not refused for its unknown log" >&2
+  failures=$((failures + 1))
 fi
 
 # The advisories, as an operator carries a feed's bundle across the gap: one affects the image.
@@ -263,6 +321,36 @@ cookie="$(curl -sf -i "${same_origin[@]}" -d "{\"name\":\"${PRINCIPAL}\",\"passw
 read_as_signed_in() { curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$image/$1"; }
 found=$(read_as_signed_in findings | jq -r '[.findings[].advisory] | join(" ")')
 verdict=$(read_as_signed_in verdicts | jq -r '.verdicts[] | select(.repository == "airgap/local") | .verdict')
+
+# Under a policy requiring a signature, from a repository trusting the suite's signer: the policy
+# in force before is put back once the verdicts are read.
+signed_in=(-H "cookie: ${cookie}" -H "sec-fetch-site: same-origin")
+version_of() { curl -sf -o /dev/null -D - "${signed_in[@]}" "$base/$1" | sed -n 's/^etag: \(.*\)\r$/\1/Ip'; }
+put_policy() {
+  curl -sf -o /dev/null -X PUT "${signed_in[@]}" -H "content-type: text/plain" -H "if-match: $(version_of api/policy)" \
+    --data-binary "$1" "$base/api/policy"
+}
+policy_before=$(curl -sf "${signed_in[@]}" "$base/api/policy" | jq -r .text)
+curl -sf -o /dev/null -X PUT "${signed_in[@]}" -H "content-type: application/json" \
+  -H "if-match: $(version_of api/repository-trust/airgap/local)" \
+  -d "$(jq -cn --arg identity "${signer% *}" --arg issuer "${signer#* }" '{signers: [{identity: $identity, issuer: $issuer}]}')" \
+  "$base/api/repository-trust/airgap/local"
+put_policy '[[rules]]
+id = "airgap-signed"
+author = "airgap"
+modified_at = "2026-12-23T00:00:00Z"
+
+[rules.rule]
+kind = "signature_required"
+'
+judged() {
+  curl -sf -H "cookie: ${cookie}" "$base/api/artefacts/$1/verdicts" |
+    jq -r '.verdicts[] | select(.repository == "airgap/local") | "\(.verdict) \(.signature.standing // "none") \(.refusal.rule // "-")"'
+}
+judged_signed=$(judged "$signed_image" || true)
+judged_stranger=$(judged "$stranger_image" || true)
+judged_unsigned=$(judged "$image" || true)
+put_policy "$policy_before"
 stop_serving
 check serve-reading-a-verdict
 if [[ " $found " == *" AIRGAP-1 "* ]]; then
@@ -275,6 +363,20 @@ if [[ $verdict == compliant || $verdict == non-compliant ]]; then
 else
   echo "FAIL: the pushed image has no verdict in airgap/local, '${verdict}'" >&2; failures=$((failures + 1))
 fi
+
+if [[ $judged_signed == "compliant trusted -" ]]; then
+  echo "  the image its repository's trusted signer signed is compliant: $judged_signed"
+else
+  echo "FAIL: the signed image was judged '$judged_signed', not compliant with a trusted signature" >&2; failures=$((failures + 1))
+fi
+for judged_refused in "stranger:$judged_stranger" "unsigned:$judged_unsigned"; do
+  if [[ ${judged_refused#*:} == "non-compliant unsigned airgap-signed" ]]; then
+    echo "  the image ${judged_refused%%:*} is refused for want of a signature: ${judged_refused#*:}"
+  else
+    echo "FAIL: the image ${judged_refused%%:*} was judged '${judged_refused#*:}', not refused by the signature rule" >&2
+    failures=$((failures + 1))
+  fi
+done
 
 # The check itself: an issuer nobody configured, on a port nothing listens on, is caught.
 serve_traced serve-with-an-unconfigured-issuer "$ISSUER_TEST_PORT" VAUBAN_OIDC_ISSUER=http://127.0.0.1:1 \
