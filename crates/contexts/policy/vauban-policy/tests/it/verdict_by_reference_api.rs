@@ -15,11 +15,10 @@ use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
     ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
 };
-use vauban_policy::domain::{Finding, JudgedFinding, Severity, Verdict, VerdictKey};
+use vauban_policy::domain::{Denial, Finding, JudgedFinding, Severity, Verdict, VerdictKey};
 use vauban_policy::infrastructure::http::{VerdictByReferenceApi, verdict_by_reference_router};
 use vauban_registry::contract::{
-    ArtefactPlacements, ArtefactTags, Placement, PlacementsError, PromotionTargets,
-    PromotionTargetsError,
+    Placement, PlacementsError, PromotionTargets, PromotionTargetsError, Pulled, PulledPlacements,
 };
 use vauban_storage::contract::Digest;
 
@@ -41,56 +40,68 @@ fn placement(repository: &str) -> Placement {
     }
 }
 
+fn key(repository: &str) -> VerdictKey {
+    VerdictKey {
+        repository: repository.to_owned(),
+        artefact_digest: DIGEST.to_owned(),
+        artefact_facts_version: 1,
+        matched_facts_version: 0,
+        provenance_revision: 0,
+        policy_version: 7,
+        advisory_set_version: 42,
+        waiver_set_version: 3,
+    }
+}
+
 fn compliant(repository: &str) -> Verdict {
     Verdict::Compliant {
-        key: VerdictKey {
-            repository: repository.to_owned(),
-            artefact_digest: DIGEST.to_owned(),
-            artefact_facts_version: 1,
-            matched_facts_version: 0,
-            provenance_revision: 0,
-            policy_version: 7,
-            advisory_set_version: 42,
-            waiver_set_version: 3,
-        },
+        key: key(repository),
     }
 }
 
-/// Where the caller may read the artefact, anonymous read reaching nothing: the registry's
-/// check, as a double.
-struct Held(Vec<Placement>);
+/// What a pull reads where the caller may read it, anonymous read reaching nothing: the
+/// registry's resolution, as a double. The first placement is the repository named; policy is
+/// enforced in each of them but the ones named in `unenforced`.
+struct Held {
+    placements: Vec<Placement>,
+    unenforced: Vec<&'static str>,
+}
 
-impl ArtefactPlacements for Held {
-    async fn readable(
+impl PulledPlacements for Held {
+    async fn pulled(
         &self,
         caller: &Caller,
-        digest: &Digest,
-    ) -> Result<Vec<Placement>, PlacementsError> {
-        Ok(
-            if digest.to_string() == DIGEST && caller.principal() != PrincipalId::ANONYMOUS {
-                self.0.clone()
-            } else {
-                Vec::new()
-            },
-        )
-    }
-}
-
-impl ArtefactTags for Held {
-    async fn tagged(
-        &self,
-        _: &Caller,
         repository: &str,
-        tag: &str,
-    ) -> Result<Option<Digest>, PlacementsError> {
-        let is_tagged = self.0.iter().any(|placement| {
-            placement.repository == repository && placement.tags.contains(&tag.to_owned())
-        });
-        Ok(is_tagged.then(|| DIGEST.parse().expect("a digest")))
+        reference: &str,
+    ) -> Result<Option<Pulled>, PlacementsError> {
+        let Some(named) = self.placements.first() else {
+            return Ok(None);
+        };
+        let is_named = named.repository == repository
+            && (reference == DIGEST || named.tags.iter().any(|tag| tag == reference));
+        if caller.principal() == PrincipalId::ANONYMOUS || !is_named {
+            return Ok(None);
+        }
+        let enforced_in = self
+            .placements
+            .iter()
+            .filter(|placement| !self.unenforced.contains(&placement.repository.as_str()))
+            .cloned()
+            .collect();
+        Ok(Some(Pulled {
+            digest: DIGEST.parse().expect("a digest"),
+            named: named.clone(),
+            enforced_in,
+        }))
     }
 }
 
-/// Every repository's verdict is compliant, judged on one medium finding.
+/// The repository whose policy refuses every artefact, and a virtual repository whose policy does.
+const STRICT: &str = "strict/app";
+const STRICT_ALL: &str = "strict/all";
+
+/// Every repository's verdict is compliant, judged on one medium finding, but in [`STRICT`] and
+/// [`STRICT_ALL`].
 struct Foresee;
 
 impl ForeseeJudgement for Foresee {
@@ -102,8 +113,20 @@ impl ForeseeJudgement for Foresee {
         _: OffsetDateTime,
         _: OffsetDateTime,
     ) -> Result<Judgement, JudgingError> {
+        let verdict = if [STRICT, STRICT_ALL].contains(&repository) {
+            Verdict::NonCompliant {
+                key: key(repository),
+                denial: Box::new(Denial::mint(
+                    "no-medium".to_owned(),
+                    "bob".to_owned(),
+                    datetime!(2026-12-01 09:00 UTC),
+                )),
+            }
+        } else {
+            compliant(repository)
+        };
         Ok(Judgement {
-            verdict: compliant(repository),
+            verdict,
             findings: vec![JudgedFinding {
                 finding: Finding {
                     advisory: "CVE-2026-1234".to_owned(),
@@ -193,11 +216,29 @@ impl Identity for Bearers {
 }
 
 async fn get(held: Vec<Placement>, repository: &str, reference: &str) -> (StatusCode, Value) {
+    get_unenforced(held, Vec::new(), repository, reference).await
+}
+
+/// As [`get`], with policy enforced in none of `unenforced`.
+async fn get_unenforced(
+    placements: Vec<Placement>,
+    unenforced: Vec<&'static str>,
+    repository: &str,
+    reference: &str,
+) -> (StatusCode, Value) {
+    let held = Held {
+        placements,
+        unenforced,
+    };
     asked(held, repository, reference, (header::COOKIE, SESSION)).await
 }
 
 async fn get_with(held: Vec<Placement>, bearer: &str) -> (StatusCode, Value) {
     let authorization = format!("Bearer {bearer}");
+    let held = Held {
+        placements: held,
+        unenforced: Vec::new(),
+    };
     asked(
         held,
         REPOSITORY,
@@ -208,18 +249,13 @@ async fn get_with(held: Vec<Placement>, bearer: &str) -> (StatusCode, Value) {
 }
 
 async fn asked(
-    held: Vec<Placement>,
+    held: Held,
     repository: &str,
     reference: &str,
     credential: (header::HeaderName, &str),
 ) -> (StatusCode, Value) {
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
-        Held(held),
-        Foresee,
-        NoWaiving,
-        NoTarget,
-        Session,
-        Bearers,
+        held, Foresee, NoWaiving, NoTarget, Session, Bearers,
     ));
     let request = Request::get(format!(
         "/api/verdict?repository={repository}&reference={reference}"
@@ -339,5 +375,58 @@ async fn answers_that_the_verdict_cannot_be_read_while_identity_cannot_say_who_a
             StatusCode::SERVICE_UNAVAILABLE,
             json!("urn:vauban:problem:verdict-unavailable")
         )
+    );
+}
+
+#[tokio::test]
+async fn answers_the_refusal_of_the_member_a_pull_through_a_virtual_repository_is_also_judged_in() {
+    let held = vec![placement("all"), placement(STRICT)];
+
+    let (status, verdict) = get(held, "all", TAG).await;
+
+    assert_eq!(
+        (status, &verdict["repository"], &verdict["verdict"]),
+        (StatusCode::OK, &json!(STRICT), &json!("non-compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_the_virtual_repository_s_verdict_when_the_member_also_judging_the_pull_admits_it()
+{
+    let held = vec![placement("all"), placement(REPOSITORY)];
+
+    let (status, verdict) = get(held, "all", TAG).await;
+
+    assert_eq!(
+        (status, &verdict["repository"], &verdict["verdict"]),
+        (StatusCode::OK, &json!("all"), &json!("compliant"))
+    );
+}
+
+#[tokio::test]
+async fn answers_the_virtual_repository_s_refusal_before_the_member_s() {
+    let held = vec![placement(STRICT), placement(REPOSITORY)];
+
+    let (_, verdict) = get(held, STRICT, TAG).await;
+
+    assert_eq!(verdict["repository"], json!(STRICT));
+}
+
+#[tokio::test]
+async fn answers_the_member_s_refusal_where_only_the_member_enforces_policy() {
+    let held = vec![placement(STRICT_ALL), placement(STRICT)];
+
+    let (_, verdict) = get_unenforced(held, vec![STRICT_ALL], STRICT_ALL, TAG).await;
+
+    assert_eq!(verdict["repository"], json!(STRICT));
+}
+
+#[tokio::test]
+async fn answers_the_repository_s_own_verdict_where_no_policy_is_enforced() {
+    let (_, verdict) = get_unenforced(vec![placement(STRICT)], vec![STRICT], STRICT, TAG).await;
+
+    assert_eq!(
+        (&verdict["repository"], &verdict["verdict"]),
+        (&json!(STRICT), &json!("non-compliant"))
     );
 }
