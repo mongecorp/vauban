@@ -1,9 +1,11 @@
+mod attached_to;
 mod key_checks_page;
 mod provenance_changed;
 mod provenance_standing;
 mod repository_trust_changed;
 mod signature_standing;
 
+pub use attached_to::{AttachedTo, ProvenanceAttachments};
 pub use key_checks_page::{KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage};
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,

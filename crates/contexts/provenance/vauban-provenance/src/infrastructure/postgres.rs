@@ -5,7 +5,10 @@ use sqlx::{PgConnection, PgPool};
 use vauban_registry::contract::ManifestCursor;
 use vauban_storage::contract::Digest;
 
-use super::PostgresTrustPolicies;
+use vauban_outbox::Settlement;
+use vauban_registry::contract::ARTEFACT_INGESTED;
+
+use super::{PROVENANCE, PostgresTrustPolicies};
 use crate::application::port::{
     AttachedReading, AttachedReadings, BundlesKeptBefore, KeptProvenanceStandings,
     KeptSignatureStandings, KeyBundleReading, KeyCheck, KeyCheckPages, KeySignatures, Pass,
@@ -13,11 +16,14 @@ use crate::application::port::{
     RefusedSignatures, SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
-    AttachedProvenance, AttestationStanding, ClaimedLevels, ClaimedProvenance, HeldUnder,
-    KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage, PROVENANCE_CHANGED, ProvenanceChanged,
-    ProvenanceClaims, ProvenanceRevisions, ReadModelError, SignatureStanding,
+    AttachedProvenance, AttachedTo, AttestationStanding, ClaimedLevels, ClaimedProvenance,
+    HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage, PROVENANCE_CHANGED,
+    ProvenanceAttachments, ProvenanceChanged, ProvenanceClaims, ProvenanceRevisions,
+    ReadModelError, SignatureStanding,
 };
-use crate::domain::{Assurance, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer};
+use crate::domain::{
+    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
+};
 
 pub struct PostgresProvenance {
     pool: PgPool,
@@ -104,6 +110,53 @@ impl ProvenanceRecords for PostgresProvenance {
             revise(&mut transaction, &subject).await?;
         }
         transaction.commit().await.map_err(unavailable)
+    }
+
+    async fn keep_attached_content(
+        &self,
+        manifest: &Digest,
+        content: &AttachedContent,
+    ) -> Result<(), RecordsError> {
+        let attached_to = match content {
+            AttachedContent::OnlyAttachments { subject } => Some(subject.to_string()),
+            AttachedContent::NotOnlyAttachments | AttachedContent::Unreadable => None,
+        };
+        sqlx::query!(
+            "INSERT INTO attached_content (manifest_digest, attached_to) VALUES ($1, $2)
+             ON CONFLICT (manifest_digest) DO NOTHING",
+            manifest.to_string(),
+            attached_to,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+}
+
+impl ProvenanceAttachments for PostgresProvenance {
+    async fn attached_to(&self, manifest: &Digest) -> Result<AttachedTo, ReadModelError> {
+        let manifest = manifest.to_string();
+        let read = sqlx::query_scalar!(
+            "SELECT attached_to FROM attached_content WHERE manifest_digest = $1",
+            manifest,
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?;
+        if let Some(attached_to) = read {
+            return attached_to.map_or(Ok(AttachedTo::Nothing), |image| {
+                image.parse().map(AttachedTo::Image).map_err(unreadable)
+            });
+        }
+        let settlement =
+            vauban_outbox::settlement(&self.pool, ARTEFACT_INGESTED, PROVENANCE, &manifest)
+                .await
+                .map_err(unreadable)?;
+        Ok(match settlement {
+            Settlement::Awaited => AttachedTo::NotReadYet,
+            Settlement::Settled | Settlement::GivenUp => AttachedTo::Nothing,
+        })
     }
 }
 
