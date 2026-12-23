@@ -4,6 +4,7 @@ mod judging;
 mod policy;
 mod rule;
 mod verdict;
+mod verdict_validity;
 mod waiver;
 
 pub use artefact_facts::{ArtefactFacts, Finding, JudgedFinding, Provenance};

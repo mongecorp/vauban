@@ -198,7 +198,7 @@ where
     ) -> Result<Verdict, Undecided> {
         let key = self
             .keys
-            .current(pull.repository, pull.digest)
+            .current(pull.repository, pull.authority, pull.digest)
             .await
             .map_err(|_| Undecided::Unavailable)?;
         if let Some(cached) = self
@@ -338,6 +338,7 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
 }
 
 pub(super) fn refusal(denial: Denial) -> Refusal {
+    let explanation = denial.explanation().map(String::into_boxed_str);
     Refusal {
         kind: RefusalKind::NonCompliant,
         reference: DenialReference::new(denial.reference.as_str().to_owned()),
@@ -348,5 +349,6 @@ pub(super) fn refusal(denial: Denial) -> Refusal {
         advisory: denial.advisory,
         component: denial.component,
         path: denial.path,
+        explanation,
     }
 }

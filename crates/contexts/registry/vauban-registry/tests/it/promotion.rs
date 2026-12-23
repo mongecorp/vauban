@@ -29,6 +29,7 @@ fn refusal() -> Refusal {
         advisory: Some("CVE-2026-1234".to_owned()),
         component: Some("pkg:deb/debian/openssl@3.0.9-1".to_owned()),
         path: Some("/var/lib/dpkg/status".to_owned()),
+        explanation: None,
     }
 }
 

@@ -150,6 +150,9 @@ pub struct Refusal {
     pub advisory: Option<String>,
     pub component: Option<String>,
     pub path: Option<String>,
+    /// What a client is told of it beyond its rule, and what clears it; none where nothing more
+    /// is worded.
+    pub explanation: Option<Box<str>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +244,7 @@ mod tests {
             advisory: None,
             component: None,
             path: None,
+            explanation: None,
         });
 
         assert_eq!(refused.undecided(), None);

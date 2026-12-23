@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
+use vauban_provenance::contract::SignatureStanding;
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -29,13 +30,13 @@ pub trait VerdictCache: Send + Sync {
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
 
-    /// Keeps a verdict, found until `valid_until` when the waivers it leaned on bound it: keeping
-    /// one already kept changes nothing.
+    /// Keeps a verdict, found until `valid_until` when a waiver or a time rule bounds it, unless
+    /// one already kept under its key still holds; answers the one kept.
     fn keep(
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send;
+    ) -> impl Future<Output = Result<Verdict, VerdictCacheError>> + Send;
 
     /// What `find` answers for each of a page of keys, in the order asked. An adapter overrides it to
     /// read the page at once.
@@ -57,17 +58,18 @@ pub trait VerdictCache: Send + Sync {
     fn keep_among(
         &self,
         verdicts: &[KeptVerdict],
-    ) -> impl Future<Output = Result<(), VerdictCacheError>> + Send {
+    ) -> impl Future<Output = Result<Vec<Verdict>, VerdictCacheError>> + Send {
         async move {
+            let mut held = Vec::with_capacity(verdicts.len());
             for kept in verdicts {
-                self.keep(&kept.verdict, kept.valid_until).await?;
+                held.push(self.keep(&kept.verdict, kept.valid_until).await?);
             }
-            Ok(())
+            Ok(held)
         }
     }
 }
 
-/// A verdict to keep, found until `valid_until` when the waivers it leaned on bound it.
+/// A verdict to keep, found until `valid_until` when a waiver or a time rule bounds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeptVerdict {
     pub verdict: Verdict,
@@ -122,7 +124,7 @@ impl<C: VerdictCache> VerdictCache for &C {
         &self,
         verdict: &Verdict,
         valid_until: Option<OffsetDateTime>,
-    ) -> Result<(), VerdictCacheError> {
+    ) -> Result<Verdict, VerdictCacheError> {
         (**self).keep(verdict, valid_until).await
     }
 
@@ -133,16 +135,21 @@ impl<C: VerdictCache> VerdictCache for &C {
         (**self).find_among(keys).await
     }
 
-    async fn keep_among(&self, verdicts: &[KeptVerdict]) -> Result<(), VerdictCacheError> {
+    async fn keep_among(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Vec<Verdict>, VerdictCacheError> {
         (**self).keep_among(verdicts).await
     }
 }
 
 /// Where the key of an artefact's current verdict is read: every input's version as it stands.
 pub trait VerdictKeys: Send + Sync {
+    /// The key of `digest`'s verdict in `repository`, judged under `authority`'s trust.
     fn current(
         &self,
         repository: &str,
+        authority: uuid::Uuid,
         digest: &Digest,
     ) -> impl Future<Output = Result<VerdictKey, VerdictKeysError>> + Send;
 
@@ -155,7 +162,8 @@ pub trait VerdictKeys: Send + Sync {
         async move {
             let mut keys = Vec::with_capacity(holdings.len());
             for holding in holdings {
-                keys.push(self.current(&holding.repository, &holding.digest).await?);
+                let key = self.current(&holding.repository, holding.authority, &holding.digest);
+                keys.push(key.await?);
             }
             Ok(keys)
         }
@@ -252,7 +260,7 @@ pub enum WaiversError {
 /// What is verified about where an artefact came from: its signature and its provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
-    pub is_signature_verified: bool,
+    pub signature: SignatureStanding,
     pub provenance: Option<Provenance>,
 }
 
@@ -261,6 +269,7 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 }
 
@@ -511,6 +520,8 @@ pub struct Judgement {
     pub verdict: Verdict,
     pub findings: Vec<JudgedFinding>,
     pub is_kept: bool,
+    /// How its signatures stood when judged; none when nothing was judged of it.
+    pub signature: Option<SignatureStanding>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a
