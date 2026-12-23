@@ -28,6 +28,7 @@ use vauban_policy::infrastructure::postgres::{
 use vauban_policy::infrastructure::{AnnouncedProgress, NothingVerified};
 use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_provenance::infrastructure::PostgresProvenance;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 use vauban_storage::contract::Digest;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
