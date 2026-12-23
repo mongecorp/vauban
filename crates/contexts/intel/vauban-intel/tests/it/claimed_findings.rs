@@ -244,6 +244,63 @@ async fn the_findings_of_claims_name_the_advisory_set_they_were_matched_against(
 }
 
 #[tokio::test]
+async fn a_claim_whose_version_cannot_be_ordered_finds_what_matching_records_without_comparing() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    kept(
+        &pool,
+        &[filed(
+            &unique("GHSA"),
+            &package,
+            "2.0.0",
+            serde_json::json!({}),
+        )],
+    )
+    .await;
+    let component = npm(&package, "1.0");
+
+    let claimed = claimed(&pool, std::slice::from_ref(&component.purl)).await;
+
+    assert_eq!(
+        (
+            claimed.findings.clone(),
+            claimed.findings[0].is_version_compared
+        ),
+        (matched(&pool, component).await, false)
+    );
+}
+
+#[tokio::test]
+async fn a_claim_under_overlapping_ranges_of_one_advisory_finds_it_once_with_its_latest_fix() {
+    let pool = pool().await;
+    let package = unique("claimed");
+    let overlapping = serde_json::json!({
+        "affected": [{
+            "package": { "ecosystem": "npm", "name": package },
+            "ranges": [
+                { "type": "SEMVER", "events": [{ "introduced": "0" }, { "fixed": "1.0.5" }] },
+                { "type": "SEMVER", "events": [{ "introduced": "0" }, { "fixed": "1.4.0" }] },
+            ],
+        }],
+    });
+    kept(
+        &pool,
+        &[filed(&unique("GHSA"), &package, "1.0.5", overlapping)],
+    )
+    .await;
+    let component = npm(&package, "1.0.0");
+
+    let claimed = claimed(&pool, std::slice::from_ref(&component.purl)).await;
+
+    let fixes: Vec<Option<String>> = claimed
+        .findings
+        .iter()
+        .map(|finding| finding.fixed_version.clone())
+        .collect();
+    assert_eq!(fixes, vec![Some("1.4.0".to_owned())]);
+}
+
+#[tokio::test]
 async fn a_claim_past_the_fix_finds_nothing() {
     let pool = pool().await;
     let package = unique("claimed");

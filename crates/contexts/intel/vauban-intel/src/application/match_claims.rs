@@ -1,3 +1,4 @@
+use super::holding_ranges::holding_ranges;
 use super::port::{FiledRange, PackageKey, RangesInForce};
 use crate::contract::{ClaimedFindings, FindingsOfClaims, FindingsUnavailable, PublishedFinding};
 use crate::domain::Candidate;
@@ -42,10 +43,8 @@ impl<R: RangesInForce> ClaimedFindings for ClaimsMatching<R> {
         let mut findings: Vec<PublishedFinding> = claimed
             .iter()
             .flat_map(|(purl, candidate, _)| {
-                in_force
-                    .ranges
-                    .iter()
-                    .filter(|filed| filed.range.affects(candidate))
+                holding_ranges(candidate, &in_force.ranges)
+                    .into_iter()
                     .map(|filed| finding(purl, filed, filed.range.compares(candidate)))
             })
             .collect();
