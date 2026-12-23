@@ -7,6 +7,7 @@ type Affordance = components['schemas']['Affordance'];
 type EnforcementImpactView = components['schemas']['EnforcementImpactView'];
 type InheritedRulesView = components['schemas']['InheritedRulesView'];
 type RepositoriesView = components['schemas']['RepositoriesView'];
+type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
 type RepositoryView = components['schemas']['RepositoryView'];
 
 /** The list's filters, as the server names them; an absent one does not narrow. */
@@ -44,5 +45,9 @@ export class RepositoriesService {
 
   inheritedRules(offered: Affordance): Observable<InheritedRulesView> {
     return this.http.request<InheritedRulesView>(offered.method, offered.href);
+  }
+
+  trust(method: string, href: string): Observable<RepositoryTrustView> {
+    return this.http.request<RepositoryTrustView>(method, href);
   }
 }

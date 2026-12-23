@@ -2273,6 +2273,7 @@ export interface components {
             policyPreviews?: components["schemas"]["Affordance"] | null;
             principals?: components["schemas"]["Affordance"] | null;
             repositories?: components["schemas"]["Affordance"] | null;
+            repositoryTrust?: components["schemas"]["AffordanceTemplate"] | null;
             secondFactorPolicy?: components["schemas"]["Affordance"] | null;
             serviceAccounts?: components["schemas"]["Affordance"] | null;
             signUpRequests?: components["schemas"]["Affordance"] | null;

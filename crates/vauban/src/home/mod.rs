@@ -2,6 +2,7 @@ mod identity;
 mod install;
 mod intel;
 mod policy;
+mod provenance;
 mod registry;
 
 use vauban_api::{HomeAffordances, HomeOffers};
@@ -13,6 +14,7 @@ pub(crate) fn offered() -> HomeOffers {
     install::offer(&mut to_principals);
     intel::offer(&mut to_principals);
     policy::offer(&mut to_principals);
+    provenance::offer(&mut to_principals);
     registry::offer(&mut to_principals);
     let mut to_administrators = to_principals.clone();
     identity::offer_to_administrators(&mut to_administrators);
@@ -55,7 +57,7 @@ mod tests {
     ];
 
     /// What a signed-out caller is refused with "sign in" when following.
-    const SIGNED_IN_ONLY: [(&str, &str); 8] = [
+    const SIGNED_IN_ONLY: [(&str, &str); 9] = [
         ("artefact", "/api/artefacts/{digest}"),
         ("artefacts", "/api/artefacts"),
         ("findings", "/api/findings"),
@@ -64,6 +66,7 @@ mod tests {
         ("policy", "/api/policy"),
         ("policyPreviews", "/api/policy-previews"),
         ("repositories", "/api/repositories"),
+        ("repositoryTrust", "/api/repository-trust/{+name}"),
     ];
 
     fn as_json(affordances: HomeAffordances) -> Value {

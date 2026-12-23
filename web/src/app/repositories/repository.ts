@@ -3,9 +3,11 @@ import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
+import { TrustedSigners } from './components/trusted-signers';
 import { UpstreamStanding } from './components/upstream-standing';
 import { EnforcementDialog } from './enforcement-dialog';
 import { RepositorySettings } from './repository-settings';
+import { RepositoryTrust } from './repository-trust';
 import { StopEnforcementDialog } from './stop-enforcement-dialog';
 import { ecosystemSaid } from '@shared/ecosystem';
 import { SIZE_UNITS, SizeUnit } from '@shared/size';
@@ -21,8 +23,15 @@ const QUOTA_WARNING_SHARE = 0.9;
 /** Repository: one repository's settings, read-only. */
 @Component({
   selector: 'vb-repository',
-  imports: [EnforcementDialog, HlmButtonImports, Refusal, StopEnforcementDialog, UpstreamStanding],
-  providers: [RepositorySettings],
+  imports: [
+    EnforcementDialog,
+    HlmButtonImports,
+    Refusal,
+    StopEnforcementDialog,
+    TrustedSigners,
+    UpstreamStanding,
+  ],
+  providers: [RepositorySettings, RepositoryTrust],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="flex max-w-3xl flex-col gap-6 p-6">
@@ -118,6 +127,22 @@ const QUOTA_WARNING_SHARE = 0.9;
             <dd><vb-upstream-standing [standing]="standing" /></dd>
           }
         </dl>
+        @if (signing.trust() || signing.refusal()) {
+          <section aria-labelledby="trusted-signers" class="flex flex-col gap-2 text-sm">
+            <h2
+              id="trusted-signers"
+              class="text-muted-foreground text-xs font-semibold uppercase"
+              i18n
+            >
+              Signers it trusts
+            </h2>
+            @if (signing.trust(); as trust) {
+              <vb-trusted-signers [trust]="trust" />
+            } @else if (signing.refusal(); as refusal) {
+              <vb-refusal [problem]="refusal" />
+            }
+          </section>
+        }
         @if (settings.inheritedRules(); as rules) {
           <section aria-labelledby="inherited-rules" class="flex flex-col gap-2">
             <h2
@@ -205,6 +230,7 @@ const QUOTA_WARNING_SHARE = 0.9;
 })
 export class Repository {
   protected readonly settings = inject(RepositorySettings);
+  protected readonly signing = inject(RepositoryTrust);
 
   private readonly router = inject(Router);
 
@@ -235,6 +261,9 @@ export class Repository {
 
   private async open(name: string, isPreviewing: boolean): Promise<void> {
     await this.settings.load(name);
+    if (this.settings.repository()) {
+      await this.signing.load(name);
+    }
     if (isPreviewing) {
       await this.settings.previewEnforcement();
     }
