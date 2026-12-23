@@ -106,18 +106,19 @@ use vauban_policy::infrastructure::http::{
     waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts, PostgresPolicies,
-    PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
-    PostgresReleasedJudgingPages, PostgresSupersededVerdicts, PostgresUnevaluatedPulls,
-    PostgresUnjudgedArtefacts, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresDenials, PostgresEnforcedRepositoryPages, PostgresExpiredVerdicts,
+    PostgresKeptRefusals, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
+    PostgresRejudgingPages, PostgresReleasedJudgingPages, PostgresSupersededVerdicts,
+    PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts, PostgresVerdictCache,
+    PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
     CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler, EnforcementEnabledHandler,
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
-    PolicyPreviewPageHandler, ProvenanceChangedHandler, ReadAttachments, ReleasedJudgingHandler,
-    RepositoryTrustChangedHandler, StandingSignatures, VerdictInputsChangedHandler,
-    WaiverExpiryReachedHandler,
+    PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReadAttachments,
+    ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingSignatures,
+    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
@@ -160,9 +161,9 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryId, declarations}
 use maven_repositories::{RegistryMavenDeployments, RegistryMavenDownloads};
 use vauban_registry::application::{
     LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, WITHDRAWAL_WINDOW,
-    ingest_uncomposed_maven_files,
+    forget_artifacts_upstreams_lack, ingest_uncomposed_maven_files,
 };
-use vauban_registry::infrastructure::postgres::PostgresMavenFiles;
+use vauban_registry::infrastructure::postgres::{PostgresMavenFiles, PostgresRemoteMavenVersions};
 
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -224,10 +225,10 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 REPOSITORY_HOLDINGS_CHANGED.to_owned(),
             ],
         ),
-        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (
             POLICY,
             vec![
+                HOLDINGS_CHANGED.to_owned(),
                 ARTEFACTS_UNJUDGED.to_owned(),
                 COMPOSITION_UNDETERMINED.to_owned(),
                 ENFORCED_REPOSITORY_JUDGING.to_owned(),
@@ -244,6 +245,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
+        (PROVENANCE, vec![ARTEFACT_INGESTED.to_owned()]),
         (REGISTRY, vec![UPSTREAM_PACKUMENT_STALE.to_owned()]),
     ]
 }
@@ -896,6 +898,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             forget_old_unevaluated_pulls(&durable).await?;
             forget_old_read_cache_signals(&durable).await?;
             forget_old_policy_previews(&durable).await?;
+            forget_maven_artifacts_upstreams_lack(&durable).await?;
             remove_verdicts_superseded(&durable).await?;
             rebuild_findings_when_asked(&durable, &audit).await?;
             compose_uncomposed_package_versions(&durable).await?;
@@ -1193,6 +1196,14 @@ async fn work(
                 manifests.clone(),
                 PostgresUnjudgedArtefacts::new(pool.clone()),
             )),
+        )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            POLICY,
+            PushedAgainHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresKeptRefusals::new(pool.clone()),
+            ),
         )
         .subscribe(
             FINDINGS_REBUILT,
@@ -1519,7 +1530,10 @@ async fn oci_registry(
                 files: PostgresMavenFiles::new(pool.clone()),
                 store: cache.clone(),
                 enforcement: enforcement.clone(),
-                pull_through: MavenPullThrough::new(upstream),
+                pull_through: MavenPullThrough::new(
+                    upstream,
+                    PostgresRemoteMavenVersions::new(pool.clone()),
+                ),
             }),
         )
         .behind(proxies),
@@ -1575,6 +1589,7 @@ async fn oci_registry(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
+            documents: manifests.clone(),
             images: FetchedImages {
                 listed: ListedImages {
                     manifests: PostgresManifests::new(pool.clone()),
@@ -2640,6 +2655,17 @@ async fn compose_uncomposed_package_versions(
     Ok(())
 }
 
+/// Forgets the artifacts a remote Maven repository's upstream listed no version of, once that read
+/// is older than the bound.
+async fn forget_maven_artifacts_upstreams_lack(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let kept = PostgresRemoteMavenVersions::new(durable.pool().await?);
+    let forgotten = forget_artifacts_upstreams_lack(&kept).await?;
+    println!("vauban maintain: forgot {forgotten} Maven artifacts upstreams do not have");
+    Ok(())
+}
+
 /// Ingests again the image manifests held that have no composition: those pushed before
 /// composition read an image whatever its config declares.
 async fn compose_uncomposed_images(
@@ -2923,7 +2949,7 @@ async fn judge_expired_verdicts_again(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let expired = judge_expired_again(
-        &PostgresExpiredVerdicts::new(pool.clone()),
+        &PostgresExpiredVerdicts::new(pool.clone(), POLICY),
         &PostgresPolicies::new(pool.clone()),
         &PostgresAdvisorySets::new(pool.clone()),
         &PostgresUnjudgedArtefacts::new(pool),

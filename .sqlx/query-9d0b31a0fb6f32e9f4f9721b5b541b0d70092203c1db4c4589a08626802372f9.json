@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE verdict v SET valid_until = now()\n               FROM unnest($1::text[], $2::text[], $3::timestamptz[])\n                    AS held (repository, digest, pushed_at), denial d\n              WHERE v.repository = held.repository AND v.artefact_digest = held.digest\n                AND d.ref = v.denial_ref AND d.created_at < held.pushed_at\n                AND (v.valid_until IS NULL OR v.valid_until > now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d0b31a0fb6f32e9f4f9721b5b541b0d70092203c1db4c4589a08626802372f9"
+}

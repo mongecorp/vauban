@@ -29,6 +29,7 @@ const ADMINISTERING = {
     becameNonCompliant: 4,
     becameNonCompliantUnder: 42,
     promotionsRefused: 3,
+    newAdvisories: { count: 5, advisorySet: 42 },
   },
 };
 
@@ -226,6 +227,7 @@ describe('Overview', () => {
     expect(changes(fixture)).toEqual([
       '✕ 4 released artefacts became non-compliant, under advisory set 42 See which',
       '✕ 3 promotions refused See promotions',
+      '⚠ 5 advisories new in advisory set 42 See findings',
       '⚠ 2 waivers expiring soon Review',
       '✓ 847 artefacts ingested See them',
       '⚠ 31 ingested with composition undetermined Why?',
@@ -234,7 +236,19 @@ describe('Overview', () => {
     expect(link(fixture, 'See them')).toBe('/supply/artefacts');
     expect(link(fixture, 'See which')).toBe('/supply/advisories/42');
     expect(link(fixture, 'See promotions')).toBe('/supply/audit?action=promote');
+    expect(link(fixture, 'See findings')).toBe('/supply/findings');
     expect(link(fixture, 'Why?')).toBe('/supply/artefacts?composition=undetermined');
+  });
+
+  it('says one advisory new in the advisory set in the singular', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      ...QUIET,
+      sinceYesterday: { ...QUIET.sinceYesterday, newAdvisories: { count: 1, advisorySet: 42 } },
+    });
+
+    expect(changes(fixture)[0]).toBe('⚠ 1 advisory new in advisory set 42 See findings');
   });
 
   it('says only what was ingested on a quiet day', async () => {
