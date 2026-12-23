@@ -4,10 +4,12 @@ use time::OffsetDateTime;
 use vauban_registry::contract::{ArtefactIngested, ManifestCursor, PlacementsError};
 use vauban_storage::contract::{Digest, DigestError};
 
-use crate::contract::{HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding};
+use crate::contract::{
+    AttachedProvenance, HeldUnder, KeyCheckedUpTo, ReadModelError, SignatureStanding,
+};
 use crate::domain::{
-    Assurance, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer, TrustPolicy,
-    VerifiedSignature,
+    Assurance, AttachedContent, KeyChecks, LevelsClaim, ProvenanceClaim, SignatureRefusal, Signer,
+    TrustPolicy, VerifiedSignature,
 };
 
 /// Keeps what an ingested attestation claims of its subject's provenance, once however often
@@ -27,8 +29,24 @@ pub struct AttachedBundle {
     pub content: Vec<u8>,
 }
 
+/// The layers of a manifest presenting itself as signatures or attestations, each read whole or
+/// `None` past the bound, and the subject it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedLayers {
+    pub subject: Option<Digest>,
+    pub layers: Vec<Option<Vec<u8>>>,
+}
+
 /// Reads a pushed manifest for the attestation it carries.
 pub trait Attestations: Send + Sync {
+    /// The layers of a manifest whose layers or artifact type present it as signatures or
+    /// attestations; `None` for any other.
+    fn attached_layers(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Option<AttachedLayers>, AttestationError>> + Send;
+
     /// The bundle and subject of a referrer carrying a sigstore bundle, or `None` when the
     /// manifest is anything else.
     fn attached_bundle(
@@ -110,6 +128,14 @@ pub trait SignatureChecks: Send + Sync {
         bundle: &[u8],
         subject: &Digest,
     ) -> impl Future<Output = Option<SignatureCheck>> + Send;
+
+    /// Who signed the attestation `bundle` holds about `subject`, or why its signature does not
+    /// hold. A verified signer is not yet trusted: that is policy's to decide.
+    fn checked_attestation(
+        &self,
+        bundle: &[u8],
+        subject: &Digest,
+    ) -> impl Future<Output = SignatureCheck> + Send;
 
     /// What a signature cosign 2 stored under an image's tag comes to.
     fn checked_under_tag(
@@ -209,12 +235,15 @@ pub trait KeyCheckPages: Send + Sync {
 
 /// Where claims are kept, with the revision they move.
 pub trait ProvenanceRecords: Send + Sync {
-    /// All of it in one transaction; a claim already kept from this attestation changes nothing.
+    /// All of it in one transaction, with how the attestation's signature checked; a claim already
+    /// kept from this attestation takes only a check it was not kept with.
     fn keep(
         &self,
         subject: &Digest,
         attestation: &Digest,
+        bundle: &Digest,
         claim: &ProvenanceClaim,
+        check: &SignatureCheck,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 
     /// As `keep`, for the levels a verification summary claims.
@@ -223,6 +252,13 @@ pub trait ProvenanceRecords: Send + Sync {
         subject: &Digest,
         attestation: &Digest,
         claim: &LevelsClaim,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    /// What `manifest` holds, kept once: what is read of it first stands.
+    fn keep_attached_content(
+        &self,
+        manifest: &Digest,
+        content: &AttachedContent,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
@@ -264,6 +300,35 @@ pub trait RefusedSignatures: Send + Sync {
     fn judge_again(
         &self,
         refused: &RefusedSignature,
+        check: &SignatureCheck,
+    ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
+}
+
+/// A SLSA provenance an earlier trusted root refused because it did not know its log or its
+/// authority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedProvenance {
+    pub subject: Digest,
+    pub attestation: Digest,
+    pub bundle: Digest,
+}
+
+/// Where the provenances an earlier trusted root refused are read, and judged again.
+pub trait RefusedProvenances: Send + Sync {
+    /// Up to `limit` provenances, those after `after`, that a root other than `trusted_root`
+    /// refused because it did not know their log or their authority.
+    fn refused_provenances(
+        &self,
+        trusted_root: &str,
+        after: Option<&RefusedProvenance>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<RefusedProvenance>, RecordsError>> + Send;
+
+    /// Replaces what `refused` came to, moving the artefact's revision when that is not the same
+    /// refusal; whether it moved. One no longer refused as unknown is left alone.
+    fn judge_provenance_again(
+        &self,
+        refused: &RefusedProvenance,
         check: &SignatureCheck,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 }
@@ -338,6 +403,38 @@ pub trait KeptSignatureStandings: Send + Sync {
     ) -> impl Future<Output = Result<SignatureStanding, ReadModelError>> + Send;
 }
 
+/// A provenance kept for an artefact: what it claims, and whether its signature verified.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptProvenance {
+    pub attestation_digest: String,
+    pub builder: String,
+    pub source: String,
+    pub signature: ProvenanceSignature,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProvenanceSignature {
+    Verified(Signer),
+    /// Why, in words.
+    Unverified(String),
+    /// Kept before signatures were checked; it is checked when it is read again.
+    Unchecked,
+}
+
+/// Each provenance kept for an artefact, by attestation digest.
+pub trait KeptProvenances: Send + Sync {
+    fn kept(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
+
+    /// Whether what was pushed of the artefact has been read for its provenance.
+    fn is_settled(
+        &self,
+        artefact: &str,
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}
+
 /// A signature kept for an artefact: its own digest, the document it was read from, and what
 /// checking it came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -371,6 +468,14 @@ pub trait KeptSignatures: Send + Sync {
         &self,
         artefact: &str,
     ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}
+
+/// Each provenance kept for an artefact, as it stands under the trust of the repository holding it.
+pub trait KeptProvenanceStandings: Send + Sync {
+    fn kept_provenances(
+        &self,
+        held: &HeldUnder,
+    ) -> impl Future<Output = Result<Vec<AttachedProvenance>, ReadModelError>> + Send;
 }
 
 /// The names of the repositories the registry declared.

@@ -14,9 +14,11 @@ use vauban_identity_contract::{AuditCode, AuditTally};
 use vauban_intel::application::port::AdvisorySets;
 use vauban_intel::contract::{CurrentAdvisorySet, FindingsCount};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::contract::{ExpiringWaivers, NonComplianceActivity, UnevaluatedPullActivity};
+use vauban_policy::contract::{
+    ExpiringWaivers, NonComplianceActivity, UnavailablePullActivity, UnevaluatedPullActivity,
+};
 use vauban_policy::infrastructure::postgres::{
-    PostgresReevaluations, PostgresUnevaluatedPulls, PostgresWaivers,
+    PostgresReevaluations, PostgresUnavailablePulls, PostgresUnevaluatedPulls, PostgresWaivers,
 };
 use vauban_registry::contract::IngestActivity;
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
@@ -64,6 +66,7 @@ impl OverviewState for InstallOverview {
         let now = OffsetDateTime::now_utc();
         let (outbox_age, parked_deliveries) = self.outbox().await?;
         let pulls = PostgresUnevaluatedPulls::new(self.pool.clone());
+        let unavailable_pulls = PostgresUnavailablePulls::new(self.pool.clone());
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
             outbox_age,
@@ -74,6 +77,15 @@ impl OverviewState for InstallOverview {
                 .map_err(unavailable)?,
             first_unevaluated_pull_age: pulls
                 .first_unevaluated_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?
+                .map(|first| (now - first).unsigned_abs()),
+            unavailable_pulls: unavailable_pulls
+                .unavailable_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?,
+            first_unavailable_pull_age: unavailable_pulls
+                .first_unavailable_since(now - CHANGES_WINDOW)
                 .await
                 .map_err(unavailable)?
                 .map(|first| (now - first).unsigned_abs()),

@@ -201,6 +201,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_provenance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/signatures": {
         parameters: {
             query?: never;
@@ -1619,6 +1635,7 @@ export interface components {
             composition?: components["schemas"]["Affordance"] | null;
             findings?: components["schemas"]["Affordance"] | null;
             images?: components["schemas"]["Affordance"] | null;
+            provenance?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
             signatures?: components["schemas"]["Affordance"] | null;
             verdicts?: components["schemas"]["Affordance"] | null;
@@ -1638,6 +1655,11 @@ export interface components {
             /** @example released/app */
             repository: string;
             tags: string[];
+        };
+        ArtefactProvenanceView: {
+            /** @description Those attached in a repository the caller may read; none unless `reading` is `read`. */
+            attestations: components["schemas"]["AttestationView"][];
+            reading: components["schemas"]["ProvenanceReading"];
         };
         ArtefactSignaturesView: {
             reading: components["schemas"]["SignatureReading"];
@@ -1667,6 +1689,23 @@ export interface components {
         ArtefactsView: {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
+        };
+        /**
+         * @description A SLSA provenance attached to the artefact: what it claims, and whether its signature
+         *     verifies against the trusted root.
+         */
+        AttestationView: {
+            builder: components["schemas"]["ClaimedNameView"];
+            /** @example sha256:9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b */
+            digest: string;
+            /**
+             * @description Present when it does not verify: a sentence.
+             * @example It is about another artefact.
+             */
+            notVerifiedBecause?: string | null;
+            signedBy?: components["schemas"]["SignerView"] | null;
+            source: components["schemas"]["ClaimedNameView"];
+            verifies: boolean;
         };
         /** @description A page of the audit record, newest first. */
         AuditRecordPageView: {
@@ -1773,6 +1812,20 @@ export interface components {
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
             isRequired: boolean;
+        };
+        /**
+         * @description A builder or source as the provenance names it, in full. Verifying says who signed the
+         *     provenance, not that anyone trusts what it names.
+         */
+        ClaimedNameView: {
+            /**
+             * @description The name as a link; present when the provenance verifies and the name is an `https`
+             *     address.
+             * @example https://github.com/acme/app
+             */
+            href?: string | null;
+            /** @example https://github.com/acme/app */
+            name: string;
         };
         /** @description A component at one path of the artefact; one per path, never merged. */
         ComponentView: {
@@ -2456,6 +2509,11 @@ export interface components {
              *     out.
              */
             parkedDeliveries: components["schemas"]["OverviewCount"];
+            /**
+             * @description Pulls refused since yesterday because policy could not be asked, each time a client asked. A
+             *     replica that dies loses those of its last minute, or since the database went away.
+             */
+            unavailablePulls: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
         };
@@ -2789,6 +2847,11 @@ export interface components {
             /** @example urn:vauban:problem:second-factor-proof-required */
             type: string;
         };
+        /**
+         * @description How far the artefact's provenance is read.
+         * @enum {string}
+         */
+        ProvenanceReading: "read" | "not-read-yet" | "never-read-for-this-kind";
         /** @description The session began with a recovery code: how many are left, and where to enrol a factor again. */
         ReEnrolmentView: {
             /** Format: int64 */
@@ -4169,6 +4232,56 @@ export interface operations {
                 };
             };
             /** @description Access could not be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_provenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The SLSA provenances attached to the artefact, and whether they verify */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactProvenanceView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The provenance cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

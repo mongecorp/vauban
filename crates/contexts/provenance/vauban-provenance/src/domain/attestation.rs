@@ -62,6 +62,16 @@ impl InTotoStatement {
         })
     }
 
+    /// Its subject, when it names exactly one, by its SHA-256.
+    pub fn only_subject(&self) -> Option<Digest> {
+        let [subject] = self.subjects.as_slice() else {
+            return None;
+        };
+        format!("sha256:{}", subject.digest.get("sha256")?)
+            .parse()
+            .ok()
+    }
+
     /// The subjects it claims, before its signature is checked: as its name and digest, or its
     /// digest alone, at most [`MOST_SUBJECTS_NAMED`] of them, each bounded and printable.
     pub fn subjects_named(&self) -> Vec<String> {

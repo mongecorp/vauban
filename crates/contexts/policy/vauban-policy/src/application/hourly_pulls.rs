@@ -1,4 +1,5 @@
-//! The pulls this process served without a verdict, counted by the hour until written down.
+//! The pulls this process served without a verdict, or refused because policy could not be asked,
+//! each counted by the hour until written down.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -8,21 +9,21 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::port::{UnevaluatedPullLog, UnevaluatedPullLogError};
+use super::port::{HourlyPullLog, HourlyPullLogError};
 
 const UNPOISONED: &str = "the hourly counts are never held across a panic";
 
-/// How many pulls were served without a verdict in each hour, as this process counted them.
+/// How many pulls met one same end in each hour, as this process counted them.
 #[derive(Default)]
-pub struct UnevaluatedPulls(Mutex<BTreeMap<OffsetDateTime, u64>>);
+pub struct HourlyPulls(Mutex<BTreeMap<OffsetDateTime, u64>>);
 
-impl UnevaluatedPulls {
-    pub fn record_at(&self, served_at: OffsetDateTime) {
+impl HourlyPulls {
+    pub fn record_at(&self, answered_at: OffsetDateTime) {
         *self
             .0
             .lock()
             .expect(UNPOISONED)
-            .entry(hour_of(served_at))
+            .entry(hour_of(answered_at))
             .or_default() += 1;
     }
 
@@ -49,12 +50,12 @@ fn hour_of(moment: OffsetDateTime) -> OffsetDateTime {
 }
 
 /// Writes every hour held, then forgets those already over; on failure, holds them all.
-pub async fn flush_unevaluated_pulls(
-    pulls: &UnevaluatedPulls,
-    log: &impl UnevaluatedPullLog,
+pub async fn flush_hourly_pulls(
+    pulls: &HourlyPulls,
+    log: &impl HourlyPullLog,
     replica: Uuid,
     now: OffsetDateTime,
-) -> Result<(), UnevaluatedPullLogError> {
+) -> Result<(), HourlyPullLogError> {
     let held = pulls.held();
     if held.is_empty() {
         return Ok(());
@@ -65,9 +66,9 @@ pub async fn flush_unevaluated_pulls(
 }
 
 /// Flushes every `period` until `stopping`, then once more.
-pub async fn keep_flushing_unevaluated_pulls(
-    pulls: &UnevaluatedPulls,
-    log: &impl UnevaluatedPullLog,
+pub async fn keep_flushing_hourly_pulls(
+    pulls: &HourlyPulls,
+    log: &impl HourlyPullLog,
     replica: Uuid,
     period: Duration,
     stopping: impl Future<Output = ()>,
@@ -83,10 +84,8 @@ pub async fn keep_flushing_unevaluated_pulls(
     flush_logged(pulls, log, replica).await;
 }
 
-async fn flush_logged(pulls: &UnevaluatedPulls, log: &impl UnevaluatedPullLog, replica: Uuid) {
-    if let Err(error) =
-        flush_unevaluated_pulls(pulls, log, replica, OffsetDateTime::now_utc()).await
-    {
-        tracing::warn!(%error, "the unevaluated pulls held could not be written; kept for the next flush");
+async fn flush_logged(pulls: &HourlyPulls, log: &impl HourlyPullLog, replica: Uuid) {
+    if let Err(error) = flush_hourly_pulls(pulls, log, replica, OffsetDateTime::now_utc()).await {
+        tracing::warn!(%error, "the hourly counts of pulls held could not be written; kept for the next flush");
     }
 }

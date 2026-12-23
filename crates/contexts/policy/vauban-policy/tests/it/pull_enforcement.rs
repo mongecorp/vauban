@@ -9,7 +9,7 @@ use vauban_policy::application::port::{
     ArtefactEvaluation, EvaluationProgress, JudgeArtefact, VerdictCache, VerdictCacheError,
     VerdictKeys, VerdictKeysError,
 };
-use vauban_policy::application::{JudgingError, PullEnforcement, PullLimits};
+use vauban_policy::application::{HourlyPulls, JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
 use vauban_provenance::contract::SignatureShortfall;
@@ -449,6 +449,28 @@ async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
         .map(|(_, pulls)| pulls)
         .sum();
     assert_eq!(held, 2);
+}
+
+#[tokio::test]
+async fn every_pull_refused_as_unavailable_is_counted_in_the_hour_it_was_refused() {
+    let cache = Cache::unavailable();
+    let judge = Judge::unused();
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    let held = |pulls: &HourlyPulls| pulls.held().iter().map(|(_, pulls)| pulls).sum::<u64>();
+    assert_eq!(
+        (
+            held(enforcement.unavailable().by_hour()),
+            held(enforcement.unevaluated_by_hour())
+        ),
+        (2, 0)
+    );
 }
 
 #[tokio::test]

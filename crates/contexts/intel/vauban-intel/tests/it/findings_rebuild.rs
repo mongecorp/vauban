@@ -9,7 +9,9 @@ use vauban_composition::contract::{
     ArtefactCompositions, ArtefactOccurrence, Component, ComponentsNamed, CompositionQuality,
     Licence, NamedComponent, Occurrence, PackageName, ReadModelError,
 };
-use vauban_intel::application::port::{AdvisorySets, Findings, MatchArtefact};
+use vauban_intel::application::port::{
+    AdvisorySets, Findings, MatchArtefact, MatchingError, RoomToRebuild,
+};
 use vauban_intel::application::{ArtefactMatching, Rebuilt, rebuild_findings};
 use vauban_intel::domain::{Advisory, Finding};
 use vauban_intel::infrastructure::postgres::{
@@ -188,6 +190,14 @@ async fn requested(migration: &PgPool) {
         .expect("a rebuild is requested");
 }
 
+struct RoomToSpare;
+
+impl RoomToRebuild for RoomToSpare {
+    async fn check(&self) -> Result<(), MatchingError> {
+        Ok(())
+    }
+}
+
 async fn none_requested(migration: &PgPool) {
     sqlx::query("UPDATE findings_rebuild SET rebuilt_at = now() WHERE rebuilt_at IS NULL")
         .execute(migration)
@@ -201,6 +211,7 @@ async fn rebuilt(app: &PgPool, migration: &PgPool) -> Option<Rebuilt> {
         &PostgresAdvisoryRanges::new(app.clone()),
         &RecordedComponents(app.clone()),
         &PostgresMatchingTurns::new(app.clone()),
+        &RoomToSpare,
     )
     .await
     .expect("every input is readable")
@@ -364,6 +375,36 @@ async fn the_projection_keeps_its_indexes_after_a_rebuild() {
 }
 
 #[tokio::test]
+async fn the_projection_keeps_its_keys_after_a_rebuild() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let (app, migration) = (app().await, migration().await);
+    recorded(&app, &unique("pkg")).await;
+    requested(&migration).await;
+
+    rebuilt(&app, &migration).await;
+
+    let keys: Vec<(String, String)> = sqlx::query_as(
+        "SELECT conname::text, pg_get_constraintdef(oid) FROM pg_constraint
+         WHERE conrelid IN ('finding'::regclass, 'advisory_summary'::regclass) AND contype = 'p'
+         ORDER BY conname",
+    )
+    .fetch_all(&app)
+    .await
+    .expect("the catalogue is readable");
+    let known = keys.iter().map(|(name, key)| (name.as_str(), key.as_str()));
+    assert_eq!(
+        known.collect::<Vec<_>>(),
+        [
+            ("advisory_summary_pkey", "PRIMARY KEY (feed, advisory_id)"),
+            (
+                "finding_pkey",
+                "PRIMARY KEY (artefact_digest, component_purl, path, feed, advisory_id)"
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_rebuild_keeps_an_index_a_later_migration_adds() {
     let _turn = THE_ADVISORY_SET.lock().await;
     let (app, migration) = (app().await, migration().await);
@@ -504,6 +545,7 @@ async fn an_artefact_matched_at_ingest_during_a_rebuild_keeps_its_finding() {
         &PostgresAdvisoryRanges::new(app.clone()),
         &corpus,
         &PostgresMatchingTurns::new(app.clone()),
+        &RoomToSpare,
     )
     .await
     .expect("every input is readable");

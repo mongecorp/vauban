@@ -32,6 +32,11 @@ vauban-registry.workspace = true
 vauban-storage.workspace = true
 x509-cert = { version = "0.3", default-features = false, features = ["sct", "std"] }
 
+[[test]]
+name = "airgap-fixtures"
+path = "tests/airgap_fixtures/main.rs"
+harness = false
+
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto"] }
