@@ -42,7 +42,7 @@ policy_restored() {
 restore() {
   policy_restored
   kill "${WORK_PID:-}" 2>/dev/null || true
-  docker image rm -f "${RELEASED_IMAGE:-none}" >/dev/null 2>&1 || true
+  docker image rm -f "${RELEASED_IMAGE:-none}" "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null 2>&1 || true
   stop_vauban
   rm -rf "${WORK}"
 }
@@ -137,7 +137,7 @@ promoted() {
     "${BASE}/api/promotions"
 }
 
-echo "→ promoting it into ${RELEASED} once it is judged, and pulling it from there with docker"
+echo "→ promoting it into ${RELEASED} once it is judged, and pulling it from there with crane"
 for _ in $(seq 60); do
   status="$(promoted "${RELEASED}")"
   [[ "${status}" == 201 ]] && break
@@ -145,7 +145,7 @@ for _ in $(seq 60); do
 done
 [[ "${status}" == 201 ]] || { cat "${WORK}/promoted" >&2; fail "the clean image was not promoted: ${status}"; }
 RELEASED_IMAGE="127.0.0.1:${PORT}/${RELEASED}:v1"
-docker_as_principal pull -q "${RELEASED_IMAGE}" >/dev/null || fail "docker did not pull the released image"
+crane export "${RELEASED_IMAGE}" - >/dev/null || fail "crane did not pull the released image"
 
 until_composed "${digest}"
 # From here only serve and maintain act: the flip is theirs, and nothing else reads the store.
@@ -161,18 +161,24 @@ printf '{"id":"ACCEPTANCE-%s","modified":"2026-12-22T00:00:00Z","summary":"A fla
 VAUBAN_ADVISORY_FEEDS=acceptance VAUBAN_ADVISORY_MIRROR="${WORK}/mirror" \
   ./target/debug/vauban maintain >/dev/null
 
-echo "→ the released image is refused from now on, naming the rule"
-docker_as_principal image rm -f "${RELEASED_IMAGE}" >/dev/null
+echo "→ the released image's manifest is refused from now on, naming the rule"
+bearer="$(curl -s -H "authorization: Basic ${auth}" "${BASE}/v2/token" | jq -r .token)"
 for _ in $(seq 60); do
-  if ! docker_as_principal pull "${RELEASED_IMAGE}" > "${WORK}/docker.out" 2>&1 \
-    && grep -q "refused by policy: rule \`acceptance-critical-${STAMP}\`" "${WORK}/docker.out"; then
-    flipped=yes
-    break
-  fi
+  status="$(curl -s -o "${WORK}/manifest.out" -w '%{http_code}' -H "authorization: Bearer ${bearer}" \
+    -H 'accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+    "${BASE}/v2/${RELEASED}/manifests/v1")"
+  [[ "${status}" == 503 ]] || break
   sleep 1
 done
-[[ "${flipped:-}" == yes ]] \
-  || { cat "${WORK}/docker.out" >&2; flip_state "${digest}"; fail "the released image was not refused"; }
+[[ "${status}" == 403 ]] && grep -q "refused by policy: rule \`acceptance-critical-${STAMP}\`" "${WORK}/manifest.out" \
+  || { cat "${WORK}/manifest.out" >&2; flip_state "${digest}"; fail "the released image's manifest answered ${status}"; }
+
+echo "→ and docker, which has never held it, is told so"
+if docker_as_principal pull "${RELEASED_IMAGE}" > "${WORK}/docker.out" 2>&1; then
+  fail "docker pulled the released image after the advisory"
+fi
+grep -q "refused by policy: rule \`acceptance-critical-${STAMP}\`" "${WORK}/docker.out" \
+  || { cat "${WORK}/docker.out" >&2; fail "docker did not say which rule refused the released image"; }
 
 echo "→ and its next promotion is refused"
 status="$(promoted "${NEXT}")"
@@ -183,5 +189,8 @@ echo "→ without one object read from the store since the advisory"
 read_after="$(objects_read)"
 [[ "${read_after}" == "${read_before}" ]] \
   || fail "the store handed out $((read_after - read_before)) objects while the verdict flipped"
+
+echo "→ while docker still pulls it from ${STAGING}, which does not enforce"
+docker_as_principal pull -q "127.0.0.1:${PORT}/${STAGING}:v1" >/dev/null || fail "docker did not pull from ${STAGING}"
 
 echo "acceptance: pass in $(( $(date +%s) - started )) s"
