@@ -19,6 +19,8 @@ export class RepositoryTrust {
   readonly refusal = signal<Problem | undefined>(undefined);
 
   async load(name: string): Promise<void> {
+    this.trust.set(undefined);
+    this.refusal.set(undefined);
     const template = this.home.affordances().repositoryTrust;
     if (!template) {
       return;

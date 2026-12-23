@@ -17,7 +17,7 @@ type RepositoryTrustView = components['schemas']['RepositoryTrustView'];
           </li>
         }
       </ul>
-    } @else {
+    } @else if (trust().keys.length === 0) {
       <p i18n>
         It trusts no signer, so a rule requiring a signature refuses everything pulled from it.
       </p>

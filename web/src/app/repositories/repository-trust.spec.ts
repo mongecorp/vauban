@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiHome } from '@core/api-home/api-home';
 import { Repository } from './repository';
+import { RepositoryTrust } from './repository-trust';
 
 const LIST = { method: 'GET', href: '/api/repositories' };
 const SELF = { method: 'GET', href: '/api/repositories/released/app' };
@@ -124,6 +125,15 @@ describe('Repository, whom it trusts to sign', () => {
     );
   });
 
+  it('says nothing of trusting no signer when it trusts keys, which a signature rule accepts', async () => {
+    const fixture = await opened((request) =>
+      request.flush(trust({ signers: [], keys: [READABLE] }), OK),
+    );
+
+    expect(section(fixture)).not.toContain('It trusts no signer');
+    expect(section(fixture)).toContain('1 public key trusted.');
+  });
+
   it('counts the public keys it trusts', async () => {
     const fixture = await opened((request) =>
       request.flush(trust({ keys: [READABLE, UNREADABLE] }), OK),
@@ -176,5 +186,44 @@ describe('Repository, whom it trusts to sign', () => {
 
     expect(section(fixture)).toContain('The trust policy cannot be read for now.');
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Immutable');
+  });
+});
+
+describe("A repository's trust, read again for another repository", () => {
+  let server: HttpTestingController;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), RepositoryTrust],
+    });
+    server = TestBed.inject(HttpTestingController);
+    const loading = TestBed.inject(ApiHome).load();
+    server.expectOne('/api').flush({ affordances: { repositoryTrust: TRUST_OF } });
+    await loading;
+  });
+
+  afterEach(() => server.verify());
+
+  it('forgets the trust it read before when the next one is refused', async () => {
+    const reader = TestBed.inject(RepositoryTrust);
+    const first = reader.load('released/app');
+    server.expectOne(TRUST).flush(trust(), OK);
+    await first;
+
+    const second = reader.load('released/other');
+    server.expectOne('/api/repository-trust/released/other').flush(
+      {
+        type: 'urn:vauban:problem:trust-unavailable',
+        detail: 'The trust policy cannot be read for now.',
+        status: 503,
+      },
+      UNAVAILABLE,
+    );
+    await second;
+
+    expect([reader.trust(), reader.refusal()?.detail]).toEqual([
+      undefined,
+      'The trust policy cannot be read for now.',
+    ]);
   });
 });
