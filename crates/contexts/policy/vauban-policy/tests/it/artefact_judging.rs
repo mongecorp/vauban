@@ -1500,3 +1500,29 @@ async fn an_image_promoted_alone_counts_no_index_arriving() {
 
     assert!(matches!(decision, PromotionDecision::Refuse(_)));
 }
+
+#[tokio::test]
+async fn a_verdict_trusted_through_an_index_its_key_does_not_read_is_not_kept() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        keys: Keys,
+        cache: &cache,
+        compositions: Compositions::of(Some(CompositionQuality::Complete)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW)),
+        policies: Install(only(Rule::SignatureRequired)),
+        waivers: Register(vec![]),
+        provenance: SignedOnItsIndex,
+    };
+
+    judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("every input is readable");
+
+    assert_eq!(
+        *cache.kept.lock().expect("the cache is not poisoned"),
+        vec![]
+    );
+}

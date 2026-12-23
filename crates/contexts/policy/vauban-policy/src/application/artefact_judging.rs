@@ -62,7 +62,7 @@ where
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
     /// is already unreachable; but for the policy and the waiver set, whose versions it is judged
     /// by, and the indexes listing it, which can come back: a verdict whose indexes moved while it
-    /// was judged is answered and not kept.
+    /// was judged, or trusted through an index its key reads none of, is answered and not kept.
     pub async fn judge(
         &self,
         repository: &str,
@@ -91,6 +91,9 @@ where
             return Ok(verdict);
         }
         let listed = &verdict.key().signing_indexes;
+        if signed_index.is_some() && listed.is_empty() {
+            return Ok(verdict);
+        }
         if (signed_index.is_some() || !listed.is_empty())
             && self
                 .listing_moved(listed, repository, authority, digest)
