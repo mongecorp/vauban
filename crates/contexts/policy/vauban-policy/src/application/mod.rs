@@ -25,6 +25,7 @@ mod pushed_again;
 mod rebuilt_released_judging;
 mod released_reevaluation;
 mod superseded_verdicts;
+mod unavailable_pulls;
 mod verdict_by_reference;
 mod verdict_keys;
 mod waiver_register;
@@ -69,6 +70,7 @@ pub use pushed_again::judge_afresh_what_was_pushed_again;
 pub use rebuilt_released_judging::RebuiltReleasedJudging;
 pub use released_reevaluation::{ReleasedReevaluation, reevaluate_released};
 pub use superseded_verdicts::remove_superseded_verdicts;
+pub use unavailable_pulls::UnavailablePulls;
 pub use verdict_by_reference::verdict_by_reference;
 pub use verdict_keys::CurrentVerdictKeys;
 pub use waiver_register::{

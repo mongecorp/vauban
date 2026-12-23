@@ -286,10 +286,7 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
             tracing::warn!(repository = %repository.name(), %digest, ?step, "pull refused as evaluating the artefact was given up on");
             Err(OciError::CouldNotBeEvaluated(step))
         }
-        PullDecision::RefuseUnavailable => {
-            tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
-            Err(OciError::PolicyUnavailable)
-        }
+        PullDecision::RefuseUnavailable => Err(OciError::PolicyUnavailable),
     }
 }
 

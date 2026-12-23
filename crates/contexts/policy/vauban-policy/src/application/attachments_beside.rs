@@ -1,20 +1,26 @@
+use std::sync::Arc;
+
 use uuid::Uuid;
 use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
 use vauban_storage::contract::Digest;
 
+use super::UnavailablePulls;
 use super::port::{Attachment, Attachments};
 
 /// The pull gate, serving an attachment beside its subject that policy refuses as an image.
 pub struct AttachmentsBeside<A, E> {
     attachments: A,
     enforcement: E,
+    unavailable: Arc<UnavailablePulls>,
 }
 
 impl<A, E> AttachmentsBeside<A, E> {
-    pub fn new(attachments: A, enforcement: E) -> Self {
+    /// The pulls refused because attachments cannot be read count among `unavailable`.
+    pub fn new(attachments: A, enforcement: E, unavailable: Arc<UnavailablePulls>) -> Self {
         Self {
             attachments,
             enforcement,
+            unavailable,
         }
     }
 }
@@ -38,7 +44,10 @@ impl<A: Attachments, E: Enforcement> Enforcement for AttachmentsBeside<A, E> {
             Ok(Attachment::BesideItsSubject) => PullDecision::Serve,
             Ok(Attachment::NotReadYet) => PullDecision::RefuseUnjudged,
             Ok(Attachment::NotBesideItsSubject) => decision,
-            Err(_) => PullDecision::RefuseUnavailable,
+            Err(error) => {
+                self.unavailable.record(repository, digest, &error);
+                PullDecision::RefuseUnavailable
+            }
         }
     }
 }

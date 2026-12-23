@@ -186,12 +186,9 @@ where
             .await;
         if let Some(undecided) = decision.undecided() {
             match undecided {
-                Undecided::BeingEvaluated => {}
+                Undecided::BeingEvaluated | Undecided::PolicyUnavailable => {}
                 Undecided::GivenUp(step) => {
                     tracing::warn!(repository = %name, digest = %version.tarball, ?step, "download refused as evaluating the version was given up on");
-                }
-                Undecided::PolicyUnavailable => {
-                    tracing::warn!(repository = %name, digest = %version.tarball, "download refused as policy cannot be asked");
                 }
             }
             return Some(Downloaded::Undecided(undecided));

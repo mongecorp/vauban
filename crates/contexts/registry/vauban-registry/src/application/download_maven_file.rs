@@ -475,7 +475,6 @@ where
                 Some(MavenDownloaded::Undecided(Undecided::GivenUp(step)))
             }
             PullDecision::RefuseUnavailable => {
-                tracing::warn!(repository = %name, %digest, "download refused as policy cannot be asked");
                 Some(MavenDownloaded::Undecided(Undecided::PolicyUnavailable))
             }
         })

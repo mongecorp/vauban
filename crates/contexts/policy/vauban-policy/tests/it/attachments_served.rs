@@ -1,10 +1,12 @@
 //! A signature or an attestation, recognised by what it holds, is served beside the image it is
 //! about though policy refuses the manifest that carries it as an image.
 
+use std::sync::Arc;
+
 use time::OffsetDateTime;
 use uuid::Uuid;
-use vauban_policy::application::AttachmentsBeside;
 use vauban_policy::application::port::{Attachment, Attachments, AttachmentsUnavailable};
+use vauban_policy::application::{AttachmentsBeside, UnavailablePulls};
 use vauban_policy_contract::{
     DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
 };
@@ -57,7 +59,15 @@ async fn pulled(attachment: Option<Attachment>) -> PullDecision {
 }
 
 async fn pulled_where(policy: PullDecision, attachment: Option<Attachment>) -> PullDecision {
-    AttachmentsBeside::new(Standing(attachment), Deciding(policy))
+    pulled_counting_in(Arc::default(), policy, attachment).await
+}
+
+async fn pulled_counting_in(
+    unavailable: Arc<UnavailablePulls>,
+    policy: PullDecision,
+    attachment: Option<Attachment>,
+) -> PullDecision {
+    AttachmentsBeside::new(Standing(attachment), Deciding(policy), unavailable)
         .on_pull(
             REPOSITORY,
             Uuid::nil(),
@@ -102,4 +112,20 @@ async fn answers_as_policy_does_a_pull_it_does_not_refuse_without_reading_attach
 #[tokio::test]
 async fn refuses_as_unavailable_when_attachments_cannot_be_read() {
     assert_eq!(pulled(None).await, PullDecision::RefuseUnavailable);
+}
+
+#[tokio::test]
+async fn a_pull_refused_as_attachments_cannot_be_read_is_counted_as_unavailable_in_its_hour_too() {
+    let unavailable = Arc::new(UnavailablePulls::default());
+    let refused = PullDecision::Refuse(refusal());
+
+    pulled_counting_in(Arc::clone(&unavailable), refused, None).await;
+
+    let in_its_hour: u64 = unavailable
+        .by_hour()
+        .held()
+        .iter()
+        .map(|(_, pulls)| pulls)
+        .sum();
+    assert_eq!((unavailable.refused(), in_its_hour), (1, 1));
 }
