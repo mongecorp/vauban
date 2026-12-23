@@ -820,16 +820,17 @@ VAUBAN=https://vauban.example
 # Sign in; the password is asked for, and the session is kept in a file until the end.
 printf 'Password: '; read -rs PASSWORD; export PASSWORD
 jq -n '{name: "operator", password: env.PASSWORD}' \
-  | curl --fail-with-body --cookie-jar session -H "Origin: $VAUBAN" --json @- "$VAUBAN/api/session"
+  | curl -sS --fail-with-body --cookie-jar session -H "Origin: $VAUBAN" --json @- "$VAUBAN/api/session"
 unset PASSWORD
 
 # Create the service account: 201, with no body.
-curl --fail-with-body --cookie session -H "Origin: $VAUBAN" \
+curl -sS --fail-with-body --cookie session -H "Origin: $VAUBAN" \
   --json '{"name": "ci-releases"}' "$VAUBAN/api/service-accounts"
 
 # Once a repository grants it something, issue it a token, for 366 days at most.
-curl --fail-with-body --cookie session -H "Origin: $VAUBAN" \
-  --json '{"name": "pipeline", "expiresInDays": 90, "scope": [{"repository": "released", "action": "write"}]}' \
+curl -sS --fail-with-body --cookie session -H "Origin: $VAUBAN" \
+  --json '{"name": "pipeline", "expiresInDays": 90, "scope": [
+    {"repository": "released", "action": "read"}, {"repository": "released", "action": "write"}]}' \
   "$VAUBAN/api/service-accounts/ci-releases/tokens"
 
 rm session
@@ -839,7 +840,8 @@ The account may do nothing until a repository's declaration grants it something,
 `released;read=ci-releases;write=ci-releases`. Apply that declaration between the last two steps: a
 grant to a name nobody holds yet is skipped, and a token's scope names declared repositories only.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
-Without `scope`, the token reaches everything its account may do.
+Without `scope`, the token reaches everything its account may do. A push needs both `read` and
+`write`: docker asks for the two.
 
 ### Connecting npm, pnpm and Yarn
 
