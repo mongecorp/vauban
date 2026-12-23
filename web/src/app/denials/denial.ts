@@ -83,7 +83,85 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             What you can do
           </h2>
           <div class="flex flex-col gap-2 rounded-md border p-4 text-sm">
-            @if (denial.ageCountedFrom; as countedFrom) {
+            @if (denial.signature; as signature) {
+              @let trusting = denial.trustDeclaredBy ?? denial.repository;
+              @switch (signature) {
+                @case ('signed-by-untrusted') {
+                  @if (denial.signedByIssuer; as issuer) {
+                    <p class="font-semibold break-all" i18n>
+                      It is signed only by <bdi>{{ denial.signedBy }}</bdi>, identity issued by
+                      <bdi>{{ issuer }}</bdi>, a signer {{ trusting }} does not trust.
+                    </p>
+                  } @else {
+                    <p class="font-semibold break-all" i18n>
+                      It is signed only by <bdi>{{ denial.signedBy }}</bdi>, a signer
+                      {{ trusting }} does not trust.
+                    </p>
+                  }
+                  <p i18n>
+                    That is not a known vulnerability. Signing this digest with an identity or a key
+                    {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
+                    this signer.
+                  </p>
+                }
+                @case ('keys-not-verified') {
+                  <p class="font-semibold" i18n>
+                    It was refused when Vauban did not verify signatures made with a key.
+                  </p>
+                  <p i18n>That is not a known vulnerability. It does now: pull it again.</p>
+                }
+                @case ('signed-with-untrusted-key') {
+                  <p class="font-semibold" i18n>
+                    It is signed only with a key {{ trusting }} does not trust.
+                  </p>
+                  <p i18n>
+                    That is not a known vulnerability. Signing this digest with an identity or a key
+                    {{ trusting }} trusts clears it, as does {{ trusting }}’s trust policy naming
+                    this key.
+                  </p>
+                }
+                @case ('check-under-way') {
+                  <p class="font-semibold" i18n>
+                    {{ trusting }} has just declared a key, and checking this digest’s signatures
+                    against it is still under way.
+                  </p>
+                  <p i18n>That is not a known vulnerability. Retry shortly.</p>
+                }
+                @case ('upstream-not-asked') {
+                  <p class="font-semibold" i18n>
+                    The registry it comes from could not be asked for its signatures.
+                  </p>
+                  <p i18n>
+                    {{ trusting }} serves only what a signer it trusts has signed. That is not a
+                    known vulnerability. A signature {{ trusting }} trusts, pulled through
+                    {{ trusting }}, clears it.
+                  </p>
+                }
+                @case ('unsigned') {
+                  <p class="font-semibold" i18n>It is unsigned.</p>
+                  <p i18n>
+                    {{ trusting }} serves only what a signer it trusts has signed. That is not a
+                    known vulnerability. Signing this digest with an identity or a key
+                    {{ trusting }} trusts, and pushing the signature, clears it.
+                  </p>
+                }
+                @default {
+                  <p class="font-semibold" i18n>Vauban found no signature {{ trusting }} trusts.</p>
+                  <p i18n>That is not a known vulnerability.</p>
+                }
+              }
+              @if (denial.links.trust && trusting) {
+                <p>
+                  <a
+                    class="underline"
+                    [routerLink]="'/supply/repositories/' + trusting"
+                    [fragment]="'trusted-signers'"
+                    i18n
+                    >What {{ trusting }} trusts</a
+                  >
+                </p>
+              }
+            } @else if (denial.ageCountedFrom; as countedFrom) {
               <p class="font-semibold" i18n>
                 It is older than {{ denial.repository }} allows: its age is counted from
                 {{ countedFrom | date: 'yyyy-MM-dd' : 'UTC' }}.
@@ -184,6 +262,10 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.repository) {
               <dt class="text-muted-foreground" i18n>Repository</dt>
               <dd class="break-all">{{ denial.repository }}</dd>
+            }
+            @if (denial.trustDeclaredBy && denial.trustDeclaredBy !== denial.repository) {
+              <dt class="text-muted-foreground" i18n>Trust declared by</dt>
+              <dd class="break-all">{{ denial.trustDeclaredBy }}</dd>
             }
             @if (denial.advisorySet !== null && denial.advisorySet !== undefined) {
               <dt class="text-muted-foreground" i18n>Judged against</dt>

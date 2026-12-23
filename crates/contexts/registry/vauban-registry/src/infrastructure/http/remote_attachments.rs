@@ -7,9 +7,9 @@ use vauban_storage::contract::{BlobStore, Digest};
 
 use super::error::OciError;
 use super::remote::{PullThrough, unreachable};
-use crate::application::port::{Manifests, Repositories};
+use crate::application::port::{Manifests, ManifestsError, Repositories};
 use crate::contract::MOST_ATTACHMENTS;
-use crate::domain::{Referrer, Repository, Upstream};
+use crate::domain::{Referrer, Repository, RepositoryName, TagName, Upstream};
 
 /// How long an image waits for what is attached to it.
 pub(super) const LONGEST_ASKING: Duration = Duration::from_secs(10);
@@ -18,6 +18,21 @@ const FETCHED_AT_ONCE: usize = 4;
 
 /// What the tags cosign 2 stores a signature, an attestation and an SBOM under end with.
 const COSIGN_KINDS: [&str; 3] = ["sig", "att", "sbom"];
+
+/// Something the upstream has attached to an image.
+struct Found {
+    digest: Digest,
+    /// The tag cosign 2 stored it under, for what does not refer to the image.
+    tag: Option<TagName>,
+}
+
+impl Found {
+    fn reference(&self) -> String {
+        self.tag
+            .as_ref()
+            .map_or_else(|| self.digest.to_string(), TagName::to_string)
+    }
+}
 
 impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S> {
     /// Fetches what the upstream has attached to `subject`; whether all of it is held in time.
@@ -48,17 +63,42 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
             self.stored_by_cosign(upstream, subject),
         );
         let is_answered = referrers.is_ok() && stored.iter().all(Result::is_ok);
-        let references = stored.into_iter().flatten().flatten();
-        let references = references.chain(referrers.into_iter().flatten());
-        let attached: Vec<_> = stream::iter(references)
-            .map(|reference| async move {
-                let attached = self.attach(repository, upstream, &reference).await;
-                is_settled(&reference, &attached)
-            })
+        let found = stored.into_iter().flatten().flatten();
+        let found = found.chain(referrers.into_iter().flatten());
+        let attached: Vec<_> = stream::iter(found)
+            .map(|found| self.is_kept(repository, upstream, found))
             .buffer_unordered(FETCHED_AT_ONCE)
             .collect()
             .await;
-        is_answered && attached.into_iter().all(|is_settled| is_settled)
+        is_answered && attached.into_iter().all(|is_kept| is_kept)
+    }
+
+    /// Whether nothing is left to ask about `found`: it is held, already or from now on, or never
+    /// will be.
+    async fn is_kept(&self, repository: &Repository, upstream: &Upstream, found: Found) -> bool {
+        let reference = found.reference();
+        let kept = match self.holds(repository.name(), &found).await {
+            Ok(true) => Ok(()),
+            Ok(false) => self.attach(repository, upstream, &reference).await,
+            Err(error) => {
+                tracing::error!(%error, "the manifests failed a request");
+                Err(OciError::Unavailable)
+            }
+        };
+        is_settled(&reference, &kept)
+    }
+
+    async fn holds(&self, name: &RepositoryName, found: &Found) -> Result<bool, ManifestsError> {
+        match &found.tag {
+            Some(tag) => {
+                let held = self.manifests.tagged(name, tag).await?;
+                Ok(held.as_ref() == Some(&found.digest))
+            }
+            None => {
+                let held = self.manifests.media_type(name, &found.digest).await?;
+                Ok(held.is_some())
+            }
+        }
     }
 
     /// The first [`MOST_ATTACHMENTS`] referrers of `subject`, its signatures first.
@@ -66,7 +106,7 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         &self,
         upstream: &Upstream,
         subject: &Digest,
-    ) -> Result<Vec<String>, OciError> {
+    ) -> Result<Vec<Found>, OciError> {
         let path = upstream.repository_for("");
         let client = &self.downloads.upstream;
         let listed = client
@@ -90,12 +130,15 @@ impl<R: Repositories, M: Manifests, S: BlobStore + 'static> PullThrough<R, M, S>
         &self,
         upstream: &Upstream,
         subject: &Digest,
-    ) -> [Result<Option<String>, OciError>; 3] {
+    ) -> [Result<Option<Found>, OciError>; 3] {
         let path = &upstream.repository_for("");
         let [signature, attestation, sbom] = COSIGN_KINDS.map(|kind| async move {
             let tag = format!("{}.{kind}", tag_of(subject));
             let held = self.downloads.upstream.tagged(upstream, path, &tag).await;
-            Ok(held.map_err(unreachable)?.map(|_| tag))
+            Ok(held.map_err(unreachable)?.map(|digest| Found {
+                digest,
+                tag: tag.parse().ok(),
+            }))
         });
         tokio::join!(signature, attestation, sbom).into()
     }
@@ -118,13 +161,17 @@ fn is_settled(reference: &str, attached: &Result<(), OciError>) -> bool {
 
 /// The first [`MOST_ATTACHMENTS`] an index of referrers lists, by [`Referrer::kind`]; none when
 /// `index` is not one.
-fn referrers_in(index: &[u8]) -> Option<Vec<String>> {
+fn referrers_in(index: &[u8]) -> Option<Vec<Found>> {
     let index: serde_json::Value = serde_json::from_slice(index).ok()?;
     let listed = index["manifests"].as_array()?.iter();
     let mut referrers: Vec<_> = listed.filter_map(referrer_in).collect();
     referrers.sort_by_key(Referrer::kind);
     let first = referrers.into_iter().take(MOST_ATTACHMENTS);
-    Some(first.map(|referrer| referrer.digest.to_string()).collect())
+    let found = first.map(|referrer| Found {
+        digest: referrer.digest,
+        tag: None,
+    });
+    Some(found.collect())
 }
 
 fn referrer_in(descriptor: &serde_json::Value) -> Option<Referrer> {
