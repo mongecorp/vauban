@@ -44,7 +44,7 @@ import { FrameState } from './frame-state';
         <main
           hlmSidebarInset
           tabindex="0"
-          class="focus-visible:ring-ring/50 min-h-0 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-inset"
+          class="focus-visible:ring-ring/50 min-h-0 min-w-0 overflow-y-auto wrap-break-word outline-none focus-visible:ring-3 focus-visible:ring-inset"
         >
           <vb-re-enrolment-banner />
           <router-outlet />
