@@ -1,5 +1,12 @@
 use super::port::{AuditTrail, Repositories, RepositoriesError};
-use crate::domain::{Repository, RepositoryDeclaration};
+use crate::domain::{Repository, RepositoryDeclaration, RepositoryName};
+
+/// The repositories a declaration took out of service, and those it returned to it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Retirements {
+    pub retired: Vec<RepositoryName>,
+    pub returned: Vec<RepositoryName>,
+}
 
 /// Retires every repository kept that the declaration no longer names, and returns to service
 /// a retired one it names again; nothing is deleted. Each change is accounted for.
@@ -7,7 +14,8 @@ pub async fn retire_undeclared_repositories(
     repositories: &impl Repositories,
     trail: &impl AuditTrail,
     declarations: &[RepositoryDeclaration],
-) -> Result<(), RepositoriesError> {
+) -> Result<Retirements, RepositoriesError> {
+    let mut retirements = Retirements::default();
     for kept in repositories.listed().await? {
         let is_declared = declarations
             .iter()
@@ -16,8 +24,12 @@ pub async fn retire_undeclared_repositories(
             continue;
         }
         settle(repositories, trail, &kept, !is_declared).await?;
+        match is_declared {
+            true => retirements.returned.push(kept.name().clone()),
+            false => retirements.retired.push(kept.name().clone()),
+        }
     }
-    Ok(())
+    Ok(retirements)
 }
 
 async fn settle(

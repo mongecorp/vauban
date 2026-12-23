@@ -70,6 +70,6 @@ pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
     ReadablePlacements, VERDICT_SCAN_PAGES,
 };
-pub use retire_undeclared_repositories::retire_undeclared_repositories;
+pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
 pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};
