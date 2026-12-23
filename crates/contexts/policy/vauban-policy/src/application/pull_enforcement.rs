@@ -323,7 +323,11 @@ where
         let by_hour = match decision {
             PullDecision::ServeUnevaluated => Some(&self.unevaluated_by_hour),
             PullDecision::RefuseUnavailable => Some(&self.unavailable_by_hour),
-            _ => None,
+            PullDecision::Serve
+            | PullDecision::Refuse(_)
+            | PullDecision::RefuseUnjudged
+            | PullDecision::RefuseCompositionNotRecorded
+            | PullDecision::RefuseGivenUp(_) => None,
         };
         if let Some(by_hour) = by_hour {
             by_hour.record_at(OffsetDateTime::now_utc());
