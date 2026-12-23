@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use time::OffsetDateTime;
 use time::macros::datetime;
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Policy, Rule, Severity};
@@ -158,4 +160,60 @@ fn counts_the_column_in_characters_as_an_editor_shows_it() {
             "line 1, column 13: unexpected key or value, expected newline, `#`".to_owned()
         ))
     );
+}
+
+const README: &str = include_str!("../../../../../../README.md");
+
+const EVERY_KIND: [&str; 11] = [
+    "severity_threshold",
+    "score_threshold",
+    "fix_available",
+    "licence_allow",
+    "licence_deny",
+    "undetermined_licence",
+    "composition_quality",
+    "signature_required",
+    "provenance_required",
+    "artefact_staleness",
+    "advisory_data_staleness",
+];
+
+/// The README's `toml` blocks, one after the other, as a person pastes them into a policy.
+fn readme_examples() -> String {
+    let mut examples = String::new();
+    let mut is_inside = false;
+    for line in README.lines() {
+        match line {
+            "```toml" => is_inside = true,
+            "```" => is_inside = false,
+            _ if is_inside => examples.push_str(&format!("{line}\n")),
+            _ => {}
+        }
+    }
+    examples
+}
+
+fn kind_of(rule: &AuthoredRule) -> String {
+    serde_json::to_value(&rule.rule).unwrap()["kind"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn the_readme_s_policy_examples_read_as_one_policy() {
+    assert_eq!(imported_by_bob(&readme_examples()).map(|_| ()), Ok(()));
+}
+
+#[test]
+fn the_readme_shows_every_kind_of_rule() {
+    let imported = imported_by_bob(&readme_examples()).unwrap();
+    let shown: BTreeSet<String> = imported.rules().iter().map(kind_of).collect();
+    assert_eq!(shown, BTreeSet::from(EVERY_KIND.map(str::to_owned)));
+}
+
+#[test]
+fn the_readme_s_first_policy_example_refuses_on_the_severity_of_an_advisory() {
+    let imported = imported_by_bob(&readme_examples()).unwrap();
+    assert_eq!(kind_of(&imported.rules()[0]), "severity_threshold");
 }
