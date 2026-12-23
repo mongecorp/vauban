@@ -24,7 +24,8 @@ const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
 const DEBIAN: &str = "ID=debian\nVERSION_ID=\"12\"\n";
 
-/// The registry, where only [`RELEASED`] requires a signature by the specs' own signer.
+/// The registry, where only [`RELEASED`] requires a signature by the specs' own signer, and
+/// enforces policy on what is pulled from it.
 struct RequiringASignature {
     registry: ServedRegistry,
     sigstore: OwnSigstore,
@@ -61,10 +62,15 @@ async fn requiring_a_signature_in_released() -> RequiringASignature {
         signers: vec![OwnSigstore::signer()],
         keys: vec![],
     };
-    PostgresTrustPolicies::new(pool)
+    PostgresTrustPolicies::new(pool.clone())
         .keep(&trust, RELEASED)
         .await
         .expect("the trust policy is kept");
+    sqlx::query("UPDATE repository SET is_enforcement_enabled = true WHERE name = $1")
+        .bind(RELEASED)
+        .execute(&pool)
+        .await
+        .expect("the repository enforces policy");
     RequiringASignature {
         registry,
         sigstore,
