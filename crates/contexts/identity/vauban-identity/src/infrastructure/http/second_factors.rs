@@ -16,10 +16,10 @@ use super::passkey_sign_in::{PasskeyAssertion, PasskeyChallengeView};
 use super::session::{Affordance, Problem, throttled};
 use super::{SecondFactorsApi, cookie, provider_sign_in};
 use crate::application::{
-    self, FreshProof, FreshProofCheck, FreshProofRequired, HeldSession, OwnCredentials,
+    self, EnrolledAs, FreshProof, FreshProofCheck, FreshProofRequired, HeldSession, OwnCredentials,
     PasskeyCeremonies, PasskeyCeremony, PasskeyEnrolmentError, Passkeys, ProofError, Proofs,
     RecoveryCodes, RecoveryCodesError, SecondFactorPolicy, SecondStepError, Sessions,
-    SignInThrottle, TotpEnrolmentError, TotpFactors,
+    SignInThrottle, TotpConfirmation, TotpEnrolmentError, TotpFactors,
 };
 use crate::domain::{
     CreationChallengeResponse, FactorName, RecoveryCode, RegisterPublicKeyCredential, SessionHash,
@@ -83,8 +83,21 @@ pub struct PasskeyCredential(pub RegisterPublicKeyCredential);
 
 /// The passkey enrolled.
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct EnrolledPasskeyView {
     pub id: uuid::Uuid,
+    /// Issued with the caller's first factor, shown this once; null beside another.
+    #[schema(example = json!(["abcd-efgh-ijkm-npqr"]))]
+    pub recovery_codes: Option<Vec<String>>,
+}
+
+/// The TOTP factor confirmed.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfirmedTotpView {
+    /// Issued with the caller's first factor, shown this once; null beside another.
+    #[schema(example = json!(["abcd-efgh-ijkm-npqr"]))]
+    pub recovery_codes: Option<Vec<String>>,
 }
 
 /// An enrolled TOTP factor, never its secret.
@@ -199,6 +212,15 @@ impl<S: Sessions, F, Z, A, R, T, P, C, X> SecondFactorsApi<S, F, Z, A, R, T, P, 
     }
 }
 
+/// The answer, kept out of every cache: it shows a secret this once.
+pub(super) fn never_stored(answer: impl IntoResponse) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], answer).into_response()
+}
+
+fn shown(codes: &[RecoveryCode]) -> Vec<String> {
+    codes.iter().map(RecoveryCode::to_shown).collect()
+}
+
 fn at_the_provider() -> Problem {
     Problem::new(
         StatusCode::FORBIDDEN,
@@ -238,11 +260,20 @@ pub(super) fn refused(error: TotpEnrolmentError) -> Problem {
             "You hold no one-time code factor by that id.",
         ),
         TotpEnrolmentError::LastFactor => return last_factor(),
+        TotpEnrolmentError::AnotherHeld => return another_held(),
         TotpEnrolmentError::Store(_)
         | TotpEnrolmentError::OwnCredentials(_)
         | TotpEnrolmentError::Proof(_) => return unavailable(),
     };
     Problem::new(status, kind, detail)
+}
+
+pub(super) fn another_held() -> Problem {
+    Problem::new(
+        StatusCode::FORBIDDEN,
+        "second-factor-held",
+        "You hold a second factor already. Prove it to finish signing in.",
+    )
 }
 
 fn last_factor() -> Problem {
@@ -459,7 +490,7 @@ pub async fn begin_totp<
         now: SystemTime::now(),
     };
     match application::begin_totp_enrolment(&api.proofs(), &caller, proof).await {
-        Ok(enrolment) => (
+        Ok(enrolment) => never_stored((
             StatusCode::CREATED,
             Json(TotpEnrolmentView {
                 id: enrolment.factor,
@@ -467,8 +498,7 @@ pub async fn begin_totp<
                 uri: enrolment.secret.to_uri(&caller.principal.name),
                 confirm: Affordance::post(factor_href(TOTP_CONFIRMATION, enrolment.factor)),
             }),
-        )
-            .into_response(),
+        )),
         Err(TotpEnrolmentError::Proof(error)) => unproven(error, Affordance::post(TOTP_FACTORS)),
         Err(error) => refused(error).into_response(),
     }
@@ -483,7 +513,7 @@ pub async fn begin_totp<
     params(("id" = uuid::Uuid, Path, description = "The factor awaiting its first code")),
     request_body = TotpCode,
     responses(
-        (status = 204, description = "Enrolled"),
+        (status = 201, description = "Enrolled", body = ConfirmedTotpView),
         (status = 401, description = "No session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Sent from another origin; or the principal's second factors are its identity provider's", body = Problem,
          content_type = "application/problem+json"),
@@ -513,18 +543,28 @@ pub async fn confirm_totp<
         Ok(caller) => caller,
         Err(problem) => return problem.into_response(),
     };
+    let confirmation = TotpConfirmation {
+        principal: caller.principal.id,
+        factor: id,
+        code: &asked.code,
+        now: SystemTime::now(),
+    };
     let confirmed = application::confirm_totp_enrolment(
         &api.totp,
         &api.keyring,
         api.own_credentials(),
-        caller.principal.id,
-        id,
-        &asked.code,
-        SystemTime::now(),
+        confirmation,
+        EnrolledAs::Any,
     )
     .await;
     match confirmed {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(issued) => {
+            let recovery_codes = issued.as_deref().map(shown);
+            never_stored((
+                StatusCode::CREATED,
+                Json(ConfirmedTotpView { recovery_codes }),
+            ))
+        }
         Err(error) => refused(error).into_response(),
     }
 }
@@ -696,8 +736,8 @@ pub async fn issue_recovery_codes<
     .await;
     match issued {
         Ok(issued) => {
-            let codes = issued.iter().map(RecoveryCode::to_shown).collect();
-            (StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })).into_response()
+            let codes = shown(&issued);
+            never_stored((StatusCode::CREATED, Json(IssuedRecoveryCodesView { codes })))
         }
         Err(RecoveryCodesError::Proof(error)) => unproven(error, Affordance::post(RECOVERY_CODES)),
         Err(_) => unavailable().into_response(),
@@ -746,6 +786,7 @@ pub(super) fn passkey_refused(error: PasskeyEnrolmentError, retried: Affordance)
         PasskeyEnrolmentError::Proof(error) => {
             return unproven(error, retried);
         }
+        PasskeyEnrolmentError::AnotherHeld => return another_held().into_response(),
         PasskeyEnrolmentError::Store(_) | PasskeyEnrolmentError::OwnCredentials(_) => {
             return unavailable().into_response();
         }
@@ -862,16 +903,23 @@ pub async fn finish_passkey<
         return Problem::session_required().into_response();
     };
     let hash = secret.hash();
-    let enrolled = application::finish_passkey_enrolment(
+    let enrolled = application::enrol_answered_passkey(
         api.ceremony(&hash),
         &api.passkeys,
         api.own_credentials(),
-        &caller,
+        caller.principal.id,
         &credential,
+        EnrolledAs::Any,
     )
     .await;
     match enrolled {
-        Ok(id) => (StatusCode::CREATED, Json(EnrolledPasskeyView { id })).into_response(),
+        Ok(enrolled) => {
+            let enrolled = EnrolledPasskeyView {
+                id: enrolled.id,
+                recovery_codes: enrolled.recovery_codes.as_deref().map(shown),
+            };
+            never_stored((StatusCode::CREATED, Json(enrolled)))
+        }
         Err(error) => passkey_refused(error, Affordance::post(PASSKEYS)),
     }
 }

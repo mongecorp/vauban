@@ -239,7 +239,6 @@ fn second_factors(
         PostgresTotpFactors::new(pool.clone()),
         sign_in.keyring.clone(),
         PostgresPasskeys::new(pool.clone()),
-        PostgresRecoveryCodes::new(pool.clone()),
         screens.authorisation(),
         screens.audit.clone(),
     )

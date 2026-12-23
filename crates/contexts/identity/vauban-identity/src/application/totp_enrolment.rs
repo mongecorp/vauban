@@ -2,12 +2,14 @@ use std::time::SystemTime;
 
 use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
+use super::recovery_codes::hashes_of;
 use super::second_factor_policy::is_last_required_factor;
 use super::{
-    EnrolledTotp, FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
-    OwnCredentialsError, Passkeys, ProofError, SecondFactorPolicy, SignInThrottle, TotpFactors,
+    EnrolledAs, EnrolledTotp, Enrolment, EnrolmentOutcome, FreshProof, FreshProofCheck,
+    HeldSession, IdentityStoreError, OwnCredentials, OwnCredentialsError, Passkeys, ProofError,
+    SecondFactorPolicy, SignInThrottle, TotpFactors,
 };
-use crate::domain::{FactorName, NoTotpKey, TotpKeyring, TotpSecret};
+use crate::domain::{FactorName, NoTotpKey, RecoveryCode, TotpKeyring, TotpSecret};
 
 /// A TOTP factor awaiting its first code, with the secret shown this once.
 #[derive(Debug)]
@@ -25,6 +27,8 @@ pub enum TotpEnrolmentError {
     NotAwaiting,
     #[error("the code is not right")]
     WrongCode,
+    #[error("the principal holds another second factor, and this one was to be its first")]
+    AnotherHeld,
     #[error("the principal holds no TOTP factor by that id")]
     NoSuchFactor,
     /// The install requires a second factor, and this is the principal's last.
@@ -64,16 +68,29 @@ pub(super) async fn await_first_code(
     Ok(TotpEnrolment { factor, secret })
 }
 
-/// Enrols the awaiting factor once a code of its secret proves the authenticator holds it.
+/// The first code of the TOTP factor a principal awaits, as it arrived.
+pub struct TotpConfirmation<'a> {
+    pub principal: PrincipalId,
+    pub factor: uuid::Uuid,
+    pub code: &'a str,
+    pub now: SystemTime,
+}
+
+/// Enrols the awaiting factor once a code of its secret proves the authenticator holds it; answers
+/// the recovery codes issued with a first factor.
 pub async fn confirm_totp_enrolment(
     factors: &impl TotpFactors,
     keyring: &TotpKeyring,
     own: OwnCredentials<'_, impl Authorisation, impl Audit>,
-    principal: PrincipalId,
-    factor: uuid::Uuid,
-    code: &str,
-    now: SystemTime,
-) -> Result<(), TotpEnrolmentError> {
+    confirmation: TotpConfirmation<'_>,
+    enrolled_as: EnrolledAs,
+) -> Result<Option<Vec<RecoveryCode>>, TotpEnrolmentError> {
+    let TotpConfirmation {
+        principal,
+        factor,
+        code,
+        now,
+    } = confirmation;
     let sealed = factors
         .awaiting(principal, factor)
         .await?
@@ -85,11 +102,25 @@ pub async fn confirm_totp_enrolment(
         .matching_step(code, now, None)
         .ok_or(TotpEnrolmentError::WrongCode)?;
     let decision = own.decide(principal).await?;
-    if !factors.confirm(principal, factor, step).await? {
-        return Err(TotpEnrolmentError::NotAwaiting);
-    }
+    let codes = RecoveryCode::issue();
+    let enrolment = Enrolment {
+        principal,
+        factor,
+        enrolled_as,
+        first_codes: &hashes_of(&codes),
+    };
+    let outcome = factors.confirm(&enrolment, step).await?;
+    let issued = match outcome {
+        EnrolmentOutcome::First => Some(codes),
+        EnrolmentOutcome::Further => None,
+        EnrolmentOutcome::AnotherHeld => return Err(TotpEnrolmentError::AnotherHeld),
+        EnrolmentOutcome::Refused => return Err(TotpEnrolmentError::NotAwaiting),
+    };
     own.record(&decision, AuditCode::TotpEnrolled).await;
-    Ok(())
+    if issued.is_some() {
+        own.record(&decision, AuditCode::RecoveryCodesIssued).await;
+    }
+    Ok(issued)
 }
 
 /// The principal's enrolled TOTP factors.

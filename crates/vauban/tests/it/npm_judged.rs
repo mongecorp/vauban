@@ -669,6 +669,7 @@ async fn declaring(pool: &PgPool, repository: &str, signers: Vec<Signer>, keys: 
             signers,
             workflows: Vec::new(),
             keys,
+            algorithms: None,
         })
         .expect("a trustworthy declaration");
     policies
