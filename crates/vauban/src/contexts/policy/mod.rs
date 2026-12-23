@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use vauban_composition::infrastructure::{PostgresCompositionRecords, StoredAwaitedCompositions};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, ReleasedReevaluation};
-use vauban_policy::infrastructure::NothingVerified;
+use vauban_policy::infrastructure::StandingSignatures;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresVersionsInForce,
     PostgresWaivers,
@@ -45,11 +45,10 @@ pub type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    NothingVerified,
+    StandingSignatures<PostgresProvenance>,
 >;
 
-/// An artefact judged against its repository's policy as every input stands now, verifying no
-/// signature or provenance yet.
+/// An artefact judged against its repository's policy as every input stands now.
 pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
     ArtefactJudging {
         keys: verdict_keys(&pool),
@@ -64,7 +63,7 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: NothingVerified,
+        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
     }
 }
 

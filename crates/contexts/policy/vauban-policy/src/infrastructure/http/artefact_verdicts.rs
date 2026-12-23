@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_policy_contract::PullDecision;
+use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
 use vauban_storage::contract::Digest;
 
@@ -123,7 +124,52 @@ pub(super) struct RepositoryVerdictView {
     unevaluable: Option<&'static str>,
     /// The findings it was judged on, waived ones included.
     findings: Vec<VerdictFindingView>,
+    /// How its signatures stood under the trust of the repository holding it; absent when nothing
+    /// was judged of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signature: Option<VerdictSignatureView>,
     affordances: VerdictAffordances,
+}
+
+/// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
+/// promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
+/// `keys-not-verified`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VerdictSignatureView {
+    #[schema(example = "trusted")]
+    standing: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    identity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issuer: Option<String>,
+    /// Present for a trusted signature: true when no proof of its inclusion in the log was kept,
+    /// only the log's signed promise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_promised_only: Option<bool>,
+}
+
+impl From<SignatureStanding> for VerdictSignatureView {
+    fn from(standing: SignatureStanding) -> Self {
+        match standing {
+            SignatureStanding::Trusted {
+                identity,
+                issuer,
+                is_promised_only,
+            } => Self {
+                standing: "trusted",
+                identity: Some(identity),
+                issuer: Some(issuer),
+                is_promised_only: Some(is_promised_only),
+            },
+            SignatureStanding::Untrusted(shortfall) => Self {
+                standing: shortfall.as_str(),
+                identity: shortfall.signer().map(str::to_owned),
+                issuer: None,
+                is_promised_only: None,
+            },
+        }
+    }
 }
 
 /// What the caller may do next about this verdict, each present only when permitted and possible.
@@ -205,6 +251,7 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .into_iter()
                 .map(VerdictFindingView::from)
                 .collect(),
+            signature: judged.signature.map(VerdictSignatureView::from),
             affordances: VerdictAffordances {
                 consequence: judged.waivable.is_some().then(|| Affordance {
                     method: "POST",

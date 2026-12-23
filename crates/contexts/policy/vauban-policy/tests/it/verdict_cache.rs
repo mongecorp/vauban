@@ -6,6 +6,7 @@ use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict
 use vauban_policy::domain::{Denial, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
+use vauban_provenance::contract::SignatureShortfall;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 
@@ -155,6 +156,9 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
         }),
         severity: Some(Severity::Critical),
         fixed_version: Some("3.0.2".to_owned()),
+        signature: Some(SignatureShortfall::SignedByUntrusted {
+            signer: "a stranger".to_owned(),
+        }),
         ..Denial::mint(
             "severity_threshold".to_owned(),
             "alice".to_owned(),

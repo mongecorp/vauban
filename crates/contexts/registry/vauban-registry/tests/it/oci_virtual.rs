@@ -83,6 +83,7 @@ impl Enforcement for RefusingIn {
             advisory: None,
             component: None,
             path: None,
+            explanation: None,
         })
     }
 }
