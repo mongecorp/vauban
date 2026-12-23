@@ -102,9 +102,9 @@ impl AttachedManifests for PostgresPlacements {
                       AND tag LIKE 'sha256-%')
                SELECT looked_at.repository_id, looked_at.artefact_id, looked_at.media_type,
                       repository.name AS repository, artefact.digest,
-                      attached.artefact_id IS NOT NULL AS "is_attached!"
+                      (looked_at.repository_id, looked_at.artefact_id) IN (SELECT * FROM attached)
+                          AS "is_attached!"
                  FROM looked_at
-                 LEFT JOIN attached USING (repository_id, artefact_id)
                  JOIN repository ON repository.id = looked_at.repository_id
                  JOIN artefact ON artefact.id = looked_at.artefact_id
                 ORDER BY looked_at.repository_id, looked_at.artefact_id"#,
