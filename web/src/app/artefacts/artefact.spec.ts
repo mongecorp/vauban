@@ -426,6 +426,21 @@ describe('Artefact', () => {
     );
   });
 
+  it('keeps the trusted signer’s identity and issuer from turning the line around them', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted',
+      identity: 'ci@acme.example',
+      issuer: 'https://token.actions.githubusercontent.com',
+      isPromisedOnly: false,
+    });
+
+    const isolated = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('[aria-labelledby="held-in"] bdi'),
+      (element) => element.textContent?.trim(),
+    );
+    expect(isolated).toEqual(['ci@acme.example', 'https://token.actions.githubusercontent.com']);
+  });
+
   it('says when the log only promised to include the trusted signature', async () => {
     const fixture = await signedIn('team/app', {
       standing: 'trusted',

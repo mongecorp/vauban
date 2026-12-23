@@ -70,7 +70,19 @@ export interface Holding {
                   <p>{{ refusedBy(refusal) }}</p>
                 }
                 @if (verdict.signature; as signature) {
-                  @if (trustedBy(holding.placement.repository, signature); as said) {
+                  @if (signature.standing === 'trusted') {
+                    <p class="break-all" i18n>
+                      {{ holding.placement.repository }} trusts its signer,
+                      <bdi>{{ signature.identity }}</bdi>, identity issued by
+                      <bdi>{{ signature.issuer }}</bdi>.
+                    </p>
+                    @if (signature.isPromisedOnly) {
+                      <p i18n>
+                        The log only promised to include its signature; no proof of inclusion is
+                        kept.
+                      </p>
+                    }
+                  } @else if (trustedBy(holding.placement.repository, signature); as said) {
                     <p class="break-all">{{ said }}</p>
                   }
                 }
@@ -154,10 +166,6 @@ export class ArtefactRepositories {
   /** Whether `repository` trusts what signed the artefact, as its verdict judged it. */
   protected trustedBy(repository: string, signature: VerdictSignatureView): string {
     switch (signature.standing) {
-      case 'trusted':
-        return signature.isPromisedOnly
-          ? $localize`${repository}:repository: trusts its signer, ${signature.identity}:identity:, identity issued by ${signature.issuer}:issuer:. The log only promised to include its signature; no proof of inclusion is kept.`
-          : $localize`${repository}:repository: trusts its signer, ${signature.identity}:identity:, identity issued by ${signature.issuer}:issuer:.`;
       case 'trusted-key':
         return $localize`${repository}:repository: trusts the key that signed it, ${signature.keyFingerprint}:fingerprint:.`;
       case 'signed-by-untrusted':
