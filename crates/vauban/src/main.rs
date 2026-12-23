@@ -97,10 +97,10 @@ use vauban_policy::application::port::{
 use vauban_policy::application::{
     ArtefactJudging, AttachedStates, AttachmentsBeside, CurrentVerdictKeys, DraftPreview,
     EnforcementPreview, HeldRejudging, HourlyPulls, KeptOrForeseen, LiveWaivers, NamedRefusals,
-    NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement,
-    PullLimits, RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
-    expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers,
-    remove_superseded_verdicts,
+    NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts, PendingAskedFor, PreviewPages,
+    PullEnforcement, PullLimits, RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing,
+    WhereEnforcedJudging, expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls,
+    lapse_waivers, remove_superseded_verdicts,
 };
 use vauban_policy::infrastructure::http::{
     self as policy_http, AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi,
@@ -112,7 +112,7 @@ use vauban_policy::infrastructure::postgres::{
     PostgresKeptRefusals, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
     PostgresRejudgingPages, PostgresReleasedJudgingPages, PostgresSupersededVerdicts,
     PostgresUnavailablePulls, PostgresUnevaluatedPulls, PostgresUnjudgedArtefacts,
-    PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
+    PostgresVerdictCache, PostgresVerdictRequests, PostgresVersionsInForce, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AnnouncedProgress, ArtefactsUnjudgedHandler, AuthorisedDenialAccess, AuthorisedWaiverAccess,
@@ -120,11 +120,11 @@ use vauban_policy::infrastructure::{
     FindingsChangedHandler, FindingsMatchedHandler, FindingsRebuiltHandler, LeftToTheDelivery,
     PolicyPreviewPageHandler, ProvenanceChangedHandler, PushedAgainHandler, ReadAttachments,
     ReleasedJudgingHandler, RepositoryTrustChangedHandler, StandingEvidence,
-    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
+    VerdictInputsChangedHandler, VerdictsWantedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
-    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
+    RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, VERDICTS_WANTED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::port::{
@@ -253,6 +253,7 @@ fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
                 ENFORCEMENT_ENABLED.to_owned(),
                 REPOSITORY_TRUST_CHANGED.to_owned(),
                 VERDICT_INPUTS_CHANGED.to_owned(),
+                VERDICTS_WANTED.to_owned(),
                 WAIVER_EXPIRY_REACHED.to_owned(),
             ],
         ),
@@ -1284,6 +1285,15 @@ async fn work(
                 manifests.clone(),
                 PostgresUnjudgedArtefacts::new(pool.clone()),
             )),
+        )
+        .subscribe(
+            VERDICTS_WANTED,
+            POLICY,
+            VerdictsWantedHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                artefact_judging(pool.clone(), manifests.clone()),
+                PostgresVerdictRequests::new(pool.clone()),
+            ),
         )
         .subscribe(
             HOLDINGS_CHANGED,
@@ -2488,17 +2498,20 @@ async fn web_session(
                 RegistryReading::new(authorisation()),
             ),
             ListFacts {
-                verdicts: AttachedStates {
-                    states: PageVerdicts::new(
-                        PostgresCompositionRecords::new(pool.clone()),
-                        PostgresFindings::new(pool.clone()),
-                        PostgresProvenance::new(pool.clone()),
-                        PostgresAdvisorySets::new(pool.clone()),
-                        PostgresPolicies::new(pool.clone()),
-                        PostgresWaivers::new(pool.clone()),
-                        PostgresVerdictCache::new(pool.clone()),
-                    ),
-                    attachments: read_attachments(&pool),
+                verdicts: PendingAskedFor {
+                    states: AttachedStates {
+                        states: PageVerdicts::new(
+                            PostgresCompositionRecords::new(pool.clone()),
+                            PostgresFindings::new(pool.clone()),
+                            PostgresProvenance::new(pool.clone()),
+                            PostgresAdvisorySets::new(pool.clone()),
+                            PostgresPolicies::new(pool.clone()),
+                            PostgresWaivers::new(pool.clone()),
+                            PostgresVerdictCache::new(pool.clone()),
+                        ),
+                        attachments: read_attachments(&pool),
+                    },
+                    requests: PostgresVerdictRequests::new(pool.clone()),
                 },
                 compositions: PostgresCompositionRecords::new(pool.clone()),
                 signatures: SignaturesKept(PostgresProvenance::new(pool.clone())),
