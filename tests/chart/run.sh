@@ -349,6 +349,35 @@ expect "the Job audits as the audit writer" \
 expect "no Job runs while nothing is declared" "$declare_job | .metadata.name" "" --set-json 'registry.repositories=[]'
 expect "no Job runs while the registry is off" "$declare_job | .metadata.name" "" --set registry.enabled=false
 
+through=(--set outbound.proxy.url=http://proxy.example:3128
+  --set 'outbound.proxy.exceptions={login.example,10.0.0.0/8}')
+trusting=(--set outbound.certificateAuthorityConfigMap.name=company-ca)
+authority() { echo "$1 | .volumes[]? | select(.name == \"certificate-authority\")"; }
+for process in serve work maintain migrate declare; do
+  expect "$process goes out through the proxy" \
+    "$(env "${!process}" HTTPS_PROXY) | .value" http://proxy.example:3128 "${through[@]}"
+  expect "$process goes out through the proxy without TLS too" \
+    "$(env "${!process}" HTTP_PROXY) | .value" http://proxy.example:3128 "${through[@]}"
+  expect "$process reaches the cluster, the store, the collector and the exceptions directly" \
+    "$(env "${!process}" NO_PROXY) | .value" \
+    localhost,127.0.0.1,.svc,.cluster.local,s3.example,otel.example,login.example,10.0.0.0/8 "${through[@]}"
+  expect "$process trusts the company's certificate authority" \
+    "$(env "${!process}" SSL_CERT_FILE) | .value" /etc/vauban/certificate-authority/ca.crt "${trusting[@]}"
+  expect "$process trusts the image's own roots beside it" \
+    "$(env "${!process}" SSL_CERT_DIR) | .value" /etc/ssl/certs "${trusting[@]}"
+  expect "$process mounts the authority's ConfigMap, whatever its key" \
+    "$(authority "${!process}") | .configMap | .name + \" \" + .items[0].key + \" \" + .items[0].path" \
+    "company-ca bundle.pem ca.crt" "${trusting[@]}" --set outbound.certificateAuthorityConfigMap.key=bundle.pem
+  expect "$process mounts it where it reads it, read-only" \
+    "${!process} | .containers[0].volumeMounts[]? | select(.name == \"certificate-authority\") | .mountPath + \" \" + (.readOnly | tostring)" \
+    "/etc/vauban/certificate-authority true" "${trusting[@]}"
+done
+expect "the store and the collector are left out of the exceptions when there is none" \
+  "$(env "$migrate" NO_PROXY) | .value" localhost,127.0.0.1,.svc,.cluster.local \
+  --set outbound.proxy.url=http://proxy.example:3128 --set registry.enabled=false --set telemetry.otlp.endpoint=
+expect "nothing is given a proxy or an authority unless the operator names one" \
+  '.. | objects | .name | select(. == ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "certificate-authority"))' ""
+
 # Settings the binary reads, which the chart passes only when the operator sets them.
 expect "serve signs in to upstreams with the Docker config.json from a Secret" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/upstream/config.json

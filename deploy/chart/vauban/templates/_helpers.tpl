@@ -159,3 +159,56 @@ capabilities: { drop: [ALL] }
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{- /* How a command goes out: through the operator's proxy, but never to the cluster, the store or
+the collector, and trusting the operator's certificate authority beside the image's own roots. */}}
+{{- define "vauban.outboundEnv" -}}
+{{- with .Values.outbound.proxy -}}
+{{- if .url }}
+- name: HTTPS_PROXY
+  value: {{ .url | quote }}
+- name: HTTP_PROXY
+  value: {{ .url | quote }}
+- name: NO_PROXY
+  value: {{ include "vauban.reachedDirectly" $ | quote }}
+{{- end }}
+{{- end }}
+{{- if .Values.outbound.certificateAuthorityConfigMap.name }}
+- name: SSL_CERT_FILE
+  value: /etc/vauban/certificate-authority/ca.crt
+- name: SSL_CERT_DIR
+  value: /etc/ssl/certs
+{{- end }}
+{{- end }}
+
+{{- define "vauban.reachedDirectly" -}}
+{{- $hosts := list "localhost" "127.0.0.1" ".svc" ".cluster.local" }}
+{{- if .Values.registry.enabled }}
+{{- $hosts = append $hosts (urlParse .Values.registry.store.endpoint).hostname }}
+{{- end }}
+{{- with .Values.telemetry.otlp.endpoint }}
+{{- $hosts = append $hosts (urlParse .).hostname }}
+{{- end }}
+{{- concat $hosts .Values.outbound.proxy.exceptions | join "," }}
+{{- end }}
+
+{{- define "vauban.certificateAuthorityMount" -}}
+{{- if .Values.outbound.certificateAuthorityConfigMap.name -}}
+- name: certificate-authority
+  mountPath: /etc/vauban/certificate-authority
+  readOnly: true
+{{- end }}
+{{- end }}
+
+{{- define "vauban.certificateAuthorityVolume" -}}
+{{- with .Values.outbound.certificateAuthorityConfigMap -}}
+{{- if .name -}}
+- name: certificate-authority
+  configMap:
+    name: {{ .name }}
+    items:
+      - key: {{ .key }}
+        path: ca.crt
+{{- end }}
+{{- end }}
+{{- end }}
