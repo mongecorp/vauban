@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH waiting AS (\n             SELECT max(due_at) AS due_at, max(parked_at) AS parked_at\n             FROM (\n               SELECT id, greatest(enqueued_at, available_at) AS due_at, parked_at,\n                      NULL::timestamptz AS delivered_at\n               FROM outbox\n               WHERE topic = ANY($2) AND available_at <= now()\n               UNION ALL\n               SELECT event_id, NULL, parked_at, delivered_at\n               FROM outbox_delivery\n               WHERE subscriber = $1\n             ) AS standing\n             GROUP BY id\n             HAVING max(due_at) IS NOT NULL AND max(delivered_at) IS NULL\n           )\n           SELECT\n             count(*) FILTER (WHERE parked_at IS NULL) AS \"depth!\",\n             coalesce(extract(epoch FROM now() - min(due_at) FILTER (WHERE parked_at IS NULL)), 0)::float8 AS \"oldest_age_seconds!\",\n             count(*) FILTER (WHERE parked_at IS NOT NULL) AS \"parked!\"\n           FROM waiting",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "depth!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "oldest_age_seconds!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "parked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "cda946fc2798f1e7896e6aabbd01d3afb4cb4b33393cb8fcbfe372b1269e61e4"
+}
