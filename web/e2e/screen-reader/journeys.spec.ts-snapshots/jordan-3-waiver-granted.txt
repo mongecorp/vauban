@@ -13,10 +13,7 @@ end of status, Whether this refusal stands
 region, What you can do
 heading, What you can do, level 2
 paragraph
-Upgrade pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n> to <n>.<n>.<n>
-end of paragraph
-paragraph
-That version fixes JOURNEYS-ROBIN-<n>, and upgrading clears this refusal.
+This refusal no longer stands: there is nothing to clear.
 end of paragraph
 paragraph
 Found at

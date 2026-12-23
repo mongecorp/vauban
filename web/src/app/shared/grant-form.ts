@@ -150,6 +150,7 @@ const DAYS_BEFORE_EXPIRY = 30;
               <!-- prettier-ignore -->
               <p class="font-medium" i18n="@@waiver.suppresses">{shown.suppressedFindings, plural, =0 {It would suppress no finding.} =1 {It would suppress 1 finding.} other {It would suppress {{ shown.suppressedFindings }} findings.}}</p>
             }
+            <p class="text-sm break-all">{{ reach(shown.waiver) }}</p>
             @for (covered of shown.covers; track covered.record) {
               <p class="text-sm break-all">{{ covering(covered) }}</p>
             }
@@ -276,6 +277,22 @@ export class GrantForm {
     this.change.emit();
   }
 
+  /** What the waiver would reach: its advisory, for which components, in which repository. */
+  protected reach({ advisory, repository, scope }: ConsiderWaiver): string {
+    switch (scope.kind) {
+      case 'finding':
+        return $localize`It would waive ${advisory}:advisory: for ${scope.component}:component: in artefact ${shortDigest(scope.artefact)}:artefact:, in ${repository}:repository:.`;
+      case 'artefact':
+        return $localize`It would waive ${advisory}:advisory: for every component of artefact ${shortDigest(scope.artefact)}:artefact:, in ${repository}:repository:.`;
+      case 'component':
+        return $localize`It would waive ${advisory}:advisory: for ${scope.component}:component: in every artefact of ${repository}:repository:.`;
+      case 'repository':
+        return scope.repository === repository
+          ? $localize`It would waive ${advisory}:advisory: for everything ${repository}:repository: holds.`
+          : $localize`It would waive ${advisory}:advisory: for everything ${scope.repository}:waived: holds, under ${repository}:repository:’s policy.`;
+    }
+  }
+
   protected covering(covered: CoveredRecordView): string {
     if (covered.alsoKnownAs.length === 0) {
       return $localize`Covers ${covered.record}:record:.`;
@@ -310,6 +327,10 @@ export class GrantForm {
           : { kind: 'artefact', artefact },
     };
   }
+}
+
+function shortDigest(digest: string): string {
+  return digest.slice(0, 'sha256:'.length + 12);
 }
 
 function daysFromToday(days: number): string {
