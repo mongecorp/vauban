@@ -9,6 +9,7 @@ mod policy_preview_page;
 mod released_judging;
 mod verdict_inputs;
 mod verdict_states;
+mod verdicts_wanted;
 mod waiver_expiry_reached;
 mod waivers_in_force;
 
@@ -26,5 +27,6 @@ pub use verdict_inputs::{
     ChangedInput, JUDGING_UPGRADED, JudgedUpTo, VERDICT_INPUTS_CHANGED, VerdictInputsChanged,
 };
 pub use verdict_states::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
+pub use verdicts_wanted::{VERDICTS_WANTED, VerdictsWanted, WantedVerdict};
 pub use waiver_expiry_reached::{WAIVER_EXPIRY_REACHED, WaiverExpiryReached};
 pub use waivers_in_force::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};

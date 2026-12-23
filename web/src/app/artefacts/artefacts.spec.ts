@@ -47,6 +47,17 @@ const NPM = {
   tags: ['latest'],
 };
 
+/** A Maven release, by its main jar: it carries no tag. */
+const MAVEN = {
+  ...RELEASED,
+  digest: `sha256:${'a17c'.repeat(16)}`,
+  ecosystem: 'maven',
+  mediaType: 'application/java-archive',
+  package: { name: 'com.acme:billing-core', version: '2.4.0' },
+  repository: 'maven-releases',
+  tags: [],
+};
+
 function page(overrides: object = {}) {
   return { artefacts: [RELEASED], next: null, ...overrides };
 }
@@ -132,6 +143,15 @@ describe('Artefacts', () => {
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       '@acme/ui@2.3.1',
       '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-released2026-12-01 09:00 UTCCompliant',
+    ]);
+  });
+
+  it('names a Maven release by its group, artifact and version, with the repository holding it', async () => {
+    await opened(page({ artefacts: [MAVEN] }));
+
+    expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
+      'com.acme:billing-core:2.4.0',
+      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releases2026-12-01 09:00 UTCCompliant',
     ]);
   });
 
@@ -259,6 +279,46 @@ describe('Artefacts', () => {
     await settled(fixture);
 
     expect(control('Clear npm')).toBeDefined();
+  });
+
+  it('narrows the list to artefacts with a signature that verifies, and says so', async () => {
+    const fixture = await opened();
+    type('Signature', 'true');
+    await filtered(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('signed')).toBe('true');
+    asked.flush(page({ artefacts: [RELEASED] }), OK);
+    await settled(fixture);
+    expect(text(fixture)).toContain(
+      'Showing artefacts with a signature that verifies, newest push first.',
+    );
+  });
+
+  it('names the signature filter on the button that clears it', async () => {
+    const fixture = await opened();
+    type('Signature', 'true');
+    await filtered(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [] }), OK);
+    await settled(fixture);
+
+    expect(control('Clear “with a signature that verifies”')).toBeDefined();
+  });
+
+  it('opens narrowed to signed artefacts when the address says so', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('signed', 'true');
+    fixture.detectChanges();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+
+    const asked = server.expectOne((request) => request.url === ARTEFACTS.href);
+    expect(asked.request.params.get('signed')).toBe('true');
+    asked.flush(page({ artefacts: [RELEASED] }), OK);
+    await settled(fixture);
+    expect(field('Signature').value).toBe('true');
   });
 
   it('opens narrowed to the ecosystem the address names', async () => {

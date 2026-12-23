@@ -243,11 +243,12 @@ impl ArtefactView {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListQuery {
-    /// Part of a repository's name, a tag, a digest or a package's `name@version`, in any case.
+    /// Part of a repository's name, a tag, a digest, a package's `name@version` or a Maven
+    /// release's `group:artifact:version`, in any case.
     q: Option<String>,
     /// A repository's whole name.
     repository: Option<String>,
-    /// `oci` or `npm`.
+    /// `oci`, `npm` or `maven`.
     ecosystem: Option<String>,
     /// `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
     /// as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
@@ -300,10 +301,16 @@ pub struct ListedArtefactLinks {
 /// A page of the artefacts the caller may read, newest push first, and how to read the next:
 /// a page narrowed by verdict may hold fewer rows than a full one while `next` names more.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ArtefactsView {
     artefacts: Vec<ListedArtefactView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<Affordance>,
+    /// How many artefacts a page narrowed by verdict passed over as not judged yet; reading pages
+    /// asks for their verdicts, some at each read. Absent when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 3)]
+    pending_left_out: Option<usize>,
 }
 
 impl ListedArtefactView {
@@ -349,6 +356,7 @@ fn artefacts_view(query: &ListQuery, page: ArtefactsPage) -> ArtefactsView {
             method: "GET",
             href: next_page(query, &after),
         }),
+        pending_left_out: (page.pending_left_out > 0).then_some(page.pending_left_out),
     }
 }
 
