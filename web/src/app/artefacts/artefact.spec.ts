@@ -65,11 +65,15 @@ describe('Artefact', () => {
     fixture.detectChanges();
   }
 
-  /** Opens the page; each placement's promotion targets are answered from `targets`, or none. */
+  /**
+   * Opens the page; each placement's promotion targets are answered from `targets`, or none, with
+   * the server's explanation from `explanations`, if any.
+   */
   async function opened(
     answer: object = artefact(),
     status = OK,
     targets: Record<string, object[]> = {},
+    explanations: Record<string, string> = {},
   ) {
     const fixture = TestBed.createComponent(Artefact);
     fixture.componentRef.setInput('digest', DIGEST);
@@ -81,7 +85,7 @@ describe('Artefact', () => {
       if (links.promotionTargets) {
         server
           .expectOne({ method: 'GET', url: links.promotionTargets.href })
-          .flush({ targets: targets[repository] ?? [] }, OK);
+          .flush({ targets: targets[repository] ?? [], explanation: explanations[repository] }, OK);
       }
     }
     await settled(fixture);
@@ -1347,6 +1351,26 @@ describe('Artefact', () => {
     expect(section(fixture, 'promotion')).toContain(
       'would be refused: it lists an image that team/app does not hold. Missing: linux/arm64.',
     );
+  });
+
+  it('says nowhere may be promoted into when the server explains nothing', async () => {
+    const fixture = await opened(artefact({ placements: [placement('team/app')] }));
+
+    expect(section(fixture, 'promotion')).toContain('Nowhere you may promote into.');
+  });
+
+  it('says what a repository needs to be promoted into, as the server explains it', async () => {
+    const explanation =
+      'Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.';
+
+    const fixture = await opened(
+      artefact({ placements: [placement('team/app')] }),
+      OK,
+      {},
+      { 'team/app': explanation },
+    );
+
+    expect(section(fixture, 'promotion')).toContain(explanation);
   });
 
   it('offers no promotion while the server offers none', async () => {
