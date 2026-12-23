@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT manifest_digest, attached_to AS \"image!\" FROM attached_content\n                WHERE manifest_digest = ANY($1) AND attached_to IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "manifest_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attached_content",
+            "name": "manifest_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "image!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attached_content",
+            "name": "attached_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "60ff653c3c1b30efc3cb5bfd822e5a22ddd27390ca3fffa1936111ff50b7cbf0"
+}

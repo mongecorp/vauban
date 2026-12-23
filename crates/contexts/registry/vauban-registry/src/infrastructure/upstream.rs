@@ -25,6 +25,8 @@ use crate::domain::{LARGEST_MANIFEST, Upstream};
 /// The most of a token service's answer read: a token, with room to spare.
 const LARGEST_TOKEN_ANSWER: usize = 64 * 1024;
 
+const OCI_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+
 const MOST_REDIRECTS: usize = 10;
 
 const LONGEST_CONNECTING: Duration = Duration::from_secs(10);
@@ -323,6 +325,33 @@ impl HttpUpstream {
             .and_then(|digest| digest.parse().ok()))
     }
 
+    /// What the upstream lists as attached to `subject`, as an index; none when it has no referrers
+    /// API.
+    pub async fn referrers(
+        &self,
+        upstream: &Upstream,
+        repository: &str,
+        subject: &Digest,
+    ) -> Result<Option<Vec<u8>>, UpstreamError> {
+        let url = format!(
+            "{}/v2/{repository}/referrers/{subject}",
+            upstream.registry()
+        );
+        let response = self
+            .send(reqwest::Method::GET, &url, Some(OCI_INDEX))
+            .await?;
+        if is_unknown_api(response.status()) {
+            return Ok(None);
+        }
+        let Some(response) = held(response)? else {
+            return Ok(None);
+        };
+        read_at_most(response, LARGEST_MANIFEST)
+            .await?
+            .map(Some)
+            .ok_or(UpstreamError::ManifestTooLarge)
+    }
+
     /// The file at `path` below `upstream`, streamed, or none when the upstream does not hold it.
     pub async fn maven_file(
         &self,
@@ -404,6 +433,16 @@ pub(super) fn retry_after_seconds(headers: &reqwest::header::HeaderMap) -> Optio
         }
     };
     Some(seconds.min(LONGEST_RETRY_AFTER))
+}
+
+/// Whether an upstream answers so to an endpoint it does not have.
+fn is_unknown_api(status: reqwest::StatusCode) -> bool {
+    matches!(
+        status,
+        reqwest::StatusCode::BAD_REQUEST
+            | reqwest::StatusCode::METHOD_NOT_ALLOWED
+            | reqwest::StatusCode::NOT_IMPLEMENTED
+    )
 }
 
 fn held(response: reqwest::Response) -> Result<Option<reqwest::Response>, UpstreamError> {

@@ -1,6 +1,7 @@
 use uuid::Uuid;
 use vauban_provenance::contract::{
-    AttachmentsReading, HeldUnder, ProvenanceStandings, SignatureStanding, SignatureStandings,
+    AttachmentsReading, HeldUnder, ProvenanceRead, ProvenanceStandings, SignatureShortfall,
+    SignatureStanding, SignatureStandings,
 };
 use vauban_registry::contract::{ArtefactAttachments, ListingIndexes};
 use vauban_storage::contract::Digest;
@@ -51,11 +52,22 @@ where
             Some((index, standing)) => (standing, Some(index.to_string())),
             None => (under_trust.standing, None),
         };
-        Ok(Evidence {
+        let evidence = Evidence {
             signature,
             trusted_by: under_trust.trusted_by,
             signed_index,
             provenance,
+        };
+        let are_to_ask = (is_unsigned(&evidence) || has_no_provenance(&evidence))
+            && self
+                .attachments
+                .are_to_ask(digest, authority)
+                .await
+                .map_err(|error| ProvenanceEvidenceError::Unavailable(Box::new(error)))?;
+        Ok(if are_to_ask {
+            still_to_ask(evidence)
+        } else {
+            evidence
         })
     }
 
@@ -106,4 +118,29 @@ fn is_trusted(standing: &SignatureStanding) -> bool {
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> ProvenanceEvidenceError {
     ProvenanceEvidenceError::Unavailable(Box::new(error))
+}
+
+fn is_unsigned(evidence: &Evidence) -> bool {
+    evidence.signature == SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
+}
+
+fn has_no_provenance(evidence: &Evidence) -> bool {
+    evidence.provenance == ProvenanceRead::Attached(Vec::new())
+}
+
+/// `evidence`, saying of what it lacks that the upstream could not be asked for it.
+fn still_to_ask(evidence: Evidence) -> Evidence {
+    Evidence {
+        signature: if is_unsigned(&evidence) {
+            SignatureStanding::Untrusted(SignatureShortfall::UpstreamNotAsked)
+        } else {
+            evidence.signature.clone()
+        },
+        provenance: if has_no_provenance(&evidence) {
+            ProvenanceRead::UpstreamNotAsked
+        } else {
+            evidence.provenance.clone()
+        },
+        ..evidence
+    }
 }

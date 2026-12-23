@@ -59,12 +59,51 @@ impl ProvenanceStandings for VouchedUnderOne {
     }
 }
 
-struct Attached;
+/// One signature is held; whether the upstream is still to be asked for others.
+struct Attached {
+    is_to_ask: bool,
+}
 
 impl ArtefactAttachments for Attached {
     async fn attached_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
         Ok(vec![signature()])
     }
+
+    async fn are_to_ask(&self, _: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
+        Ok(self.is_to_ask)
+    }
+}
+
+/// Holds nothing of the artefact.
+struct Nothing;
+
+impl SignatureStandings for Nothing {
+    async fn standing(&self, _: &HeldUnder) -> Result<StandingUnderTrust, ReadModelError> {
+        Ok(StandingUnderTrust {
+            standing: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+            trusted_by: None,
+        })
+    }
+}
+
+impl ProvenanceStandings for Nothing {
+    async fn provenances(&self, _: &HeldUnder) -> Result<ProvenanceRead, ReadModelError> {
+        Ok(ProvenanceRead::Attached(Vec::new()))
+    }
+}
+
+async fn evidence_of_nothing_held(is_to_ask: bool) -> Evidence {
+    let evidence = StandingEvidence {
+        signatures: Nothing,
+        provenances: Nothing,
+        indexes: NoIndexes,
+        attachments: Attached { is_to_ask },
+        reading: Unread,
+    };
+    evidence
+        .of(&digest(), "team/app", TRUSTING)
+        .await
+        .expect("the evidence is readable")
 }
 
 /// The one signature is still to be read, and nothing else.
@@ -87,7 +126,7 @@ fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes, A
         signatures: TrustedUnderOne,
         provenances: VouchedUnderOne,
         indexes: NoIndexes,
-        attachments: Attached,
+        attachments: Attached { is_to_ask: true },
         reading: Unread,
     }
 }
@@ -163,4 +202,31 @@ async fn an_artefact_has_unread_attachments_while_one_held_beside_it_is_still_to
         .expect("the attachments are readable");
 
     assert!(has_unread);
+}
+
+#[tokio::test]
+async fn an_artefact_is_not_said_unsigned_while_its_upstream_is_still_to_be_asked() {
+    let evidence = evidence_of_nothing_held(true).await;
+
+    assert_eq!(
+        evidence.signature,
+        SignatureStanding::Untrusted(SignatureShortfall::UpstreamNotAsked)
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_is_not_said_without_provenance_while_its_upstream_is_still_to_be_asked() {
+    let evidence = evidence_of_nothing_held(true).await;
+
+    assert_eq!(evidence.provenance, ProvenanceRead::UpstreamNotAsked);
+}
+
+#[tokio::test]
+async fn an_artefact_nothing_is_attached_to_is_unsigned_once_its_upstream_was_asked() {
+    let evidence = evidence_of_nothing_held(false).await;
+
+    assert_eq!(
+        evidence.signature,
+        SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
+    );
 }

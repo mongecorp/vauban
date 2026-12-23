@@ -821,10 +821,10 @@ pub trait HourlyPullLog: Send + Sync {
 pub struct HourlyPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
 /// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Attachment {
-    /// It holds only such documents, about an image the same repository holds.
-    BesideItsSubject,
+    /// It holds only such documents, about this image, which the same repository holds.
+    BesideItsSubject(Digest),
     /// What it holds has not been read yet.
     NotReadYet,
     NotBesideItsSubject,
@@ -837,6 +837,15 @@ pub trait Attachments: Send + Sync {
         repository: &str,
         manifest: &Digest,
     ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
+}
+
+/// Which of many held artefacts are attachments, served beside their image and not judged.
+pub trait HeldAttachments: Send + Sync {
+    /// Whether each of `held`, a repository's name and a digest, is one, in the order asked.
+    fn are_attached(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> impl Future<Output = Result<Vec<bool>, AttachmentsUnavailable>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]

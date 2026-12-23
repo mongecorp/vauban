@@ -18,11 +18,11 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, PreviewPages, PreviewProgress,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
-use vauban_policy::infrastructure::NothingVerified;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresVersionsInForce,
     PostgresWaivers,
 };
+use vauban_policy::infrastructure::{NothingVerified, ReadAttachments};
 use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage};
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_registry::contract::RepositoryHoldings;
@@ -254,6 +254,11 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
         judging: artefact_judging(pool),
         policies: PostgresPolicies::new(pool.clone()),
         previews: PostgresPolicyPreviews::new(pool.clone()),
+        attachments: ReadAttachments::new(
+            PostgresProvenance::new(pool.clone()),
+            PostgresArtefactHoldings::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
+        ),
     }
 }
 

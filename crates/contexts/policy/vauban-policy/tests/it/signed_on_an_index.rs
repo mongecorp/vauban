@@ -105,6 +105,10 @@ impl ArtefactAttachments for NothingAttached {
     async fn attached_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
         Ok(Vec::new())
     }
+
+    async fn are_to_ask(&self, _: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
+        Ok(false)
+    }
 }
 
 struct AllRead;

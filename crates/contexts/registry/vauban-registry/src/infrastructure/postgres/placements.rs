@@ -1,6 +1,7 @@
 //! Where artefacts are held, read from manifests and package versions, and their tags.
 
 use sqlx::PgPool;
+use uuid::Uuid;
 use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_text, known_ecosystem};
@@ -162,6 +163,23 @@ impl ArtefactAttachments for PostgresPlacements {
             .iter()
             .map(|digest| digest.parse().map_err(unavailable))
             .collect()
+    }
+
+    async fn are_to_ask(&self, digest: &Digest, authority: Uuid) -> Result<bool, PlacementsError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT FROM artefact
+                   JOIN attachments_to_ask asking ON asking.artefact_id = artefact.id
+                   JOIN repository ON repository.id = asking.repository_id
+                  WHERE artefact.digest = $1
+                    AND coalesce(repository.declared_by, repository.id) = $2
+               ) AS "exists!""#,
+            digest.to_string(),
+            authority,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
     }
 }
 
