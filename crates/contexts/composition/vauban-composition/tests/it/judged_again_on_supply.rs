@@ -530,7 +530,7 @@ async fn an_sbom_s_signature_announced_twice_announces_its_artefact_once() {
 }
 
 #[tokio::test]
-async fn an_sbom_signed_again_later_announces_its_artefact_again() {
+async fn a_signature_withdrawn_from_an_sbom_after_it_counted_announces_its_artefact_again() {
     let pool = pool().await;
     let pushed = unreadable();
     delivered(&pushed, &pool, &pushed.image).await;
@@ -594,4 +594,16 @@ async fn an_sbom_s_signature_announced_without_its_revision_announces_its_artefa
     .await;
 
     assert_eq!(undetermined(&pool, &pushed.image).await.len(), 3);
+}
+
+#[tokio::test]
+async fn an_sbom_signed_before_its_supply_is_delivered_is_announced_by_its_supply() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 2);
 }
