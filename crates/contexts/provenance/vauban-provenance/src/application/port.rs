@@ -459,14 +459,6 @@ pub trait KeptProvenances: Send + Sync {
     ) -> impl Future<Output = Result<Vec<KeptProvenance>, ReadModelError>> + Send;
 }
 
-/// Whether what was pushed of an artefact has been read for what is attached to it.
-pub trait IngestionSettlements: Send + Sync {
-    fn is_settled(
-        &self,
-        artefact: &str,
-    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
-}
-
 /// A signature kept for an artefact: its own digest, the document it was read from, and what
 /// checking it came to.
 #[derive(Debug, Clone, PartialEq, Eq)]

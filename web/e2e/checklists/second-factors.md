@@ -21,6 +21,7 @@ does yet.
 | A passkey added                      | the passkey listed by its name                                        | `scenarios/passkey-sign-in.spec.ts`                                                                              |
 | Proof asked                          | "Prove it is you"                                                     | `scenarios/second-factor-states.spec.ts` › "issuing new recovery codes more than five minutes after signing in…" |
 | Enrolment, rename or removal refused | the server's words, or "The passkey did not answer. Try again."       | `scenarios/second-factor-states.spec.ts` › "a passkey the person declines to create…"                            |
+| First recovery codes shown once      | "Your recovery codes — shown once, here, now"                         | `journeys/second-factors.spec.ts` › "a principal’s first factor shows its ten recovery codes, once"              |
 | New recovery codes shown once        | "New recovery codes issued — shown once, here, now"                   | `scenarios/second-factor-states.spec.ts` › "new recovery codes are shown once…"                                  |
 
 ## Checks

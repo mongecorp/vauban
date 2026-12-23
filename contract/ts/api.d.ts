@@ -1853,6 +1853,16 @@ export interface components {
             /** @example 7.8.1 */
             version: string;
         };
+        /** @description The TOTP factor confirmed. */
+        ConfirmedTotpView: {
+            /**
+             * @description Issued with the caller's first factor, shown this once; null beside another.
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            recoveryCodes?: string[] | null;
+        };
         /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
             /** @description The records the waiver would cover, which the findings it suppresses carry. */
@@ -2089,6 +2099,13 @@ export interface components {
         EnrolledPasskeyView: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description Issued with the caller's first factor, shown this once; null beside another.
+             * @example [
+             *       "abcd-efgh-ijkm-npqr"
+             *     ]
+             */
+            recoveryCodes?: string[] | null;
         };
         /** @description The session an enrolment completed, and the ten recovery codes issued with it, shown this once. */
         EnrolledSessionView: components["schemas"]["SessionView"] & {
@@ -7869,11 +7886,13 @@ export interface operations {
         };
         responses: {
             /** @description Enrolled */
-            204: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ConfirmedTotpView"];
+                };
             };
             /** @description The request is malformed: a parameter or the body cannot be read */
             400: {
