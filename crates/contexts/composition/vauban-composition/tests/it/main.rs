@@ -15,6 +15,7 @@ mod lineage;
 mod lineage_api;
 mod logged;
 mod maven_supplied_sboms;
+mod package_kinds;
 mod package_occurrences;
 mod purl;
 mod reconciliation;
