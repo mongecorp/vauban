@@ -12,7 +12,7 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 use utoipa::{IntoParams, OpenApi};
 use vauban_identity_contract::{Identity, Sessions};
-use vauban_registry::contract::{ArtefactPlacements, ArtefactTags, PromotionTargets};
+use vauban_registry::contract::{PromotionTargets, PulledPlacements};
 
 use super::artefact_verdicts::{RepositoryVerdictView, unknown};
 use super::denials::{Problem, caller, problem};
@@ -100,7 +100,7 @@ pub async fn read<P, J, W, T, S, I>(
     headers: HeaderMap,
 ) -> Response
 where
-    P: ArtefactPlacements + ArtefactTags,
+    P: PulledPlacements,
     J: ForeseeJudgement,
     W: WaiverAccess,
     T: PromotionTargets,
@@ -148,7 +148,7 @@ pub fn verdict_by_reference_router<P, J, W, T, S, I>(
     api: VerdictByReferenceApi<P, J, W, T, S, I>,
 ) -> Router
 where
-    P: ArtefactPlacements + ArtefactTags + 'static,
+    P: PulledPlacements + 'static,
     J: ForeseeJudgement + 'static,
     W: WaiverAccess + 'static,
     T: PromotionTargets + 'static,
