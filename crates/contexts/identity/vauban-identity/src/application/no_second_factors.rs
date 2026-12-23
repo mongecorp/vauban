@@ -3,9 +3,9 @@ use std::time::Duration;
 use vauban_identity_contract::PrincipalId;
 
 use super::{
-    EnrolledTotp, HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, IdentityStoreError,
-    PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PendingSessions, RecoveryCodes,
-    SecondFactorPolicy, TotpFactors,
+    EnrolledTotp, Enrolment, EnrolmentOutcome, HeldPasskey, HeldPasskeyCeremony,
+    HeldPendingSession, IdentityStoreError, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
+    PendingSessions, RecoveryCodes, SecondFactorPolicy, TotpFactors,
 };
 use crate::domain::{
     FactorName, Passkey, RecoveryCodeHash, SealedTotpSecret, SessionHash, TimeStep,
@@ -57,11 +57,10 @@ impl TotpFactors for NoSecondFactors {
 
     async fn confirm(
         &self,
-        _: PrincipalId,
-        _: uuid::Uuid,
+        _: &Enrolment<'_>,
         _: TimeStep,
-    ) -> Result<bool, IdentityStoreError> {
-        Ok(false)
+    ) -> Result<EnrolmentOutcome, IdentityStoreError> {
+        Ok(EnrolmentOutcome::Refused)
     }
 
     async fn enrolled(&self, _: PrincipalId) -> Result<Vec<EnrolledTotp>, IdentityStoreError> {
@@ -127,10 +126,9 @@ impl Passkeys for NoSecondFactors {
 
     async fn add(
         &self,
-        _: PrincipalId,
-        _: uuid::Uuid,
+        _: &Enrolment<'_>,
         _: &Passkey,
-    ) -> Result<bool, IdentityStoreError> {
+    ) -> Result<EnrolmentOutcome, IdentityStoreError> {
         Err(IdentityStoreError("no second factor is kept".to_owned()))
     }
 

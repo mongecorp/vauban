@@ -245,13 +245,12 @@ pub trait Passkeys: Send + Sync {
         principal: PrincipalId,
     ) -> impl Future<Output = Result<Vec<HeldPasskey>, IdentityStoreError>> + Send;
 
-    /// Keeps the passkey for the principal; answers false if any principal holds its credential.
+    /// Keeps the passkey the enrolment names; refused if any principal holds its credential.
     fn add(
         &self,
-        principal: PrincipalId,
-        id: uuid::Uuid,
+        enrolment: &Enrolment<'_>,
         passkey: &Passkey,
-    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<EnrolmentOutcome, IdentityStoreError>> + Send;
 
     /// Keeps the passkey as its last use left it, if `counter` moved on from the counter kept, or
     /// both are 0 for an authenticator that never counts; answers whether it did.
@@ -325,6 +324,35 @@ pub struct HeldPasskeyCeremony {
     pub age: Duration,
 }
 
+/// Which of its principal's factors one being enrolled may be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnrolledAs {
+    /// The first alone: refused to a principal that holds another.
+    First,
+    Any,
+}
+
+/// A factor to enrol for a principal. A first factor and its recovery codes are kept together or
+/// not at all, and of several enrolled at once one alone is the first.
+#[derive(Debug)]
+pub struct Enrolment<'a> {
+    pub principal: PrincipalId,
+    pub factor: uuid::Uuid,
+    pub enrolled_as: EnrolledAs,
+    /// Kept in place of any the principal held, when the factor is its first.
+    pub first_codes: &'a [RecoveryCodeHash],
+}
+
+/// How enrolling a factor ended; it is kept only as the first or a further one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnrolmentOutcome {
+    First,
+    Further,
+    /// The principal holds another, and this one was to be its first.
+    AnotherHeld,
+    Refused,
+}
+
 /// Where a principal's recovery codes are kept, as hashes.
 pub trait RecoveryCodes: Send + Sync {
     /// Keeps these codes in place of any the principal held.
@@ -395,13 +423,13 @@ pub trait TotpFactors: Send + Sync {
         factor: uuid::Uuid,
     ) -> impl Future<Output = Result<Option<SealedTotpSecret>, IdentityStoreError>> + Send;
 
-    /// Enrols the awaiting factor, `step` counted as used; answers whether it was awaiting.
+    /// Enrols the awaiting factor the enrolment names, `step` counted as used; refused if it was
+    /// not awaiting.
     fn confirm(
         &self,
-        principal: PrincipalId,
-        factor: uuid::Uuid,
+        enrolment: &Enrolment<'_>,
         step: TimeStep,
-    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<EnrolmentOutcome, IdentityStoreError>> + Send;
 
     fn enrolled(
         &self,

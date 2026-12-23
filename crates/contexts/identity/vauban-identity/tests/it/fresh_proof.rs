@@ -334,12 +334,7 @@ impl Install {
                 Some(json!({ "code": code })),
             )
             .await;
-        assert_eq!(
-            confirmed.status,
-            StatusCode::NO_CONTENT,
-            "{}",
-            confirmed.body
-        );
+        assert_eq!(confirmed.status, StatusCode::CREATED, "{}", confirmed.body);
         secret
     }
 

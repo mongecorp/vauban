@@ -117,7 +117,6 @@ async fn install() -> Install {
         PostgresTotpFactors::new(pool.clone()),
         keyring,
         PostgresPasskeys::new(pool.clone()),
-        PostgresRecoveryCodes::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     );
@@ -179,7 +178,6 @@ async fn install_where_a_second_factor_is(is_required: bool) -> Install {
         PostgresTotpFactors::new(pool.clone()),
         keyring.clone(),
         PostgresPasskeys::new(pool.clone()),
-        PostgresRecoveryCodes::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit.clone()),
     )
@@ -288,6 +286,7 @@ async fn principal(install: &Install) -> String {
 struct Answer {
     status: StatusCode,
     cookie: Option<String>,
+    cache_control: Option<String>,
     body: Value,
 }
 
@@ -299,10 +298,15 @@ async fn send(install: &Install, mut request: Request<Body>) -> Answer {
         .headers()
         .get(header::SET_COOKIE)
         .map(|set| set.to_str().unwrap().split(';').next().unwrap().to_owned());
+    let cache_control = response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .map(|value| value.to_str().unwrap().to_owned());
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     Answer {
         status,
         cookie,
+        cache_control,
         body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     }
 }
@@ -861,6 +865,34 @@ async fn enrolling_a_passkey_issues_ten_recovery_codes_shown_this_once() {
         listed_factors(&install, &session).await["recoveryCodesLeft"],
         10
     );
+}
+
+#[tokio::test]
+async fn two_first_factors_enrolled_at_once_at_sign_in_complete_one_session_alone() {
+    let install = install_where_a_second_factor_is(true).await;
+    let name = principal(&install).await;
+    let by_code = sign_in(&install, &name).await.cookie.unwrap();
+    let by_passkey = sign_in(&install, &name).await.cookie.unwrap();
+    let awaiting = awaiting_totp(&install, &by_code).await;
+    let code = code_of(&awaiting.secret, SystemTime::now());
+    let begun = begin_passkey_enrolment(&install, &by_passkey).await;
+    let credential = SoftPasskey::counting().register(&begun.body["options"], ORIGIN);
+
+    let (confirmed, finished) = tokio::join!(
+        confirm(&install, &by_code, &awaiting, &code),
+        finish_passkey_enrolment(&install, &by_passkey, credential)
+    );
+
+    let mut statuses = [confirmed.status, finished.status];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::CREATED, StatusCode::FORBIDDEN]);
+}
+
+#[tokio::test]
+async fn a_session_completed_by_enrolment_shows_its_recovery_codes_in_an_answer_never_stored() {
+    let install = install_where_a_second_factor_is(true).await;
+    let (completed, _) = enrolled_by_totp(&install, &principal(&install).await).await;
+    assert_eq!(completed.cache_control.as_deref(), Some("no-store"));
 }
 
 #[tokio::test]

@@ -3,8 +3,11 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
+use super::enrolment::{foreseen, keep_first_codes};
 use super::{name_from_column, store_error};
-use crate::application::{EnrolledTotp, IdentityStoreError, TotpFactors};
+use crate::application::{
+    EnrolledTotp, Enrolment, EnrolmentOutcome, IdentityStoreError, TotpFactors,
+};
 use crate::domain::{FactorName, SealedTotpSecret, TimeStep};
 
 #[derive(Clone)]
@@ -78,21 +81,30 @@ impl TotpFactors for PostgresTotpFactors {
 
     async fn confirm(
         &self,
-        principal: PrincipalId,
-        factor: uuid::Uuid,
+        enrolment: &Enrolment<'_>,
         step: TimeStep,
-    ) -> Result<bool, IdentityStoreError> {
+    ) -> Result<EnrolmentOutcome, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        let outcome = foreseen(&mut transaction, enrolment).await?;
+        if outcome == EnrolmentOutcome::AnotherHeld {
+            return Ok(outcome);
+        }
         let confirmed = sqlx::query!(
             "UPDATE totp_factor SET enrolled_at = now(), last_used_step = $3
              WHERE id = $1 AND principal_id = $2 AND enrolled_at IS NULL",
-            factor,
-            principal.as_uuid(),
+            enrolment.factor,
+            enrolment.principal.as_uuid(),
             step_to_column(step)
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(store_error)?;
-        Ok(confirmed.rows_affected() == 1)
+        if confirmed.rows_affected() == 0 {
+            return Ok(EnrolmentOutcome::Refused);
+        }
+        keep_first_codes(&mut transaction, enrolment, outcome).await?;
+        transaction.commit().await.map_err(store_error)?;
+        Ok(outcome)
     }
 
     async fn enrolled(

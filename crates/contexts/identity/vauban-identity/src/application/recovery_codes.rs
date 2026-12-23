@@ -1,10 +1,10 @@
-use vauban_identity_contract::{Audit, AuditCode, Authorisation, Decision, PrincipalId};
+use vauban_identity_contract::{Audit, AuditCode, Authorisation, PrincipalId};
 
 use super::{
     FreshProof, FreshProofCheck, HeldSession, IdentityStoreError, OwnCredentials,
     OwnCredentialsError, Passkeys, ProofError, RecoveryCodes, SignInThrottle, TotpFactors,
 };
-use crate::domain::RecoveryCode;
+use crate::domain::{RecoveryCode, RecoveryCodeHash};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RecoveryCodesError {
@@ -28,30 +28,14 @@ pub async fn issue_recovery_codes(
     let principal = session.principal.id;
     let decision = own.decide(principal).await?;
     proofs.require(session, proof).await?;
-    replace_and_record(codes, &own, &decision, principal).await
-}
-
-/// Issues a principal enrolling its first factor its first recovery codes, shown this once.
-pub(super) async fn issue_first_recovery_codes(
-    codes: &impl RecoveryCodes,
-    own: OwnCredentials<'_, impl Authorisation, impl Audit>,
-    principal: PrincipalId,
-) -> Result<Vec<RecoveryCode>, RecoveryCodesError> {
-    let decision = own.decide(principal).await?;
-    replace_and_record(codes, &own, &decision, principal).await
-}
-
-async fn replace_and_record(
-    codes: &impl RecoveryCodes,
-    own: &OwnCredentials<'_, impl Authorisation, impl Audit>,
-    decision: &Decision,
-    principal: PrincipalId,
-) -> Result<Vec<RecoveryCode>, RecoveryCodesError> {
     let issued = RecoveryCode::issue();
-    let hashes: Vec<_> = issued.iter().map(RecoveryCode::hash).collect();
-    codes.replace(principal, &hashes).await?;
-    own.record(decision, AuditCode::RecoveryCodesIssued).await;
+    codes.replace(principal, &hashes_of(&issued)).await?;
+    own.record(&decision, AuditCode::RecoveryCodesIssued).await;
     Ok(issued)
+}
+
+pub(super) fn hashes_of(codes: &[RecoveryCode]) -> Vec<RecoveryCodeHash> {
+    codes.iter().map(RecoveryCode::hash).collect()
 }
 
 /// How many of the principal's recovery codes are still unused.
