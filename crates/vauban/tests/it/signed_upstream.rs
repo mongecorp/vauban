@@ -3,7 +3,8 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::http::{HeaderValue, StatusCode, Uri};
@@ -44,7 +45,7 @@ fn digest_of(content: &[u8]) -> String {
 }
 
 /// Another vendor's registry holding one image, and what is attached to it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Upstream {
     held: HashMap<String, (&'static str, Vec<u8>)>,
     cannot_list_referrers: bool,
@@ -133,16 +134,19 @@ impl Upstream {
         (headers, content.clone()).into_response()
     }
 
-    /// Serves it on a local port, and answers its address.
-    async fn served(self) -> String {
+    /// Serves it on a local port, and answers its address, and what it holds from then on.
+    async fn served(self) -> (String, Arc<Mutex<Self>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
         let listener = listener.expect("a free port");
         let address = listener.local_addr().expect("a bound address");
-        let upstream = Arc::new(self);
-        let router =
-            Router::new().fallback(move |asked: Uri| async move { upstream.answer(&asked) });
+        let held = Arc::new(Mutex::new(self));
+        let upstream = held.clone();
+        let router = Router::new().fallback(move |asked: Uri| async move {
+            let upstream = upstream.lock().expect("no spec panics holding it");
+            upstream.answer(&asked)
+        });
         tokio::spawn(async move { axum::serve(listener, router).await });
-        format!("http://{address}/app")
+        (format!("http://{address}/app"), held)
     }
 }
 
@@ -154,6 +158,7 @@ fn signature_tag(image: &[u8]) -> String {
 /// own signer.
 struct Mirroring {
     registry: ServedRegistry,
+    upstream: Arc<Mutex<Upstream>>,
     _trusted_root: NamedTempFile,
 }
 
@@ -179,12 +184,13 @@ impl Mirroring {
             .supersede(0, &Policy::new(vec![signed]).expect("one rule"))
             .await
             .expect("the policy is kept");
+        let (address, upstream) = upstream.served().await;
         let mirror: Uuid = sqlx::query_scalar(
             "UPDATE repository SET kind = 'remote', upstream = $2, is_enforcement_enabled = true
              WHERE name = $1 RETURNING id",
         )
         .bind(MIRROR)
-        .bind(upstream.served().await)
+        .bind(address)
         .fetch_one(&pool)
         .await
         .expect("the repository is a remote that enforces policy");
@@ -200,6 +206,7 @@ impl Mirroring {
             .expect("the trust policy is kept");
         Self {
             registry,
+            upstream,
             _trusted_root: trusted_root,
         }
     }
@@ -277,4 +284,34 @@ async fn an_image_whose_upstream_cannot_say_what_signs_it_is_refused_saying_so()
         body.contains("could not be asked for its signatures"),
         "{body}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_image_signed_upstream_after_it_was_refused_is_served_without_anyone_acting() {
+    let sigstore = OwnSigstore::new();
+    let (upstream, image) = Upstream::holding_an_image();
+    let mirroring = Mirroring::of(upstream, &sigstore).await;
+    assert_eq!(mirroring.pulled("1.0").0, 403);
+    let signing = || {
+        mirroring
+            .upstream
+            .lock()
+            .expect("no spec panics holding it")
+    };
+    signing().sign_under_its_tag(&sigstore, &image);
+    let pool = mirroring.registry.database.pool().await;
+    sqlx::query("UPDATE attachments_asked_again SET asked_at = now() - interval '11 minutes'")
+        .execute(&pool)
+        .await
+        .expect("ten minutes go by");
+
+    let refused = mirroring.pulled("1.0").0;
+    let asked = Instant::now();
+    let mut pulled = refused;
+    while pulled != 200 && asked.elapsed() < Duration::from_secs(30) {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        pulled = mirroring.pulled("1.0").0;
+    }
+
+    assert_eq!((refused, pulled), (403, 200));
 }
