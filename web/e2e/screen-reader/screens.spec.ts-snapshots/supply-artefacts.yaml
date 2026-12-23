@@ -72,6 +72,7 @@
         - option "Non-compliant"
         - option "Not evaluated — served without a policy check"
         - option "Pending"
+        - option "Attached to an image"
     - button "Filter"
     - button "Clear"
   - paragraph: Showing every artefact you may read, newest push first.
