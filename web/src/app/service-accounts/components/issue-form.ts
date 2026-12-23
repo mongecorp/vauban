@@ -68,6 +68,11 @@ const EXPIRIES = [30, 90, 180, 365] as const;
                 >{{ entry.action }} on {{ entry.repository }}</label
               >
             </div>
+            @if (isPushWithoutRead(entry)) {
+              <p role="status" class="text-sm" i18n>
+                docker push also needs read on this repository.
+              </p>
+            }
           }
           <p class="text-muted-foreground text-sm" i18n>
             Nothing ticked, the token reaches everything {{ account().name }} is granted.
@@ -135,6 +140,19 @@ export class IssueForm {
   protected choices(): ScopeEntry[] {
     return this.reachable().flatMap(({ repository, actions }) =>
       actions.map((action) => ({ repository, action })),
+    );
+  }
+
+  /** Whether this is an image repository's write, chosen without the read `docker push` needs. */
+  protected isPushWithoutRead(entry: ScopeEntry): boolean {
+    const { repository, action } = entry;
+    return (
+      action === 'write' &&
+      this.isChosen(entry) &&
+      !this.isChosen({ repository, action: 'read' }) &&
+      this.reachable().some(
+        (reached) => reached.repository === repository && reached.ecosystem === 'oci',
+      )
     );
   }
 

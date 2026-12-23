@@ -282,6 +282,36 @@ describe('ServiceAccounts', () => {
     expect(text(fixture)).not.toContain('Narrow it to');
   });
 
+  function granted(ecosystem: string) {
+    return {
+      ...NONE_HELD,
+      reachable: [{ ...GRANTED[0], actions: ['read', 'write'], ecosystem }],
+    };
+  }
+
+  it('says a push of an image also needs read while write alone is ticked on its repository', async () => {
+    const fixture = await opened({ 'ci-releases': granted('oci') });
+    await press(fixture, 'Issue a token to ci-releases');
+
+    field('write on released/api').click();
+    await settled(fixture);
+    expect(text(fixture)).toContain('docker push also needs read on this repository.');
+
+    field('read on released/api').click();
+    await settled(fixture);
+    expect(text(fixture)).not.toContain('also needs read');
+  });
+
+  it('says nothing of docker push where write alone is ticked on another ecosystem’s repository', async () => {
+    const fixture = await opened({ 'ci-releases': granted('npm') });
+    await press(fixture, 'Issue a token to ci-releases');
+
+    field('write on released/api').click();
+    await settled(fixture);
+
+    expect(text(fixture)).not.toContain('docker push');
+  });
+
   it('shows a refused token in its form, with the server’s words', async () => {
     const fixture = await opened({ 'ci-releases': HELD });
 
