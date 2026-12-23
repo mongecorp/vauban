@@ -38,6 +38,29 @@ impl From<&Component> for Candidate {
 }
 
 impl Candidate {
+    /// The candidate a component with the claimed `purl` would make; none for what names no
+    /// package and version.
+    pub fn claimed(purl: &str) -> Option<Self> {
+        let identity = purl.split(['?', '#']).next()?;
+        let (path, version) = identity.strip_prefix("pkg:")?.rsplit_once('@')?;
+        let mut segments: Vec<String> = path.split('/').map(decoded).collect();
+        let name = segments.pop().filter(|name| !name.is_empty())?;
+        let purl_type = segments.first()?.to_lowercase();
+        let namespace = (segments.len() > 1).then(|| segments[1..].join("/"));
+        let source = qualifier(purl, "upstream").map(|upstream| {
+            let upstream = decoded(&upstream);
+            upstream.split('@').next().unwrap_or_default().to_owned()
+        });
+        Some(Self {
+            purl_type,
+            namespace,
+            name,
+            version: decoded(version),
+            distro: qualifier(purl, "distro").map(|distro| decoded(&distro)),
+            source,
+        })
+    }
+
     /// The `(ecosystem, package)` its advisory ranges are filed under, as OSV names them.
     pub fn advisory_key(&self) -> Option<(String, String)> {
         let (family, ordering, _) = ECOSYSTEMS
@@ -150,4 +173,28 @@ fn qualifier(purl: &str, key: &str) -> Option<String> {
         .split('&')
         .find_map(|pair| pair.strip_prefix(key)?.strip_prefix('='))
         .map(str::to_owned)
+}
+
+/// `text` with each `%XX` it holds read as the byte it stands for.
+fn decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut read = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                read.push(byte);
+                at += 3;
+            }
+            None => {
+                read.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&read).into_owned()
 }
