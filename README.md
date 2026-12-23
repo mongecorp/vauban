@@ -276,6 +276,23 @@ metrics API must serve.
 Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
 let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
 
+### How much disk PostgreSQL needs
+
+A full rebuild of the findings holds two `finding` tables side by side until the new one takes the
+place of the old. Each takes about 0.4 GB per million findings, so count the findings to expect:
+artefacts times findings each.
+
+| Artefacts, at 300 findings each | One `finding` table | Whole database | During a rebuild |
+| --- | --- | --- | --- |
+| 50,000, measured | 6.2 GB | 12 GB | 18 GB |
+| 500,000, ten times that and not measured | 62 GB | 120 GB | 180 GB |
+
+Leave room beyond that for the write-ahead log, and give `migrate.databaseStorageBytes` the size of
+the volume so that `migrate` checks it. If a rebuild fills the disk all the same, the findings in use are
+kept, but the unfinished table keeps the disk full: other writes fail, every `maintain` run stops at
+the rebuild, and PostgreSQL itself stops if its write-ahead log is on that volume. Grow the volume;
+the next `maintain` run starts the rebuild again and completes it.
+
 ### Signals and alerts
 
 `serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`; no sample
@@ -469,7 +486,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_TOTP_KEYS` | `serve` · `maintain` | The keys TOTP secrets are encrypted under with AES-256-GCM, `id=base64` pairs of 32 bytes comma-separated: the first encrypts, every one decrypts, so a key is rotated by listing a new one first; `maintain` then reseals every secret under it, after which the old key can be dropped. Unset, no one-time code can be enrolled. From a Secret, never in values |
 | `VAUBAN_PUBLIC_URL` | `serve` | The URL people reach Vauban at, such as `https://vauban.example`: its host is the passkeys' relying party, and its origin the only one a passkey may answer from. The chart sets it from `ingress.host`. Unset, no passkey can be enrolled |
 | `VAUBAN_MIGRATION_DATABASE_URL` | `migrate` · `maintain` | PostgreSQL as `vauban_migration`, the only role holding DDL; `maintain` uses it for the audit record's partitions |
-| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first; zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
+| `VAUBAN_DATABASE_STORAGE_BYTES` | `migrate` | The bytes the PostgreSQL volume holds, as its operator declares them; `migrate.databaseStorageBytes` in the chart. Set, the preflight refuses to migrate when the database leaves no room for a second `finding` table, which a full rebuild writes beside the first ([how much](#how-much-disk-postgresql-needs)); zero or not a number is refused at startup. Unset, no room is checked: free disk cannot be read over SQL |
 | `VAUBAN_MIGRATION_PATIENCE_SECONDS` | `migrate` | How long `migrate` waits in all for transactions open on the tables it alters, a database backup for instance, 40 by default: it tries for 2 s at a time and leaves reads 5 s in between, then fails naming the migration. An index built beside pushes waits to the end instead |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `serve` · `work` · `maintain` · `migrate` | The OpenTelemetry collector spans are exported to over OTLP/HTTP, e.g. `https://otel-collector:4318`. Unset, none is exported |
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
