@@ -32,6 +32,7 @@ fn found(advisory: &str, severity: Option<&str>) -> FoundAdvisory {
         is_fix_available: true,
         affected: 3,
         released: 2,
+        first_found_in: Some(12),
     }
 }
 
@@ -105,7 +106,7 @@ impl ArtefactHoldings for Released {
                     repository: repository.to_owned(),
                     authority: Uuid::from_u128(1),
                     is_released: true,
-                    pushed_at: datetime!(2026-12-01 09:00 UTC),
+                    aged_from: datetime!(2026-12-01 09:00 UTC),
                 })
             })
             .collect())
@@ -232,6 +233,7 @@ async fn answers_each_advisory_with_the_holdings_it_reaches_the_released_and_the
                 "severity": "HIGH",
                 "isFixAvailable": true,
                 "affectedHoldings": 3,
+                "firstFoundIn": 12,
                 "released": 2,
                 "waived": 1,
                 "links": {
@@ -337,6 +339,18 @@ async fn reads_only_the_advisories_of_the_severity_asked_for() {
     let body = read(register, "/api/findings?severity=CRITICAL").await;
 
     assert_eq!(listed(&body), ["GHSA-0002"]);
+}
+
+#[tokio::test]
+async fn names_no_set_for_an_advisory_found_before_that_was_kept() {
+    let register = vec![FoundAdvisory {
+        first_found_in: None,
+        ..found("GHSA-0001", Some("HIGH"))
+    }];
+
+    let body = read(register, "/api/findings").await;
+
+    assert_eq!(body["advisories"][0].get("firstFoundIn"), None);
 }
 
 #[tokio::test]

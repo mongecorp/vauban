@@ -15,6 +15,8 @@ use super::{Oci, Use, Who, in_service};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
+use crate::application::want_attachments;
+use crate::contract::{ImageManifest, OCI_INDEX_TYPES, OCI_MANIFEST_TYPES};
 use crate::domain::{
     LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
 };
@@ -198,7 +200,7 @@ struct KeptPushTime<'a, M> {
 impl<M: Manifests> PushTime for KeptPushTime<'_, M> {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         match self.manifests.kept(self.holder, self.digest).await {
-            Ok(kept) => kept.map(|kept| kept.pushed_at),
+            Ok(kept) => kept.map(|kept| kept.aged_from),
             Err(error) => {
                 tracing::error!(%error, "the manifests failed a request");
                 None
@@ -272,10 +274,13 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
         .await;
     match decision {
         PullDecision::Serve => Ok(()),
-        PullDecision::Refuse(refusal) => Err(OciError::RefusedByPolicy {
-            address: oci.denial_address(refusal.reference.as_str()),
-            refusal: Box::new(refusal),
-        }),
+        PullDecision::Refuse(refusal) => {
+            want_attachments(&oci.manifests, holder, digest, &refusal).await;
+            Err(OciError::RefusedByPolicy {
+                address: oci.denial_address(refusal.reference.as_str()),
+                refusal: Box::new(refusal),
+            })
+        }
         PullDecision::ServeUnevaluated => {
             tracing::warn!(repository = %repository.name(), %digest, "pull served unevaluated");
             Ok(())
@@ -286,10 +291,7 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
             tracing::warn!(repository = %repository.name(), %digest, ?step, "pull refused as evaluating the artefact was given up on");
             Err(OciError::CouldNotBeEvaluated(step))
         }
-        PullDecision::RefuseUnavailable => {
-            tracing::warn!(repository = %repository.name(), %digest, "pull refused as policy cannot be asked");
-            Err(OciError::PolicyUnavailable)
-        }
+        PullDecision::RefuseUnavailable => Err(OciError::PolicyUnavailable),
     }
 }
 
@@ -466,13 +468,19 @@ fn media_type_of(declared: Option<&str>, document: &serde_json::Value) -> Result
         .ok_or(OciError::ManifestInvalid)
 }
 
+/// Whether `media_type` is one of an image's manifest, which names its config, rather than an
+/// index's.
+fn is_an_image_manifest(media_type: &str) -> bool {
+    OCI_MANIFEST_TYPES.contains(&media_type) && !OCI_INDEX_TYPES.contains(&media_type)
+}
+
 /// How a manifest comes into a repository.
 #[derive(Clone, Copy)]
 pub(super) enum Arrival {
     /// Pushed, by this principal: what it lists as an index was pushed before.
     Pushed(PrincipalId),
     /// Pulled through from an upstream: what it lists comes once it is asked for.
-    PulledThrough,
+    PulledThrough { has_attachments_to_ask: bool },
 }
 
 /// Records a manifest under `repository` once every blob it references is held there, and what a
@@ -491,11 +499,17 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
     let document: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|_| OciError::ManifestInvalid)?;
     let media_type = media_type_of(declared_type, &document)?;
+    if is_an_image_manifest(&media_type) {
+        ImageManifest::read(bytes)
+            .map_err(|unreadable| OciError::ManifestUnreadable(unreadable.to_string()))?;
+    }
     let blobs = digests_of(&document, &["layers"], true)?;
     let lists = digests_of(&document, &["manifests"], false)?;
-    let (pushed_by, counted) = match arrival {
-        Arrival::Pushed(principal) => (principal, lists.clone()),
-        Arrival::PulledThrough => (PrincipalId::SYSTEM, Vec::new()),
+    let (pushed_by, counted, has_attachments_to_ask) = match arrival {
+        Arrival::Pushed(principal) => (principal, lists.clone(), false),
+        Arrival::PulledThrough {
+            has_attachments_to_ask,
+        } => (PrincipalId::SYSTEM, Vec::new(), has_attachments_to_ask),
     };
     for blob in &blobs {
         let is_held = manifests.holds(repository, blob).await.map_err(|error| {
@@ -528,6 +542,7 @@ pub(super) async fn store<M: Manifests, S: BlobStore>(
         subject,
         references: blobs.into_iter().chain(counted).collect(),
         lists,
+        has_attachments_to_ask,
         pushed_by,
     };
     manifests

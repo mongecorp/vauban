@@ -12,37 +12,38 @@ use vauban_policy::application::{
     WhereEnforcedJudging,
 };
 use vauban_policy::infrastructure::postgres::{
-    PostgresEnforcedRepositoryPages, PostgresPolicies, PostgresPolicyPreviews,
-    PostgresReevaluations, PostgresRejudgingPages, PostgresReleasedJudgingPages,
-    PostgresUnjudgedArtefacts, PostgresWaivers,
+    PostgresEnforcedRepositoryPages, PostgresKeptRefusals, PostgresPolicies,
+    PostgresPolicyPreviews, PostgresReevaluations, PostgresRejudgingPages,
+    PostgresReleasedJudgingPages, PostgresUnjudgedArtefacts, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     ArtefactsUnjudgedHandler, CompositionUndeterminedHandler, EnforcedRepositoryJudgingHandler,
     EnforcementEnabledHandler, FindingsChangedHandler, FindingsMatchedHandler,
     FindingsRebuiltHandler, LeftToTheDelivery, PolicyPreviewPageHandler, ProvenanceChangedHandler,
-    ReleasedJudgingHandler, RepositoryTrustChangedHandler, VerdictInputsChangedHandler,
-    WaiverExpiryReachedHandler,
+    PushedAgainHandler, ReleasedJudgingHandler, RepositoryTrustChangedHandler,
+    VerdictInputsChangedHandler, WaiverExpiryReachedHandler,
 };
 use vauban_policy_contract::{
     ARTEFACTS_UNJUDGED, ENFORCED_REPOSITORY_JUDGING, JUDGING_UPGRADED, POLICY_PREVIEW_PAGE,
     RELEASED_JUDGING, VERDICT_INPUTS_CHANGED, WAIVER_EXPIRY_REACHED,
 };
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
-use vauban_registry::contract::ENFORCEMENT_ENABLED;
+use vauban_registry::contract::{ENFORCEMENT_ENABLED, HOLDINGS_CHANGED};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresPullLog, PostgresRepositories,
 };
 
-use crate::contexts::policy::{Judging, artefact_judging, released_reevaluation};
+use crate::contexts::policy::{Judging, artefact_judging, read_attachments, released_reevaluation};
 use crate::contexts::registry::directory::DeclaredRepositories;
 use crate::contexts::storage::InstalledManifests;
 
 /// The contexts that subscribe to outbox topics, by name: an event leaves once each has it.
-const POLICY: &str = "policy";
+pub const POLICY: &str = "policy";
 
 pub const SUBSCRIPTION: (&str, &[&str]) = (
     POLICY,
     &[
+        HOLDINGS_CHANGED,
         ARTEFACTS_UNJUDGED,
         COMPOSITION_UNDETERMINED,
         ENFORCED_REPOSITORY_JUDGING,
@@ -114,6 +115,14 @@ fn judging_what_changed(worker: Worker, pool: &PgPool, manifests: &InstalledMani
             POLICY,
             CompositionUndeterminedHandler::new(where_enforced()),
         )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            POLICY,
+            PushedAgainHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresKeptRefusals::new(pool.clone()),
+            ),
+        )
 }
 
 /// The events that have everything a repository, or the install, holds judged, a page at a time.
@@ -157,6 +166,7 @@ fn judging_whole_repositories(
                 judging: artefact_judging(pool.clone(), manifests.clone()),
                 policies: PostgresPolicies::new(pool.clone()),
                 previews: PostgresPolicyPreviews::new(pool.clone()),
+                attachments: read_attachments(pool),
             }),
         )
         .subscribe(

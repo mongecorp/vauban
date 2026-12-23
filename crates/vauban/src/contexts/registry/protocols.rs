@@ -19,7 +19,9 @@ use vauban_identity::infrastructure::registry_token::{
     SecretBearerIdentity, SigningKeys, TokenIdentity,
 };
 use vauban_outbox::Announcements;
-use vauban_policy::application::{NamedRefusals, PullEnforcement, PullLimits, UnevaluatedPulls};
+use vauban_policy::application::{
+    AttachmentsBeside, HourlyPulls, NamedRefusals, PullEnforcement, PullLimits,
+};
 use vauban_policy::infrastructure::AnnouncedProgress;
 use vauban_policy::infrastructure::postgres::PostgresVerdictCache;
 use vauban_public_origin::PublicOrigin;
@@ -36,7 +38,9 @@ use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 
 use crate::contexts::ecosystem;
-use crate::contexts::policy::{Judging, VerdictKeys, artefact_judging, verdict_keys};
+use crate::contexts::policy::{
+    Judging, VerdictKeys, artefact_judging, read_attachments, verdict_keys,
+};
 use crate::contexts::registry::declaration::apply_repository_declaration;
 use crate::contexts::registry::{RegistrySettings, required};
 use crate::contexts::storage::{DurableStore, InstalledManifests};
@@ -60,6 +64,7 @@ pub struct Protocols {
     pub keys: SigningKeys,
     pub cache: CachedStore,
     pub enforcement: PullGate,
+    pub upstream: HttpUpstream,
 }
 
 impl Protocols {
@@ -93,7 +98,8 @@ impl Protocols {
 #[derive(Clone, Default)]
 pub struct CountedPulls {
     pub held: Arc<PulledManifests>,
-    pub unevaluated: Arc<UnevaluatedPulls>,
+    pub unevaluated: Arc<HourlyPulls>,
+    pub unavailable: Arc<HourlyPulls>,
 }
 
 pub async fn protocols(
@@ -103,6 +109,7 @@ pub async fn protocols(
     counted: CountedPulls,
     announcements: Arc<Announcements>,
     lifetime: SessionLifetime,
+    answers: Arc<vauban_api::Answers>,
 ) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
@@ -131,11 +138,8 @@ pub async fn protocols(
         )
         .await?,
     );
-    let upstream = match &settings.upstream_credentials {
-        Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
-        None => HttpUpstream::new(),
-    };
-    let downloads = UpstreamDownloads::new(upstream, settings.upstream_downloads.get());
+    let upstream = settings.oci_upstream.upstream()?;
+    let downloads = UpstreamDownloads::new(upstream.clone(), settings.upstream_downloads.get());
     let enforcement = Arc::new(
         PullEnforcement::new(
             verdict_keys(&pool),
@@ -148,7 +152,7 @@ pub async fn protocols(
             },
         )
         .waiting_at_most(settings.pulls_waiting_at_once)
-        .counting_hours_in(counted.unevaluated),
+        .counting_hours_in(counted.unevaluated, counted.unavailable),
     );
     let shared = Protocols {
         pool,
@@ -156,6 +160,7 @@ pub async fn protocols(
         keys,
         cache,
         enforcement,
+        upstream,
     };
     let maven = ecosystem::maven_protocol(&shared, proxies);
     let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
@@ -175,10 +180,13 @@ pub async fn protocols(
         None => oci,
     };
     let (observed, judged) = (shared.cache.clone(), shared.enforcement.clone());
+    let unavailable = shared.enforcement.unavailable();
+    let attachments = read_attachments(&shared.pool);
+    let enforcement = AttachmentsBeside::new(attachments, shared.enforcement, unavailable);
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {
             prefix: oci::PREFIX,
-            router: oci::router(oci.enforcing(shared.enforcement)),
+            router: oci::router(oci.enforcing(enforcement)),
         },
         vauban_api::ProtocolRoutes {
             prefix: npm::PREFIX,
@@ -192,7 +200,12 @@ pub async fn protocols(
     .merge(token_endpoint)
     .merge(promotions)
     .merge(vauban_api::metrics(move || {
-        [observed.statistics().samples(), judged.samples()].concat()
+        [
+            observed.statistics().samples(),
+            judged.samples(),
+            answers.samples(),
+        ]
+        .concat()
     }));
     Ok((router, signals_of(shared.cache)))
 }
@@ -208,6 +221,7 @@ fn promotions(
         Promotions {
             repositories: PostgresRepositories::new(pool.clone()),
             manifests: PostgresManifests::new(pool.clone()),
+            documents: documents.clone(),
             images: FetchedImages {
                 listed: ListedImages {
                     manifests: PostgresManifests::new(pool.clone()),

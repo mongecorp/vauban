@@ -38,7 +38,8 @@ fn authority(n: u32) -> Uuid {
 /// Generated once: 50,000 artefacts found in 20 advisories each among 20,000, two of them among 50
 /// found nearly everywhere, and a fix published for every other one; each held three times, once
 /// released, under three of 200 authorities, as a release that kept no severity or fix counted
-/// them, then counted again; and one artefact found in 500 of the advisories, held nowhere yet.
+/// them, then counted again; every advisory first found in set 1; and one artefact found in 500 of
+/// the advisories, held nowhere yet.
 async fn a_large_register() {
     let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
     let kept: bool = sqlx::query_scalar(
@@ -89,8 +90,16 @@ async fn a_large_register() {
         .await
         .expect("what each advisory reaches is counted");
     sqlx::query(
+        "INSERT INTO advisory_first_found (feed, advisory_id, authority, first_found_in)
+         SELECT feed, advisory_id, authority, 1 FROM advisory_exposure
+          WHERE feed = 'exposure-budget'",
+    )
+    .execute(&migration)
+    .await
+    .expect("the set each advisory was first found in is kept");
+    sqlx::query(
         "VACUUM ANALYZE finding, held_digest, exposed_advisory, advisory_exposure,
-                        advisory_exposure_total",
+                        advisory_exposure_total, advisory_first_found",
     )
     .execute(&migration)
     .await
@@ -243,7 +252,7 @@ impl ArtefactHoldings for Hot {
             repository: format!("budget/hot-{n}"),
             authority: authority(n),
             is_released: true,
-            pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+            aged_from: time::OffsetDateTime::UNIX_EPOCH,
         };
         Ok(if self.is_held_twice {
             vec![holding(0), holding(1)]

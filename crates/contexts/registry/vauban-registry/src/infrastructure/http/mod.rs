@@ -12,6 +12,7 @@ mod promotion_preview;
 mod promotions;
 mod referrers;
 mod remote;
+mod remote_attachments;
 mod remote_fetches;
 mod repositories;
 mod room;
@@ -61,10 +62,10 @@ use self::remote::PullThrough;
 use self::route::Endpoint;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
 
-use crate::application::PulledManifests;
 use crate::application::port::{
     Access, Asking, AuditTrail, Manifests, Repositories, RepositoryAccess,
 };
+use crate::application::{PulledManifests, reached};
 use crate::domain::{Repository, RepositoryKind, RepositoryName, ResolutionOrder};
 
 /// What a request does with a repository.
@@ -243,9 +244,9 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
     /// The OCI repository a request names, if configuration declared it.
     async fn declared(&self, name: &str) -> Result<Repository, OciError> {
         let name: RepositoryName = name.parse().map_err(|_| OciError::NameInvalid)?;
-        let repository = match self.repositories.find(&name).await {
+        let repository = match reached(&self.repositories, &name).await {
             Ok(Some(repository)) => repository,
-            Ok(None) => self.below_a_declared(name).await?,
+            Ok(None) => return Err(OciError::NameUnknown),
             Err(error) => {
                 tracing::error!(%error, "the repositories failed a request");
                 return Err(OciError::Unavailable);
@@ -255,50 +256,6 @@ impl<R: Repositories, M, S, T, G, E> Oci<R, M, S, T, G, E> {
             Ecosystem::Oci => Ok(repository),
             Ecosystem::Npm | Ecosystem::Maven => Err(OciError::NameUnknown),
         }
-    }
-
-    /// An image below a declared remote, as the repository it becomes on its first pull, or
-    /// below a declared virtual repository, over the same path below each of its members.
-    async fn below_a_declared(&self, name: RepositoryName) -> Result<Repository, OciError> {
-        let text = name.to_string();
-        let mut ancestors = text
-            .match_indices('/')
-            .map(|(at, _)| at)
-            .collect::<Vec<_>>();
-        ancestors.reverse();
-        for at in ancestors {
-            let ancestor: RepositoryName = text[..at].parse().map_err(|_| OciError::NameInvalid)?;
-            let found = self.repositories.find(&ancestor).await.map_err(|error| {
-                tracing::error!(%error, "the repositories failed a request");
-                OciError::Unavailable
-            })?;
-            let Some(found) = found else {
-                continue;
-            };
-            let path = &text[at + 1..];
-            return match found.kind() {
-                RepositoryKind::Local => Err(OciError::NameUnknown),
-                RepositoryKind::Remote => {
-                    let upstream = found
-                        .upstream()
-                        .expect("a remote repository has an upstream");
-                    Ok(
-                        Repository::remote(name, found.ecosystem(), upstream.below(path))
-                            .below(&found),
-                    )
-                }
-                RepositoryKind::Virtual => {
-                    let members = found
-                        .members()
-                        .iter()
-                        .map(|member| format!("{member}/{path}").parse())
-                        .collect::<Result<_, _>>()
-                        .map_err(|_| OciError::NameInvalid)?;
-                    Ok(Repository::virtual_over(name, found.ecosystem(), members).below(&found))
-                }
-            };
-        }
-        Err(OciError::NameUnknown)
     }
 
     /// The repositories a virtual repository's members name, in the order it resolves through.

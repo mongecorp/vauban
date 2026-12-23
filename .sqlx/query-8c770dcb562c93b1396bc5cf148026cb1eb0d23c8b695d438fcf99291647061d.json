@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT FROM artefact\n                   JOIN attachments_to_ask asking ON asking.artefact_id = artefact.id\n                   JOIN repository ON repository.id = asking.repository_id\n                  WHERE artefact.digest = $1\n                    AND coalesce(repository.declared_by, repository.id) = $2\n               ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8c770dcb562c93b1396bc5cf148026cb1eb0d23c8b695d438fcf99291647061d"
+}

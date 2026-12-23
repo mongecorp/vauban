@@ -1,5 +1,10 @@
 {{- if .Values.monitoring.alerts.enabled }}
 {{- $scraped := printf "job=\"%s/%s\"" .Release.Namespace .Release.Name }}
+{{- $maintain := printf "namespace=\"%s\", cronjob=\"%s-maintain\"" .Release.Namespace .Release.Name }}
+{{- $maintainJobs := printf "namespace=\"%s\", job_name=~\"%s-maintain-.*\"" .Release.Namespace .Release.Name }}
+{{- $lastRunFailed := printf `max(kube_job_status_start_time{%[1]s}
+    and on (job_name) kube_job_status_failed{%[1]s} > 0)
+  > (max(kube_cronjob_status_last_successful_time{%[2]s}) or vector(0))` $maintainJobs $maintain }}
 {{- $runbook := "https://github.com/mongecorp/vauban/blob/main/README.md#signals-and-alerts" }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -33,10 +38,36 @@ spec:
             summary: An outbox event failed every retry and waits for a person.
             runbook_url: {{ $runbook }}
         - alert: VaubanMaintainFailed
-          expr: max(kube_job_status_failed{namespace="{{ .Release.Namespace }}", job_name=~"{{ .Release.Name }}-maintain-.*"}) > 0
+          expr: |
+            {{- $lastRunFailed | nindent 12 }}
           labels: { severity: page }
           annotations:
-            summary: A vauban maintain run failed — garbage collection, retention or the audit partitions.
+            summary: The last vauban maintain run failed, and none has succeeded since.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanMaintainOverdue
+          expr: |
+            time() - (max(kube_cronjob_status_last_successful_time{ {{- $maintain -}} })
+                      or max(kube_cronjob_created{ {{- $maintain -}} }))
+              > 3 * (max(kube_cronjob_next_schedule_time{ {{- $maintain -}} })
+                     - max(kube_cronjob_status_last_schedule_time{ {{- $maintain -}} }))
+            unless
+            {{- $lastRunFailed | nindent 12 }}
+          for: 15m
+          labels: { severity: page }
+          annotations:
+            summary: No vauban maintain run has succeeded for three of its schedule's intervals.
+            runbook_url: {{ $runbook }}
+        # An upstream's failures, 502, are left out. Minutes that saw a failure are counted, as few
+        # requests are made of a quiet install, and its share, as a busy one always has some.
+        - alert: VaubanServeFailing
+          expr: |
+            count_over_time(
+              (sum by (protocol) (increase(vauban_requests_failed_total{ {{- $scraped -}} , status!="502"}[4m])) > 0)[30m:1m]) > 5
+              and sum by (protocol) (increase(vauban_requests_failed_total{ {{- $scraped -}} , status!="502"}[30m]))
+                > 0.1 * sum by (protocol) (increase(vauban_requests_answered_total{ {{- $scraped -}} }[30m]))
+          labels: { severity: page }
+          annotations:
+            summary: serve keeps failing {{ "{{ $labels.protocol }}" }} requests.
             runbook_url: {{ $runbook }}
         - alert: VaubanReadCacheBypassing
           expr: |
@@ -62,5 +93,14 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: Pulls on enforcing repositories are served without a verdict, failing open.
+            runbook_url: {{ $runbook }}
+        # Minutes that saw such a refusal, not refusals: few pulls are asked of a quiet install.
+        - alert: VaubanPullsUnavailable
+          expr: |
+            count_over_time(
+              (sum(increase(vauban_pulls_refused_unavailable_total{ {{- $scraped -}} }[4m])) > 0)[30m:1m]) > 5
+          labels: { severity: page }
+          annotations:
+            summary: Pulls that policy guards are refused, because serve cannot ask policy.
             runbook_url: {{ $runbook }}
 {{- end }}

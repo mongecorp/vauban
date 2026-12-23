@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT began_at, is_second_pass, artefact_digest, signature_digest, is_done\n               FROM key_bundle_reading",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "began_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "key_bundle_reading",
+            "name": "began_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_second_pass",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "key_bundle_reading",
+            "name": "is_second_pass"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "artefact_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "key_bundle_reading",
+            "name": "artefact_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "signature_digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "key_bundle_reading",
+            "name": "signature_digest"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_done",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "key_bundle_reading",
+            "name": "is_done"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "6807ba8f5755c1d7a56e58822ca1dec070b478e56040fe66954430dc8bca89bb"
+}

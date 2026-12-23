@@ -16,7 +16,7 @@ use vauban_telemetry::Sample;
 
 use crate::contexts::composition::ExtractionSettings;
 use crate::contexts::provenance::SignatureSettings;
-use crate::contexts::registry::NpmUpstreamSettings;
+use crate::contexts::registry::{NpmUpstreamSettings, OciUpstreamSettings};
 use crate::contexts::storage::DurableSettings;
 use crate::contexts::{composition, intel, policy, provenance, registry};
 use crate::termination::termination;
@@ -41,6 +41,8 @@ pub struct Settings {
     #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
     audit_database_url: String,
     #[command(flatten)]
+    oci_upstream: OciUpstreamSettings,
+    #[command(flatten)]
     npm_upstream: NpmUpstreamSettings,
     #[command(flatten)]
     signatures: SignatureSettings,
@@ -52,8 +54,8 @@ pub fn outbox_subscribers() -> Vec<(&'static str, Vec<String>)> {
     [
         composition::SUBSCRIPTION,
         intel::SUBSCRIPTION,
-        provenance::SUBSCRIPTION,
         policy::deliveries::SUBSCRIPTION,
+        provenance::SUBSCRIPTION,
         registry::SUBSCRIPTION,
     ]
     .into_iter()
@@ -75,9 +77,15 @@ pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> 
 
     let worker = Worker::new(pool.clone(), DELIVERY_LEASE);
     let worker = composition::subscribed(worker, &pool, &custody, &settings.extraction);
-    let worker = provenance::subscribed(worker, &pool, custody, signatures);
+    let worker = provenance::subscribed(worker, &pool, &custody, signatures);
     let worker = intel::subscribed(worker, &pool);
-    let worker = registry::subscribed(worker, &pool, &settings.npm_upstream)?;
+    let worker = registry::subscribed(
+        worker,
+        &pool,
+        custody,
+        &settings.oci_upstream,
+        &settings.npm_upstream,
+    )?;
     let worker = Arc::new(policy::deliveries::subscribed(
         worker, &pool, &manifests, audit,
     ));

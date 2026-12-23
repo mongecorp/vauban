@@ -27,6 +27,7 @@ use vauban_policy::domain::{
     AuthoredRule, Decision, DenialRef, Policy, Rule, Severity, Verdict, VerdictKey, Waiver,
     WaiverRequest, WaiverScope,
 };
+use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -50,7 +51,7 @@ fn held(name: char, repository: &str, authority: Uuid) -> Holding {
         repository: repository.to_owned(),
         authority,
         is_released: false,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 
@@ -204,6 +205,10 @@ impl VerdictKeys for &Corpus {
 struct Untouched;
 
 impl VerdictCache for Untouched {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         unreachable!("a draft's decision is never cached")
     }
@@ -281,10 +286,15 @@ impl Waivers for InForce<'_> {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
+    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(false)
+    }
+
     async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
-            provenance: None,
+            trusted_by: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         })
     }
 }
@@ -428,7 +438,7 @@ async fn each_holding_of_a_page_is_decided_as_it_would_be_alone() {
                     &holding.repository,
                     holding.authority,
                     &holding.digest,
-                    holding.pushed_at,
+                    holding.aged_from,
                     NOW,
                 )
                 .await

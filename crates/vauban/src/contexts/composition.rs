@@ -10,15 +10,16 @@ use vauban_composition::domain::{Composer, Extractor, SbomAttachment, TraversalL
 use vauban_composition::infrastructure::http::LineageApi;
 use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
-    CompositionRecordedHandler, PostgresCompositionRecords, PostgresLineage, StoredImageManifests,
-    StoredLayerTraversal, TemporaryRpmSqlite, http as composition_http,
+    CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
+    PostgresLineage, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
+    http as composition_http,
 };
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::http::SessionCaller;
 use vauban_identity::infrastructure::postgres::PostgresSessions;
 use vauban_outbox::Worker;
 use vauban_registry::application::ReferrerAttachment;
-use vauban_registry::contract::{ARTEFACT_HELD_AS, ARTEFACT_INGESTED};
+use vauban_registry::contract::{ARTEFACT_HELD_AS, ARTEFACT_INGESTED, MAVEN_SBOM_SUPPLIED};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPlacements,
 };
@@ -67,7 +68,12 @@ impl ExtractionSettings {
 
 pub const SUBSCRIPTION: (&str, &[&str]) = (
     COMPOSITION,
-    &[ARTEFACT_HELD_AS, ARTEFACT_INGESTED, COMPOSITION_RECORDED],
+    &[
+        ARTEFACT_HELD_AS,
+        ARTEFACT_INGESTED,
+        COMPOSITION_RECORDED,
+        MAVEN_SBOM_SUPPLIED,
+    ],
 );
 
 pub fn subscribed(
@@ -87,6 +93,11 @@ pub fn subscribed(
             ARTEFACT_HELD_AS,
             COMPOSITION,
             ArtefactHeldAsHandler::new(composer()),
+        )
+        .subscribe(
+            MAVEN_SBOM_SUPPLIED,
+            COMPOSITION,
+            MavenSbomSuppliedHandler::new(composer()),
         )
         .subscribe(
             COMPOSITION_RECORDED,

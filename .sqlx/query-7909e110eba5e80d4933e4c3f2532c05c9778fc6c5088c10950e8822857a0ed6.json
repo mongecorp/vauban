@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.digest, r.name AS repository, declared.id AS authority, r.is_immutable,\n                    m.aged_from AS \"aged_from!\"\n               FROM repository declared\n               JOIN repository r ON coalesce(r.declared_by, r.id) = declared.id\n               JOIN holding m ON m.repository_id = r.id\n               JOIN artefact a ON a.id = m.artefact_id\n              WHERE declared.name = $1 AND declared.declared_by IS NULL\n              ORDER BY r.name, a.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "digest",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "repository",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "authority",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_immutable",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "is_immutable"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "aged_from!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holding",
+            "name": "aged_from"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "7909e110eba5e80d4933e4c3f2532c05c9778fc6c5088c10950e8822857a0ed6"
+}

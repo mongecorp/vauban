@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
-use vauban_provenance::contract::SignatureStanding;
+use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -19,8 +19,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver,
-    UnevaluableReason, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, RegisteredWaiver, UnevaluableReason,
+    Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -29,6 +29,26 @@ pub trait VerdictCache: Send + Sync {
         &self,
         key: &VerdictKey,
     ) -> impl Future<Output = Result<Option<Verdict>, VerdictCacheError>> + Send;
+
+    /// Whether the artefact was ever judged for the repository, under this key or another.
+    fn ever_judged(
+        &self,
+        key: &VerdictKey,
+    ) -> impl Future<Output = Result<bool, VerdictCacheError>> + Send;
+
+    /// What `ever_judged` answers for each of a page of keys, in the order asked.
+    fn ever_judged_among(
+        &self,
+        keys: &[VerdictKey],
+    ) -> impl Future<Output = Result<Vec<bool>, VerdictCacheError>> + Send {
+        async move {
+            let mut judged = Vec::with_capacity(keys.len());
+            for key in keys {
+                judged.push(self.ever_judged(key).await?);
+            }
+            Ok(judged)
+        }
+    }
 
     /// Keeps a verdict, found until `valid_until` when a waiver or a time rule bounds it, unless
     /// one already kept under its key still holds; answers the one kept.
@@ -116,6 +136,14 @@ pub enum PoliciesError {
 }
 
 impl<C: VerdictCache> VerdictCache for &C {
+    async fn ever_judged(&self, key: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        (**self).ever_judged(key).await
+    }
+
+    async fn ever_judged_among(&self, keys: &[VerdictKey]) -> Result<Vec<bool>, VerdictCacheError> {
+        (**self).ever_judged_among(keys).await
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         (**self).find(key).await
     }
@@ -261,7 +289,9 @@ pub enum WaiversError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evidence {
     pub signature: SignatureStanding,
-    pub provenance: Option<Provenance>,
+    /// The declared repository whose trust judged the signatures, by name, where it is known.
+    pub trusted_by: Option<String>,
+    pub provenance: ProvenanceRead,
 }
 
 /// Where the signature and provenance verified for an artefact are read.
@@ -271,6 +301,12 @@ pub trait ProvenanceEvidence: Send + Sync {
         digest: &Digest,
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
+
+    /// Whether something attached to the artefact is held, and is yet to be read.
+    fn has_unread_attachments(
+        &self,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -351,6 +387,32 @@ pub trait LapseWaivers: Send + Sync {
         reached: Uuid,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<bool, WaiverError>> + Send;
+}
+
+/// The verdicts past their end that no other has replaced.
+pub trait ExpiredVerdicts: Send + Sync {
+    /// Whether what was last left to be judged again still waits.
+    fn are_awaited(&self) -> impl Future<Output = Result<bool, RejudgingError>> + Send;
+
+    /// Ends now the verdicts an earlier release kept without knowing when time could change them,
+    /// and answers how many.
+    fn end_those_of_unknown_end(&self) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
+
+    /// The artefacts they were judged of, each once; but for those refused by a rule of
+    /// `left_alone`.
+    fn expired(
+        &self,
+        left_alone: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, RejudgingError>> + Send;
+}
+
+/// The refusals kept of what repositories hold.
+pub trait KeptRefusals: Send + Sync {
+    /// Ends each refusal of a holding recorded before it was pushed, and answers how many.
+    fn end_those_before_the_push(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<u64, RejudgingError>> + Send;
 }
 
 /// Where the artefacts a re-judging could not judge are left, to be judged later.
@@ -460,7 +522,7 @@ pub(super) async fn one_at_a_time(
                 &holding.repository,
                 holding.authority,
                 &holding.digest,
-                holding.pushed_at,
+                holding.aged_from,
                 now,
             )
             .await;
@@ -578,7 +640,7 @@ pub trait DecideUnderDraft: Send + Sync {
                         &holding.repository,
                         holding.authority,
                         &holding.digest,
-                        holding.pushed_at,
+                        holding.aged_from,
                         now,
                     )
                     .await?,
@@ -733,22 +795,79 @@ pub trait RepositoryNames: Send + Sync {
 #[error("the repositories' names are unavailable: {0}")]
 pub struct RepositoryNamesError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-/// Where each replica writes how many pulls it served without a verdict, by the hour.
-pub trait UnevaluatedPullLog: Send + Sync {
+/// Where each replica writes how many pulls met one same end, by the hour.
+pub trait HourlyPullLog: Send + Sync {
     /// Each hour's count as this replica holds it now: writing an hour again replaces it.
     fn keep(
         &self,
         replica: Uuid,
         hours: &[(OffsetDateTime, u64)],
-    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+    ) -> impl Future<Output = Result<(), HourlyPullLogError>> + Send;
 
     /// Drops every hour that began before `moment`, whichever replica wrote it.
     fn forget_before(
         &self,
         moment: OffsetDateTime,
-    ) -> impl Future<Output = Result<(), UnevaluatedPullLogError>> + Send;
+    ) -> impl Future<Output = Result<(), HourlyPullLogError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the unevaluated pulls cannot be written: {0}")]
-pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+#[error("the hourly counts of pulls cannot be written: {0}")]
+pub struct HourlyPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Attachment {
+    /// It holds only such documents, about this image, which the same repository holds.
+    BesideItsSubject(Digest),
+    /// What it holds has not been read yet.
+    NotReadYet,
+    NotBesideItsSubject,
+}
+
+/// What each pulled manifest is, as an attachment to an image.
+pub trait Attachments: Send + Sync {
+    fn standing(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Attachment, AttachmentsUnavailable>> + Send;
+}
+
+/// Which of many held artefacts are attachments, served beside their image and not judged.
+pub trait HeldAttachments: Send + Sync {
+    /// Whether each of `held`, a repository's name and a digest, is one, in the order asked.
+    fn are_attached(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> impl Future<Output = Result<Vec<bool>, AttachmentsUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the attachments cannot be read: {0}")]
+pub struct AttachmentsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The verdicts kept, of which those that can no longer be current go.
+pub trait SupersededVerdicts: Send + Sync {
+    /// Among the `count` verdicts that follow `after` in the order of their keys, removes each
+    /// superseded before `superseded_before`: a verdict kept since on the same artefact, in the
+    /// same repository, is as new on every input and newer on one. The latest one under an
+    /// artefact's last advisory set stays, and the latest from before that set.
+    fn remove_among(
+        &self,
+        after: Option<&VerdictKey>,
+        count: i64,
+        superseded_before: OffsetDateTime,
+    ) -> impl Future<Output = Result<VerdictsRemoved, SupersededVerdictsError>> + Send;
+}
+
+/// How many of a page's verdicts went, and the last one read; none past the last page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerdictsRemoved {
+    pub removed: u64,
+    pub last: Option<VerdictKey>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the superseded verdicts cannot be removed: {0}")]
+pub struct SupersededVerdictsError(#[source] pub Box<dyn std::error::Error + Send + Sync>);

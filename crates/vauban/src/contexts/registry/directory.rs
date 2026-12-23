@@ -1,10 +1,16 @@
 //! The registry's declared repositories, as the other contexts look them up.
 
-use vauban_identity::application::{IdentityStoreError, RepositoryDirectory};
+use vauban_ecosystem::contract::Ecosystem;
+use vauban_identity::application::{
+    DeclaredMember, DeclaredRepository, IdentityStoreError, RepositoryDirectory,
+};
+use vauban_identity::domain::{ClientEcosystem, RepositoryShape};
 use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
-use vauban_provenance::application::port::{RepositoriesUnavailable, RepositoryAuthorities};
+use vauban_provenance::application::port::{
+    RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
+};
 use vauban_registry::application::port::{Repositories, RepositoriesError};
-use vauban_registry::domain::RepositoryId;
+use vauban_registry::domain::{Repository, RepositoryId, RepositoryKind, ResolutionOrder};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 /// The registry's declared repositories, as the names a token's scope may give.
@@ -30,12 +36,56 @@ impl RepositoryDirectory for DeclaredRepositories {
         Ok(name.map(|name| name.to_string()))
     }
 
-    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
-        let declared = self.0.declared().await.map_err(directory_error)?;
-        Ok(declared
-            .into_iter()
-            .map(|(id, name)| (id.as_uuid(), name.to_string()))
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
+        let listed = self.0.listed().await.map_err(directory_error)?;
+        Ok(listed
+            .iter()
+            .map(|repository| DeclaredRepository {
+                id: repository.id().as_uuid(),
+                name: repository.name().to_string(),
+                ecosystem: client_ecosystem(repository.ecosystem()),
+                shape: repository_shape(repository.kind()),
+                members: members_of(&listed, repository),
+            })
             .collect())
+    }
+}
+
+/// A virtual repository's members among `listed`, in the order a pull resolves through them.
+fn members_of(listed: &[Repository], repository: &Repository) -> Vec<DeclaredMember> {
+    let named = repository
+        .members()
+        .iter()
+        .filter_map(|member| listed.iter().find(|kept| kept.name() == member))
+        .cloned()
+        .collect();
+    ResolutionOrder::new(named)
+        .repositories()
+        .iter()
+        .map(|member| DeclaredMember {
+            name: member.name().to_string(),
+            authority: member.authority().as_uuid(),
+            authority_name: listed
+                .iter()
+                .find(|kept| kept.id() == member.authority())
+                .map_or_else(|| member.name().to_string(), |kept| kept.name().to_string()),
+        })
+        .collect()
+}
+
+fn client_ecosystem(ecosystem: Ecosystem) -> ClientEcosystem {
+    match ecosystem {
+        Ecosystem::Oci => ClientEcosystem::Oci,
+        Ecosystem::Npm => ClientEcosystem::Npm,
+        Ecosystem::Maven => ClientEcosystem::Maven,
+    }
+}
+
+fn repository_shape(kind: RepositoryKind) -> RepositoryShape {
+    match kind {
+        RepositoryKind::Local => RepositoryShape::Local,
+        RepositoryKind::Remote => RepositoryShape::Remote,
+        RepositoryKind::Virtual => RepositoryShape::Virtual,
     }
 }
 
@@ -72,6 +122,67 @@ impl RepositoryNames for DeclaredRepositories {
     }
 }
 
+impl TrustingRepositoryNames for DeclaredRepositories {
+    async fn name_of(
+        &self,
+        authority: uuid::Uuid,
+    ) -> Result<Option<String>, RepositoriesUnavailable> {
+        let name = self
+            .0
+            .name_of(RepositoryId::from_uuid(authority))
+            .await
+            .map_err(|error| RepositoriesUnavailable(Box::new(error)))?;
+        Ok(name.map(|name| name.to_string()))
+    }
+}
+
 fn directory_error(error: RepositoriesError) -> IdentityStoreError {
     IdentityStoreError(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local(name: &str) -> Repository {
+        Repository::local(name.parse().expect("a repository name"), Ecosystem::Oci)
+    }
+
+    fn remote(name: &str) -> Repository {
+        let upstream = "registry-1.docker.io".parse().expect("an upstream");
+        Repository::remote(
+            name.parse().expect("a repository name"),
+            Ecosystem::Oci,
+            upstream,
+        )
+    }
+
+    #[test]
+    fn names_a_virtual_repository_s_members_as_a_pull_resolves_through_them_each_under_its_authority()
+     {
+        let (hub, team) = (remote("dockerhub"), local("team"));
+        let docker = Repository::virtual_over(
+            "docker".parse().expect("a repository name"),
+            Ecosystem::Oci,
+            vec![hub.name().clone(), team.name().clone()],
+        );
+        let listed = vec![docker.clone(), hub.clone(), team.clone()];
+
+        let members: Vec<_> = members_of(&listed, &docker)
+            .into_iter()
+            .map(|member| (member.name, member.authority, member.authority_name))
+            .collect();
+
+        assert_eq!(
+            members,
+            [
+                ("team".to_owned(), team.id().as_uuid(), "team".to_owned()),
+                (
+                    "dockerhub".to_owned(),
+                    hub.id().as_uuid(),
+                    "dockerhub".to_owned()
+                ),
+            ]
+        );
+    }
 }

@@ -7,7 +7,7 @@ use sqlx::postgres::PgPoolOptions;
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_storage::infrastructure::s3::Unreachable;
 
-use crate::contexts::storage::StoreSettings;
+use crate::contexts::storage::{DatabaseStorage, StoreSettings};
 use crate::{migration_runs, migration_timings};
 
 #[derive(clap::Args)]
@@ -17,14 +17,8 @@ pub struct Settings {
     database_url: String,
     #[command(flatten)]
     store: StoreSettings,
-    /// Bytes the PostgreSQL volume holds, as its operator declares them: checked for room for
-    /// a second `finding` table. Unset, no room is checked.
-    #[arg(
-        long,
-        env = "VAUBAN_DATABASE_STORAGE_BYTES",
-        value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
-    )]
-    database_storage_bytes: Option<NonZeroU64>,
+    #[command(flatten)]
+    storage: DatabaseStorage,
     /// Seconds the run may be kept waiting in all by transactions open on the tables it alters, a
     /// database backup's for instance, before it fails.
     #[arg(long, env = "VAUBAN_MIGRATION_PATIENCE_SECONDS", default_value_t = 40)]
@@ -40,7 +34,7 @@ pub async fn migrate(settings: Settings) -> Result<(), Box<dyn std::error::Error
     let mut gaps = database_gaps(
         &mut connection,
         REQUIRED_ROLES,
-        settings.database_storage_bytes.map(NonZeroU64::get),
+        settings.storage.database_storage_bytes.map(NonZeroU64::get),
     )
     .await?;
     gaps.extend(store_gap(settings.store).await);

@@ -15,7 +15,7 @@ use vauban_identity_contract::Sessions;
 use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
 
 use crate::application::port::{
-    Asking, AuditTrail, Manifests, PromotedImages, Repositories, RepositoryAccess,
+    Asking, AuditTrail, JsonDocuments, Manifests, PromotedImages, Repositories, RepositoryAccess,
 };
 use crate::application::{PromoteArtefact, Promotion, PromotionError, PromotionRequest};
 
@@ -26,15 +26,15 @@ use crate::domain::{ListedManifest, RepositoryName, Unjudgeable, UnjudgeableReas
 pub const PROMOTIONS: &str = "/api/promotions";
 
 /// What the promotion route answers from.
-pub type Promotions<R, M, I, T, A, G> = PromoteArtefact<R, M, I, T, A, G>;
+pub type Promotions<R, M, I, T, A, G, D> = PromoteArtefact<R, M, I, T, A, G, D>;
 
 /// The promotions, and the sessions that name a person promoting from Vauban's own pages.
-pub struct PromotionsApi<R, M, I, T, A, G, S> {
-    promotions: Promotions<R, M, I, T, A, G>,
+pub struct PromotionsApi<R, M, I, T, A, G, D, S> {
+    promotions: Promotions<R, M, I, T, A, G, D>,
     sessions: S,
 }
 
-type Shared<R, M, I, T, A, G, S> = State<Arc<PromotionsApi<R, M, I, T, A, G, S>>>;
+type Shared<R, M, I, T, A, G, D, S> = State<Arc<PromotionsApi<R, M, I, T, A, G, D, S>>>;
 
 /// An artefact to move from `source` into `target`, tagged `tag` there.
 #[derive(Debug, Deserialize, ToSchema)]
@@ -160,8 +160,8 @@ pub struct PromotionUnevaluableProblem {
         (status = 503, description = "Policy or access could not be asked, or an image it lists is still being fetched, so nothing is promoted", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn promote<R, M, I, T, A, G, S>(
-    State(api): Shared<R, M, I, T, A, G, S>,
+pub async fn promote<R, M, I, T, A, G, D, S>(
+    State(api): Shared<R, M, I, T, A, G, D, S>,
     headers: HeaderMap,
     Json(body): Json<PromotionBody>,
 ) -> Response
@@ -172,6 +172,7 @@ where
     T: AuditTrail,
     A: RepositoryAccess,
     G: PromotionGate,
+    D: JsonDocuments,
     S: Sessions,
 {
     let Some(request) = request(&body) else {
@@ -330,6 +331,7 @@ fn unjudgeable_said(why: &Unjudgeable, source: &RepositoryName) -> Cow<'static, 
             UnjudgeableReason::Unevaluable(
                 Unevaluable::CompositionNotRecorded
                 | Unevaluable::FindingsNotMatched
+                | Unevaluable::AttachmentsNotRead
                 | Unevaluable::PolicyInputsUnavailable,
             ),
             _,
@@ -399,8 +401,8 @@ fn problem_response(status: StatusCode, body: impl Serialize) -> Response {
         .into_response()
 }
 
-pub fn promotions_router<R, M, I, T, A, G, S>(
-    promotions: Promotions<R, M, I, T, A, G>,
+pub fn promotions_router<R, M, I, T, A, G, D, S>(
+    promotions: Promotions<R, M, I, T, A, G, D>,
     sessions: S,
 ) -> Router
 where
@@ -410,10 +412,11 @@ where
     T: AuditTrail + 'static,
     A: RepositoryAccess + 'static,
     G: PromotionGate + 'static,
+    D: JsonDocuments + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(PROMOTIONS, post(promote::<R, M, I, T, A, G, S>))
+        .route(PROMOTIONS, post(promote::<R, M, I, T, A, G, D, S>))
         .with_state(Arc::new(PromotionsApi {
             promotions,
             sessions,

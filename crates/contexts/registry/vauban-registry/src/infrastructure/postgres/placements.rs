@@ -1,6 +1,7 @@
 //! Where artefacts are held, read from manifests and package versions, and their tags.
 
 use sqlx::PgPool;
+use uuid::Uuid;
 use vauban_storage::contract::Digest;
 
 use super::repositories::{ecosystem_text, known_ecosystem};
@@ -8,7 +9,9 @@ use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
 };
 use crate::contract::{
-    HeldMediaTypes, HeldPackage, MAVEN_JAR, ManifestTags, NPM_TARBALL, Placement, PlacementsError,
+    ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
+    HeldPackage, MAVEN_JAR, MOST_ATTACHMENTS, ManifestCursor, ManifestTags, NPM_TARBALL, Placement,
+    PlacementsError, SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -44,10 +47,9 @@ impl HeldMediaTypes for PostgresPlacements {
                  FROM artefact a JOIN package_version v ON v.artefact_id = a.id
                 WHERE a.digest = $1
                UNION
-               -- a release's main jar, as MavenCoordinates::is_main_jar reads it: the one ingested
                SELECT $3
-                 FROM artefact a JOIN maven_file f ON f.artefact_id = a.id
-                WHERE a.digest = $1 AND f.classifier = '' AND f.extension = 'jar'"#,
+                 FROM artefact a JOIN maven_file f ON f.held_artefact_id = a.id
+                WHERE a.digest = $1"#,
             digest.to_string(),
             NPM_TARBALL,
             MAVEN_JAR,
@@ -80,6 +82,119 @@ impl ManifestTags for PostgresPlacements {
     }
 }
 
+impl ArtefactAttachments for PostgresPlacements {
+    async fn attached_to(&self, digest: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        let encoded = digest.to_string().replace(':', "-");
+        let tags = ["sig", "att"].map(|kind| format!("{encoded}.{kind}"));
+        let kinds = SIGNED_KINDS.map(|kind| format!("{kind}%"));
+        let attached = sqlx::query_scalar!(
+            r#"SELECT artefact.digest
+                 FROM (SELECT referrer.artefact_id
+                         FROM artefact AS subject
+                         JOIN manifest ON manifest.artefact_id = subject.id
+                         JOIN referrer ON referrer.repository_id = manifest.repository_id
+                                      AND referrer.subject_digest = subject.digest
+                        WHERE subject.digest = $1 AND referrer.artifact_type LIKE ANY ($2)
+                       UNION
+                       SELECT tag.artefact_id
+                         FROM artefact AS subject
+                         JOIN manifest ON manifest.artefact_id = subject.id
+                         JOIN tag ON tag.repository_id = manifest.repository_id
+                                 AND tag.name = ANY ($3)
+                        WHERE subject.digest = $1) AS attached
+                 JOIN artefact ON artefact.id = attached.artefact_id
+                ORDER BY artefact.digest
+                LIMIT $4"#,
+            digest.to_string(),
+            &kinds as &[String],
+            &tags as &[String],
+            i64::try_from(MOST_ATTACHMENTS).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        attached
+            .iter()
+            .map(|digest| digest.parse().map_err(unavailable))
+            .collect()
+    }
+
+    async fn are_to_ask(&self, digest: &Digest, authority: Uuid) -> Result<bool, PlacementsError> {
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT FROM artefact
+                   JOIN attachments_to_ask asking ON asking.artefact_id = artefact.id
+                   JOIN repository ON repository.id = asking.repository_id
+                  WHERE artefact.digest = $1
+                    AND coalesce(repository.declared_by, repository.id) = $2
+               ) AS "exists!""#,
+            digest.to_string(),
+            authority,
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
+impl AttachedManifests for PostgresPlacements {
+    async fn attached_among(
+        &self,
+        after: Option<&ManifestCursor>,
+        limit: usize,
+    ) -> Result<AttachedPage, PlacementsError> {
+        let rows = sqlx::query!(
+            r#"WITH looked_at AS (
+                   SELECT repository_id, artefact_id, media_type FROM manifest
+                    WHERE $1::uuid IS NULL OR (repository_id, artefact_id) > ($1, $2::uuid)
+                    ORDER BY repository_id, artefact_id
+                    LIMIT $3),
+               attached AS (
+                   SELECT repository_id, artefact_id FROM referrer
+                    WHERE (repository_id, artefact_id)
+                          IN (SELECT repository_id, artefact_id FROM looked_at)
+                   UNION
+                   SELECT repository_id, artefact_id FROM tag_move
+                    WHERE (repository_id, artefact_id)
+                          IN (SELECT repository_id, artefact_id FROM looked_at)
+                      AND tag LIKE 'sha256-%')
+               SELECT looked_at.repository_id, looked_at.artefact_id, looked_at.media_type,
+                      repository.name AS repository, artefact.digest,
+                      (looked_at.repository_id, looked_at.artefact_id) IN (SELECT * FROM attached)
+                          AS "is_attached!"
+                 FROM looked_at
+                 JOIN repository ON repository.id = looked_at.repository_id
+                 JOIN artefact ON artefact.id = looked_at.artefact_id
+                ORDER BY looked_at.repository_id, looked_at.artefact_id"#,
+            after.map(|after| after.repository),
+            after.map(|after| after.artefact),
+            i64::try_from(limit).map_err(unavailable)?,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let looked_up_to = rows.last().map(|row| ManifestCursor {
+            repository: row.repository_id,
+            artefact: row.artefact_id,
+        });
+        let attached = rows
+            .into_iter()
+            .filter(|row| row.is_attached)
+            .map(|row| {
+                Ok(AttachedManifest {
+                    repository: row.repository,
+                    digest: row.digest.parse().map_err(unavailable)?,
+                    media_type: row.media_type,
+                })
+            })
+            .collect::<Result<_, PlacementsError>>()?;
+        Ok(AttachedPage {
+            attached,
+            looked_up_to,
+        })
+    }
+}
+
 impl ManifestHolders for PostgresPlacements {
     async fn holders_of(&self, digests: &[Digest]) -> Result<Vec<ManifestHolder>, PlacementsError> {
         let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
@@ -106,6 +221,7 @@ impl Placements for PostgresPlacements {
             r#"SELECT r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
                     m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                     m.pushed_at AS "pushed_at!",
+                    coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
                     array(SELECT t.name FROM tag t
                            WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                            ORDER BY t.name) AS "tags!",
@@ -116,6 +232,7 @@ impl Placements for PostgresPlacements {
               WHERE a.digest = $1
              UNION ALL
              SELECT r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
+                    v.published_at,
                     array(SELECT t.tag FROM package_tag t
                            WHERE t.repository_id = v.repository_id AND t.package = v.package
                              AND t.version = v.version
@@ -141,6 +258,7 @@ impl Placements for PostgresPlacements {
                 tags: row.tags,
                 is_released: row.is_immutable,
                 pushed_at: row.pushed_at,
+                aged_from: row.aged_from,
                 package: held_package(row.package, row.version),
             })
             .collect())
@@ -184,6 +302,7 @@ impl Placements for PostgresPlacements {
                      coalesce(r.declared_by, r.id) AS "authority!", r.ecosystem AS "ecosystem!",
                      m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                      m.pushed_at AS "pushed_at!",
+                     coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
                      array(SELECT t.name FROM tag t
                             WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                             ORDER BY t.name) AS "tags!",
@@ -208,7 +327,7 @@ impl Placements for PostgresPlacements {
                LIMIT $8)
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $9,
-                     r.is_immutable, v.published_at,
+                     r.is_immutable, v.published_at, v.published_at,
                      array(SELECT t.tag FROM package_tag t
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
@@ -265,6 +384,7 @@ impl Placements for PostgresPlacements {
                         tags: row.tags,
                         is_released: row.is_immutable,
                         pushed_at: row.pushed_at,
+                        aged_from: row.aged_from,
                         package: held_package(row.package, row.version),
                     },
                 })

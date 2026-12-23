@@ -18,14 +18,14 @@ use vauban_storage::contract::Digest;
 
 /// Answers every pull with one decision, and remembers the authority and push time it was given.
 #[derive(Clone)]
-struct Deciding {
+pub struct Deciding {
     decision: PullDecision,
     asked: Arc<AtomicUsize>,
     given: Arc<Mutex<Option<(Uuid, OffsetDateTime)>>>,
 }
 
 impl Deciding {
-    fn always(decision: PullDecision) -> Self {
+    pub fn always(decision: PullDecision) -> Self {
         Self {
             decision,
             asked: Arc::default(),
@@ -191,7 +191,7 @@ async fn policy_is_asked_with_the_repository_s_authority_and_when_the_manifest_w
 
     assert_eq!(
         *deciding.given.lock().expect("no test thread panics"),
-        Some((held.authority, held.pushed_at))
+        Some((held.authority, held.aged_from))
     );
 }
 

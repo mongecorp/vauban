@@ -18,7 +18,8 @@ use vauban_ecosystem::application::port::{
     NpmRepositoriesUnavailable, NpmRepository, NpmTarball, PublishRefused, TagRefused,
 };
 use vauban_ecosystem::domain::{
-    ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName,
+    ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, SnapshotFile,
+    SnapshotVersions, TagName,
 };
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_identity_contract::{
@@ -499,6 +500,21 @@ pub const HELD_VERSIONS: [&str; 2] = ["1.0", "1.1"];
 /// When [`Downloads`] last had a file of any artifact deployed.
 pub const LAST_UPDATED: OffsetDateTime = datetime!(2026-12-22 09:05:07 UTC);
 
+/// What [`Downloads`] states of any snapshot it holds the file of.
+pub fn held_snapshot() -> SnapshotVersions {
+    SnapshotVersions {
+        timestamp: "20261222.090507".to_owned(),
+        build_number: 3,
+        files: vec![SnapshotFile {
+            classifier: None,
+            extension: "jar".to_owned(),
+            version: "1.0-20261222.090507-3".to_owned(),
+            updated: LAST_UPDATED,
+        }],
+        last_updated: LAST_UPDATED,
+    }
+}
+
 /// What [`Downloads`] answers for the one file it holds, whatever its path.
 #[derive(Clone, Copy, Default)]
 pub enum Holding {
@@ -507,11 +523,13 @@ pub enum Holding {
     Served,
     Refused,
     RefusedForItsSignature,
-    Unjudgeable,
+    WithoutMainArchive,
+    WithSeveralMainArchives,
     BeingEvaluated,
     CompositionGivenUp,
     PolicyUnavailable,
     Unavailable,
+    UpstreamFailing,
 }
 
 /// Maven downloads holding one file, [`FILE_BYTES`], decided as `holding` says.
@@ -527,7 +545,12 @@ impl Downloads {
 
     fn is_kept(self) -> Result<bool, MavenDownloadsUnavailable> {
         match self.holding {
-            Holding::Unavailable => Err(MavenDownloadsUnavailable("the database is down".into())),
+            Holding::Unavailable => Err(MavenDownloadsUnavailable::Unavailable(
+                "the database is down".into(),
+            )),
+            Holding::UpstreamFailing => Err(MavenDownloadsUnavailable::UpstreamFailed(
+                "the upstream is unreachable".into(),
+            )),
             Holding::Nothing => Ok(false),
             _ => Ok(true),
         }
@@ -557,7 +580,8 @@ impl MavenDownloads for Downloads {
                 denial: "dn_0000".to_owned(),
                 explanation: Some(SIGNATURE_EXPLANATION.to_owned()),
             },
-            Holding::Unjudgeable => MavenFileDownload::Unjudgeable,
+            Holding::WithoutMainArchive => MavenFileDownload::WithoutMainArchive,
+            Holding::WithSeveralMainArchives => MavenFileDownload::WithSeveralMainArchives,
             Holding::BeingEvaluated => MavenFileDownload::BeingEvaluated {
                 retry_after: Some(Duration::from_secs(5)),
             },
@@ -565,7 +589,9 @@ impl MavenDownloads for Downloads {
             Holding::PolicyUnavailable => MavenFileDownload::PolicyUnavailable {
                 retry_after: Some(Duration::from_secs(30)),
             },
-            Holding::Nothing | Holding::Unavailable => MavenFileDownload::NotKept,
+            Holding::Nothing | Holding::Unavailable | Holding::UpstreamFailing => {
+                MavenFileDownload::NotKept
+            }
         })
     }
 
@@ -598,8 +624,20 @@ impl MavenDownloads for Downloads {
     ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
         Ok(self.is_kept()?.then(|| ArtifactVersions {
             versions: HELD_VERSIONS.map(str::to_owned).to_vec(),
+            plugins: Vec::new(),
             last_updated: LAST_UPDATED,
         }))
+    }
+
+    async fn snapshot_versions(
+        &self,
+        _: &Caller,
+        _: &MavenRepository,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<Option<SnapshotVersions>, MavenDownloadsUnavailable> {
+        Ok(self.is_kept()?.then(held_snapshot))
     }
 }
 
@@ -615,6 +653,8 @@ pub struct Answer {
     pub headers: axum::http::HeaderMap,
     pub authenticate: Option<String>,
     pub body: Value,
+    /// The body as text, for an answer in plain words.
+    pub text: String,
 }
 
 /// The protocol over `repositories` and `packages`, answering `request`.
@@ -657,5 +697,6 @@ pub async fn answered(router: axum::Router, request: Request<Body>) -> Answer {
         headers,
         authenticate,
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        text: String::from_utf8_lossy(&body).into_owned(),
     }
 }

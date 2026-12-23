@@ -4,14 +4,18 @@ use sqlx::PgPool;
 use vauban_composition::infrastructure::{PostgresCompositionRecords, StoredAwaitedCompositions};
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, ReleasedReevaluation};
-use vauban_policy::infrastructure::StandingSignatures;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresVersionsInForce,
     PostgresWaivers,
 };
+use vauban_policy::infrastructure::{ReadAttachments, StandingEvidence};
+use vauban_provenance::application::{ProvenancesUnderTrust, StandingsUnderTrust};
 use vauban_provenance::infrastructure::PostgresProvenance;
-use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
+use vauban_registry::infrastructure::postgres::{
+    PostgresArtefactHoldings, PostgresPlacements, PostgresRepositories,
+};
 
+use crate::contexts::registry::directory::DeclaredRepositories;
 use crate::contexts::storage::InstalledManifests;
 
 pub mod deliveries;
@@ -45,7 +49,12 @@ pub type Judging = ArtefactJudging<
     PostgresAdvisorySets,
     PostgresPolicies,
     PostgresWaivers,
-    StandingSignatures<PostgresProvenance>,
+    StandingEvidence<
+        StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
+        ProvenancesUnderTrust<PostgresProvenance, PostgresPlacements>,
+        PostgresPlacements,
+        PostgresProvenance,
+    >,
 >;
 
 /// An artefact judged against its repository's policy as every input stands now.
@@ -63,8 +72,30 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
-        provenance: StandingSignatures(PostgresProvenance::new(pool.clone())),
+        provenance: StandingEvidence {
+            signatures: StandingsUnderTrust {
+                kept: PostgresProvenance::new(pool.clone()),
+                names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+            },
+            provenances: ProvenancesUnderTrust {
+                kept: PostgresProvenance::new(pool.clone()),
+                held: PostgresPlacements::new(pool.clone()),
+            },
+            attachments: PostgresPlacements::new(pool.clone()),
+            reading: PostgresProvenance::new(pool.clone()),
+        },
     }
+}
+
+/// What provenance read as attached to an image, and where the registry holds that image.
+pub fn read_attachments(
+    pool: &PgPool,
+) -> ReadAttachments<PostgresProvenance, PostgresArtefactHoldings, PostgresPlacements> {
+    ReadAttachments::new(
+        PostgresProvenance::new(pool.clone()),
+        PostgresArtefactHoldings::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
+    )
 }
 
 /// The released holdings of artefacts whose findings changed, judged at once.

@@ -9,7 +9,7 @@ use vauban_policy::application::port::{
     ArtefactEvaluation, EvaluationProgress, JudgeArtefact, VerdictCache, VerdictCacheError,
     VerdictKeys, VerdictKeysError,
 };
-use vauban_policy::application::{JudgingError, PullEnforcement, PullLimits};
+use vauban_policy::application::{HourlyPulls, JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
 use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
 use vauban_provenance::contract::SignatureShortfall;
@@ -85,6 +85,10 @@ impl Cache {
 }
 
 impl VerdictCache for Cache {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         if self.is_unavailable {
             return Err(VerdictCacheError::Unavailable("down".into()));
@@ -293,6 +297,24 @@ async fn a_refusal_names_who_set_the_rule_and_when() {
 }
 
 #[tokio::test]
+async fn a_refusal_for_want_of_a_signature_is_of_a_kind_of_its_own() {
+    let unsigned = Denial {
+        signature: Some(SignatureShortfall::Unsigned),
+        ..denial()
+    };
+    let mut said = Vec::new();
+    for denial in [unsigned, denial()] {
+        let denial = Box::new(denial);
+        let cache = Cache::holding(Verdict::NonCompliant { key: key(), denial });
+        let PullDecision::Refuse(refusal) = pull(Keys::Resolved, &cache).await else {
+            panic!("a non-compliant verdict refuses the pull");
+        };
+        said.push(refusal.kind);
+    }
+    assert_eq!(said, [RefusalKind::Unattested, RefusalKind::NonCompliant]);
+}
+
+#[tokio::test]
 async fn serves_a_pull_without_a_verdict_once_judged_compliant_there_and_then() {
     let judge = Judge::new(Judgement::Gives(Verdict::Compliant { key: key() }));
     assert_eq!(
@@ -449,6 +471,28 @@ async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
         .map(|(_, pulls)| pulls)
         .sum();
     assert_eq!(held, 2);
+}
+
+#[tokio::test]
+async fn every_pull_refused_as_unavailable_is_counted_in_the_hour_it_was_refused() {
+    let cache = Cache::unavailable();
+    let judge = Judge::unused();
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+    enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &PUSHED_AT)
+        .await;
+
+    let held = |pulls: &HourlyPulls| pulls.held().iter().map(|(_, pulls)| pulls).sum::<u64>();
+    assert_eq!(
+        (
+            held(enforcement.unavailable().by_hour()),
+            held(enforcement.unevaluated_by_hour())
+        ),
+        (2, 0)
+    );
 }
 
 #[tokio::test]

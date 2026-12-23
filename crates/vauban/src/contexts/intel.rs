@@ -1,5 +1,6 @@
 //! Intel: the advisory feeds it syncs, what it reacts to, its screens and its upkeep.
 
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -43,6 +44,7 @@ use crate::contexts::Screens;
 use crate::contexts::identity::AuditSettings;
 use crate::contexts::policy::upkeep::reevaluate_released_artefacts;
 use crate::contexts::storage::DurableSettings;
+use crate::rebuild_room;
 
 /// Advisory feeds, brought to the vintage of a mirror bundle.
 #[derive(clap::Args)]
@@ -197,17 +199,19 @@ pub fn screens(screens: &Screens) -> Router {
 pub async fn rebuild_findings_when_asked(
     durable: &DurableSettings,
     audit: &AuditSettings,
+    database_storage: Option<NonZeroU64>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let migration = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(2)
         .connect(&audit.migration_database_url)
         .await?;
     let rebuilt = rebuild_findings(
-        &PostgresFindingsRebuilds::new(migration),
+        &PostgresFindingsRebuilds::new(migration.clone()),
         &PostgresAdvisoryRanges::new(pool.clone()),
         &PostgresCompositionRecords::new(pool.clone()),
         &PostgresMatchingTurns::new(pool),
+        &rebuild_room::DeclaredStorage::new(migration, database_storage),
     )
     .await?;
     if let Some(rebuilt) = rebuilt {

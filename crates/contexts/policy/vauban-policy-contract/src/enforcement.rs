@@ -69,6 +69,7 @@ pub enum Unevaluable {
     CompositionUnknown,
     CompositionNotRecorded,
     FindingsNotMatched,
+    AttachmentsNotRead,
     CompositionGivenUp,
     MatchingGivenUp,
     CompositionPartial,
@@ -158,15 +159,17 @@ pub struct Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusalKind {
     NonCompliant,
+    /// For want of a signature or a provenance: one attached to the artefact could clear it.
+    Unattested,
 }
 
 /// A refusal's permanent address, `dn_…`, minted by Vauban.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct DenialReference(String);
+pub struct DenialReference(Box<str>);
 
 impl DenialReference {
     pub fn new(reference: String) -> Self {
-        Self(reference)
+        Self(reference.into_boxed_str())
     }
 
     pub fn as_str(&self) -> &str {

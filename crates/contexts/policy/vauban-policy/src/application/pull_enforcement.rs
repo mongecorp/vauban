@@ -9,10 +9,10 @@ use uuid::Uuid;
 use vauban_storage::contract::Digest;
 use vauban_telemetry::{Kind, Sample};
 
-use super::UnevaluatedPulls;
 use super::port::{
     ArtefactEvaluation, EvaluationProgress, JudgeArtefact, VerdictCache, VerdictKeys,
 };
+use super::{HourlyPulls, UnavailablePulls};
 use crate::domain::{Decision, Denial, UnevaluableReason, Verdict};
 use vauban_policy_contract::{
     DenialReference, Enforcement, EvaluationStep, PullDecision, PushTime, Refusal, RefusalKind,
@@ -23,6 +23,10 @@ pub const PULLS_JUDGED_AT_ONCE: usize = 8;
 
 /// How many pulls wait for their artefact to be evaluated at once, unless told otherwise.
 pub const PULLS_WAITING_AT_ONCE: usize = 64;
+
+/// How long a pull held for what is attached to its artefact waits before it asks again: progress on
+/// an attachment is told about the attachment, not about the artefact.
+const BETWEEN_ASKINGS: Duration = Duration::from_secs(1);
 
 /// How long a pull is held, at most, before it is refused as being evaluated.
 #[derive(Debug, Clone, Copy)]
@@ -45,16 +49,22 @@ pub struct PullEnforcement<K, C, J, E> {
     waiting_room: Semaphore,
     waiting_places: usize,
     unevaluated: AtomicU64,
-    unevaluated_by_hour: Arc<UnevaluatedPulls>,
+    unevaluated_by_hour: Arc<HourlyPulls>,
     judged_inline: AtomicU64,
     refused_unjudged: AtomicU64,
-    refused_unavailable: AtomicU64,
+    unavailable: Arc<UnavailablePulls>,
 }
 
 /// Why no verdict decided a pull.
 enum Undecided {
     Unjudged,
-    Unavailable,
+    Unavailable(Cause),
+}
+
+type Cause = Box<dyn std::error::Error + Send + Sync>;
+
+fn unavailable(cause: impl Into<Cause>) -> Undecided {
+    Undecided::Unavailable(cause.into())
 }
 
 /// One pull, as the gate is asked about it.
@@ -80,7 +90,7 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
             unevaluated_by_hour: Arc::default(),
             judged_inline: AtomicU64::new(0),
             refused_unjudged: AtomicU64::new(0),
-            refused_unavailable: AtomicU64::new(0),
+            unavailable: Arc::default(),
         }
     }
 
@@ -103,18 +113,28 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
         }
     }
 
-    /// Counts the pulls served without a verdict, by the hour, where `pulls` holds them until
-    /// they are written down.
-    pub fn counting_hours_in(self, pulls: Arc<UnevaluatedPulls>) -> Self {
+    /// Counts by the hour the pulls served without a verdict, and those refused because policy could
+    /// not be asked, where each is held until written down.
+    pub fn counting_hours_in(
+        self,
+        unevaluated: Arc<HourlyPulls>,
+        unavailable: Arc<HourlyPulls>,
+    ) -> Self {
         Self {
-            unevaluated_by_hour: pulls,
+            unevaluated_by_hour: unevaluated,
+            unavailable: Arc::new(UnavailablePulls::counting_hours_in(unavailable)),
             ..self
         }
     }
 
     /// The pulls served without a verdict, by the hour, until written down.
-    pub fn unevaluated_by_hour(&self) -> &UnevaluatedPulls {
+    pub fn unevaluated_by_hour(&self) -> &HourlyPulls {
         &self.unevaluated_by_hour
+    }
+
+    /// The pulls refused because policy could not be asked, by the hour, until written down.
+    pub fn unavailable(&self) -> Arc<UnavailablePulls> {
+        Arc::clone(&self.unavailable)
     }
 
     pub fn samples(&self) -> Vec<Sample> {
@@ -122,30 +142,30 @@ impl<K, C, J, E> PullEnforcement<K, C, J, E> {
             (
                 "vauban_pulls_unevaluated_total",
                 "Pulls served under a verdict that could not judge the artefact.",
-                &self.unevaluated,
+                self.unevaluated.load(Ordering::Relaxed),
             ),
             (
                 "vauban_pulls_judged_inline_total",
                 "Pulls with no verdict, judged there and then.",
-                &self.judged_inline,
+                self.judged_inline.load(Ordering::Relaxed),
             ),
             (
                 "vauban_pulls_refused_unjudged_total",
                 "Pulls refused because judging them outlasted the pull's timeout.",
-                &self.refused_unjudged,
+                self.refused_unjudged.load(Ordering::Relaxed),
             ),
             (
                 "vauban_pulls_refused_unavailable_total",
                 "Pulls refused because policy could not be asked.",
-                &self.refused_unavailable,
+                self.unavailable.refused(),
             ),
         ]
         .into_iter()
-        .map(|(name, help, counter)| Sample {
+        .map(|(name, help, pulls)| Sample {
             name,
             help,
             kind: Kind::Counter,
-            value: counter.load(Ordering::Relaxed) as f64,
+            value: pulls as f64,
             labels: Vec::new(),
         })
         .chain([self.waiting()])
@@ -183,7 +203,16 @@ where
         loop {
             let progress = self.progress.next(pull.digest);
             let verdict = self.verdict_now(pull, Some(deadline)).await?;
-            if !verdict.is_awaiting_evaluation() || timeout_at(deadline, progress).await.is_err() {
+            if !verdict.is_awaiting_evaluation() {
+                return Ok(verdict);
+            }
+            let asked_again = if verdict.is_awaiting_attachments() {
+                deadline.min(Instant::now() + BETWEEN_ASKINGS)
+            } else {
+                deadline
+            };
+            let is_told = timeout_at(asked_again, progress).await.is_ok();
+            if !is_told && asked_again == deadline {
                 return Ok(verdict);
             }
         }
@@ -200,20 +229,15 @@ where
             .keys
             .current(pull.repository, pull.authority, pull.digest)
             .await
-            .map_err(|_| Undecided::Unavailable)?;
-        if let Some(cached) = self
-            .cache
-            .find(&key)
-            .await
-            .map_err(|_| Undecided::Unavailable)?
-        {
+            .map_err(unavailable)?;
+        if let Some(cached) = self.cache.find(&key).await.map_err(unavailable)? {
             return Ok(cached);
         }
         let lacking = self
             .judging
             .lacking(pull.digest)
             .await
-            .map_err(|_| Undecided::Unavailable)?;
+            .map_err(unavailable)?;
         if let Some(reason) = lacking.filter(UnevaluableReason::is_provisional) {
             return Ok(Verdict::Unevaluable { key, reason });
         }
@@ -221,7 +245,7 @@ where
             .pushed
             .pushed_at()
             .await
-            .ok_or(Undecided::Unavailable)?;
+            .ok_or_else(|| unavailable("when it was pushed cannot be read"))?;
         let judging_room = Arc::clone(&self.judging_room);
         let (room, deadline) = match held_until {
             None => (
@@ -265,9 +289,11 @@ where
         let judged = timeout_at(deadline, judging)
             .await
             .map_err(|_| Undecided::Unjudged)?
-            .map_err(|_| Undecided::Unavailable)?
-            .map_err(|_| Undecided::Unavailable)?;
-        self.judged_inline.fetch_add(1, Ordering::Relaxed);
+            .map_err(unavailable)?
+            .map_err(unavailable)?;
+        if !judged.is_provisional() {
+            self.judged_inline.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(judged)
     }
 }
@@ -295,15 +321,17 @@ where
         let decision = match self.verdict(&pull).await {
             Ok(verdict) => pull_decision(verdict.decision()),
             Err(Undecided::Unjudged) => PullDecision::RefuseUnjudged,
-            Err(Undecided::Unavailable) => PullDecision::RefuseUnavailable,
+            Err(Undecided::Unavailable(cause)) => {
+                self.unavailable.record(repository, digest, cause.as_ref());
+                PullDecision::RefuseUnavailable
+            }
         };
         let counter = match decision {
             PullDecision::ServeUnevaluated => Some(&self.unevaluated),
             PullDecision::RefuseUnjudged
             | PullDecision::RefuseCompositionNotRecorded
             | PullDecision::RefuseGivenUp(_) => Some(&self.refused_unjudged),
-            PullDecision::RefuseUnavailable => Some(&self.refused_unavailable),
-            PullDecision::Serve | PullDecision::Refuse(_) => None,
+            PullDecision::Serve | PullDecision::Refuse(_) | PullDecision::RefuseUnavailable => None,
         };
         if let Some(counter) = counter {
             counter.fetch_add(1, Ordering::Relaxed);
@@ -324,9 +352,9 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
         Decision::Unevaluable(UnevaluableReason::CompositionNotRecorded) => {
             PullDecision::RefuseCompositionNotRecorded
         }
-        Decision::Unevaluable(UnevaluableReason::FindingsNotMatched) => {
-            PullDecision::RefuseUnjudged
-        }
+        Decision::Unevaluable(
+            UnevaluableReason::FindingsNotMatched | UnevaluableReason::AttachmentsNotRead,
+        ) => PullDecision::RefuseUnjudged,
         Decision::Unevaluable(UnevaluableReason::CompositionGivenUp) => {
             PullDecision::RefuseGivenUp(EvaluationStep::Composition)
         }
@@ -339,8 +367,13 @@ pub(super) fn pull_decision(decision: Decision) -> PullDecision {
 
 pub(super) fn refusal(denial: Denial) -> Refusal {
     let explanation = denial.explanation().map(String::into_boxed_str);
+    let kind = if denial.is_cleared_by_an_attachment() {
+        RefusalKind::Unattested
+    } else {
+        RefusalKind::NonCompliant
+    };
     Refusal {
-        kind: RefusalKind::NonCompliant,
+        kind,
         reference: DenialReference::new(denial.reference.as_str().to_owned()),
         rule: denial.rule,
         rule_author: denial.rule_author,

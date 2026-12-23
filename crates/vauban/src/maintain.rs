@@ -1,4 +1,4 @@
-//! `vauban maintain`: each context's upkeep in turn, or the repository declaration alone.
+//! `vauban maintain`: a run of its steps, or the repository declaration alone.
 
 use std::time::Duration;
 
@@ -9,8 +9,9 @@ use vauban_registry::domain::declarations;
 use crate::contexts::identity::{AuditSettings, LifetimeSettings, TotpSettings};
 use crate::contexts::intel::AdvisorySettings;
 use crate::contexts::provenance::SignatureSettings;
-use crate::contexts::storage::DurableSettings;
-use crate::contexts::{identity, intel, policy, provenance, registry, storage};
+use crate::contexts::registry;
+use crate::contexts::storage::{DatabaseStorage, DurableSettings};
+use crate::maintain_steps::Upkeep;
 
 #[derive(clap::Args)]
 pub struct Settings {
@@ -29,6 +30,8 @@ pub struct Settings {
     totp: TotpSettings,
     #[command(flatten)]
     advisories: AdvisorySettings,
+    #[command(flatten)]
+    storage: DatabaseStorage,
     /// Apply the repository declaration and exit, without the housekeeping: what a deployment
     /// runs once, so serve need not.
     #[arg(long)]
@@ -50,27 +53,20 @@ pub async fn maintain(settings: Settings) -> Result<(), Box<dyn std::error::Erro
         lifetime,
         totp,
         advisories,
+        storage,
         ..
     } = settings;
-    let signatures = signatures.checks()?;
-    identity::upkeep::keep_audit_partitions(&audit).await?;
-    identity::upkeep::tidy_sign_in(&durable, &lifetime).await?;
-    identity::upkeep::reseal_totp(&durable, &totp).await?;
-    registry::upkeep::apply_repository_retention(&durable, &audit).await?;
-    policy::upkeep::lapse_expired_waivers(&durable, &audit).await?;
-    policy::upkeep::forget_old_unevaluated_pulls(&durable).await?;
-    storage::forget_old_read_cache_signals(&durable).await?;
-    policy::upkeep::forget_old_policy_previews(&durable).await?;
-    intel::rebuild_findings_when_asked(&durable, &audit).await?;
-    registry::upkeep::compose_uncomposed_package_versions(&durable).await?;
-    registry::upkeep::compose_uncomposed_images(&durable).await?;
-    registry::upkeep::publish_what_versions_are_held_as_once(&durable).await?;
-    provenance::check_unknown_signatures_again(&durable, &signatures).await?;
-    registry::upkeep::raise_low_blob_counts(&durable).await?;
-    let grace = Duration::from_secs(gc_grace_seconds);
-    let collected = registry::upkeep::collect_unreferenced_blobs(&durable, grace).await;
-    let synced = intel::sync_advisory_feeds(&durable, &advisories).await;
-    collected.and(synced)
+    let upkeep = Upkeep {
+        durable,
+        audit,
+        lifetime,
+        totp,
+        signatures: signatures.checks()?,
+        advisories,
+        gc_grace: Duration::from_secs(gc_grace_seconds),
+        database_storage: storage.database_storage_bytes,
+    };
+    upkeep.run().await
 }
 
 async fn declare(settings: &Settings) -> Result<(), Box<dyn std::error::Error>> {

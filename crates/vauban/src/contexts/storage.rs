@@ -1,5 +1,6 @@
 //! Where custody lives, and the storage context's screens and upkeep.
 
+use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use axum::Router;
@@ -44,6 +45,18 @@ pub struct StoreSettings {
     s3_access_key_id: Option<String>,
     #[arg(long, env = "VAUBAN_S3_SECRET_ACCESS_KEY", hide_env_values = true)]
     s3_secret_access_key: Option<String>,
+}
+
+#[derive(clap::Args)]
+pub struct DatabaseStorage {
+    /// Bytes the PostgreSQL volume holds, as its operator declares them: checked for room for
+    /// a second `finding` table. Unset, no room is checked.
+    #[arg(
+        long,
+        env = "VAUBAN_DATABASE_STORAGE_BYTES",
+        value_name = "VAUBAN_DATABASE_STORAGE_BYTES"
+    )]
+    pub database_storage_bytes: Option<NonZeroU64>,
 }
 
 impl DurableSettings {
@@ -123,6 +136,10 @@ impl ImageManifests for InstalledManifests {
         media_type: &str,
     ) -> Result<Option<SuppliedDocument>, ManifestError> {
         self.stored()?.supplied_sbom(digest, media_type).await
+    }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.stored()?.supplied_document(digest).await
     }
 }
 

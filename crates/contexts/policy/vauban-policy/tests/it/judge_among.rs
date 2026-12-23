@@ -27,6 +27,7 @@ use vauban_policy::domain::{
     AuthoredRule, DenialRef, Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey,
     Waiver, WaiverRequest, WaiverScope,
 };
+use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -55,7 +56,7 @@ fn held(name: char, repository: &str, authority: Uuid) -> Holding {
         repository: repository.to_owned(),
         authority,
         is_released: false,
-        pushed_at: NOW - Duration::days(1),
+        aged_from: NOW - Duration::days(1),
     }
 }
 
@@ -94,6 +95,8 @@ struct Install {
     unreadable: Option<char>,
     /// The artefact a page's matching says nothing of.
     unanswered: Option<char>,
+    /// The artefact something attached to is still to be read, where a rule requires a signature.
+    unread: Option<char>,
 }
 
 impl Install {
@@ -181,6 +184,10 @@ impl VerdictKeys for &Install {
 }
 
 impl VerdictCache for Install {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, key: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         self.count("cached verdict");
         let kept = self.kept();
@@ -318,12 +325,15 @@ impl Policies for &Install {
         };
         let minimum = Severity::High;
         let maximum_age_days = 30;
-        let policy = Policy::new(vec![
+        let mut rules = vec![
             authored("no-high", Rule::SeverityThreshold { minimum }),
             authored("licence-known", Rule::UndeterminedLicence),
             authored("recent", Rule::ArtefactStaleness { maximum_age_days }),
-        ]);
-        Ok((1, policy.expect("three rules")))
+        ];
+        if self.unread.is_some() {
+            rules.push(authored("signed", Rule::SignatureRequired));
+        }
+        Ok((1, Policy::new(rules).expect("rules of distinct names")))
     }
     async fn current_version(&self) -> Result<i64, PoliciesError> {
         unreachable!("the verdict key reads the policy version")
@@ -379,10 +389,18 @@ impl Waivers for &Install {
 }
 
 impl ProvenanceEvidence for &Install {
+    async fn has_unread_attachments(
+        &self,
+        asked: &Digest,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        Ok(self.unread.is_some_and(|unread| digest(unread) == *asked))
+    }
+
     async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
-            provenance: None,
+            trusted_by: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         })
     }
 }
@@ -409,7 +427,7 @@ async fn judged_alone(install: &Install, page: &[Holding]) -> Vec<Verdict> {
                 &holding.repository,
                 holding.authority,
                 &holding.digest,
-                holding.pushed_at,
+                holding.aged_from,
                 NOW,
             )
             .await;
@@ -573,4 +591,30 @@ async fn an_artefact_its_page_s_matching_says_nothing_of_is_not_judged_on_its_fi
         }]
     ));
     assert!(install.kept().is_empty());
+}
+
+#[tokio::test]
+async fn an_artefact_of_a_page_waits_for_its_attachments_and_holds_back_no_other() {
+    let install = Install {
+        unread: Some(COMPLIANT),
+        ..Install::default()
+    };
+    let page = [COMPLIANT, REFUSED].map(|kind| held(kind, "team/app", TEAM));
+
+    let judged = judged_at_once(&install, &page).await;
+
+    assert!(
+        matches!(
+            judged.as_slice(),
+            [
+                Verdict::Unevaluable {
+                    reason: UnevaluableReason::AttachmentsNotRead,
+                    ..
+                },
+                Verdict::NonCompliant { .. }
+            ]
+        ),
+        "{judged:?}"
+    );
+    assert_eq!(install.kept().len(), 1);
 }

@@ -17,6 +17,7 @@ const HEALTHY = {
   outbox: { ageSeconds: 3, thresholdSeconds: 900, isBreaching: false },
   parkedDeliveries: { count: 0, threshold: 0, isBreaching: false },
   unevaluatedPulls: { count: 0, threshold: 0, isBreaching: false },
+  unavailablePulls: { count: 0, threshold: 0, isBreaching: false },
   degraded: [],
 };
 
@@ -29,6 +30,7 @@ const ADMINISTERING = {
     becameNonCompliant: 4,
     becameNonCompliantUnder: 42,
     promotionsRefused: 3,
+    newAdvisories: { count: 5, advisorySet: 42 },
   },
 };
 
@@ -141,6 +143,7 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '✓ Feed 14 min old',
       '✓ Outbox 3 s behind',
+      '✓ No pull refused since yesterday because policy could not be asked',
       '✓ No pull served without a verdict since yesterday',
     ]);
   });
@@ -158,6 +161,7 @@ describe('Overview', () => {
     expect(signals(fixture)).toEqual([
       '⚠ Outbox 25 min behind, past its 15 min threshold: check that work is running and keeping up',
       '✓ Feed 14 min old',
+      '✓ No pull refused since yesterday because policy could not be asked',
       '✓ No pull served without a verdict since yesterday',
     ]);
   });
@@ -205,6 +209,51 @@ describe('Overview', () => {
     );
   });
 
+  it('names the pulls refused because policy could not be asked, from the first, with what to check', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unavailablePulls: { count: 1, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toBe(
+      '⚠ 1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database',
+    );
+  });
+
+  it('puts the pulls refused because policy could not be asked before those served without a verdict when both are past their threshold', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unevaluatedPulls: { count: 3, threshold: 0, isBreaching: true },
+        unavailablePulls: { count: 1, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture).slice(0, 2)).toEqual([
+      '⚠ 1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database',
+      '⚠ 3 pulls served without a verdict since yesterday, which enforcement did not judge See pending',
+    ]);
+  });
+
+  it('counts the pulls refused because policy could not be asked', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      health: {
+        ...HEALTHY,
+        unavailablePulls: { count: 4, threshold: 0, isBreaching: true },
+      },
+    });
+
+    expect(signals(fixture)[0]).toContain('⚠ 4 pulls refused since yesterday');
+  });
+
   it('says when no feed has synced yet', async () => {
     await served({ overview: OVERVIEW });
 
@@ -226,6 +275,7 @@ describe('Overview', () => {
     expect(changes(fixture)).toEqual([
       '✕ 4 released artefacts became non-compliant, under advisory set 42 See which',
       '✕ 3 promotions refused See promotions',
+      '⚠ 5 advisories new in advisory set 42 See findings',
       '⚠ 2 waivers expiring soon Review',
       '✓ 847 artefacts ingested See them',
       '⚠ 31 ingested with composition undetermined Why?',
@@ -234,7 +284,19 @@ describe('Overview', () => {
     expect(link(fixture, 'See them')).toBe('/supply/artefacts');
     expect(link(fixture, 'See which')).toBe('/supply/advisories/42');
     expect(link(fixture, 'See promotions')).toBe('/supply/audit?action=promote');
+    expect(link(fixture, 'See findings')).toBe('/supply/findings');
     expect(link(fixture, 'Why?')).toBe('/supply/artefacts?composition=undetermined');
+  });
+
+  it('says one advisory new in the advisory set in the singular', async () => {
+    await served({ overview: OVERVIEW });
+
+    const fixture = await opened({
+      ...QUIET,
+      sinceYesterday: { ...QUIET.sinceYesterday, newAdvisories: { count: 1, advisorySet: 42 } },
+    });
+
+    expect(changes(fixture)[0]).toBe('⚠ 1 advisory new in advisory set 42 See findings');
   });
 
   it('says only what was ingested on a quiet day', async () => {
@@ -363,7 +425,7 @@ describe('Overview', () => {
     expect(banners(fixture)).toEqual([
       [
         'Degraded: pull enforcement, for 1 h',
-        'In enforced repositories, a pull that policy cannot judge in time is refused for now and can be retried; it is not a policy refusal. In repositories not enforced, it is served without a verdict, and its artefact will be judged.',
+        'In repositories that enforce policy, a pull is refused for now when policy could not be asked: it can be retried, and it is not a policy refusal. A pull whose artefact policy could not evaluate is served without a verdict. Other repositories serve as usual.',
       ],
     ]);
   });

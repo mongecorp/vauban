@@ -2,20 +2,24 @@
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
 use vauban_outbox::Worker;
 use vauban_policy::application::PULLS_WAITING_AT_ONCE;
 use vauban_registry::application::PackagePullThrough;
-use vauban_registry::contract::UPSTREAM_PACKUMENT_STALE;
+use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE};
+use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
+use vauban_registry::infrastructure::http::{RemoteFetches, UpstreamDownloads};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresPackageVersions, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresManifests, PostgresPackageVersions, PostgresRepositories, PostgresUpstreamPackuments,
 };
+use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
 
-use crate::contexts::storage::DurableSettings;
+use crate::contexts::storage::{DurableSettings, DurableStore};
 
 pub mod declaration;
 pub mod directory;
@@ -24,6 +28,23 @@ pub mod screens;
 pub mod upkeep;
 
 const REGISTRY: &str = "registry";
+
+/// How the upstreams of remote OCI repositories are pulled from.
+#[derive(clap::Args)]
+pub struct OciUpstreamSettings {
+    /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
+    #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
+    upstream_credentials: Option<PathBuf>,
+}
+
+impl OciUpstreamSettings {
+    pub fn upstream(&self) -> Result<HttpUpstream, Box<dyn std::error::Error>> {
+        Ok(match &self.upstream_credentials {
+            Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
+            None => HttpUpstream::new(),
+        })
+    }
+}
 
 /// How remote npm repositories read their upstreams: `serve` on a first read, `work` again once
 /// stale.
@@ -83,9 +104,8 @@ pub struct RegistrySettings {
     /// every one verifies, so a key is rotated by listing a new one first.
     #[arg(long, env = "VAUBAN_TOKEN_SIGNING_KEYS", hide_env_values = true)]
     pub token_signing_keys: Option<String>,
-    /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
-    #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
-    pub upstream_credentials: Option<PathBuf>,
+    #[command(flatten)]
+    pub oci_upstream: OciUpstreamSettings,
     /// How many layers this process downloads at once from one upstream registry; each other one may
     /// add a download.
     #[arg(long, env = "VAUBAN_UPSTREAM_DOWNLOADS", default_value = "8")]
@@ -126,20 +146,37 @@ pub fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
-pub const SUBSCRIPTION: (&str, &[&str]) = (REGISTRY, &[UPSTREAM_PACKUMENT_STALE]);
+pub const SUBSCRIPTION: (&str, &[&str]) =
+    (REGISTRY, &[ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE]);
+
+/// How many signatures, attestations and SBOMs `work` downloads at once.
+const ATTACHMENTS_DOWNLOADED_AT_ONCE: usize = 2;
 
 pub fn subscribed(
     worker: Worker,
     pool: &PgPool,
+    custody: Arc<DurableStore>,
+    oci_upstream: &OciUpstreamSettings,
     npm_upstream: &NpmUpstreamSettings,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
-    Ok(worker.subscribe(
-        UPSTREAM_PACKUMENT_STALE,
-        REGISTRY,
-        UpstreamPackumentStaleHandler::new(
-            PostgresRepositories::new(pool.clone()),
-            PostgresPackageVersions::new(pool.clone()),
-            npm_upstream.pull_through(pool)?,
-        ),
-    ))
+    Ok(worker
+        .subscribe(
+            ATTACHMENTS_WANTED,
+            REGISTRY,
+            AttachmentsWantedHandler(RemoteFetches::new(
+                PostgresRepositories::new(pool.clone()),
+                PostgresManifests::new(pool.clone()),
+                custody,
+                UpstreamDownloads::new(oci_upstream.upstream()?, ATTACHMENTS_DOWNLOADED_AT_ONCE),
+            )),
+        )
+        .subscribe(
+            UPSTREAM_PACKUMENT_STALE,
+            REGISTRY,
+            UpstreamPackumentStaleHandler::new(
+                PostgresRepositories::new(pool.clone()),
+                PostgresPackageVersions::new(pool.clone()),
+                npm_upstream.pull_through(pool)?,
+            ),
+        ))
 }

@@ -65,11 +65,15 @@ describe('Artefact', () => {
     fixture.detectChanges();
   }
 
-  /** Opens the page; each placement's promotion targets are answered from `targets`, or none. */
+  /**
+   * Opens the page; each placement's promotion targets are answered from `targets`, or none, with
+   * the server's explanation from `explanations`, if any.
+   */
   async function opened(
     answer: object = artefact(),
     status = OK,
     targets: Record<string, object[]> = {},
+    explanations: Record<string, string> = {},
   ) {
     const fixture = TestBed.createComponent(Artefact);
     fixture.componentRef.setInput('digest', DIGEST);
@@ -81,7 +85,7 @@ describe('Artefact', () => {
       if (links.promotionTargets) {
         server
           .expectOne({ method: 'GET', url: links.promotionTargets.href })
-          .flush({ targets: targets[repository] ?? [] }, OK);
+          .flush({ targets: targets[repository] ?? [], explanation: explanations[repository] }, OK);
       }
     }
     await settled(fixture);
@@ -453,6 +457,27 @@ describe('Artefact', () => {
 
     expect(heldIn(fixture, 'team/app')).toContain('Pending: its composition is not recorded yet.');
     expect(heldIn(fixture, 'team/app')).not.toContain('Not evaluated');
+  });
+
+  it('says a signature beside its image is attached to it, and claims nothing was judged', async () => {
+    const image = `sha256:${'4f2a9c0e7b1d'.padEnd(64, '0')}`;
+    const fixture = await judged([
+      { repository: 'team/app', verdict: 'attached', attachedTo: image, asOf: AS_OF },
+    ]);
+
+    const said = heldIn(fixture, 'team/app');
+    expect(said).toContain('Attached to an image — not judged');
+    expect(said).toMatch(
+      /only signatures or attestations about the image\s+sha256:4f2a9c0e7b1d\s*, and is served with it\./,
+    );
+    expect(said).not.toMatch(/advisory set|Compliant|Refused/);
+    const link = (fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
+      '[aria-labelledby="held-in"] a',
+    );
+    expect([link?.getAttribute('href'), link?.title]).toEqual([
+      `/supply/artefacts/${image}`,
+      image,
+    ]);
   });
 
   const COMPOSITION = { method: 'GET', href: `${READ}/composition` };
@@ -972,6 +997,26 @@ describe('Artefact', () => {
     expect(section(fixture, 'promotion')).toContain(
       'would be refused: it lists an image that team/app does not hold. Missing: linux/arm64.',
     );
+  });
+
+  it('says nowhere may be promoted into when the server explains nothing', async () => {
+    const fixture = await opened(artefact({ placements: [placement('team/app')] }));
+
+    expect(section(fixture, 'promotion')).toContain('Nowhere you may promote into.');
+  });
+
+  it('says what a repository needs to be promoted into, as the server explains it', async () => {
+    const explanation =
+      'Only a repository declared immutable can be promoted into. None of the other repositories you have the right to promote into is declared immutable.';
+
+    const fixture = await opened(
+      artefact({ placements: [placement('team/app')] }),
+      OK,
+      {},
+      { 'team/app': explanation },
+    );
+
+    expect(section(fixture, 'promotion')).toContain(explanation);
   });
 
   it('offers no promotion while the server offers none', async () => {

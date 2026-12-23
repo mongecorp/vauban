@@ -37,6 +37,7 @@ fn found(advisory: &str, released: u64) -> FoundAdvisory {
         is_fix_available: true,
         affected: released + 1,
         released,
+        first_found_in: None,
     }
 }
 
@@ -53,7 +54,7 @@ fn holding(digest: &str, repository: &str, authority: Uuid) -> Holding {
         repository: repository.to_owned(),
         authority,
         is_released: true,
-        pushed_at: NOW,
+        aged_from: NOW,
     }
 }
 

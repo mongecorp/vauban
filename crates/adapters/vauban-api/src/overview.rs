@@ -34,6 +34,10 @@ const PARKED_DELIVERIES_THRESHOLD: u64 = 0;
 /// The pulls served without a verdict since yesterday tolerated before the signal breaches.
 const UNEVALUATED_PULLS_THRESHOLD: u64 = 0;
 
+/// The pulls refused since yesterday because policy could not be asked tolerated before the signal
+/// breaches.
+const UNAVAILABLE_PULLS_THRESHOLD: u64 = 0;
+
 /// The correctness signals as the contexts read them.
 #[derive(Debug, Clone, Copy)]
 pub struct PlatformHealth {
@@ -47,6 +51,10 @@ pub struct PlatformHealth {
     pub unevaluated_pulls: u64,
     /// How long ago the first of them was served; none without one.
     pub first_unevaluated_pull_age: Option<Duration>,
+    /// The pulls every replica refused since yesterday because policy could not be asked.
+    pub unavailable_pulls: u64,
+    /// How long ago the first of them was refused; none without one.
+    pub first_unavailable_pull_age: Option<Duration>,
 }
 
 /// What changed within the window, and what needs attention soon.
@@ -60,6 +68,12 @@ pub struct PlatformChanges {
     /// The newest advisory set that made one non-compliant.
     pub became_non_compliant_under: Option<i64>,
     pub promotions_refused: u64,
+    /// The advisory set in force: 0 before the first.
+    pub advisory_set: i64,
+    /// Since it was committed; none before the first.
+    pub advisory_set_age: Option<Duration>,
+    /// The advisories that reached no holding before it.
+    pub new_advisories: u64,
 }
 
 /// What the overview reads from the contexts.
@@ -131,6 +145,9 @@ pub struct OverviewHealth {
     pub parked_deliveries: OverviewCount,
     /// Pulls served without a verdict since yesterday, which bypassed enforcement.
     pub unevaluated_pulls: OverviewCount,
+    /// Pulls refused since yesterday because policy could not be asked, each time a client asked. A
+    /// replica that dies loses those of its last minute, or since the database went away.
+    pub unavailable_pulls: OverviewCount,
     /// Each layer whose signal breaches, in the strip's order.
     pub degraded: Vec<OverviewDegradation>,
 }
@@ -150,6 +167,19 @@ pub struct OverviewChanges {
     #[schema(example = 42)]
     pub became_non_compliant_under: Option<i64>,
     pub promotions_refused: u64,
+    /// Absent when the advisory set in force was committed before yesterday.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_advisories: Option<OverviewNewAdvisories>,
+}
+
+/// The advisories the findings register marks as new in the advisory set in force.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewNewAdvisories {
+    #[schema(example = 3)]
+    pub count: u64,
+    #[schema(example = 42)]
+    pub advisory_set: i64,
 }
 
 /// How the platform is working today: the health strip, and what changed to an install
@@ -222,6 +252,8 @@ impl From<PlatformHealth> for OverviewHealth {
             OverviewCount::against(health.parked_deliveries, PARKED_DELIVERIES_THRESHOLD);
         let unevaluated_pulls =
             OverviewCount::against(health.unevaluated_pulls, UNEVALUATED_PULLS_THRESHOLD);
+        let unavailable_pulls =
+            OverviewCount::against(health.unavailable_pulls, UNAVAILABLE_PULLS_THRESHOLD);
         let degraded = [
             feed.is_breaching.then(|| OverviewDegradation {
                 layer: DegradedLayer::AdvisoryFeeds,
@@ -234,9 +266,14 @@ impl From<PlatformHealth> for OverviewHealth {
                     OUTBOX_AGE_THRESHOLD,
                 ),
             }),
-            unevaluated_pulls.is_breaching.then(|| OverviewDegradation {
-                layer: DegradedLayer::PullEnforcement,
-                for_seconds: health.first_unevaluated_pull_age.map(|age| age.as_secs()),
+            (unevaluated_pulls.is_breaching || unavailable_pulls.is_breaching).then(|| {
+                OverviewDegradation {
+                    layer: DegradedLayer::PullEnforcement,
+                    for_seconds: health
+                        .first_unevaluated_pull_age
+                        .max(health.first_unavailable_pull_age)
+                        .map(|age| age.as_secs()),
+                }
             }),
         ]
         .into_iter()
@@ -247,6 +284,7 @@ impl From<PlatformHealth> for OverviewHealth {
             outbox,
             parked_deliveries,
             unevaluated_pulls,
+            unavailable_pulls,
             degraded,
         }
     }
@@ -288,6 +326,13 @@ impl From<PlatformChanges> for OverviewChanges {
             became_non_compliant: changes.became_non_compliant,
             became_non_compliant_under: changes.became_non_compliant_under,
             promotions_refused: changes.promotions_refused,
+            new_advisories: changes
+                .advisory_set_age
+                .filter(|age| *age <= CHANGES_WINDOW)
+                .map(|_| OverviewNewAdvisories {
+                    count: changes.new_advisories,
+                    advisory_set: changes.advisory_set,
+                }),
         }
     }
 }
@@ -346,7 +391,8 @@ mod tests {
         }
     }
 
-    struct Install(Option<PlatformHealth>);
+    /// The health read, and the age of the advisory set in force.
+    struct Install(Option<PlatformHealth>, Duration);
 
     impl OverviewState for Install {
         async fn health(&self) -> Result<PlatformHealth, OverviewStateUnavailable> {
@@ -366,9 +412,14 @@ mod tests {
                 became_non_compliant: 4,
                 became_non_compliant_under: Some(42),
                 promotions_refused: 3,
+                advisory_set: 42,
+                advisory_set_age: Some(self.1),
+                new_advisories: 5,
             })
         }
     }
+
+    const HOUR: Duration = Duration::from_secs(3600);
 
     const HEALTHY: PlatformHealth = PlatformHealth {
         feed_age: Some(Duration::from_secs(840)),
@@ -376,6 +427,8 @@ mod tests {
         parked_deliveries: 0,
         unevaluated_pulls: 0,
         first_unevaluated_pull_age: None,
+        unavailable_pulls: 0,
+        first_unavailable_pull_age: None,
     };
 
     async fn get(
@@ -402,7 +455,7 @@ mod tests {
 
     #[tokio::test]
     async fn shows_an_install_administrator_the_health_strip_and_what_changed_since_yesterday() {
-        let (status, body) = get(Install(Some(HEALTHY)), true, Some(SESSION)).await;
+        let (status, body) = get(Install(Some(HEALTHY), HOUR), true, Some(SESSION)).await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
@@ -413,6 +466,7 @@ mod tests {
                     "outbox": { "ageSeconds": 3, "thresholdSeconds": 900, "isBreaching": false },
                     "parkedDeliveries": { "count": 0, "threshold": 0, "isBreaching": false },
                     "unevaluatedPulls": { "count": 0, "threshold": 0, "isBreaching": false },
+                    "unavailablePulls": { "count": 0, "threshold": 0, "isBreaching": false },
                     "degraded": [],
                 },
                 "sinceYesterday": {
@@ -422,14 +476,24 @@ mod tests {
                     "becameNonCompliant": 4,
                     "becameNonCompliantUnder": 42,
                     "promotionsRefused": 3,
+                    "newAdvisories": { "count": 5, "advisorySet": 42 },
                 },
             })
         );
     }
 
     #[tokio::test]
+    async fn leaves_out_what_is_new_in_an_advisory_set_committed_before_yesterday() {
+        let old = CHANGES_WINDOW + Duration::from_secs(1);
+
+        let (_, body) = get(Install(Some(HEALTHY), old), true, Some(SESSION)).await;
+
+        assert_eq!(body["sinceYesterday"].get("newAdvisories"), None, "{body}");
+    }
+
+    #[tokio::test]
     async fn shows_anyone_else_only_the_health_strip() {
-        let (status, body) = get(Install(Some(HEALTHY)), false, Some(SESSION)).await;
+        let (status, body) = get(Install(Some(HEALTHY), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body.get("sinceYesterday"), None);
@@ -443,7 +507,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(stale)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(stale), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(body["health"]["feed"]["isBreaching"], true);
     }
@@ -455,7 +519,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(at_threshold)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(at_threshold), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(body["health"]["feed"]["isBreaching"], false);
     }
@@ -467,7 +531,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(never_synced)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(never_synced), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(
             body["health"]["feed"],
@@ -482,7 +546,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(lagging)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(lagging), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(body["health"]["outbox"]["isBreaching"], true);
     }
@@ -494,7 +558,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(parked)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(parked), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(
             (
@@ -515,7 +579,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(unevaluated)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(unevaluated), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(
             body["health"]["unevaluatedPulls"],
@@ -524,8 +588,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn degrades_pull_enforcement_from_the_first_pull_refused_because_policy_was_not_asked() {
+        let unavailable = PlatformHealth {
+            unevaluated_pulls: 1,
+            first_unevaluated_pull_age: Some(Duration::from_secs(60)),
+            unavailable_pulls: 1,
+            first_unavailable_pull_age: Some(Duration::from_secs(7200)),
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(unavailable), HOUR), false, Some(SESSION)).await;
+
+        assert_eq!(
+            (
+                &body["health"]["unavailablePulls"],
+                &body["health"]["degraded"]
+            ),
+            (
+                &json!({ "count": 1, "threshold": 0, "isBreaching": true }),
+                &json!([{ "layer": "pullEnforcement", "forSeconds": 7200 }])
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn refuses_a_request_without_a_session() {
-        let (status, body) = get(Install(Some(HEALTHY)), true, None).await;
+        let (status, body) = get(Install(Some(HEALTHY), HOUR), true, None).await;
 
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["type"], "urn:vauban:problem:session-required");
@@ -533,7 +621,7 @@ mod tests {
 
     #[tokio::test]
     async fn says_the_overview_is_unavailable_when_the_health_cannot_be_read() {
-        let (status, body) = get(Install(None), true, Some(SESSION)).await;
+        let (status, body) = get(Install(None, HOUR), true, Some(SESSION)).await;
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(body["type"], "urn:vauban:problem:overview-unavailable");
@@ -547,9 +635,10 @@ mod tests {
             parked_deliveries: 0,
             unevaluated_pulls: 2,
             first_unevaluated_pull_age: Some(Duration::from_secs(3600)),
+            ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(breaching)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(breaching), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(
             body["health"]["degraded"],
@@ -568,7 +657,7 @@ mod tests {
             ..HEALTHY
         };
 
-        let (_, body) = get(Install(Some(never_synced)), false, Some(SESSION)).await;
+        let (_, body) = get(Install(Some(never_synced), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(
             body["health"]["degraded"],

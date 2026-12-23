@@ -21,7 +21,7 @@ use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
 use crate::contexts::Screens;
 use crate::contexts::identity::Bearers;
-use crate::contexts::policy::{artefact_judging, verdict_keys};
+use crate::contexts::policy::{artefact_judging, read_attachments, verdict_keys};
 
 pub fn screens(screens: &Screens, bearers: Bearers) -> Router {
     verdicts(screens, bearers)
@@ -52,6 +52,7 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
         policy_http::ArtefactVerdictsApi::new(
             screens.placements(),
             judging(),
+            read_attachments(pool),
             AuthorisedWaiverAccess::new(screens.authorisation()),
             promotions(),
             screens.caller(),
@@ -61,6 +62,7 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
         policy_http::VerdictByReferenceApi::new(
             screens.placements(),
             judging(),
+            read_attachments(pool),
             AuthorisedWaiverAccess::new(screens.authorisation()),
             promotions(),
             screens.caller(),

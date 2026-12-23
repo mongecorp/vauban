@@ -1,9 +1,13 @@
 mod advisory_sets;
 mod affected;
+#[allow(dead_code, reason = "shared with the specs, which use all of it")]
+#[path = "../it/announced.rs"]
+mod announced;
 mod artefacts_list;
 mod audit_record;
 mod draft_preview;
 mod findings_register;
+mod images_by_artefact;
 mod matching;
 mod npm_remote;
 mod outbox_backlog;

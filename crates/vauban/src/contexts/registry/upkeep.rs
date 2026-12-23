@@ -8,14 +8,17 @@ use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::LocalAuthorisation;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
+use vauban_registry::application::port::RemovedFetches;
 use vauban_registry::application::{
-    apply_retention, expire_idle_uploads, ingest_uncomposed_images,
-    ingest_uncomposed_package_versions, publish_what_versions_are_held_as,
+    apply_retention, expire_idle_uploads, forget_artifacts_upstreams_lack,
+    ingest_uncomposed_images, ingest_uncomposed_maven_files, ingest_uncomposed_package_versions,
+    publish_what_versions_are_held_as,
 };
 use vauban_registry::contract::ReferencedBlobs;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{
-    PostgresManifests, PostgresPackageVersions, PostgresReferencedBlobs, PostgresRepositories,
+    PostgresManifests, PostgresMavenFiles, PostgresPackageVersions, PostgresReferencedBlobs,
+    PostgresRemoteMavenVersions, PostgresRepositories,
 };
 use vauban_storage::application::port::{BlobReferences, BlobReferencesError};
 use vauban_storage::contract::Digest;
@@ -36,7 +39,7 @@ impl BlobReferences for RegistryReferences {
 }
 
 /// Raises the blob counts lower than what references them, before collection goes by them.
-pub async fn raise_low_blob_counts(
+async fn raise_low_blob_counts(
     durable: &DurableSettings,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let references = PostgresReferencedBlobs::new(durable.pool().await?);
@@ -50,7 +53,7 @@ pub async fn raise_low_blob_counts(
 
 /// Cancels the uploads left idle, then one garbage collection; any failure fails the run, so
 /// the CronJob's failure pages.
-pub async fn collect_unreferenced_blobs(
+pub async fn maintain(
     durable: &DurableSettings,
     grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -86,6 +89,15 @@ pub async fn collect_unreferenced_blobs(
         sweep.failures.len()
     )
     .into())
+}
+
+/// One garbage collection, once the counts it goes by are corrected: without that, none.
+pub async fn collect_unreferenced_blobs(
+    durable: &DurableSettings,
+    grace: Duration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    raise_low_blob_counts(durable).await?;
+    maintain(durable, grace).await
 }
 
 /// Expires what each repository's retention rules no longer keep; collection reclaims the bytes.
@@ -144,6 +156,46 @@ pub async fn compose_uncomposed_images(
     )
     .await?;
     println!("vauban maintain: ingested {ingested} images again for composition");
+    Ok(())
+}
+
+/// Ingests again the Maven main archives held that have no composition: those deployed before
+/// composition read a war, an ear or an aar.
+pub async fn compose_uncomposed_maven_files(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = durable.pool().await?;
+    let ingested = ingest_uncomposed_maven_files(
+        &PostgresMavenFiles::new(pool.clone()),
+        &PostgresCompositionRecords::new(pool),
+        UNCOMPOSED_PER_RUN,
+    )
+    .await?;
+    println!("vauban maintain: ingested {ingested} Maven releases again for composition");
+    Ok(())
+}
+
+/// Forgets the artifacts a remote Maven repository's upstream listed no version of, once that read
+/// is older than the bound.
+pub async fn forget_maven_artifacts_upstreams_lack(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let kept = PostgresRemoteMavenVersions::new(durable.pool().await?);
+    let forgotten = forget_artifacts_upstreams_lack(&kept).await?;
+    println!("vauban maintain: forgot {forgotten} Maven artifacts upstreams do not have");
+    Ok(())
+}
+
+/// How long when a remote repository first fetched an image is kept once the image is removed.
+const REMOVED_FETCHES_KEPT: time::Duration = time::Duration::days(365);
+
+/// Forgets when images removed more than [`REMOVED_FETCHES_KEPT`] ago were first fetched.
+pub async fn forget_old_removed_fetches(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    PostgresManifests::new(durable.pool().await?)
+        .forget_removed_before(OffsetDateTime::now_utc() - REMOVED_FETCHES_KEPT)
+        .await?;
     Ok(())
 }
 

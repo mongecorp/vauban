@@ -14,11 +14,11 @@ use vauban_intel::application::AdvisoriesAffecting;
 use vauban_intel::infrastructure::postgres::PostgresFiledAdvisories;
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::{
-    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, PackageDeprecation, PackageDownload,
-    PackagePublication, PackageReading, PackageTagging, WITHDRAWAL_WINDOW,
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, PackageDeprecation,
+    PackageDownload, PackagePublication, PackageReading, PackageTagging, WITHDRAWAL_WINDOW,
 };
 use vauban_registry::infrastructure::postgres::{
-    PostgresMavenFiles, PostgresPackageVersions, PostgresRepositories,
+    PostgresMavenFiles, PostgresPackageVersions, PostgresRemoteMavenVersions, PostgresRepositories,
 };
 
 use crate::contexts::authorising;
@@ -109,6 +109,10 @@ pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies) -> Router {
                 files: PostgresMavenFiles::new(pool.clone()),
                 store: shared.cache.clone(),
                 enforcement: shared.enforcement.clone(),
+                pull_through: MavenPullThrough::new(
+                    shared.upstream.clone(),
+                    PostgresRemoteMavenVersions::new(pool.clone()),
+                ),
             }),
         )
         .behind(proxies),

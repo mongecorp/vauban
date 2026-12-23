@@ -5916,7 +5916,9 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde_json",
+ "serde_json_canonicalizer",
  "sha2 0.11.3",
+ "sigstore_protobuf_specs",
  "socket2",
  "sqlx",
  "tar",
@@ -5947,6 +5949,7 @@ dependencies = [
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
+ "x509-cert",
  "zip",
 ]
 
@@ -6004,6 +6007,8 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower",
+ "tracing",
+ "tracing-subscriber",
  "utoipa",
  "uuid",
  "vauban-composition-contract",
@@ -6047,6 +6052,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel-contract",
  "vauban-public-origin",
+ "vauban-telemetry",
 ]
 
 [[package]]
@@ -6223,6 +6229,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "pem",
  "rcgen",
  "rustls-webpki",
  "serde",
@@ -6233,6 +6240,7 @@ dependencies = [
  "sigstore_protobuf_specs",
  "sqlx",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tower",
  "tracing",
@@ -6260,6 +6268,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "httpdate",
  "md-5",
  "reqwest 0.12.28",
  "serde",
@@ -6286,6 +6295,7 @@ dependencies = [
  "vauban-storage",
  "vauban-telemetry",
  "vauban-tls",
+ "xmlparser",
 ]
 
 [[package]]

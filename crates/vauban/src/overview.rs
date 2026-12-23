@@ -11,11 +11,14 @@ use vauban_composition::contract::CompositionActivity;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::infrastructure::audit::PostgresAuditRecords;
 use vauban_identity_contract::{AuditCode, AuditTally};
-use vauban_intel::contract::CurrentAdvisorySet;
-use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
-use vauban_policy::contract::{ExpiringWaivers, NonComplianceActivity, UnevaluatedPullActivity};
+use vauban_intel::application::port::AdvisorySets;
+use vauban_intel::contract::{CurrentAdvisorySet, FindingsCount};
+use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
+use vauban_policy::contract::{
+    ExpiringWaivers, NonComplianceActivity, UnavailablePullActivity, UnevaluatedPullActivity,
+};
 use vauban_policy::infrastructure::postgres::{
-    PostgresReevaluations, PostgresUnevaluatedPulls, PostgresWaivers,
+    PostgresReevaluations, PostgresUnavailablePulls, PostgresUnevaluatedPulls, PostgresWaivers,
 };
 use vauban_registry::contract::IngestActivity;
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
@@ -63,6 +66,7 @@ impl OverviewState for InstallOverview {
         let now = OffsetDateTime::now_utc();
         let (outbox_age, parked_deliveries) = self.outbox().await?;
         let pulls = PostgresUnevaluatedPulls::new(self.pool.clone());
+        let unavailable_pulls = PostgresUnavailablePulls::new(self.pool.clone());
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
             outbox_age,
@@ -73,6 +77,15 @@ impl OverviewState for InstallOverview {
                 .map_err(unavailable)?,
             first_unevaluated_pull_age: pulls
                 .first_unevaluated_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?
+                .map(|first| (now - first).unsigned_abs()),
+            unavailable_pulls: unavailable_pulls
+                .unavailable_since(now - CHANGES_WINDOW)
+                .await
+                .map_err(unavailable)?,
+            first_unavailable_pull_age: unavailable_pulls
+                .first_unavailable_since(now - CHANGES_WINDOW)
                 .await
                 .map_err(unavailable)?
                 .map(|first| (now - first).unsigned_abs()),
@@ -89,7 +102,16 @@ impl OverviewState for InstallOverview {
             .became_non_compliant_since(since)
             .await
             .map_err(unavailable)?;
+        let sets = PostgresAdvisorySets::new(self.pool.clone());
+        let advisory_set = sets.version().await.map_err(unavailable)?;
+        let committed_at = sets.current_committed_at().await.map_err(unavailable)?;
         Ok(PlatformChanges {
+            advisory_set,
+            advisory_set_age: committed_at.map(|committed| (now - committed).unsigned_abs()),
+            new_advisories: PostgresFindings::new(self.pool.clone())
+                .advisories_first_found_in(advisory_set)
+                .await
+                .map_err(unavailable)?,
             ingested: PostgresArtefactHoldings::new(self.pool.clone())
                 .artefacts_ingested_since(since)
                 .await

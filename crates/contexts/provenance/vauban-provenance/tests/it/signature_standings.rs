@@ -2,10 +2,8 @@
 
 use sqlx::PgPool;
 use uuid::Uuid;
-use vauban_provenance::application::port::TrustPolicies;
-use vauban_provenance::contract::{
-    HeldUnder, SignatureShortfall, SignatureStanding, SignatureStandings,
-};
+use vauban_provenance::application::port::{KeptSignatureStandings, TrustPolicies};
+use vauban_provenance::contract::{HeldUnder, SignatureShortfall, SignatureStanding};
 use vauban_provenance::domain::{Signer, TrustDeclaration};
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
@@ -97,7 +95,7 @@ async fn trusting(pool: &PgPool, repository: Uuid, signers: Vec<Signer>) {
 
 async fn standing(pool: &PgPool, artefact: &str, authority: Uuid) -> SignatureStanding {
     PostgresProvenance::new(pool.clone())
-        .standing(&HeldUnder {
+        .kept_standing(&HeldUnder {
             artefact: artefact.to_owned(),
             authority,
         })
@@ -145,7 +143,8 @@ async fn an_artefact_signed_by_whom_another_repository_trusts_stands_signed_by_u
     assert_eq!(
         standing(&pool, &artefact, Uuid::now_v7()).await,
         SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-            signer: RELEASE.to_owned(),
+            identity: RELEASE.to_owned(),
+            issuer: Some(GITHUB.to_owned()),
         })
     );
 }
@@ -161,7 +160,8 @@ async fn an_artefact_stands_under_the_trust_its_repository_declared_last() {
     assert_eq!(
         standing(&pool, &artefact, repository).await,
         SignatureStanding::Untrusted(SignatureShortfall::SignedByUntrusted {
-            signer: RELEASE.to_owned(),
+            identity: RELEASE.to_owned(),
+            issuer: Some(GITHUB.to_owned()),
         })
     );
 }
@@ -181,4 +181,69 @@ async fn an_artefact_its_trusted_signer_signed_on_the_log_s_promise_alone_stands
             is_promised_only: true,
         }
     );
+}
+
+/// A trust kept with keys no signature can be verified with, as the rewrite leaves it: each key's
+/// place, with nothing of its text.
+async fn trusting_only_unreadable_keys(pool: &PgPool, repository: Uuid) {
+    sqlx::query(
+        "INSERT INTO trust_policy (repository, version, signers, keys)
+         VALUES ($1, 1, '[]', ARRAY['', ''])",
+    )
+    .bind(repository)
+    .execute(pool)
+    .await
+    .expect("a trust is kept");
+}
+
+async fn signed_with_a_key(pool: &PgPool, artefact: &str) {
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, refusal)
+         VALUES ($1, $2, $2, 'sha256:root', 'signed-with-a-key')",
+    )
+    .bind(artefact)
+    .bind(an_artefact())
+    .execute(pool)
+    .await
+    .expect("a signature made with a key is kept");
+}
+
+#[tokio::test]
+async fn a_trust_whose_every_key_is_unreadable_trusts_no_signature_made_with_a_key() {
+    let pool = pool().await;
+    let (artefact, repository) = (an_artefact(), Uuid::now_v7());
+    signed_with_a_key(&pool, &artefact).await;
+    trusting_only_unreadable_keys(&pool, repository).await;
+
+    assert_eq!(
+        standing(&pool, &artefact, repository).await,
+        SignatureStanding::Untrusted(SignatureShortfall::SignedWithUntrustedKey)
+    );
+}
+
+#[tokio::test]
+async fn under_a_trust_whose_every_key_is_unreadable_an_unsigned_artefact_stands_unsigned() {
+    let pool = pool().await;
+    let (artefact, repository) = (an_artefact(), Uuid::now_v7());
+    trusting_only_unreadable_keys(&pool, repository).await;
+
+    assert_eq!(
+        standing(&pool, &artefact, repository).await,
+        SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
+    );
+}
+
+#[tokio::test]
+async fn a_trust_whose_every_key_is_unreadable_keeps_its_version() {
+    let pool = pool().await;
+    let repository = Uuid::now_v7();
+    trusting_only_unreadable_keys(&pool, repository).await;
+
+    let current = PostgresTrustPolicies::new(pool.clone())
+        .current(repository)
+        .await
+        .expect("a readable policy");
+
+    assert_eq!(current.version, 1);
 }

@@ -95,6 +95,13 @@ impl Policy {
             .any(|authored| authored.rule.judges_licences())
     }
 
+    /// Whether any rule judges what is attached to an artefact.
+    pub fn judges_attachments(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|authored| authored.rule.judges_attachments())
+    }
+
     /// The rules `repository` inherits.
     pub fn for_repository(&self, repository: &str) -> Self {
         let rules = self

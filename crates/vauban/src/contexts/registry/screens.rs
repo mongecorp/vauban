@@ -4,7 +4,7 @@ use axum::Router;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::infrastructure::postgres::PostgresAuditNames;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::{EnforcementPreview, NamedRefusals, PageVerdicts};
+use vauban_policy::application::{AttachedStates, EnforcementPreview, NamedRefusals, PageVerdicts};
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresWaivers,
 };
@@ -19,7 +19,7 @@ use vauban_registry::infrastructure::postgres::{
 };
 
 use crate::contexts::Screens;
-use crate::contexts::policy::artefact_judging;
+use crate::contexts::policy::{artefact_judging, read_attachments};
 
 pub fn screens(screens: &Screens) -> Router {
     repositories(screens).merge(artefacts(screens))
@@ -44,6 +44,7 @@ fn repositories(screens: &Screens) -> Router {
                 pulls: PostgresPullLog::new(pool.clone()),
                 judging: artefact_judging(pool.clone(), screens.manifests.clone()),
                 advisory_sets: PostgresAdvisorySets::new(pool.clone()),
+                attachments: read_attachments(pool),
             },
             AuditedTrail::new(screens.authorisation(), screens.audit.clone()),
             screens.caller(),
@@ -77,18 +78,23 @@ fn artefacts(screens: &Screens) -> Router {
     )))
     .merge(oci::artefacts_router(oci::ArtefactsApi::new(
         screens.placements(),
-        PageVerdicts::new(
-            PostgresCompositionRecords::new(pool.clone()),
-            PostgresFindings::new(pool.clone()),
-            PostgresProvenance::new(pool.clone()),
-            PostgresAdvisorySets::new(pool.clone()),
-            PostgresPolicies::new(pool.clone()),
-            PostgresWaivers::new(pool.clone()),
-            PostgresVerdictCache::new(pool.clone()),
-        ),
+        AttachedStates {
+            states: PageVerdicts::new(
+                PostgresCompositionRecords::new(pool.clone()),
+                PostgresFindings::new(pool.clone()),
+                PostgresProvenance::new(pool.clone()),
+                PostgresAdvisorySets::new(pool.clone()),
+                PostgresPolicies::new(pool.clone()),
+                PostgresWaivers::new(pool.clone()),
+                PostgresVerdictCache::new(pool.clone()),
+            ),
+            attachments: read_attachments(pool),
+        },
         PostgresCompositionRecords::new(pool.clone()),
         vauban_composition::contract::composition_of,
         vauban_intel::contract::findings_of,
+        vauban_provenance::contract::provenance_of,
+        vauban_provenance::contract::signatures_of,
         screens.caller(),
     )))
 }

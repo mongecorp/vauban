@@ -58,16 +58,16 @@ pub use password_resets::{
     reset_password, withdraw_reset_link,
 };
 pub use port::{
-    AuditNames, AuditRecords, BreachedPasswords, EnrolledTotp, Filing, Grants, HeldCredential,
-    HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
-    HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal,
-    LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
-    PasswordResets, Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingReset,
-    PendingSessions, PrincipalDirectory, Principals, ProviderCreation, ProviderError,
-    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace,
-    RecordTarget, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
-    SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
-    TotpFactors,
+    AuditNames, AuditRecords, BreachedPasswords, DeclaredMember, DeclaredRepository, EnrolledTotp,
+    Filing, Grants, HeldCredential, HeldPasskey, HeldPasskeyCeremony, HeldPendingSession,
+    HeldProviderSignIn, HeldSession, HeldToken, IdentityProvider, IdentityStoreError, Invitations,
+    KeptRecord, ListedPrincipal, LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies,
+    PasskeyCeremonyKind, Passkeys, PasswordResets, Passwords, PasswordsBusy, PendingInvitation,
+    PendingRequest, PendingReset, PendingSessions, PrincipalDirectory, Principals,
+    ProviderCreation, ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns,
+    ReEnrolment, RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use principal_listing::{
     PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,
@@ -108,5 +108,5 @@ pub use tokens::{
 };
 pub use totp_enrolment::{
     Resealing, TotpEnrolment, TotpEnrolmentError, begin_totp_enrolment, confirm_totp_enrolment,
-    remove_totp_factor, rename_totp_factor, reseal_totp_secrets, totp_factors,
+    remove_totp_factor, rename_totp_factor, reseal_totp_factors, totp_factors,
 };

@@ -1,5 +1,5 @@
 //! `/api/artefacts/{digest}`: one artefact, where the caller may read it; and a tag, resolved to
-//! the digest it points at.
+//! the digest it points at; and what a pull of a reference reads.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,7 +20,9 @@ use vauban_registry::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
     RepositoriesError, RepositoryReading,
 };
-use vauban_registry::contract::{HeldPackage, NPM_TARBALL, Placement, PlacementsError};
+use vauban_registry::contract::{
+    HeldPackage, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
+};
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
@@ -45,6 +47,7 @@ fn placement(n: u128, repository: &str, tags: &[&str]) -> Placement {
         tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
         is_released: false,
         pushed_at: datetime!(2026-12-01 09:00 UTC),
+        aged_from: datetime!(2026-12-01 09:00 UTC),
         package: None,
     }
 }
@@ -250,6 +253,19 @@ impl Repositories for Declared {
     }
 }
 
+/// `repository`, enforcing policy on every pull.
+fn enforcing(repository: Repository) -> Repository {
+    Repository::restore(
+        repository.id(),
+        repository.name().clone(),
+        repository.kind(),
+        repository.ecosystem(),
+        true,
+        repository.upstream().cloned(),
+        repository.members().to_vec(),
+    )
+}
+
 fn declared(n: u128, name: &str, kind: RepositoryKind, members: &[&str]) -> Repository {
     Repository::restore(
         RepositoryId::from_uuid(authority(n)),
@@ -365,6 +381,8 @@ async fn list_composed(composed: Composed, uri: &str) -> Value {
         composed,
         composition_of,
         findings_of,
+        provenance_of,
+        signatures_of,
         Session,
     ));
     let request = Request::get(uri)
@@ -392,6 +410,8 @@ async fn get_judged(
         Composed::default(),
         composition_of,
         findings_of,
+        provenance_of,
+        signatures_of,
         Session,
     ));
     let request = Request::get(uri)
@@ -422,6 +442,16 @@ fn composition_of(digest: &str) -> String {
 /// Where the composition root says an artefact's findings are answered.
 fn findings_of(digest: &str) -> String {
     format!("/findings/of/{digest}")
+}
+
+/// Where the composition root says an artefact's provenance is answered.
+fn provenance_of(digest: &str) -> String {
+    format!("/provenance/of/{digest}")
+}
+
+/// Where the composition root says an artefact's signatures are answered.
+fn signatures_of(digest: &str) -> String {
+    format!("/signatures/of/{digest}")
 }
 
 fn artefact_address() -> String {
@@ -462,6 +492,8 @@ async fn reads_an_artefact_where_it_is_held_with_its_tags() {
                     "waivers": { "method": "GET", "href": format!("{}/waivers", artefact_address()) },
                     "composition": { "method": "GET", "href": composition_of(DIGEST) },
                     "findings": { "method": "GET", "href": findings_of(DIGEST) },
+                    "provenance": { "method": "GET", "href": provenance_of(DIGEST) },
+                    "signatures": { "method": "GET", "href": signatures_of(DIGEST) },
                 },
             })
         )
@@ -625,6 +657,8 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
         Composed::default(),
         composition_of,
         findings_of,
+        provenance_of,
+        signatures_of,
         Session,
     ));
     let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")
@@ -664,6 +698,8 @@ async fn resolved_through_members_for(readable: Vec<uuid::Uuid>) -> (StatusCode,
         Composed::default(),
         composition_of,
         findings_of,
+        provenance_of,
+        signatures_of,
         Session,
     ));
     let request = Request::get("/api/artefacts/resolve?repository=all&tag=1.4.2")
@@ -709,6 +745,210 @@ async fn answers_a_tag_under_a_virtual_repository_the_caller_may_not_read_as_an_
     .await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn resolves_a_tag_at_a_path_below_a_virtual_repository_as_a_pull_does() {
+    let (status, location, _) = get_declaring(
+        vec![placement(2, "hub/library/nginx", &["1.27"])],
+        grouped(),
+        Readable::of(vec![authority(9), authority(2)]),
+        "/api/artefacts/resolve?repository=all/library/nginx&tag=1.27",
+    )
+    .await;
+
+    assert_eq!(
+        (status, location),
+        (StatusCode::SEE_OTHER, Some(artefact_address()))
+    );
+}
+
+/// What a pull of `reference` from `repository` reads, for a caller who may read `readable`,
+/// with `declared` declared and `held` where each digest is held.
+async fn pulled_among(
+    declared: Vec<Repository>,
+    held: Vec<Placement>,
+    readable: &[u128],
+    repository: &str,
+    reference: &str,
+) -> Option<Pulled> {
+    let placements = ReadablePlacements::new(
+        Held(HashMap::from([(DIGEST.to_owned(), held)])),
+        Declared(declared),
+        Readable::of(readable.iter().map(|n| authority(*n)).collect()),
+    );
+    let caller = Caller::unscoped(PrincipalId::from_uuid(Uuid::from_u128(7)));
+    placements
+        .pulled(&caller, repository, reference)
+        .await
+        .expect("placements read")
+}
+
+/// As [`pulled_among`], with the repositories of [`grouped`] declared.
+async fn pulled(
+    held: Vec<Placement>,
+    readable: &[u128],
+    repository: &str,
+    reference: &str,
+) -> Option<Pulled> {
+    pulled_among(grouped(), held, readable, repository, reference).await
+}
+
+/// Read from `named`, with policy enforced on it in the places given.
+fn read_from(named: Placement, enforced_in: Vec<Placement>) -> Option<Pulled> {
+    Some(Pulled {
+        digest: DIGEST.parse().expect("a digest"),
+        named,
+        enforced_in,
+    })
+}
+
+/// `held`, named and authorised as the virtual repository `name` under authority 9.
+fn named(name: &str, held: &Placement) -> Placement {
+    Placement {
+        repository: name.to_owned(),
+        authority: authority(9),
+        ..held.clone()
+    }
+}
+
+#[tokio::test]
+async fn reads_a_pull_by_tag_from_the_repository_holding_it() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled(vec![held.clone()], &[1], "released/app", "1.4.2").await;
+
+    assert_eq!(read, read_from(held, vec![]));
+}
+
+#[tokio::test]
+async fn reads_nothing_of_a_digest_held_only_in_another_repository() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled(vec![held], &[1, 2], "hub", DIGEST).await;
+
+    assert_eq!(read, None);
+}
+
+#[tokio::test]
+async fn reads_a_pull_through_a_virtual_repository_from_the_member_answering_in_its_name() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled(vec![held.clone()], &[9, 1], "all", "1.4.2").await;
+
+    assert_eq!(read, read_from(named("all", &held), vec![]));
+}
+
+#[tokio::test]
+async fn reads_a_pull_by_digest_through_a_virtual_repository_as_by_tag() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let by_digest = pulled(vec![held.clone()], &[9, 1], "all", DIGEST).await;
+    let by_tag = pulled(vec![held], &[9, 1], "all", "1.4.2").await;
+
+    assert_eq!(by_digest, by_tag);
+}
+
+#[tokio::test]
+async fn reads_a_pull_at_a_path_below_a_virtual_repository_from_the_member_answering() {
+    let held = placement(2, "hub/library/nginx", &["1.27"]);
+
+    let read = pulled(vec![held.clone()], &[9, 2], "all/library/nginx", "1.27").await;
+
+    assert_eq!(read, read_from(named("all/library/nginx", &held), vec![]));
+}
+
+/// `all` over `released/app` alone, each enforcing policy as `enforced` says.
+fn over_one_member(enforced: [bool; 2]) -> Vec<Repository> {
+    let declared = [
+        declared(9, "all", RepositoryKind::Virtual, &["released/app"]),
+        declared(1, "released/app", RepositoryKind::Local, &[]),
+    ];
+    declared
+        .into_iter()
+        .zip(enforced)
+        .map(|(repository, is_enforced)| match is_enforced {
+            true => enforcing(repository),
+            false => repository,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn enforces_policy_on_a_pull_through_a_virtual_repository_in_the_member_while_it_enforces() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled_among(
+        over_one_member([false, true]),
+        vec![held.clone()],
+        &[9, 1],
+        "all",
+        "1.4.2",
+    )
+    .await;
+
+    assert_eq!(read, read_from(named("all", &held), vec![held]));
+}
+
+#[tokio::test]
+async fn enforces_policy_on_a_pull_in_the_virtual_repository_then_the_member_when_both_enforce() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled_among(
+        over_one_member([true, true]),
+        vec![held.clone()],
+        &[9, 1],
+        "all",
+        "1.4.2",
+    )
+    .await;
+
+    assert_eq!(
+        read,
+        read_from(named("all", &held), vec![named("all", &held), held])
+    );
+}
+
+#[tokio::test]
+async fn enforces_policy_on_a_pull_from_a_repository_that_enforces_it() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled_among(
+        over_one_member([false, true]),
+        vec![held.clone()],
+        &[1],
+        "released/app",
+        "1.4.2",
+    )
+    .await;
+
+    assert_eq!(read, read_from(held.clone(), vec![held]));
+}
+
+#[tokio::test]
+async fn reads_nothing_through_a_virtual_repository_whose_answering_member_the_caller_may_not_read()
+{
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled(vec![held], &[9], "all", "1.4.2").await;
+
+    assert_eq!(read, None);
+}
+
+#[tokio::test]
+async fn reads_nothing_through_a_virtual_repository_the_caller_may_not_read() {
+    let held = placement(1, "released/app", &["1.4.2"]);
+
+    let read = pulled(vec![held], &[1], "all", "1.4.2").await;
+
+    assert_eq!(read, None);
+}
+
+#[tokio::test]
+async fn reads_nothing_of_a_tag_no_remote_member_has_fetched_yet() {
+    let read = pulled(Vec::new(), &[9, 2], "all/library/nginx", "1.27").await;
+
+    assert_eq!(read, None);
 }
 
 /// `count` artefacts in `released/app`, under authority 1, each pushed a minute after the last.

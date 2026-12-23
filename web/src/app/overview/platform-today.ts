@@ -12,6 +12,7 @@ type OverviewView = components['schemas']['OverviewView'];
 type OverviewSignal = components['schemas']['OverviewSignal'];
 type OverviewCount = components['schemas']['OverviewCount'];
 type OverviewChanges = components['schemas']['OverviewChanges'];
+type OverviewNewAdvisories = components['schemas']['OverviewNewAdvisories'];
 type Problem = components['schemas']['Problem'];
 
 const UNAVAILABLE: Problem = {
@@ -84,12 +85,41 @@ function unevaluated(pulls: OverviewCount): string {
     : $localize`${count}:count: pulls served without a verdict since yesterday`;
 }
 
+function unavailable(pulls: OverviewCount): string {
+  const count = pulls.count;
+  if (count === 0) {
+    return $localize`No pull refused since yesterday because policy could not be asked`;
+  }
+  return count === 1
+    ? $localize`1 pull refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database`
+    : $localize`${count}:count: pulls refused since yesterday because policy could not be asked: check serve’s log, and that serve can reach its database`;
+}
+
 /** A change since yesterday: how many, its sign, the sentence, and where it is resolved. */
 export interface Change {
   readonly count: number;
   readonly sign: '✕' | '⚠' | '✓';
   readonly sentence: string;
   readonly resolution: Resolution;
+}
+
+/** The advisories new in the advisory set in force, when it was committed since yesterday. */
+function newIn(advisories: OverviewNewAdvisories | null | undefined): Change[] {
+  if (!advisories) {
+    return [];
+  }
+  const { count, advisorySet } = advisories;
+  return [
+    {
+      count,
+      sign: '⚠',
+      sentence:
+        count === 1
+          ? $localize`1 advisory new in advisory set ${advisorySet}:set:`
+          : $localize`${count}:count: advisories new in advisory set ${advisorySet}:set:`,
+      resolution: { route: '/supply/findings', label: $localize`See findings` },
+    },
+  ];
 }
 
 function changesFrom(changes: OverviewChanges): Change[] {
@@ -121,6 +151,7 @@ function changesFrom(changes: OverviewChanges): Change[] {
         label: $localize`See promotions`,
       },
     },
+    ...newIn(changes.newAdvisories),
     {
       count: changes.waiversExpiring,
       sign: '⚠',
@@ -186,6 +217,10 @@ export class PlatformToday {
       {
         sentence: eventDelivery(health.outbox, health.parkedDeliveries),
         isBreaching: health.outbox.isBreaching || health.parkedDeliveries.isBreaching,
+      },
+      {
+        sentence: unavailable(health.unavailablePulls),
+        isBreaching: health.unavailablePulls.isBreaching,
       },
       {
         sentence: unevaluated(health.unevaluatedPulls),

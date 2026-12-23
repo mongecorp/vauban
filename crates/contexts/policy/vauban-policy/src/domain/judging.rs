@@ -1,11 +1,13 @@
 use spdx::Expression;
 use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
-use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
+use vauban_provenance::contract::{
+    AttachedProvenance, AttestationStanding, ProvenanceRead, SignatureShortfall, SignatureStanding,
+};
 
 use super::{
-    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, Rule,
-    UnevaluableReason, Verdict, VerdictKey,
+    ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, Policy, ProvenanceShortfall,
+    RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
 };
 
 impl Policy {
@@ -39,16 +41,22 @@ impl Policy {
     }
 }
 
-/// What made a rule fire: a finding, a component where it was found, or the artefact as a whole.
+/// What made a rule fire: a finding, a component where it was found, a signature, a provenance, an
+/// age and when it is counted from, or the artefact as a whole.
 enum Cause<'a> {
     Finding(&'a Finding),
     Occurrence(&'a Occurrence),
-    Signature(SignatureShortfall),
+    Signature(SignatureShortfall, Option<String>),
+    Age(OffsetDateTime),
+    Provenance(ProvenanceShortfall, Option<String>),
     Artefact,
 }
 
 fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
-    let denial = Denial::mint(fired.id.clone(), fired.author.clone(), fired.modified_at);
+    let denial = Denial {
+        kind: Some(RefusalKind::of(&fired.rule)),
+        ..Denial::mint(fired.id.clone(), fired.author.clone(), fired.modified_at)
+    };
     match cause {
         Cause::Finding(finding) => Denial {
             advisory: Some(finding.advisory.clone()),
@@ -63,8 +71,18 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             path: Some(occurrence.path.clone()),
             ..denial
         },
-        Cause::Signature(shortfall) => Denial {
+        Cause::Signature(shortfall, trusted_by) => Denial {
             signature: Some(shortfall),
+            trusted_by,
+            ..denial
+        },
+        Cause::Age(counted_from) => Denial {
+            age_counted_from: Some(counted_from),
+            ..denial
+        },
+        Cause::Provenance(shortfall, trusted_by) => Denial {
+            provenance: Some(shortfall),
+            trusted_by,
             ..denial
         },
         Cause::Artefact => denial,
@@ -94,11 +112,91 @@ fn cause<'a>(rule: &Rule, facts: &'a ArtefactFacts, now: OffsetDateTime) -> Opti
             .find(|occurrence| readable(&occurrence.component.licence).is_none())
             .map(Cause::Occurrence),
         Rule::SignatureRequired => match &facts.signature {
-            SignatureStanding::Trusted { .. } => None,
-            SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(shortfall.clone())),
+            SignatureStanding::Trusted { .. } | SignatureStanding::TrustedKey { .. } => None,
+            SignatureStanding::Untrusted(shortfall) => Some(Cause::Signature(
+                shortfall.clone(),
+                facts.trusted_by.clone(),
+            )),
         },
+        Rule::ArtefactStaleness { maximum_age_days } => (now - facts.aged_from
+            > Duration::days(i64::from(*maximum_age_days)))
+        .then_some(Cause::Age(facts.aged_from)),
+        Rule::ProvenanceRequired { builder, source } => {
+            unvouched(&facts.provenance, builder.as_deref(), source.as_deref())
+                .map(|shortfall| Cause::Provenance(shortfall, facts.trusted_by.clone()))
+        }
         rule => fires_on_the_artefact(rule, facts, now).then_some(Cause::Artefact),
     }
+}
+
+/// Why no provenance a trusted signer vouches for names the `builder` and `source` required,
+/// naming the one that came closest: vouched for, then signed by an untrusted signer, then
+/// unverified; none when one does.
+fn unvouched(
+    read: &ProvenanceRead,
+    builder: Option<&str>,
+    source: Option<&str>,
+) -> Option<ProvenanceShortfall> {
+    let required_builder = builder.map(str::to_owned);
+    let required_source = source.map(str::to_owned);
+    let attached = match read {
+        ProvenanceRead::Attached(attached) => attached,
+        ProvenanceRead::NotReadForPackages => return Some(ProvenanceShortfall::NotReadForPackages),
+        ProvenanceRead::UpstreamNotAsked => {
+            return Some(ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: true,
+                required_builder,
+                required_source,
+            });
+        }
+    };
+    let is_required = |provenance: &AttachedProvenance| {
+        builder.is_none_or(|builder| builder == provenance.builder)
+            && source.is_none_or(|source| source == provenance.source)
+    };
+    let is_trusted = |provenance: &&AttachedProvenance| {
+        matches!(provenance.standing, AttestationStanding::Trusted { .. })
+    };
+    if attached.iter().filter(is_trusted).any(is_required) {
+        return None;
+    }
+    let closest = attached
+        .iter()
+        .min_by_key(|provenance| match provenance.standing {
+            AttestationStanding::Trusted { .. } => 0,
+            AttestationStanding::SignedByUntrusted { .. } => 1,
+            AttestationStanding::Unverified(_) => 2,
+        });
+    let Some(closest) = closest else {
+        return Some(ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
+            required_builder,
+            required_source,
+        });
+    };
+    let attestation = closest.attestation_digest.clone();
+    Some(match &closest.standing {
+        AttestationStanding::Trusted { .. } => ProvenanceShortfall::BuiltElsewhere {
+            attestation,
+            builder: closest.builder.clone(),
+            source: closest.source.clone(),
+            required_builder,
+            required_source,
+        },
+        AttestationStanding::SignedByUntrusted { identity, issuer } => {
+            ProvenanceShortfall::SignedByUntrusted {
+                attestation,
+                identity: identity.clone(),
+                issuer: issuer.clone(),
+            }
+        }
+        AttestationStanding::Unverified(why) => ProvenanceShortfall::Unverified {
+            attestation,
+            why: why.clone(),
+            required_builder,
+            required_source,
+        },
+    })
 }
 
 fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {
@@ -108,24 +206,12 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             CompositionQuality::Partial { .. } => *refuses_partial,
             CompositionQuality::Unknown { .. } => true,
         },
-        Rule::ProvenanceRequired { builder, source } => match &facts.provenance {
-            None => true,
-            Some(provenance) => {
-                builder
-                    .as_ref()
-                    .is_some_and(|builder| *builder != provenance.builder)
-                    || source
-                        .as_ref()
-                        .is_some_and(|source| *source != provenance.source)
-            }
-        },
-        Rule::ArtefactStaleness { maximum_age_days } => {
-            now - facts.pushed_at > Duration::days(i64::from(*maximum_age_days))
-        }
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))
         }
         Rule::SignatureRequired
+        | Rule::ArtefactStaleness { .. }
+        | Rule::ProvenanceRequired { .. }
         | Rule::SeverityThreshold { .. }
         | Rule::ScoreThreshold { .. }
         | Rule::FixAvailable { .. }

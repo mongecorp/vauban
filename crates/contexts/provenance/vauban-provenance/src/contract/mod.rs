@@ -1,12 +1,25 @@
+mod addresses;
+mod attached_to;
+mod key_checks_page;
 mod provenance_changed;
+mod provenance_standing;
 mod repository_trust_changed;
 mod signature_standing;
 
+pub use addresses::provenance_of;
+pub use addresses::signatures_of;
+pub use attached_to::{AttachedTo, AttachmentsReading, ProvenanceAttachments};
+pub use key_checks_page::{KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage};
 pub use provenance_changed::{
     HeldUnder, PROVENANCE_CHANGED, ProvenanceChanged, ProvenanceRevisions,
 };
+pub use provenance_standing::{
+    AttachedProvenance, AttestationStanding, ProvenanceRead, ProvenanceStandings,
+};
 pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChanged};
-pub use signature_standing::{SignatureShortfall, SignatureStanding, SignatureStandings};
+pub use signature_standing::{
+    SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
+};
 
 use std::future::Future;
 

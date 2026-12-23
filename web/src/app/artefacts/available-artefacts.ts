@@ -33,6 +33,7 @@ function verdictFiltered(verdict: string): string {
     'non-compliant': $localize`non-compliant`,
     unevaluable: $localize`not evaluated`,
     pending: $localize`pending`,
+    attached: $localize`attached to an image`,
   };
   return said[verdict] ?? verdict;
 }
@@ -65,7 +66,7 @@ export class AvailableArtefacts {
     const said = [
       filters.q && $localize`matching “${filters.q}:query:”`,
       filters.repository && $localize`in ${filters.repository}:repository:`,
-      filters.ecosystem && ecosystemSaid(filters.ecosystem),
+      filters.ecosystem && $localize`from ${ecosystemSaid(filters.ecosystem)}:ecosystem:`,
       filters.verdict && verdictFiltered(filters.verdict),
       filters.composition && $localize`of undetermined composition`,
     ].filter(Boolean);

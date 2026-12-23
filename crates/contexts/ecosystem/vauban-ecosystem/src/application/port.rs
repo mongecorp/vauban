@@ -8,7 +8,10 @@ use tokio::io::AsyncRead;
 use vauban_identity_contract::Caller;
 use vauban_intel_contract::{AskedPackage, PackageAdvisoriesUnavailable, PackageAdvisory};
 
-use crate::domain::{ChecksumAlgorithm, Deprecation, MavenPath, NpmVersion, Publication, TagName};
+use crate::domain::{
+    ChecksumAlgorithm, Deprecation, MavenPath, MavenPlugin, NpmVersion, Publication,
+    SnapshotVersions, TagName,
+};
 
 /// A declared npm repository, by the name its requests address it under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,11 +144,24 @@ pub trait MavenDownloads: Send + Sync {
         group: &str,
         artifact: &str,
     ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenDownloadsUnavailable>> + Send;
+
+    /// What the metadata of the snapshot `version` of `group`'s `artifact` states, as far as the
+    /// caller may read it; none when it holds no build of it.
+    fn snapshot_versions(
+        &self,
+        caller: &Caller,
+        repository: &MavenRepository,
+        group: &str,
+        artifact: &str,
+        version: &str,
+    ) -> impl Future<Output = Result<Option<SnapshotVersions>, MavenDownloadsUnavailable>> + Send;
 }
 
 /// The versions a repository holds of an artifact, in the order they were first deployed.
 pub struct ArtifactVersions {
     pub versions: Vec<String>,
+    /// For a group, the plugins its prefixes name.
+    pub plugins: Vec<MavenPlugin>,
     pub last_updated: OffsetDateTime,
 }
 
@@ -162,8 +178,12 @@ pub enum MavenFileDownload {
         denial: String,
         explanation: Option<String>,
     },
-    /// Refused where the repository enforces policy, as its release holds no main jar to judge.
-    Unjudgeable,
+    /// Refused where the repository enforces policy, as its release holds files besides its pom
+    /// yet no main archive to judge.
+    WithoutMainArchive,
+    /// Refused where the repository enforces policy, as its release holds more than one main
+    /// archive and its pom packages none of them.
+    WithSeveralMainArchives,
     /// Not decided by policy yet, as it is still evaluating the release; asked again after
     /// `retry_after`.
     BeingEvaluated { retry_after: Option<Duration> },
@@ -178,8 +198,13 @@ pub enum MavenFileDownload {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the Maven files are unavailable: {0}")]
-pub struct MavenDownloadsUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum MavenDownloadsUnavailable {
+    #[error("the Maven files are unavailable: {0}")]
+    Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The upstream a remote repository pulls through from failed it.
+    #[error("the upstream failed: {0}")]
+    UpstreamFailed(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 /// The declared npm repositories, and whether a caller may read each.
 pub trait NpmRepositories: Send + Sync {

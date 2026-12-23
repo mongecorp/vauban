@@ -20,6 +20,8 @@ use vauban_registry::contract::{
 };
 use vauban_storage::contract::Digest;
 
+use crate::attached::Attached;
+
 const DECLARED: &str = "remote/hub";
 const AUTHORITY: Uuid = Uuid::from_u128(7);
 const PUSHED_AT: OffsetDateTime = datetime!(2026-11-01 12:00 UTC);
@@ -35,7 +37,7 @@ fn holding(name: &str, is_released: bool) -> Holding {
         repository: format!("{DECLARED}/library/{name}"),
         authority: AUTHORITY,
         is_released,
-        pushed_at: PUSHED_AT,
+        aged_from: PUSHED_AT,
     }
 }
 
@@ -190,11 +192,21 @@ impl CurrentAdvisorySet for Sets {
 }
 
 async fn previewed(holdings: Vec<Holding>, pulls: Pulls, judging: Foresee) -> Impact {
+    previewed_with(Attached::default(), holdings, pulls, judging).await
+}
+
+async fn previewed_with(
+    attachments: Attached,
+    holdings: Vec<Holding>,
+    pulls: Pulls,
+    judging: Foresee,
+) -> Impact {
     EnforcementPreview {
         holdings: Holdings(Some(holdings)),
         pulls,
         judging,
         advisory_sets: Sets,
+        attachments,
     }
     .of_enforcing(DECLARED)
     .await
@@ -220,6 +232,25 @@ async fn a_non_compliant_holding_is_refused_under_its_rule() {
                 artefacts: 1
             }]
         )
+    );
+}
+
+#[tokio::test]
+async fn a_signature_beside_its_image_is_held_and_not_refused() {
+    let impact = previewed_with(
+        Attached(Some((digest("a"), digest("b")))),
+        vec![holding("a", false), holding("c", false)],
+        Pulls::of(&[]),
+        Foresee::of(vec![
+            ("a", refused_by("known-composition", "a")),
+            ("c", refused_by("known-composition", "c")),
+        ]),
+    )
+    .await;
+
+    assert_eq!(
+        (impact.judged, impact.refused, impact.served_unevaluated),
+        (2, 1, 0)
     );
 }
 
@@ -303,6 +334,7 @@ async fn pulls_are_counted_over_the_last_seven_days() {
         pulls,
         judging: Foresee::of(vec![("a", refused_by("no-critical", "a"))]),
         advisory_sets: Sets,
+        attachments: Attached::default(),
     };
 
     preview
@@ -341,6 +373,7 @@ async fn each_holding_is_judged_under_its_own_repository_and_the_declared_author
         pulls: Pulls::of(&[]),
         judging,
         advisory_sets: Sets,
+        attachments: Attached::default(),
     };
 
     preview
@@ -373,6 +406,7 @@ async fn the_preview_is_unavailable_when_a_holding_cannot_be_judged() {
         pulls: Pulls::of(&[]),
         judging: Foresee::default(),
         advisory_sets: Sets,
+        attachments: Attached::default(),
     };
 
     assert!(preview.of_enforcing(DECLARED).await.is_err());
@@ -385,6 +419,7 @@ async fn the_preview_is_unavailable_when_the_holdings_cannot_be_read() {
         pulls: Pulls::of(&[]),
         judging: Foresee::default(),
         advisory_sets: Sets,
+        attachments: Attached::default(),
     };
 
     assert!(preview.of_enforcing(DECLARED).await.is_err());
@@ -394,6 +429,10 @@ async fn the_preview_is_unavailable_when_the_holdings_cannot_be_read() {
 struct Cached(Verdict);
 
 impl VerdictCache for Cached {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(Some(self.0.clone()))
     }

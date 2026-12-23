@@ -100,6 +100,41 @@ impl Handler for FailingForGood {
     }
 }
 
+/// Waits for what another worker does, however slow the machine.
+async fn until(what: &str, is_so: impl AsyncFn() -> bool) {
+    let waiting = async {
+        while !is_so().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    reached(what, waiting).await;
+}
+
+async fn reached(what: &str, event: impl Future<Output = ()>) {
+    tokio::time::timeout(Duration::from_secs(30), event)
+        .await
+        .unwrap_or_else(|_| panic!("waited in vain until {what}"));
+}
+
+async fn is_due(pool: &PgPool, topic: &str) -> bool {
+    sqlx::query_scalar("SELECT available_at <= now() FROM outbox_delivery WHERE topic = $1")
+        .bind(topic)
+        .fetch_one(pool)
+        .await
+        .expect("the outbox is readable")
+}
+
+/// Whether some session waits for a lock that `session` holds.
+async fn is_waited_for(pool: &PgPool, session: i32) -> bool {
+    sqlx::query_scalar(
+        "SELECT count(*) > 0 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+    )
+    .bind(session)
+    .fetch_one(pool)
+    .await
+    .expect("the sessions are readable")
+}
+
 struct Stalling;
 
 impl Handler for Stalling {
@@ -271,15 +306,20 @@ async fn abandons_a_delivery_that_outlasts_its_lease() {
 async fn delivers_again_the_event_of_a_worker_that_died_once_its_lease_ends() {
     let pool = pool().await;
     let topic = unique_topic();
-    let dying = Worker::new(pool.clone(), SHORT_LEASE).subscribe(&topic, SUBSCRIBER, Stalling);
+    let holding = Holding::default();
+    let dying = Worker::new(pool.clone(), Duration::from_secs(1)).subscribe(
+        &topic,
+        SUBSCRIBER,
+        holding.clone(),
+    );
     let recording = Recording::default();
     let survivor =
         Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, recording.clone());
     enqueue(&pool, &topic, json!({ "digest": "sha256:3" })).await;
     let died = tokio::spawn(async move { dying.deliver_next().await });
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    reached("the dying worker holds the event", holding.0.notified()).await;
     died.abort();
-    tokio::time::sleep(SHORT_LEASE).await;
+    until("the lease ends", async || is_due(&pool, &topic).await).await;
 
     assert_eq!(
         survivor.deliver_next().await.unwrap(),
@@ -381,6 +421,10 @@ async fn an_event_another_worker_removes_while_this_one_opens_its_delivery_stops
         Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Recording::default());
     enqueue(&pool, &topic, json!({})).await;
     let mut other_worker = pool.begin().await.expect("a transaction opens");
+    let other_session: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *other_worker)
+        .await
+        .expect("the session is readable");
     sqlx::query(
         "INSERT INTO outbox_delivery (event_id, subscriber, topic)
          SELECT id, $2, topic FROM outbox WHERE topic = $1",
@@ -391,7 +435,10 @@ async fn an_event_another_worker_removes_while_this_one_opens_its_delivery_stops
     .await
     .expect("the other worker opens the delivery");
     let opening = tokio::spawn(async move { worker.deliver_next().await.map(|_| ()) });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    until("the opening waits for the other worker", async || {
+        is_waited_for(&pool, other_session).await
+    })
+    .await;
     sqlx::query("DELETE FROM outbox WHERE topic = $1")
         .bind(&topic)
         .execute(&mut *other_worker)
@@ -600,20 +647,26 @@ async fn stopping_interrupts_the_back_off_from_an_unreachable_outbox() {
         .acquire_timeout(Duration::from_millis(200))
         .connect_lazy("postgres://vauban_app:app_pw@127.0.0.1:1/vauban")
         .expect("a lazy pool");
-    let worker = Worker::new(unreachable, LEASE).subscribe(
+    let worker = Arc::new(Worker::new(unreachable, LEASE).subscribe(
         &unique_topic(),
         SUBSCRIBER,
         Recording::default(),
-    );
+    ));
     let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
-    let running = tokio::spawn(async move {
-        worker
-            .run_until(async {
-                let _ = stopping.await;
-            })
-            .await;
+    let running = tokio::spawn({
+        let worker = worker.clone();
+        async move {
+            worker
+                .run_until(async {
+                    let _ = stopping.await;
+                })
+                .await;
+        }
     });
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    until("the worker backs off", async || {
+        worker.samples()[0].value >= 1.0
+    })
+    .await;
 
     stop.send(()).expect("the worker is running");
 
@@ -890,4 +943,29 @@ async fn an_event_due_before_the_rest_of_a_backlog_is_delivered_while_it_drains(
 
     assert_eq!(recording.received().len(), 1);
     assert!(waiting(&pool, &backlog).await > 0);
+}
+
+#[tokio::test]
+async fn how_a_delivery_is_planned_stays_out_of_the_connection_it_was_made_on() {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(pool().await.connect_options().as_ref().clone())
+        .await
+        .expect("the migrated database `just up` starts");
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
+
+    worker
+        .deliver_next()
+        .await
+        .expect("the outbox is reachable");
+
+    let settings: Vec<String> = sqlx::query_scalar(
+        "SELECT current_setting(name)
+         FROM unnest(ARRAY['plan_cache_mode', 'enable_nestloop', 'enable_sort']) AS name",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the settings are readable");
+    assert_eq!(settings, ["auto", "on", "on"]);
 }

@@ -12,8 +12,8 @@ use vauban_api::{ApiHome, AuthorisedAdministration};
 use vauban_identity::domain::RegistryHost;
 use vauban_identity::infrastructure::audit::{PostgresAudit, PostgresAuditRecords};
 use vauban_outbox::Announcements;
-use vauban_policy::application::keep_flushing_unevaluated_pulls;
-use vauban_policy::infrastructure::postgres::PostgresUnevaluatedPulls;
+use vauban_policy::application::keep_flushing_hourly_pulls;
+use vauban_policy::infrastructure::postgres::{PostgresUnavailablePulls, PostgresUnevaluatedPulls};
 use vauban_registry::application::keep_flushing;
 use vauban_registry::infrastructure::postgres::PostgresPullLog;
 use vauban_storage::application::{HourlyCacheSignals, keep_flushing_cache_signals};
@@ -66,6 +66,7 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
         return Err(required(None, "DATABASE_URL").unwrap_err().into());
     }
     let counted = CountedPulls::default();
+    let answers = Arc::new(vauban_api::Answers::default());
     let mut logs = None;
     let announcements = Arc::new(Announcements::default());
     let announcing_database = registry
@@ -90,12 +91,14 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
                 counted.clone(),
                 announcements.clone(),
                 lifetime,
+                answers.clone(),
             )
             .await?;
             app = app.merge(protocols);
             logs = Some(PullLogs {
                 pulls: PostgresPullLog::new(pool.clone()),
                 unevaluated: PostgresUnevaluatedPulls::new(pool.clone()),
+                unavailable: PostgresUnavailablePulls::new(pool.clone()),
                 cache_signals: PostgresCacheSignals::new(pool),
                 observed,
             });
@@ -120,7 +123,8 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     }
     let flusher = logs.map(|logs| tokio::spawn(logs.keep_flushing(counted, flushing_stopped)));
     let stall_limit = Duration::from_secs(stalled_connection_seconds);
-    serve_until(listener, vauban_api::assembled(app), stall_limit, stopping).await;
+    let app = vauban_api::counting_answers(vauban_api::assembled(app), answers);
+    serve_until(listener, app, stall_limit, stopping).await;
     let _ = stop_flushing.send(true);
     if let Some(flusher) = flusher {
         let _ = flusher.await;
@@ -133,6 +137,7 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
 struct PullLogs {
     pulls: PostgresPullLog,
     unevaluated: PostgresUnevaluatedPulls,
+    unavailable: PostgresUnavailablePulls,
     cache_signals: PostgresCacheSignals,
     observed: ObservedCache,
 }
@@ -149,9 +154,16 @@ impl PullLogs {
         };
         tokio::join!(
             keep_flushing(&counted.held, &self.pulls, PULL_FLUSH_PERIOD, stopped()),
-            keep_flushing_unevaluated_pulls(
+            keep_flushing_hourly_pulls(
                 &counted.unevaluated,
                 &self.unevaluated,
+                replica,
+                PULL_FLUSH_PERIOD,
+                stopped(),
+            ),
+            keep_flushing_hourly_pulls(
+                &counted.unavailable,
+                &self.unavailable,
                 replica,
                 PULL_FLUSH_PERIOD,
                 stopped(),

@@ -2,6 +2,7 @@
 //! what it waits for.
 
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
 use uuid::Uuid;
@@ -12,6 +13,8 @@ const ROLES: &str = include_str!("../../../../deploy/local/initdb/01-roles.sql")
 
 /// Migrating asks for everything held to be judged again, which would answer for a spec's own event.
 const FORGET_WHAT_MIGRATING_ASKED_FOR: &str = "DELETE FROM vauban.outbox";
+
+const DELIVERED_WITHIN: Duration = Duration::from_secs(60);
 
 pub struct OwnDatabase {
     name: String,
@@ -51,10 +54,40 @@ impl OwnDatabase {
         execute(&self.name, statements.to_owned()).await;
     }
 
+    /// Ends every session of Vauban's roles on this database and lets none open again.
+    pub async fn closes_to_vauban(&self) {
+        let statements = format!(
+            "REVOKE CONNECT ON DATABASE {} FROM PUBLIC;
+             SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+              WHERE datname = current_database() AND pid <> pg_backend_pid();",
+            self.name
+        );
+        self.as_superuser(&statements).await;
+    }
+
     pub async fn pool(&self) -> PgPool {
         PgPool::connect(&self.app_url())
             .await
             .expect("the spec's own database")
+    }
+
+    /// Completes once `work` has nothing left to deliver.
+    pub async fn all_delivered(&self) {
+        let pool = self.pool().await;
+        let started = Instant::now();
+        loop {
+            let is_work_left: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM outbox WHERE available_at <= now())",
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("the outbox is readable");
+            if !is_work_left {
+                return;
+            }
+            assert!(started.elapsed() < DELIVERED_WITHIN, "never all delivered");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
     }
 
     /// The address the application reaches this database at.

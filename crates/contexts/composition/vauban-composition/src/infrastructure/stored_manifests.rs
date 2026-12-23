@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
+use vauban_registry::contract::{Descriptor as ConfigDescriptor, ImageManifest};
 use vauban_storage::contract::{BlobStore, Digest};
 
 use crate::application::port::{ImageManifests, ManifestError, SuppliedDocument};
@@ -13,6 +14,8 @@ const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "applicatio
 /// The most of a config read to tell whether it describes a root filesystem; past it, it is taken
 /// for an image's.
 const LARGEST_CONFIG_READ: u64 = 4 * 1024 * 1024;
+/// The most of a supplied SBOM read; past it, the document is not read and claims nothing.
+pub const LARGEST_SUPPLIED_SBOM_READ: u64 = 64 * 1024 * 1024;
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -32,12 +35,6 @@ impl<S> StoredImageManifests<S> {
     pub fn new(store: Arc<S>) -> Self {
         Self { store }
     }
-}
-
-#[derive(Deserialize)]
-struct Manifest {
-    config: Descriptor,
-    layers: Vec<Descriptor>,
 }
 
 #[derive(Deserialize)]
@@ -69,18 +66,18 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         if !IMAGE_MANIFESTS.contains(&media_type) {
             return Ok(None);
         }
-        let manifest: Manifest = serde_json::from_slice(&self.read(digest).await?)
+        let manifest = ImageManifest::read(&self.read(digest).await?)
             .map_err(|error| unreadable(digest, error))?;
-        if !self.is_an_image(digest, &manifest.config).await? {
+        if !self.is_an_image(&manifest.config).await? {
             return Ok(None);
         }
-        let layers = manifest
-            .layers
-            .iter()
-            .map(|layer| layer.digest.parse())
-            .collect::<Result<_, _>>()
-            .map_err(|error| unreadable(digest, error))?;
-        Ok(Some(layers))
+        Ok(Some(
+            manifest
+                .layers
+                .into_iter()
+                .map(|layer| layer.digest)
+                .collect(),
+        ))
     }
 
     async fn supplied_sbom(
@@ -115,27 +112,26 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
                 .digest
                 .parse()
                 .map_err(|error| unreadable(digest, error))?,
-            content: self.read(&document).await?,
+            content: self.supplied_content(&document).await?,
         }))
+    }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.supplied_content(digest).await
     }
 }
 
 impl<S: BlobStore> StoredImageManifests<S> {
     /// Whether `config` is an image's: declared so, or whatever it declares, unless it is read
     /// whole and names no root filesystem.
-    async fn is_an_image(
-        &self,
-        manifest: &Digest,
-        config: &Descriptor,
-    ) -> Result<bool, ManifestError> {
+    async fn is_an_image(&self, config: &ConfigDescriptor) -> Result<bool, ManifestError> {
         if IMAGE_CONFIGS.contains(&config.media_type.as_str()) {
             return Ok(true);
         }
-        let digest: Digest = config
-            .digest
-            .parse()
-            .map_err(|error| unreadable(manifest, error))?;
-        let Some(bytes) = self.read_at_most(&digest, LARGEST_CONFIG_READ).await? else {
+        let Some(bytes) = self
+            .read_at_most(&config.digest, LARGEST_CONFIG_READ)
+            .await?
+        else {
             return Ok(true);
         };
         Ok(!names_no_root_filesystem(&bytes))
@@ -160,6 +156,21 @@ impl<S: BlobStore> StoredImageManifests<S> {
             .await
             .map_err(|error| ManifestError::StoreUnavailable(Box::new(error)))?;
         Ok((bytes.len() as u64 <= most).then_some(bytes))
+    }
+
+    /// The supplied document's bytes, none past the largest read, which an operator is told of.
+    async fn supplied_content(&self, document: &Digest) -> Result<Vec<u8>, ManifestError> {
+        let content = self
+            .read_at_most(document, LARGEST_SUPPLIED_SBOM_READ)
+            .await?;
+        if content.is_none() {
+            tracing::warn!(
+                sbom = %document,
+                largest_read = LARGEST_SUPPLIED_SBOM_READ,
+                "supplied SBOM not read: it is larger than the largest read, so it claims nothing"
+            );
+        }
+        Ok(content.unwrap_or_default())
     }
 
     async fn read(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {

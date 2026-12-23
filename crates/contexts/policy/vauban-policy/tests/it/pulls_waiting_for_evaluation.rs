@@ -59,6 +59,10 @@ impl VerdictKeys for AnyKey {
 struct NothingKept;
 
 impl VerdictCache for NothingKept {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(None)
     }
@@ -98,8 +102,12 @@ impl Artefact {
     }
 
     fn moves_on_to(&self, lacking: Option<UnevaluableReason>) {
-        *self.lacking.lock().expect("not poisoned") = lacking;
+        self.moves_on_untold_to(lacking);
         self.told.send_replace(());
+    }
+
+    fn moves_on_untold_to(&self, lacking: Option<UnevaluableReason>) {
+        *self.lacking.lock().expect("not poisoned") = lacking;
     }
 }
 
@@ -231,6 +239,30 @@ async fn a_pull_misses_no_step_made_between_reading_the_evaluation_and_being_hel
         );
         assert!(held_for < JUDGING, "held for {held_for:?}");
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pull_held_for_an_attachment_is_served_within_a_second_of_its_reading_though_told_nothing()
+ {
+    let artefact = Artefact::lacking(UnevaluableReason::AttachmentsNotRead);
+    let gate = gate(&artefact);
+
+    let ((decision, held_for), ()) = tokio::join!(pull(&gate), async {
+        held(&gate, 1).await;
+        artefact.moves_on_untold_to(None);
+    });
+
+    assert_eq!(decision, PullDecision::Serve);
+    assert!(held_for < Duration::from_secs(2), "held for {held_for:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pull_held_for_an_attachment_never_read_is_refused_as_being_evaluated_at_the_limit() {
+    let artefact = Artefact::lacking(UnevaluableReason::AttachmentsNotRead);
+
+    let answered = pull(&gate(&artefact)).await;
+
+    assert_eq!(answered, (PullDecision::RefuseUnjudged, LIMIT));
 }
 
 #[tokio::test(start_paused = true)]

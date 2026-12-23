@@ -33,6 +33,25 @@ pub enum Assurance {
     SignedPromise,
 }
 
+/// What checking one signature made with a key came to against each key it was checked against:
+/// the key's fingerprint, and whether the signature was made with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyChecks(pub Vec<(String, bool)>);
+
+impl KeyChecks {
+    /// Whether the signature was made with the key whose fingerprint is `fingerprint`.
+    pub fn is_verified_with(&self, fingerprint: &str) -> bool {
+        self.0
+            .iter()
+            .any(|(checked, is_verified)| checked == fingerprint && *is_verified)
+    }
+
+    /// Whether the signature was checked against the key whose fingerprint is `fingerprint`.
+    pub fn is_checked_against(&self, fingerprint: &str) -> bool {
+        self.0.iter().any(|(checked, _)| checked == fingerprint)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureVerdict {
     Verified(Signer),
@@ -59,6 +78,38 @@ pub enum SignatureRefusal {
     /// Signed with a key rather than a keyless certificate, so the trusted root cannot vouch.
     SignedWithAKey,
     Invalid(String),
+}
+
+impl SignatureRefusal {
+    /// Why a signature does not verify, as a sentence a person reads.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            SignatureRefusal::NotABundle(_) => "It is not a Sigstore bundle Vauban can read.",
+            SignatureRefusal::NotASignature | SignatureRefusal::NotAnAttestation => {
+                "It is not a signature over the artefact."
+            }
+            SignatureRefusal::NotInTheLog => "It is not in the transparency log.",
+            SignatureRefusal::UntimedEntry => {
+                "Its log entry carries no time the transparency log signed."
+            }
+            SignatureRefusal::UnknownLog => {
+                "It was logged by a transparency log the trusted root does not hold."
+            }
+            SignatureRefusal::UnknownAuthority => {
+                "Its certificate comes from an authority the trusted root does not hold."
+            }
+            SignatureRefusal::OverAnotherArtefact(_) => "It is about another artefact.",
+            SignatureRefusal::AmbiguousSigner => {
+                "Its certificate does not name exactly one identity and one issuer."
+            }
+            SignatureRefusal::UntrustedSigner(_) | SignatureRefusal::Invalid(_) => {
+                "It does not verify."
+            }
+            SignatureRefusal::SignedWithAKey => {
+                "It is signed with a key, which the trusted root cannot vouch for."
+            }
+        }
+    }
 }
 
 /// Whether a DSSE envelope's payload is cosign's signature statement, not another attestation.

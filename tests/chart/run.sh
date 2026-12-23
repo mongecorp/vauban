@@ -188,7 +188,9 @@ expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.
 expect "a failed maintain run pages" "$(rule VaubanMaintainFailed) | .labels.severity" page
 expect "the maintain alert watches this release's CronJob" \
   "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
+expect "a maintain overdue pages" "$(rule VaubanMaintainOverdue) | .labels.severity" page
 expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
+expect "a serve that keeps failing pages" "$(rule VaubanServeFailing) | .labels.severity" page
 expect "an outbox work cannot reach pages" "$(rule VaubanOutboxUnreachable) | .labels.severity" page
 expect "the unreachable alert reads work's counter" \
   "$(rule VaubanOutboxUnreachable) | .expr | test(\"vauban_outbox_unreachable_total\")" true
@@ -198,6 +200,7 @@ expect "a feed is stale after a day" \
 expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluated) | .labels.severity" ticket
 expect "the unevaluated alert reads policy's counter" \
   "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true
+expect "pulls refused because policy cannot be asked page" "$(rule VaubanPullsUnavailable) | .labels.severity" page
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
 expect "every alert points at its runbook line" \
@@ -259,6 +262,10 @@ expect "the migrate hook checks room for a rebuild in the storage the operator d
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
 expect "the migrate hook checks no room without a declared storage" \
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
+expect "maintain checks room for a rebuild in the storage the operator declares" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
+expect "maintain checks no room without a declared storage" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
 
 for process in serve work maintain migrate; do
   case $process in
@@ -351,6 +358,14 @@ expect "serve mounts it read-only" \
   "$serve | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
 expect "serve signs in to no upstream unless a Secret is named" \
   "$(env "$serve" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
+expect "work signs in to upstreams with the same config.json" \
+  "$(env "$work" VAUBAN_UPSTREAM_CREDENTIALS) | .value" /var/run/vauban/upstream/config.json
+expect "work mounts that Secret" \
+  "$work | .volumes[] | select(.name == \"upstream-credentials\") | .secret.secretName" vauban-upstream
+expect "work mounts it read-only" \
+  "$work | .containers[0].volumeMounts[] | select(.name == \"upstream-credentials\") | .readOnly" true
+expect "work signs in to no upstream unless a Secret is named" \
+  "$(env "$work" VAUBAN_UPSTREAM_CREDENTIALS) | .name" "" --set registry.upstreamCredentialsSecret.name=
 expect "serve downloads as many layers at once as the operator sets" \
   "$(env "$serve" VAUBAN_UPSTREAM_DOWNLOADS) | .value" 3 --set registry.upstreamDownloads=3
 expect "serve sends npm upstreams the tokens of the .npmrc from a Secret" \
@@ -381,6 +396,7 @@ for checking in work maintain; do
     "$(env "${!checking}" VAUBAN_TRUSTED_ROOT) | .name" "" --set registry.trustedRootConfigMap.name=
   expect "$checking mounts nothing when it needs nothing" "${!checking} | .volumes" null \
     --set registry.trustedRootConfigMap.name= --set registry.npmUpstreamCredentialsSecret.name= \
+    --set registry.upstreamCredentialsSecret.name= \
     --set-json 'maintain.advisories.feeds=[]'
 done
 expect "maintain waits the grace the operator sets before collecting an unreferenced blob" \

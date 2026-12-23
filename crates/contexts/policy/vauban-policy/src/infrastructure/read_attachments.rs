@@ -1,0 +1,145 @@
+//! How a pulled manifest stands as an attachment, from what provenance read it holds and where
+//! the registry holds the image it is about. One not read yet is waited for only under the tag
+//! cosign 2 stores an image's signatures or attestations under; anything else is judged meanwhile.
+
+use std::collections::{HashMap, HashSet};
+
+use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments};
+use vauban_registry::contract::{ArtefactHoldings, ManifestTags};
+use vauban_storage::contract::Digest;
+
+use crate::application::port::{Attachment, Attachments, AttachmentsUnavailable, HeldAttachments};
+
+pub struct ReadAttachments<P, H, T> {
+    provenance: P,
+    holdings: H,
+    tags: T,
+}
+
+impl<P, H, T> ReadAttachments<P, H, T> {
+    pub fn new(provenance: P, holdings: H, tags: T) -> Self {
+        Self {
+            provenance,
+            holdings,
+            tags,
+        }
+    }
+}
+
+fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> AttachmentsUnavailable {
+    AttachmentsUnavailable(Box::new(error))
+}
+
+impl<P, H, T> Attachments for ReadAttachments<P, H, T>
+where
+    P: ProvenanceAttachments,
+    H: ArtefactHoldings,
+    T: ManifestTags,
+{
+    async fn standing(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+    ) -> Result<Attachment, AttachmentsUnavailable> {
+        let attached_to = self
+            .provenance
+            .attached_to(manifest)
+            .await
+            .map_err(unavailable)?;
+        match attached_to {
+            AttachedTo::Image(subject) => self.beside(repository, subject).await,
+            AttachedTo::NotReadYet => self.awaited(repository, manifest).await,
+            AttachedTo::Nothing => Ok(Attachment::NotBesideItsSubject),
+        }
+    }
+}
+
+impl<P, H: ArtefactHoldings, T: ManifestTags> ReadAttachments<P, H, T> {
+    async fn awaited(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+    ) -> Result<Attachment, AttachmentsUnavailable> {
+        let tags = self
+            .tags
+            .tags_ever_at(repository, manifest)
+            .await
+            .map_err(unavailable)?;
+        Ok(if tags.iter().any(|tag| is_attached_under(tag)) {
+            Attachment::NotReadYet
+        } else {
+            Attachment::NotBesideItsSubject
+        })
+    }
+
+    async fn beside(
+        &self,
+        repository: &str,
+        subject: Digest,
+    ) -> Result<Attachment, AttachmentsUnavailable> {
+        let holdings = self
+            .holdings
+            .held(std::slice::from_ref(&subject))
+            .await
+            .map_err(unavailable)?;
+        Ok(
+            if holdings
+                .iter()
+                .any(|holding| holding.repository == repository)
+            {
+                Attachment::BesideItsSubject(subject)
+            } else {
+                Attachment::NotBesideItsSubject
+            },
+        )
+    }
+}
+
+impl<P, H, T> HeldAttachments for ReadAttachments<P, H, T>
+where
+    P: ProvenanceAttachments,
+    H: ArtefactHoldings,
+    T: Send + Sync,
+{
+    async fn are_attached(
+        &self,
+        held: &[(&str, &Digest)],
+    ) -> Result<Vec<bool>, AttachmentsUnavailable> {
+        let manifests: Vec<Digest> = held.iter().map(|(_, digest)| (*digest).clone()).collect();
+        let attached: HashMap<Digest, Digest> = self
+            .provenance
+            .attached_among(&manifests)
+            .await
+            .map_err(unavailable)?
+            .into_iter()
+            .collect();
+        if attached.is_empty() {
+            return Ok(vec![false; held.len()]);
+        }
+        let images: Vec<Digest> = attached.values().cloned().collect();
+        let holdings = self.holdings.held(&images).await.map_err(unavailable)?;
+        let holding: HashSet<(&str, &Digest)> = holdings
+            .iter()
+            .map(|image| (image.repository.as_str(), &image.digest))
+            .collect();
+        Ok(held
+            .iter()
+            .map(|(repository, digest)| {
+                attached
+                    .get(*digest)
+                    .is_some_and(|image| holding.contains(&(*repository, image)))
+            })
+            .collect())
+    }
+}
+
+/// Whether `tag` is one cosign 2 stores an image's signatures or attestations under,
+/// `sha256-<digest>.sig` or `.att`.
+fn is_attached_under(tag: &str) -> bool {
+    tag.strip_prefix("sha256-")
+        .and_then(|tag| {
+            tag.strip_suffix(".sig")
+                .or_else(|| tag.strip_suffix(".att"))
+        })
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}

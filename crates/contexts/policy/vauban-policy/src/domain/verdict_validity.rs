@@ -7,6 +7,10 @@ use super::{ArtefactFacts, Policy, Rule, Verdict};
 /// How long a refusal for stale advisory data is kept: a refresh may end it at any moment.
 const STALE_ADVISORY_DATA_KEPT_FOR: Duration = Duration::minutes(5);
 
+/// How long a refusal for what an upstream could not be asked for is kept: asked again, it may have
+/// answered.
+const UNASKED_UPSTREAM_KEPT_FOR: Duration = Duration::minutes(5);
+
 impl Policy {
     /// When a waiver or a time rule could next change `verdict`, judged on `facts` at `now`; none
     /// when only its inputs can. A rule after the one that refuses changes nothing.
@@ -30,15 +34,58 @@ impl Policy {
             .iter()
             .find(|rule| Some(rule.id.as_str()) == refusing)
             .and_then(|rule| may_relent_at(&rule.rule, now));
-        passed.chain(refused).chain(facts.waived_until(now)).min()
+        let asked_again = match verdict {
+            Verdict::NonCompliant { denial, .. } => denial
+                .is_awaiting_its_upstream()
+                .then(|| now + UNASKED_UPSTREAM_KEPT_FOR),
+            Verdict::Compliant { .. } | Verdict::Unevaluable { .. } => None,
+        };
+        passed
+            .chain(refused)
+            .chain(asked_again)
+            .chain(facts.waived_until(now))
+            .min()
     }
+
+    /// Whether time alone can change a verdict under these rules.
+    pub fn changes_with_time(&self) -> bool {
+        self.rules().iter().any(|authored| {
+            matches!(
+                authored.rule,
+                Rule::ArtefactStaleness { .. } | Rule::AdvisoryDataStaleness { .. }
+            )
+        })
+    }
+
+    /// The rules that refuse whatever they judge while the advisory data dates from
+    /// `refreshed_at`.
+    pub fn refusing_for_old_advisory_data(
+        &self,
+        refreshed_at: OffsetDateTime,
+        now: OffsetDateTime,
+    ) -> Vec<String> {
+        self.rules()
+            .iter()
+            .filter(|authored| is_advisory_data_too_old(&authored.rule, refreshed_at, now))
+            .map(|authored| authored.id.clone())
+            .collect()
+    }
+}
+
+fn is_advisory_data_too_old(
+    rule: &Rule,
+    refreshed_at: OffsetDateTime,
+    now: OffsetDateTime,
+) -> bool {
+    matches!(rule, Rule::AdvisoryDataStaleness { maximum_age_hours }
+        if now - refreshed_at > Duration::hours(i64::from(*maximum_age_hours)))
 }
 
 /// The last instant a time rule that did not fire on `facts` still passes them.
 fn fires_after(rule: &Rule, facts: &ArtefactFacts) -> Option<OffsetDateTime> {
     match rule {
         Rule::ArtefactStaleness { maximum_age_days } => facts
-            .pushed_at
+            .aged_from
             .checked_add(Duration::days(i64::from(*maximum_age_days))),
         Rule::AdvisoryDataStaleness { maximum_age_hours } => facts
             .advisories_refreshed_at

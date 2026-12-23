@@ -8,8 +8,12 @@ use vauban_registry::contract::HeldMediaTypes;
 
 use crate::application::ProvenanceRecording;
 use crate::application::port::{
-    Attestations, ProvenanceRecords, RecordProvenance, SignatureChecks, SignatureRecords,
+    Attestations, KeySignatures, ProvenanceRecords, RecordProvenance, SignatureChecks,
+    SignatureRecords,
 };
+
+/// The subscriber provenance reads `artefact.ingested` as.
+pub const PROVENANCE: &str = "provenance";
 
 pub struct ArtefactIngestedHandler<A, R, S, H> {
     recording: ProvenanceRecording<A, R, S, H>,
@@ -26,7 +30,7 @@ impl<A, R, S, H> ArtefactIngestedHandler<A, R, S, H> {
 impl<A, R, S, H> Handler for ArtefactIngestedHandler<A, R, S, H>
 where
     A: Attestations,
-    R: ProvenanceRecords + SignatureRecords,
+    R: ProvenanceRecords + SignatureRecords + KeySignatures,
     S: SignatureChecks,
     H: HeldMediaTypes,
 {

@@ -43,7 +43,7 @@ fn setting(name: &str, local: &str) -> String {
 }
 
 /// Garage from `just up`, as the justfile configures it.
-fn store_settings() -> [(&'static str, String); 5] {
+pub(crate) fn store_settings() -> [(&'static str, String); 5] {
     [
         ("VAUBAN_S3_ENDPOINT", "http://localhost:9000"),
         ("VAUBAN_S3_REGION", "garage"),
@@ -187,6 +187,7 @@ async fn pushed(pool: &PgPool, manifest: &Digest, layer: &Digest) -> RepositoryN
         tag: None,
         subject: None::<(Digest, Referrer)>,
         references: vec![layer.clone()],
+        has_attachments_to_ask: false,
         pushed_by: PrincipalId::SYSTEM,
     };
     PostgresManifests::new(pool.clone())

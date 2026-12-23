@@ -7,6 +7,7 @@ mod database_pool;
 mod frame;
 mod home;
 mod maintain;
+mod maintain_steps;
 mod maven_repositories;
 mod migrate;
 mod migration_runs;
@@ -15,6 +16,7 @@ mod npm_repositories;
 mod openapi;
 mod outbound;
 mod overview;
+mod rebuild_room;
 mod serve;
 mod stalled_connections;
 mod termination;
@@ -26,7 +28,7 @@ enum Cmd {
     /// HTTP: registry protocols and the APIs. N replicas, HPA on network I/O.
     Serve(Box<serve::Settings>),
     /// Outbox consumer: extraction, verification, matching, finding writes.
-    Work(work::Settings),
+    Work(Box<work::Settings>),
     /// CronJob: feed sync, garbage collection, retention.
     Maintain(Box<maintain::Settings>),
     /// Helm hook Job: a preflight naming every unmet prerequisite, then forward-only migrations.
@@ -44,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     match command {
         Cmd::Serve(settings) => serve::serve(*settings).await,
-        Cmd::Work(settings) => work::work(settings).await,
+        Cmd::Work(settings) => work::work(*settings).await,
         Cmd::Maintain(settings) => maintain::maintain(*settings).await,
         Cmd::Migrate(settings) => migrate::migrate(settings).await,
         Cmd::DumpOpenapi => openapi::dump_openapi(),
