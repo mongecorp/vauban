@@ -3,6 +3,7 @@ mod artefact_holdings;
 mod artefact_placements;
 mod artefact_tags;
 mod attach_referrer;
+mod attached_manifests;
 mod held_artefacts;
 mod ingest_activity;
 mod promotion_targets;
@@ -23,6 +24,7 @@ pub use artefact_placements::{
 };
 pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
+pub use attached_manifests::{AttachedManifest, AttachedManifests, AttachedPage, ManifestCursor};
 pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
 pub use promotion_targets::{PROMOTION_TARGETS, PromotionTargets, PromotionTargetsError};

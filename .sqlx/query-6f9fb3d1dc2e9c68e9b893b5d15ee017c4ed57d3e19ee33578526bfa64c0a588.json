@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO attached_reading\n                    (began_at, is_second_pass, repository_id, artefact_id, is_done)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (is_the_only_row)\n             DO UPDATE SET began_at = EXCLUDED.began_at, is_second_pass = EXCLUDED.is_second_pass,\n                           repository_id = EXCLUDED.repository_id,\n                           artefact_id = EXCLUDED.artefact_id, is_done = EXCLUDED.is_done",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Bool",
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f9fb3d1dc2e9c68e9b893b5d15ee017c4ed57d3e19ee33578526bfa64c0a588"
+}
