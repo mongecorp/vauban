@@ -124,11 +124,11 @@ use vauban_policy_contract::{
 };
 use vauban_preflight::{Gap, REQUIRED_ROLES, Unmet, database_gaps};
 use vauban_provenance::application::StandingsUnderTrust;
-use vauban_provenance::application::check_signatures_again;
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
 use vauban_provenance::application::{ProvenanceRecording, read_attached_before};
+use vauban_provenance::application::{check_signatures_again, rewrite_kept_keys};
 use vauban_provenance::contract::{PROVENANCE_CHANGED, REPOSITORY_TRUST_CHANGED};
 use vauban_provenance::infrastructure::http::{
     self as provenance_http, RepositoryTrustApi, repository_trust_router,
@@ -903,6 +903,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             compose_uncomposed_maven_files(&durable).await?;
             publish_what_versions_are_held_as_once(&durable).await?;
             check_unknown_signatures_again(&durable, &signatures).await?;
+            rewrite_trusted_keys_kept_before(&durable).await?;
             raise_low_blob_counts(&durable).await?;
             let collected = maintain(&durable, Duration::from_secs(gc_grace_seconds)).await;
             let synced = sync_advisory_feeds(&durable, &advisories).await;
@@ -2685,6 +2686,19 @@ async fn publish_what_versions_are_held_as_once(
 
 /// How many refused signatures are read at a time to be checked again.
 const SIGNATURES_PER_BATCH: usize = 500;
+
+/// How many versions of the trusts kept are rewritten at a time.
+const TRUSTS_PER_BATCH: usize = 500;
+
+/// Rewrites the keys each trust kept before a declaration kept the public key alone.
+async fn rewrite_trusted_keys_kept_before(
+    durable: &DurableSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let kept = PostgresTrustPolicies::new(durable.pool().await?);
+    let rewritten = rewrite_kept_keys(&kept, TRUSTS_PER_BATCH).await?;
+    println!("vauban maintain: rewrote the keys {rewritten} trusts kept as declared before");
+    Ok(())
+}
 
 /// Checks again the signatures refused by a trusted root that did not know their log or authority.
 async fn check_unknown_signatures_again(

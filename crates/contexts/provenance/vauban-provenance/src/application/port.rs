@@ -232,6 +232,30 @@ pub trait TrustPolicies: Send + Sync {
     ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
 }
 
+/// One version of a repository's trust, by the keys it keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptKeys {
+    pub repository: uuid::Uuid,
+    pub version: i64,
+    pub keys: Vec<String>,
+}
+
+/// The keys every version of every repository's trust keeps, as they were kept.
+pub trait KeptTrustKeys: Send + Sync {
+    /// Up to `limit` versions, those after `after` by repository then version.
+    fn kept_keys(
+        &self,
+        after: Option<&KeptKeys>,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<KeptKeys>, TrustPoliciesError>> + Send;
+
+    /// Keeps `keys` in place of what that version kept, nothing else of it changed.
+    fn rewrite_keys(
+        &self,
+        rewritten: &KeptKeys,
+    ) -> impl Future<Output = Result<(), TrustPoliciesError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum TrustPoliciesError {
     #[error("the trust policy changed meanwhile")]

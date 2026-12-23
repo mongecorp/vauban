@@ -48,6 +48,7 @@ mod signatures_held_before;
 mod stalled_connections;
 mod telemetry;
 mod termination;
+mod trusted_keys_rewritten;
 mod unaccounted;
 mod unevaluated_pulls;
 mod unknown_ecosystem;
