@@ -2,13 +2,14 @@
 //! move, in one transaction.
 
 use sqlx::{PgConnection, PgPool};
+use vauban_registry::contract::ManifestCursor;
 use vauban_storage::contract::Digest;
 
 use super::PostgresTrustPolicies;
 use crate::application::port::{
-    KeptSignatureStandings, KeyCheck, KeyCheckPages, KeySignatures, ProvenanceRecords,
-    RecordsError, RefusedSignature, RefusedSignatures, SignatureCheck, SignatureRecords,
-    TrustPolicies,
+    AttachedReading, AttachedReadings, KeptSignatureStandings, KeyCheck, KeyCheckPages,
+    KeySignatures, Pass, ProvenanceRecords, RecordsError, RefusedSignature, RefusedSignatures,
+    SignatureCheck, SignatureRecords, TrustPolicies,
 };
 use crate::contract::{
     ClaimedLevels, ClaimedProvenance, HeldUnder, KEY_CHECKS_PAGE, KeyCheckedUpTo, KeyChecksPage,
@@ -126,6 +127,55 @@ impl SignatureRecords for PostgresProvenance {
             revise(&mut transaction, &subject).await?;
         }
         transaction.commit().await.map_err(unavailable)
+    }
+}
+
+impl AttachedReadings for PostgresProvenance {
+    async fn reading(&self) -> Result<Option<AttachedReading>, RecordsError> {
+        let row = sqlx::query!(
+            "SELECT began_at, is_second_pass, repository_id, artefact_id, is_done
+               FROM attached_reading"
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(row.map(|row| AttachedReading {
+            began_at: row.began_at,
+            pass: if row.is_second_pass {
+                Pass::Second
+            } else {
+                Pass::First
+            },
+            after: row
+                .repository_id
+                .zip(row.artefact_id)
+                .map(|(repository, artefact)| ManifestCursor {
+                    repository,
+                    artefact,
+                }),
+            is_done: row.is_done,
+        }))
+    }
+
+    async fn keep(&self, reading: &AttachedReading) -> Result<(), RecordsError> {
+        sqlx::query!(
+            "INSERT INTO attached_reading
+                    (began_at, is_second_pass, repository_id, artefact_id, is_done)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (is_the_only_row)
+             DO UPDATE SET began_at = EXCLUDED.began_at, is_second_pass = EXCLUDED.is_second_pass,
+                           repository_id = EXCLUDED.repository_id,
+                           artefact_id = EXCLUDED.artefact_id, is_done = EXCLUDED.is_done",
+            reading.began_at,
+            reading.pass == Pass::Second,
+            reading.after.map(|after| after.repository),
+            reading.after.map(|after| after.artefact),
+            reading.is_done,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
     }
 }
 
