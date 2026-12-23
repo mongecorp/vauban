@@ -37,23 +37,18 @@ pub async fn unsettled_among(
     digests: &[String],
 ) -> Result<HashMap<String, Settlement>, OutboxError> {
     let owed = sqlx::query!(
-        r#"WITH owed AS (
-             SELECT o.id, o.parked_at, o.payload ->> 'digest' AS digest FROM outbox o
-             WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3)
-               AND NOT EXISTS (
-                 SELECT 1 FROM outbox_delivery d
-                 WHERE d.event_id = o.id AND d.subscriber = $2 AND d.delivered_at IS NOT NULL
-               )
-           ), opened AS (
-             SELECT d.event_id, d.parked_at FROM outbox_delivery d
-             WHERE d.subscriber = $2 AND d.event_id IN (SELECT id FROM owed)
-           ), standing AS (
-             SELECT owed.digest, opened.parked_at FROM owed JOIN opened ON opened.event_id = owed.id
-             UNION ALL
-             SELECT digest, parked_at FROM owed WHERE id NOT IN (SELECT event_id FROM opened)
-           )
-           SELECT digest AS "digest!", bool_or(parked_at IS NULL) AS "is_awaited!"
-           FROM standing GROUP BY digest"#,
+        r#"SELECT o.payload ->> 'digest' AS "digest!",
+                  bool_or(CASE WHEN d.is_opened THEN d.parked_at ELSE o.parked_at END IS NULL)
+                      AS "is_awaited!"
+           FROM outbox o
+           CROSS JOIN LATERAL (
+             SELECT count(*) > 0 AS is_opened, max(parked_at) AS parked_at,
+                    count(delivered_at) > 0 AS is_delivered
+             FROM outbox_delivery
+             WHERE event_id = o.id AND subscriber = $2
+           ) d
+           WHERE o.topic = $1 AND o.payload ->> 'digest' = ANY($3) AND NOT d.is_delivered
+           GROUP BY 1"#,
         topic,
         subscriber,
         digests,
