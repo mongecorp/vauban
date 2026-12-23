@@ -290,6 +290,35 @@ describe('Artefact', () => {
     ]).toEqual([true, false]);
   });
 
+  /** A Maven release's main jar: no promotion moves it either. */
+  function mainJar() {
+    return artefact({
+      mediaType: 'application/java-archive',
+      placements: [
+        placement('maven-releases', {
+          tags: [],
+          package: { name: 'com.acme:billing-core', version: '2.4.0' },
+          links: {},
+        }),
+      ],
+    });
+  }
+
+  it('is titled by group, artifact and version when it is a Maven release', async () => {
+    const fixture = await opened(mainJar());
+
+    expect(heading(fixture)).toBe('com.acme:billing-core:2.4.0');
+  });
+
+  it('says in words that a Maven release is a Maven archive', async () => {
+    const fixture = await opened(mainJar());
+
+    expect([
+      page(fixture).includes('Maven archive'),
+      page(fixture).includes('application/java-archive'),
+    ]).toEqual([true, false]);
+  });
+
   it('says nothing of promotion for what no promotion moves', async () => {
     const fixture = await opened(tarball());
 

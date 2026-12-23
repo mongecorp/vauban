@@ -246,7 +246,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Part of a repository's name, a tag, a digest or a package's `name@version`, in any case.",
+            "description": "Part of a repository's name, a tag, a digest, a package's `name@version` or a Maven\nrelease's `group:artifact:version`, in any case.",
             "required": false,
             "schema": {
               "type": "string"
@@ -264,7 +264,7 @@
           {
             "name": "ecosystem",
             "in": "query",
-            "description": "`oci` or `npm`.",
+            "description": "`oci`, `npm` or `maven`.",
             "required": false,
             "schema": {
               "type": "string"
