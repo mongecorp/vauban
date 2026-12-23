@@ -584,3 +584,29 @@ async fn refuses_keys_sent_as_one_text_without_repeating_what_was_sent() {
         )
     );
 }
+
+const README: &str = include_str!("../../../../../../README.md");
+
+/// The README's one `json` block: the declaration it shows.
+fn readme_declaration() -> Value {
+    let block = README
+        .split("```json\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .unwrap_or_default();
+    serde_json::from_str(block).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn keeps_the_signer_and_the_key_the_readme_declares() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, _) = install
+        .declare(HERE, Some("\"0\""), readme_declaration())
+        .await;
+
+    assert_eq!(
+        (status, install.kept.of(acme_app())),
+        (StatusCode::NO_CONTENT, Some(declared_once()))
+    );
+}

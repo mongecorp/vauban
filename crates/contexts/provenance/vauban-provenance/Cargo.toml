@@ -21,7 +21,7 @@ sha2 = "0.11"
 sigstore_protobuf_specs = "0.5"
 sqlx.workspace = true
 thiserror.workspace = true
-time = "0.3"
+time = { version = "0.3", features = ["formatting"] }
 tokio = { workspace = true, features = ["io-util"] }
 tracing.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
