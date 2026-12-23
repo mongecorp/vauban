@@ -6,3 +6,6 @@ CREATE TABLE attached_content (
 );
 
 GRANT SELECT, INSERT ON attached_content TO vauban_app;
+
+-- Read again what is attached to images, so what is held already is read for what it holds.
+DELETE FROM attached_reading;
