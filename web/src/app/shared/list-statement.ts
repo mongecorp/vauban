@@ -116,6 +116,11 @@ export class ListStatement {
     });
   }
 
+  /** Moves focus to what the list says it shows. */
+  public focus() {
+    this.said().nativeElement.focus();
+  }
+
   protected cleared(filter: string) {
     this.refusedWhenCleared = this.refusedNames();
     this.clear.emit(filter);
