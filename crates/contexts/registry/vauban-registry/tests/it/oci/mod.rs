@@ -32,7 +32,7 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
     MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, Upstream,
+    RepositoryName, SnapshotVersions, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -1868,6 +1868,27 @@ impl Registry {
         let caller = self.deployer(bearer).await;
         self.maven_download_by(enforcement)
             .artifact_versions(&caller, &self.repository(), group, artifact)
+            .await
+            .expect("the Maven files answer")
+    }
+
+    /// What the metadata of the snapshot `coordinates` names states of its builds in this
+    /// registry's repository.
+    pub async fn maven_snapshot_versions(
+        &self,
+        bearer: Option<&str>,
+        coordinates: &MavenCoordinates,
+        enforcement: impl Enforcement,
+    ) -> Option<SnapshotVersions> {
+        let caller = self.deployer(bearer).await;
+        self.maven_download_by(enforcement)
+            .snapshot_versions(
+                &caller,
+                &self.repository(),
+                &coordinates.group,
+                &coordinates.artifact,
+                &coordinates.version,
+            )
             .await
             .expect("the Maven files answer")
     }
