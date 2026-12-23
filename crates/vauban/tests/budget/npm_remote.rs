@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_identity_contract::{Action, Caller};
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
+use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 use vauban_registry::application::port::{Access, Asking, RepositoryAccess};
 use vauban_registry::application::{
     Downloaded, PackageDownload, PackagePullThrough, PackageReading,
@@ -136,7 +136,7 @@ impl RepositoryAccess for Anyone {
 struct Unenforced;
 
 impl Enforcement for Unenforced {
-    async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
+    async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PulledArtefact) -> PullDecision {
         unreachable!("a repository that does not enforce policy never asks it")
     }
 }

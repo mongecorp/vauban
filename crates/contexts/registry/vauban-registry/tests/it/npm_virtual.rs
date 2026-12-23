@@ -7,7 +7,7 @@ use crate::oci::Registry;
 
 use serde_json::json;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind,
 };
 use vauban_registry::application::{Downloaded, PackageReadingUnavailable, PublishRefused};
 use vauban_registry::contract::UPSTREAM_PACKUMENT_STALE;
@@ -349,7 +349,7 @@ impl Enforcement for RefusingEvery {
         repository: &str,
         _: uuid::Uuid,
         _: &Digest,
-        _: &impl PushTime,
+        _: &impl PulledArtefact,
     ) -> PullDecision {
         self.0
             .lock()
