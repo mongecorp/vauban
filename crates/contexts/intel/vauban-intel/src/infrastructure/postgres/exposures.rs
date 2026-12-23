@@ -62,6 +62,7 @@ impl Exposures for PostgresExposures {
         lock_advisories(&mut transaction, &changes).await?;
         apply(&mut transaction, &changes).await?;
         apply_in_all(&mut transaction, &changes).await?;
+        keep_first_found(&mut transaction, &changes).await?;
         keep(&mut transaction, digest, &now).await?;
         transaction.commit().await.map_err(unavailable)
     }
@@ -434,6 +435,39 @@ async fn apply_in_all(
             AND total.affected = 0",
         &feeds as &[&str],
         &ids as &[&str],
+    )
+    .execute(connection)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
+/// Keeps the advisory set in force for each advisory that reaches more holdings under an authority,
+/// unless one is already kept from when it first did.
+async fn keep_first_found(
+    connection: &mut PgConnection,
+    changes: &[ExposureChange],
+) -> Result<(), ExposureError> {
+    let reached: Vec<&ExposureChange> = changes
+        .iter()
+        .filter(|change| change.holdings > 0)
+        .collect();
+    let authorities: Vec<uuid::Uuid> = reached.iter().map(|change| change.authority).collect();
+    let feeds: Vec<&str> = reached.iter().map(|c| c.advisory.feed.as_str()).collect();
+    let ids: Vec<&str> = reached
+        .iter()
+        .map(|c| c.advisory.advisory_id.as_str())
+        .collect();
+    sqlx::query!(
+        "INSERT INTO advisory_first_found (feed, advisory_id, authority, first_found_in)
+         SELECT reached.feed, reached.advisory_id, reached.authority,
+                (SELECT coalesce(max(version), 0) FROM advisory_set
+                  WHERE committed_at IS NOT NULL)
+           FROM unnest($1::text[], $2::text[], $3::uuid[]) AS reached (feed, advisory_id, authority)
+         ON CONFLICT DO NOTHING",
+        &feeds as &[&str],
+        &ids as &[&str],
+        &authorities,
     )
     .execute(connection)
     .await
