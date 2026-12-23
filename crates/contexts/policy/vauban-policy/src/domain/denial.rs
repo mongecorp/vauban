@@ -121,6 +121,9 @@ pub enum ProvenanceShortfall {
     /// Vauban reads provenance for images alone.
     NotReadForPackages,
     NoneAttached {
+        /// Whether that is only because the artefact's upstream could not be asked for one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        is_upstream_to_ask: bool,
         #[serde(default)]
         required_builder: Option<String>,
         #[serde(default)]
@@ -243,6 +246,11 @@ fn signature_explanation(shortfall: &SignatureShortfall, trusting: &str) -> Stri
              {not_a_vulnerability} Signing this digest with an identity {trusting} trusts, \
              and pushing the signature, clears it."
         ),
+        SignatureShortfall::UpstreamNotAsked => format!(
+            "The registry it comes from could not be asked for its signatures. {trusting} serves \
+             only what a signer it trusts has signed. {not_a_vulnerability} A signature {trusting} \
+             trusts, pulled through {trusting}, clears it."
+        ),
         SignatureShortfall::SignedByUntrusted { identity, issuer } => {
             let signer = match issuer {
                 Some(issuer) => signer_issued_by(identity, issuer),
@@ -280,13 +288,19 @@ fn provenance_explanation(shortfall: &ProvenanceShortfall, refusing: &str) -> St
              provenance clears it."
         ),
         ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask,
             required_builder,
             required_source,
         } => {
             let built = built_as_required(required_builder.as_deref(), required_source.as_deref());
             let clears = if built.is_empty() { "" } else { "," };
+            let wanting = if *is_upstream_to_ask {
+                "The registry it comes from could not be asked for its provenance."
+            } else {
+                "No provenance is attached to it."
+            };
             format!(
-                "No provenance is attached to it. {not_a_vulnerability} Attaching a provenance \
+                "{wanting} {not_a_vulnerability} Attaching a provenance \
                  signed by a signer {refusing} trusts{built}{clears} clears it."
             )
         }
@@ -451,8 +465,68 @@ mod tests {
     }
 
     #[test]
+    fn explains_a_refusal_for_a_provenance_its_upstream_could_not_be_asked_for() {
+        let shortfall = ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: true,
+            required_builder: None,
+            required_source: Some("git+https://git.example/app".to_owned()),
+        };
+
+        assert_eq!(
+            refused_for_provenance(shortfall).explanation().as_deref(),
+            Some(
+                "The registry it comes from could not be asked for its provenance. That is not a \
+                 known vulnerability. Attaching a provenance signed by a signer acme/releases \
+                 trusts, built from git+https://git.example/app, clears it."
+            )
+        );
+    }
+
+    #[test]
+    fn keeps_a_missing_provenance_as_an_earlier_version_reads_it() {
+        for is_upstream_to_ask in [false, true] {
+            let shortfall = ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask,
+                required_builder: None,
+                required_source: None,
+            };
+            let kept = serde_json::to_value(&shortfall).expect("a shortfall serialises");
+            assert_eq!(kept["shortfall"], "none-attached");
+        }
+    }
+
+    #[test]
+    fn reads_a_missing_provenance_an_earlier_version_kept() {
+        let kept = serde_json::json!({ "shortfall": "none-attached" });
+        assert_eq!(
+            serde_json::from_value::<ProvenanceShortfall>(kept).expect("a kept shortfall"),
+            ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask: false,
+                required_builder: None,
+                required_source: None,
+            }
+        );
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_signature_its_upstream_could_not_be_asked_for() {
+        assert_eq!(
+            refused_for(SignatureShortfall::UpstreamNotAsked)
+                .explanation()
+                .as_deref(),
+            Some(
+                "The registry it comes from could not be asked for its signatures. acme/releases-mirror \
+                 serves only what a signer it trusts has signed. That is not a known \
+                 vulnerability. A signature acme/releases-mirror trusts, pulled through acme/releases-mirror, \
+                 clears it."
+            )
+        );
+    }
+
+    #[test]
     fn explains_a_refusal_of_an_artefact_with_no_provenance_attached() {
         let shortfall = ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
             required_builder: None,
             required_source: None,
         };
@@ -469,6 +543,7 @@ mod tests {
     #[test]
     fn names_the_builder_and_source_required_in_what_clears_a_refusal_for_no_provenance() {
         let shortfall = ProvenanceShortfall::NoneAttached {
+            is_upstream_to_ask: false,
             required_builder: Some("https://ci.example/runner".to_owned()),
             required_source: Some("git+https://git.example/app".to_owned()),
         };

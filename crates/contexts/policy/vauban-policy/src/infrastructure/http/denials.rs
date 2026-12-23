@@ -157,8 +157,9 @@ pub struct DenialView {
     /// The version that fixes the finding, as known when it was judged.
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_version: Option<String>,
-    /// Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-    /// `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+    /// Why no signature was trusted, for a rule requiring one: `unsigned`,
+    /// `upstream-not-asked` when the registry it comes from could not be asked for one,
+    /// `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
     /// `keys-not-verified` as an earlier version kept it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "signed-by-untrusted")]
@@ -198,7 +199,8 @@ pub struct DenialView {
     links: DenialLinks,
 }
 
-/// Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,
+/// Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`,
+/// `upstream-not-asked` when the registry it comes from could not be asked for one, `unverified`,
 /// `signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -250,10 +252,15 @@ impl From<ProvenanceShortfall> for ProvenanceShortfallView {
                 ..none
             },
             ProvenanceShortfall::NoneAttached {
+                is_upstream_to_ask,
                 required_builder,
                 required_source,
             } => Self {
-                shortfall: "none-attached",
+                shortfall: if is_upstream_to_ask {
+                    "upstream-not-asked"
+                } else {
+                    "none-attached"
+                },
                 required_builder,
                 required_source,
                 ..none
