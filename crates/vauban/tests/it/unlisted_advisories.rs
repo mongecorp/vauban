@@ -39,6 +39,7 @@ use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 pub const REPOSITORY: &str = "team/app";
@@ -89,6 +90,7 @@ pub fn judging(
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
+        supply: NothingSupplied,
     }
 }
 

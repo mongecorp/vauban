@@ -36,6 +36,7 @@ impl Default for Policy {
                 disabled_for: vec![],
                 rule: Rule::CompositionQuality {
                     refuses_partial: false,
+                    accepts_signed_supply: false,
                 },
             }],
         }
@@ -93,6 +94,20 @@ impl Policy {
         self.rules
             .iter()
             .any(|authored| authored.rule.judges_licences())
+    }
+
+    /// Whether a composition rule lets a signed SBOM stand in for a composition Vauban could not
+    /// read.
+    pub fn accepts_signed_supply(&self) -> bool {
+        self.rules.iter().any(|authored| {
+            matches!(
+                authored.rule,
+                Rule::CompositionQuality {
+                    accepts_signed_supply: true,
+                    ..
+                }
+            )
+        })
     }
 
     /// Whether any rule judges what is attached to an artefact.

@@ -37,6 +37,7 @@ use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
 use crate::own_database::OwnDatabase;
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 const REPOSITORY: &str = "team/app";
@@ -69,6 +70,7 @@ type Judging = ArtefactJudging<
     PostgresPolicies,
     PostgresWaivers,
     NothingVerified,
+    NothingSupplied,
 >;
 
 type Gate = PullEnforcement<Keys, PostgresVerdictCache, Arc<Judging>, AnnouncedProgress>;
@@ -95,6 +97,7 @@ fn gate(pool: &PgPool, announcements: &Arc<Announcements>) -> Gate {
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
+        supply: NothingSupplied,
     };
     PullEnforcement::new(
         keys(),

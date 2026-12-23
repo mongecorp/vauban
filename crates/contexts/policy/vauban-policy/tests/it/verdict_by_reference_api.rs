@@ -144,6 +144,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: false,
             signature: None,
             signed_index: None,
+            supplied: None,
         })
     }
 }

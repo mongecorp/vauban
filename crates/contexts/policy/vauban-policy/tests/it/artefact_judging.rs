@@ -8,7 +8,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Occurrence, ReadModelError,
-    Uncomposed,
+    Uncomposed, UnknownReason,
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
@@ -18,13 +18,16 @@ use vauban_intel::contract::{
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
     DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement,
-    Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache,
-    VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
+    KeptVerdict, Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError,
+    SignedSupply, SignedSupplyError, StandIn, VerdictCache, VerdictCacheError, VerdictKeys,
+    VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
     AuthoredRule, Decision, Denial, Finding, JudgedFinding, Policy, Rule, Severity,
-    UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason, Verdict, VerdictKey,
+    Waiver, WaiverRequest, WaiverScope,
 };
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
@@ -77,6 +80,8 @@ struct Cache {
     kept: Mutex<Vec<Verdict>>,
     /// When each verdict kept stops being found, in the order kept.
     kept_until: Mutex<Vec<Option<OffsetDateTime>>>,
+    /// Whether each verdict kept was judged on a signed SBOM's claims, in the order kept.
+    kept_on_claims: Mutex<Vec<bool>>,
 }
 
 impl VerdictCache for Cache {
@@ -101,6 +106,21 @@ impl VerdictCache for Cache {
             .expect("the cache is not poisoned")
             .push(valid_until);
         Ok(verdict.clone())
+    }
+
+    async fn keep_among(
+        &self,
+        verdicts: &[KeptVerdict],
+    ) -> Result<Vec<Verdict>, VerdictCacheError> {
+        let mut held = Vec::with_capacity(verdicts.len());
+        for kept in verdicts {
+            self.kept_on_claims
+                .lock()
+                .expect("the cache is not poisoned")
+                .push(kept.is_judged_on_claims);
+            held.push(self.keep(&kept.verdict, kept.valid_until).await?);
+        }
+        Ok(held)
     }
 }
 
@@ -341,6 +361,7 @@ type Judging<'a> = ArtefactJudging<
     Install,
     Register,
     Unsigned,
+    NothingSupplied,
 >;
 
 /// A complete composition with `findings`, advisories fresh, no waiver, judged by `policy`.
@@ -355,6 +376,7 @@ fn judging<'a>(cache: &'a Cache, policy: Policy, findings: Vec<PublishedFinding>
         policies: Install(policy),
         waivers: Register(vec![]),
         provenance: ALL_READ,
+        supply: NothingSupplied,
     }
 }
 
@@ -992,6 +1014,7 @@ async fn foreseeing_a_judgement_answers_the_verdict_kept_under_the_current_key_w
             is_kept: true,
             signature: Some(SignatureStanding::Untrusted(SignatureShortfall::Unsigned)),
             signed_index: None,
+            supplied: None,
         }
     );
 }
@@ -1082,6 +1105,7 @@ async fn an_artefact_judged_twice_at_once_is_answered_the_verdict_kept() {
         policies: Install(above_high()),
         waivers: Register(vec![]),
         provenance: ALL_READ,
+        supply: NothingSupplied,
     };
     let held = Holding {
         digest: digest(),
@@ -1113,6 +1137,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
         policies: Install(only(Rule::SignatureRequired)),
         waivers: Register(vec![]),
         provenance: ALL_READ,
+        supply: NothingSupplied,
     };
 
     let decision = judging
@@ -1214,6 +1239,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_policy_it_was_judged_by() {
         policies: SavedMeanwhile(above_high()),
         waivers: Register(vec![]),
         provenance: ALL_READ,
+        supply: NothingSupplied,
     };
 
     let verdict = judging
@@ -1273,6 +1299,7 @@ async fn a_verdict_is_kept_under_the_version_of_the_waiver_set_it_was_judged_by(
         policies: Install(above_high()),
         waivers: GrantedMeanwhile(vec![]),
         provenance: ALL_READ,
+        supply: NothingSupplied,
     };
 
     let verdict = judging
@@ -1349,6 +1376,7 @@ fn judged_on_an_index_that_landed_meanwhile(
     Install,
     Register,
     SignedOnItsIndex,
+    NothingSupplied,
 > {
     ArtefactJudging {
         keys: IndexLandedMeanwhile,
@@ -1360,6 +1388,7 @@ fn judged_on_an_index_that_landed_meanwhile(
         policies: Install(only(Rule::SignatureRequired)),
         waivers: Register(vec![]),
         provenance: SignedOnItsIndex,
+        supply: NothingSupplied,
     }
 }
 
@@ -1445,6 +1474,7 @@ fn promoting_with_its_index(
     Install,
     Register,
     SignedOnTheIndexArriving,
+    NothingSupplied,
 > {
     ArtefactJudging {
         keys: Keys,
@@ -1456,6 +1486,7 @@ fn promoting_with_its_index(
         policies: Install(only(Rule::SignatureRequired)),
         waivers: Register(vec![]),
         provenance: SignedOnTheIndexArriving,
+        supply: NothingSupplied,
     }
 }
 
@@ -1514,6 +1545,7 @@ async fn a_verdict_trusted_through_an_index_its_key_does_not_read_is_not_kept() 
         policies: Install(only(Rule::SignatureRequired)),
         waivers: Register(vec![]),
         provenance: SignedOnItsIndex,
+        supply: NothingSupplied,
     };
 
     judging
@@ -1525,4 +1557,236 @@ async fn a_verdict_trusted_through_an_index_its_key_does_not_read_is_not_kept() 
         *cache.kept.lock().expect("the cache is not poisoned"),
         vec![]
     );
+}
+
+const SBOM: &str = "sha256:7777777777777777777777777777777777777777777777777777777777777777";
+
+/// A signed SBOM standing in, holding a critical finding, read in advisory set 9; counts the asks.
+struct StandsIn {
+    stand_in: Option<StandIn>,
+    asked: AtomicUsize,
+}
+
+impl StandsIn {
+    fn holding(findings: Vec<PublishedFinding>) -> Self {
+        Self {
+            stand_in: Some(StandIn {
+                supplied: SuppliedComposition {
+                    sbom: SBOM.to_owned(),
+                    signer: SupplySigner::Key {
+                        fingerprint: "SHA256:abcdef".to_owned(),
+                    },
+                    components: 2,
+                    uncompared: 0,
+                },
+                findings,
+                advisory_set: 9,
+            }),
+            asked: AtomicUsize::new(0),
+        }
+    }
+
+    fn times_asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+impl SignedSupply for &StandsIn {
+    async fn stand_in(&self, _: &Digest, _: Uuid) -> Result<Option<StandIn>, SignedSupplyError> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Ok(self.stand_in.clone())
+    }
+}
+
+fn unknown() -> CompositionQuality {
+    CompositionQuality::Unknown {
+        reason: UnknownReason::NoPackageDatabase,
+    }
+}
+
+fn accepting_signed_supply() -> Policy {
+    Policy::new(vec![
+        AuthoredRule {
+            id: "known-composition".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-01 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        },
+        AuthoredRule {
+            id: "no-critical".to_owned(),
+            author: "alice".to_owned(),
+            modified_at: datetime!(2026-12-01 09:00 UTC),
+            disabled_for: vec![],
+            rule: Rule::SeverityThreshold {
+                minimum: Severity::Critical,
+            },
+        },
+    ])
+    .expect("distinct rules")
+}
+
+fn with_a_licence_rule(policy: Policy) -> Policy {
+    let mut rules = policy.rules().to_vec();
+    rules.push(AuthoredRule {
+        id: "licensed".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![],
+        rule: Rule::UndeterminedLicence,
+    });
+    Policy::new(rules).expect("distinct rules")
+}
+
+/// An artefact of `composition`, judged by `policy`, with `supply` standing in where it may.
+fn judged_with_supply<'a>(
+    cache: &'a Cache,
+    composition: CompositionQuality,
+    policy: Policy,
+    supply: &'a StandsIn,
+) -> impl JudgeArtefact + 'a {
+    ArtefactJudging {
+        keys: Keys,
+        cache,
+        compositions: Compositions::of(Some(composition)),
+        awaited: Awaited(Ok(Uncomposed::Awaited)),
+        findings: Findings::matched(Ok(vec![])),
+        advisory_set: AdvisorySet(Some(NOW - Duration::hours(1))),
+        policies: Install(policy),
+        waivers: Register(vec![]),
+        provenance: ALL_READ,
+        supply,
+    }
+}
+
+async fn judged_on(judging: impl JudgeArtefact) -> Verdict {
+    judging
+        .judge(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, NOW)
+        .await
+        .expect("the inputs are readable")
+}
+
+#[tokio::test]
+async fn an_artefact_vauban_could_not_read_is_judged_on_the_signed_sbom_its_policy_accepts() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![critical_finding()]);
+
+    let verdict = judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        accepting_signed_supply(),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(refusing_rule(&verdict), Some("no-critical"));
+}
+
+#[tokio::test]
+async fn a_verdict_judged_on_a_signed_sbom_is_kept_as_judged_on_its_claims() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+
+    judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        accepting_signed_supply(),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(*cache.kept_on_claims.lock().expect("not poisoned"), [true]);
+}
+
+#[tokio::test]
+async fn a_verdict_judged_on_a_signed_sbom_is_judged_in_the_advisory_set_its_claims_were_read_in() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+
+    let verdict = judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        accepting_signed_supply(),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(verdict.key().advisory_set_version, 9);
+}
+
+#[tokio::test]
+async fn no_signed_sbom_is_asked_for_where_the_policy_accepts_none() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+
+    judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        only(Rule::CompositionQuality {
+            refuses_partial: false,
+            accepts_signed_supply: false,
+        }),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(supply.times_asked(), 0);
+}
+
+#[tokio::test]
+async fn no_signed_sbom_is_asked_for_an_artefact_whose_composition_is_known() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+
+    judged_on(judged_with_supply(
+        &cache,
+        CompositionQuality::Complete,
+        accepting_signed_supply(),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(supply.times_asked(), 0);
+}
+
+#[tokio::test]
+async fn an_artefact_judged_by_a_licence_rule_is_judged_on_no_signed_sbom() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+
+    let verdict = judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        with_a_licence_rule(accepting_signed_supply()),
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(refusing_rule(&verdict), Some("known-composition"));
+}
+
+#[tokio::test]
+async fn an_artefact_judged_by_a_licence_rule_is_refused_naming_the_signed_sbom_that_states_no_licence()
+ {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+
+    let verdict = judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        with_a_licence_rule(accepting_signed_supply()),
+        &supply,
+    ))
+    .await;
+
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("refused");
+    };
+    assert!(matches!(
+        denial.supplied,
+        Some(SupplyStanding::LicencesUnstated(_))
+    ));
 }

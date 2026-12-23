@@ -42,6 +42,7 @@ mod released_judging;
 mod released_reevaluation;
 mod repository_policy;
 mod signed_on_an_index;
+mod signed_supply;
 mod standing_evidence;
 mod standing_verdicts;
 mod superseded_verdicts;

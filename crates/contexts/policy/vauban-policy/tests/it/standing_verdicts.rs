@@ -114,6 +114,7 @@ impl ForeseeJudgement for &Judging {
             is_kept: false,
             signature: None,
             signed_index: None,
+            supplied: None,
         })
     }
 }

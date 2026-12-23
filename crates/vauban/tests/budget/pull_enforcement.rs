@@ -23,6 +23,7 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
 };
 use vauban_policy::domain::{Denial, Verdict};
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresVerdictCache, PostgresVersionsInForce, PostgresWaivers,
 };
@@ -128,6 +129,7 @@ pub(crate) fn judging(pool: &PgPool) -> impl JudgeArtefact + ArtefactEvaluation 
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
+        supply: NothingSupplied,
     }
 }
 

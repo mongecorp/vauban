@@ -7,7 +7,7 @@ use vauban_provenance::contract::{
 
 use super::{
     ArtefactFacts, AuthoredRule, Decision, Denial, Finding, Judged, LicenceShortfall, Policy,
-    ProvenanceShortfall, RefusalKind, Rule, UnevaluableReason, Verdict, VerdictKey,
+    ProvenanceShortfall, RefusalKind, Rule, SupplyStanding, UnevaluableReason, Verdict, VerdictKey,
 };
 
 impl Policy {
@@ -31,10 +31,13 @@ impl Policy {
             return Decision::NonCompliant(Box::new(Denial {
                 authority: Some(facts.authority),
                 judged: Some(judged),
+                supplied: facts.supplied.clone(),
                 ..denial_naming(fired, cause)
             }));
         }
-        if matches!(facts.composition, CompositionQuality::Unknown { .. }) {
+        if matches!(facts.composition, CompositionQuality::Unknown { .. })
+            && facts.supplied.is_none()
+        {
             return Decision::Unevaluable(UnevaluableReason::CompositionUnknown);
         }
         Decision::Compliant
@@ -214,10 +217,18 @@ fn unvouched(
 
 fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime) -> bool {
     match rule {
-        Rule::CompositionQuality { refuses_partial } => match facts.composition {
-            CompositionQuality::Complete => false,
-            CompositionQuality::Partial { .. } => *refuses_partial,
-            CompositionQuality::Unknown { .. } => true,
+        Rule::CompositionQuality {
+            refuses_partial,
+            accepts_signed_supply,
+        } => match (&facts.composition, &facts.supplied) {
+            (CompositionQuality::Complete, _) => false,
+            (CompositionQuality::Partial { .. }, _) => *refuses_partial,
+            (CompositionQuality::Unknown { .. }, Some(SupplyStanding::JudgedOn(supplied)))
+                if *accepts_signed_supply =>
+            {
+                supplied.uncompared > 0 && *refuses_partial
+            }
+            (CompositionQuality::Unknown { .. }, _) => true,
         },
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))

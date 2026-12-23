@@ -2,8 +2,13 @@
 
 use sqlx::PgPool;
 use vauban_composition::infrastructure::{PostgresCompositionRecords, StoredAwaitedCompositions};
-use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::{ArtefactJudging, CurrentVerdictKeys, ReleasedReevaluation};
+use vauban_intel::application::ClaimsMatching;
+use vauban_intel::infrastructure::postgres::{
+    PostgresAdvisoryRanges, PostgresAdvisorySets, PostgresFindings,
+};
+use vauban_policy::application::{
+    ArtefactJudging, CurrentVerdictKeys, ReleasedReevaluation, TrustedSupply,
+};
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresReevaluations, PostgresVerdictCache, PostgresVersionsInForce,
     PostgresWaivers,
@@ -58,7 +63,27 @@ pub type Judging = ArtefactJudging<
         PostgresPlacements,
         PostgresProvenance,
     >,
+    Supply,
 >;
+
+/// The signed SBOMs supplied for an artefact Vauban could not read, the trust of its repository,
+/// and what their claims hold.
+pub type Supply = TrustedSupply<
+    PostgresCompositionRecords,
+    StandingsUnderTrust<PostgresProvenance, DeclaredRepositories>,
+    ClaimsMatching<PostgresAdvisoryRanges>,
+>;
+
+pub fn signed_supply(pool: &PgPool) -> Supply {
+    TrustedSupply {
+        supplied: PostgresCompositionRecords::new(pool.clone()),
+        standings: StandingsUnderTrust {
+            kept: PostgresProvenance::new(pool.clone()),
+            names: DeclaredRepositories(PostgresRepositories::new(pool.clone())),
+        },
+        claims: ClaimsMatching::new(PostgresAdvisoryRanges::new(pool.clone())),
+    }
+}
 
 /// An artefact judged against its repository's policy as every input stands now.
 pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging {
@@ -88,6 +113,7 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
             attachments: PostgresPlacements::new(pool.clone()),
             reading: PostgresProvenance::new(pool.clone()),
         },
+        supply: signed_supply(&pool),
     }
 }
 

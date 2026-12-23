@@ -18,6 +18,7 @@ use vauban_policy::application::{
     ArtefactJudging, CurrentVerdictKeys, DraftPreview, PreviewPages, PreviewProgress,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_policy::infrastructure::postgres::{
     PostgresPolicies, PostgresPolicyPreviews, PostgresVerdictCache, PostgresVersionsInForce,
     PostgresWaivers,
@@ -130,6 +131,7 @@ type Judging = ArtefactJudging<
     PostgresPolicies,
     PostgresWaivers,
     NothingVerified,
+    NothingSupplied,
 >;
 
 fn artefact_judging(pool: &PgPool) -> Judging {
@@ -150,6 +152,7 @@ fn artefact_judging(pool: &PgPool) -> Judging {
         policies: PostgresPolicies::new(pool.clone()),
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
+        supply: NothingSupplied,
     }
 }
 

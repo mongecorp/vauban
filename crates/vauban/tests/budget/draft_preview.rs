@@ -33,6 +33,7 @@ use vauban_registry::infrastructure::postgres::{
 };
 
 use crate::percentile::{SAMPLES, p95};
+use vauban_policy::infrastructure::NothingSupplied;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PREVIEW_BUDGET: Duration = Duration::from_secs(1);
@@ -180,6 +181,7 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
             policies: PostgresPolicies::new(pool.clone()),
             waivers: PostgresWaivers::new(pool.clone()),
             provenance: NothingVerified,
+            supply: NothingSupplied,
         },
         policies: PostgresPolicies::new(pool.clone()),
         previews: PostgresPolicyPreviews::new(pool.clone()),
