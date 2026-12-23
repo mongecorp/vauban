@@ -478,6 +478,25 @@ describe('Artefact', () => {
     );
   });
 
+  async function besideVerdict(comparison: object) {
+    const fixture = await judged([
+      { repository: 'team/app', verdict: 'compliant', asOf: AS_OF, comparison },
+    ]);
+    return heldIn(fixture, 'team/app');
+  }
+
+  it('says beside a verdict that its one component was not compared', async () => {
+    expect(await besideVerdict({ components: 1, uncompared: 1, uncomparedSystems: [] })).toContain(
+      'Its one component not compared with any advisory.',
+    );
+  });
+
+  it('says beside a verdict that none of its components was compared', async () => {
+    expect(await besideVerdict({ components: 3, uncompared: 3, uncomparedSystems: [] })).toContain(
+      'None of its 3 components compared with an advisory.',
+    );
+  });
+
   it('leads from each verdict to the advisory set it was judged against', async () => {
     const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
 
