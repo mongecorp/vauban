@@ -1,5 +1,5 @@
-//! A signature, an attestation or an SBOM, recognised by what it holds, is served beside the image
-//! it is about though policy refuses the manifest that carries it as an image.
+//! A signature or an attestation, recognised by what it holds, is served beside the image it is
+//! about though policy refuses the manifest that carries it as an image.
 
 use time::OffsetDateTime;
 use uuid::Uuid;

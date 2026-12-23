@@ -769,8 +769,7 @@ pub trait UnevaluatedPullLog: Send + Sync {
 #[error("the unevaluated pulls cannot be written: {0}")]
 pub struct UnevaluatedPullLogError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-/// How a pulled manifest stands as a signature, an attestation or an SBOM, recognised by what it
-/// holds.
+/// How a pulled manifest stands as signatures or attestations, recognised by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Attachment {
     /// It holds only such documents, about an image the same repository holds.
