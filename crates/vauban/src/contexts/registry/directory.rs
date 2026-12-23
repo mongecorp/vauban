@@ -40,6 +40,7 @@ impl RepositoryDirectory for DeclaredRepositories {
         let listed = self.0.listed().await.map_err(directory_error)?;
         Ok(listed
             .iter()
+            .filter(|repository| !is_retired_virtual(repository))
             .map(|repository| DeclaredRepository {
                 id: repository.id().as_uuid(),
                 name: repository.name().to_string(),
@@ -49,6 +50,10 @@ impl RepositoryDirectory for DeclaredRepositories {
             })
             .collect())
     }
+}
+
+fn is_retired_virtual(repository: &Repository) -> bool {
+    repository.kind() == RepositoryKind::Virtual && repository.is_retired()
 }
 
 /// A virtual repository's members among `listed`, in the order a pull resolves through them.
