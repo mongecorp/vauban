@@ -90,15 +90,19 @@ where
             .provenances(&held)
             .await
             .map_err(unavailable)?;
-        let signed_index = if is_trusted(&under_trust.standing) {
-            None
+        let listed = if is_trusted(&under_trust.standing) {
+            ListedStanding::Uncounted
         } else {
-            let index = self.trusted_index(digest, repository, authority, arriving_with);
-            index.await?
+            let listed = self.listed_standing(digest, repository, authority, arriving_with);
+            listed.await?
         };
-        let (signature, signed_index) = match signed_index {
-            Some((index, standing)) => (standing, Some(index.to_string())),
-            None => (under_trust.standing, None),
+        let (signature, signed_index) = match listed {
+            ListedStanding::Trusted(index, standing) => (standing, Some(index.to_string())),
+            ListedStanding::AwaitingAlgorithm if is_unsigned_standing(&under_trust.standing) => (
+                SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown),
+                None,
+            ),
+            _ => (under_trust.standing, None),
         };
         let evidence = Evidence {
             signature,
@@ -158,14 +162,15 @@ impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, 
 
 impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L, A, R> {
     /// The first index `repository` holds listing `digest` whose signer it trusts, and how its
-    /// signatures stand.
-    async fn trusted_index(
+    /// signatures stand; else whether one awaits the reading of its signature's algorithm.
+    async fn listed_standing(
         &self,
         digest: &Digest,
         repository: &str,
         authority: Uuid,
         arriving_with: Option<&Digest>,
-    ) -> Result<Option<(Digest, SignatureStanding)>, ProvenanceEvidenceError> {
+    ) -> Result<ListedStanding, ProvenanceEvidenceError> {
+        let mut listed = ListedStanding::Uncounted;
         for index in listing(&self.indexes, digest, repository, arriving_with).await? {
             let held = HeldUnder {
                 artefact: index.to_string(),
@@ -173,10 +178,15 @@ impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L
             };
             let standing = self.signatures.standing(&held).await.map_err(unavailable)?;
             if is_trusted(&standing.standing) {
-                return Ok(Some((index, standing.standing)));
+                return Ok(ListedStanding::Trusted(index, standing.standing));
+            }
+            if standing.standing
+                == SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown)
+            {
+                listed = ListedStanding::AwaitingAlgorithm;
             }
         }
-        Ok(None)
+        Ok(listed)
     }
 }
 
@@ -194,6 +204,17 @@ async fn listing(
         listing.push(arriving.clone());
     }
     Ok(listing)
+}
+
+/// What the indexes listing an artefact count for it.
+enum ListedStanding {
+    Trusted(Digest, SignatureStanding),
+    AwaitingAlgorithm,
+    Uncounted,
+}
+
+fn is_unsigned_standing(standing: &SignatureStanding) -> bool {
+    *standing == SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
 }
 
 fn is_trusted(standing: &SignatureStanding) -> bool {

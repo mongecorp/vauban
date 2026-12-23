@@ -29,6 +29,11 @@ fn untrusted_index() -> Digest {
     digest("cc")
 }
 
+/// An index signed with a key whose algorithm is not read yet.
+fn index_awaiting_its_algorithm() -> Digest {
+    digest("ee")
+}
+
 fn trusted() -> SignatureStanding {
     SignatureStanding::Trusted {
         identity: "release".to_owned(),
@@ -56,6 +61,8 @@ impl SignatureStandings for Signatures {
             trusted()
         } else if held.artefact == untrusted_index().to_string() {
             signed_by_a_stranger()
+        } else if held.artefact == index_awaiting_its_algorithm().to_string() {
+            SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown)
         } else {
             SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
         };
@@ -224,4 +231,30 @@ async fn an_image_no_index_counts_for_stands_as_not_asked_while_a_listing_index_
         evidence.signature,
         SignatureStanding::Untrusted(SignatureShortfall::UpstreamNotAsked)
     );
+}
+
+#[tokio::test]
+async fn an_unsigned_image_awaits_the_algorithm_of_an_index_listing_it() {
+    let evidence = evidence(vec![untrusted_index(), index_awaiting_its_algorithm()])
+        .of(&image(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(
+        (evidence.signature, evidence.signed_index),
+        (
+            SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown),
+            None
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_index_whose_signer_is_trusted_counts_before_one_awaiting_its_algorithm() {
+    let evidence = evidence(vec![index_awaiting_its_algorithm(), trusted_index()])
+        .of(&image(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(evidence.signed_index, Some(trusted_index().to_string()));
 }
