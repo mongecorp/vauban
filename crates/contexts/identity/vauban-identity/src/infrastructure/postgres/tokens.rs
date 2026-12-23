@@ -35,7 +35,8 @@ impl Tokens for PostgresTokens {
         let mut transaction = self.pool.begin().await.map_err(store_error)?;
         let inserted = sqlx::query_scalar!(
             r#"INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)
-               VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::bigint))
+               SELECT $1, principal.id, $3, $4, $5, now() + make_interval(secs => $6::bigint)
+               FROM principal WHERE principal.id = $2 AND principal.state = 'active' FOR SHARE
                RETURNING EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!""#,
             id,
             terms.owner.as_uuid(),
@@ -135,7 +136,8 @@ impl Tokens for PostgresTokens {
             r#"SELECT token.id, token.owner_id, principal.name AS owner_name
                FROM token
                JOIN principal ON principal.id = token.owner_id
-               WHERE token.secret_hash = $1 AND token.revoked_at IS NULL AND token.expires_at > now()"#,
+               WHERE token.secret_hash = $1 AND token.revoked_at IS NULL AND token.expires_at > now()
+                 AND principal.state = 'active'"#,
             &secret.0[..]
         )
         .fetch_optional(&self.pool)
@@ -153,7 +155,8 @@ impl Tokens for PostgresTokens {
             r#"SELECT token.id, token.owner_id, principal.name AS owner_name
                FROM token
                JOIN principal ON principal.id = token.owner_id
-               WHERE token.id = $1 AND token.revoked_at IS NULL AND token.expires_at > now()"#,
+               WHERE token.id = $1 AND token.revoked_at IS NULL AND token.expires_at > now()
+                 AND principal.state = 'active'"#,
             token
         )
         .fetch_optional(&self.pool)

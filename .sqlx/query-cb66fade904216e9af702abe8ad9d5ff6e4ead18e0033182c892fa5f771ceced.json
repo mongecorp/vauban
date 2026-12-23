@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO session (identifier_hash, principal_id, second_step_at, began_with_recovery_code)\n             SELECT $1, id, now(), $3 FROM principal\n             WHERE id = $2 AND state = 'active' FOR SHARE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb66fade904216e9af702abe8ad9d5ff6e4ead18e0033182c892fa5f771ceced"
+}

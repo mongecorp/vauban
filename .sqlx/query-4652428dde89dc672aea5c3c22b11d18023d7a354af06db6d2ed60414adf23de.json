@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO token (id, owner_id, name, kind, secret_hash, expires_at)\n               SELECT $1, principal.id, $3, $4, $5, now() + make_interval(secs => $6::bigint)\n               FROM principal WHERE principal.id = $2 AND principal.state = 'active' FOR SHARE\n               RETURNING EXTRACT(EPOCH FROM expires_at)::float8 AS \"expires!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "expires!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4652428dde89dc672aea5c3c22b11d18023d7a354af06db6d2ed60414adf23de"
+}

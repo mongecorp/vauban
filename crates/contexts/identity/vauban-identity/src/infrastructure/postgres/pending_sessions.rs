@@ -27,7 +27,8 @@ impl PendingSessions for PostgresPendingSessions {
         principal: PrincipalId,
     ) -> Result<(), IdentityStoreError> {
         sqlx::query!(
-            "INSERT INTO pending_session (identifier_hash, principal_id) VALUES ($1, $2)",
+            "INSERT INTO pending_session (identifier_hash, principal_id)
+             SELECT $1, id FROM principal WHERE id = $2 AND state = 'active' FOR SHARE",
             &session.0[..],
             principal.as_uuid()
         )
@@ -45,7 +46,7 @@ impl PendingSessions for PostgresPendingSessions {
             r#"SELECT principal.id, principal.name,
                       (EXTRACT(EPOCH FROM now() - pending_session.created_at) * 1000000)::bigint AS "age_micros!"
                FROM pending_session JOIN principal ON principal.id = pending_session.principal_id
-               WHERE pending_session.identifier_hash = $1"#,
+               WHERE pending_session.identifier_hash = $1 AND principal.state = 'active'"#,
             &session.0[..]
         )
         .fetch_optional(&self.pool)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT principal.id, principal.name,\n                      (EXTRACT(EPOCH FROM now() - pending_session.created_at) * 1000000)::bigint AS \"age_micros!\"\n               FROM pending_session JOIN principal ON principal.id = pending_session.principal_id\n               WHERE pending_session.identifier_hash = $1",
+  "query": "SELECT principal.id, principal.name,\n                      (EXTRACT(EPOCH FROM now() - pending_session.created_at) * 1000000)::bigint AS \"age_micros!\"\n               FROM pending_session JOIN principal ON principal.id = pending_session.principal_id\n               WHERE pending_session.identifier_hash = $1 AND principal.state = 'active'",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       null
     ]
   },
-  "hash": "c4d8a94da399bdc0b1b0d979eed1ad13f2a45d9b0dd155a3d241ffd83bfc1dbc"
+  "hash": "a93a3e387ced6b9847e027e7ef7b6486881022e6732be8ddb90d047d52f5a584"
 }

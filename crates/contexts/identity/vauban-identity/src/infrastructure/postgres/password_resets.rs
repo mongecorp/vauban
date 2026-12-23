@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime};
 
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use vauban_identity_contract::PrincipalId;
 
 use super::store_error;
@@ -28,6 +28,41 @@ fn name(stored: &str) -> Result<PrincipalName, IdentityStoreError> {
         .map_err(|_| IdentityStoreError(format!("a stored name is invalid: {stored}")))
 }
 
+/// Keeps a reset link for the active person of that name who signs in with a password here; none
+/// for anyone else.
+pub(super) async fn keep_link(
+    executor: impl PgExecutor<'_>,
+    name: &PrincipalName,
+    issued_by: PrincipalId,
+    secret: &ResetHash,
+    lifetime: Duration,
+) -> Result<Option<(PrincipalId, SystemTime)>, IdentityStoreError> {
+    let issued = sqlx::query!(
+        r#"INSERT INTO password_reset (principal_id, secret_hash, issued_by, expires_at)
+         SELECT principal.id, $2, $3, now() + make_interval(secs => $4::bigint)
+         FROM principal
+         JOIN password_credential ON password_credential.principal_id = principal.id
+         WHERE principal.name = $1 AND principal.state = 'active'
+           AND principal.kind = 'person'
+           AND NOT EXISTS (SELECT 1 FROM provider_identity
+                           WHERE provider_identity.principal_id = principal.id)
+         FOR SHARE OF principal
+         ON CONFLICT (principal_id) DO UPDATE
+         SET secret_hash = EXCLUDED.secret_hash, issued_by = EXCLUDED.issued_by,
+             expires_at = EXCLUDED.expires_at
+         RETURNING principal_id,
+                   EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!""#,
+        name.to_string(),
+        &secret.0[..],
+        issued_by.as_uuid(),
+        i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX)
+    )
+    .fetch_optional(executor)
+    .await
+    .map_err(store_error)?;
+    Ok(issued.map(|row| (PrincipalId::from_uuid(row.principal_id), at(row.expires))))
+}
+
 impl PasswordResets for PostgresPasswordResets {
     async fn issue(
         &self,
@@ -36,29 +71,7 @@ impl PasswordResets for PostgresPasswordResets {
         secret: &ResetHash,
         lifetime: Duration,
     ) -> Result<Option<(PrincipalId, SystemTime)>, IdentityStoreError> {
-        let issued = sqlx::query!(
-            r#"INSERT INTO password_reset (principal_id, secret_hash, issued_by, expires_at)
-             SELECT principal.id, $2, $3, now() + make_interval(secs => $4::bigint)
-             FROM principal
-             JOIN password_credential ON password_credential.principal_id = principal.id
-             WHERE principal.name = $1 AND principal.state = 'active'
-               AND principal.kind = 'person'
-               AND NOT EXISTS (SELECT 1 FROM provider_identity
-                               WHERE provider_identity.principal_id = principal.id)
-             ON CONFLICT (principal_id) DO UPDATE
-             SET secret_hash = EXCLUDED.secret_hash, issued_by = EXCLUDED.issued_by,
-                 expires_at = EXCLUDED.expires_at
-             RETURNING principal_id,
-                       EXTRACT(EPOCH FROM expires_at)::float8 AS "expires!""#,
-            name.to_string(),
-            &secret.0[..],
-            issued_by.as_uuid(),
-            i64::try_from(lifetime.as_secs()).unwrap_or(i64::MAX)
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(store_error)?;
-        Ok(issued.map(|row| (PrincipalId::from_uuid(row.principal_id), at(row.expires))))
+        keep_link(&self.pool, name, issued_by, secret, lifetime).await
     }
 
     async fn pending(&self) -> Result<Vec<PendingReset>, IdentityStoreError> {
