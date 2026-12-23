@@ -188,6 +188,7 @@ expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.
 expect "a failed maintain run pages" "$(rule VaubanMaintainFailed) | .labels.severity" page
 expect "the maintain alert watches this release's CronJob" \
   "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
+expect "a maintain overdue pages" "$(rule VaubanMaintainOverdue) | .labels.severity" page
 expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
 expect "an outbox work cannot reach pages" "$(rule VaubanOutboxUnreachable) | .labels.severity" page
 expect "the unreachable alert reads work's counter" \

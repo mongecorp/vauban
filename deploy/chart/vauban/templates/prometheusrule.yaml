@@ -1,5 +1,10 @@
 {{- if .Values.monitoring.alerts.enabled }}
 {{- $scraped := printf "job=\"%s/%s\"" .Release.Namespace .Release.Name }}
+{{- $maintain := printf "namespace=\"%s\", cronjob=\"%s-maintain\"" .Release.Namespace .Release.Name }}
+{{- $maintainJobs := printf "namespace=\"%s\", job_name=~\"%s-maintain-.*\"" .Release.Namespace .Release.Name }}
+{{- $lastRunFailed := printf `max(kube_job_status_start_time{%[1]s}
+    and on (job_name) kube_job_status_failed{%[1]s} > 0)
+  > (max(kube_cronjob_status_last_successful_time{%[2]s}) or vector(0))` $maintainJobs $maintain }}
 {{- $runbook := "https://github.com/mongecorp/vauban/blob/main/README.md#signals-and-alerts" }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -33,10 +38,24 @@ spec:
             summary: An outbox event failed every retry and waits for a person.
             runbook_url: {{ $runbook }}
         - alert: VaubanMaintainFailed
-          expr: max(kube_job_status_failed{namespace="{{ .Release.Namespace }}", job_name=~"{{ .Release.Name }}-maintain-.*"}) > 0
+          expr: |
+            {{- $lastRunFailed | nindent 12 }}
           labels: { severity: page }
           annotations:
-            summary: A vauban maintain run failed — garbage collection, retention or the audit partitions.
+            summary: The last vauban maintain run failed, and none has succeeded since.
+            runbook_url: {{ $runbook }}
+        - alert: VaubanMaintainOverdue
+          expr: |
+            time() - (max(kube_cronjob_status_last_successful_time{ {{- $maintain -}} })
+                      or max(kube_cronjob_created{ {{- $maintain -}} }))
+              > 3 * (max(kube_cronjob_next_schedule_time{ {{- $maintain -}} })
+                     - max(kube_cronjob_status_last_schedule_time{ {{- $maintain -}} }))
+            unless
+            {{- $lastRunFailed | nindent 12 }}
+          for: 15m
+          labels: { severity: page }
+          annotations:
+            summary: No vauban maintain run has succeeded for three of its schedule's intervals.
             runbook_url: {{ $runbook }}
         - alert: VaubanReadCacheBypassing
           expr: |
