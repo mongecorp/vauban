@@ -1,0 +1,469 @@
+//! An artefact Vauban could not read is announced undetermined again when an SBOM is supplied for
+//! it or deleted, so policy judges it again; once for each change, and never for an artefact whose
+//! composition is known.
+
+use crate::support;
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use support::{
+    DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
+};
+use vauban_composition::contract::{ArtefactCompositions, COMPOSITION_UNDETERMINED, SuppliedSboms};
+use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
+use vauban_composition::infrastructure::{
+    ArtefactIngestedHandler, PostgresCompositionRecords, SbomHoldingsChangedHandler,
+    StoredImageManifests, StoredLayerTraversal, SuppliedSbomSettling, TemporaryRpmSqlite,
+};
+use vauban_outbox::Handler;
+use vauban_registry::contract::{ArtefactHoldings, ArtefactIngested, Holding, HoldingsError};
+use vauban_storage::contract::Digest;
+
+const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
+const PUBLISHER: &str = "0192a6b4-1c2d-7e3f-8a9b-0c1d2e3f4a5b";
+const ZLIB: &str = "pkg:deb/zlib1g@1.3?arch=amd64";
+const ZLIB_PACKAGE: &[u8] =
+    b"Package: zlib1g\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.3\n";
+
+async fn pool() -> PgPool {
+    let url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    PgPool::connect(&url)
+        .await
+        .expect("the migrated database `just up` starts")
+}
+
+struct Pushed {
+    store: Arc<MemoryStore>,
+    image: Digest,
+    sbom: Digest,
+}
+
+/// An image of `image_layers`, and an SBOM claiming zlib pushed as its referrer, in one store.
+fn pushed(image_layers: &[Vec<u8>]) -> Pushed {
+    let (store, layer_digests) = MemoryStore::of(image_layers);
+    let image = store.hold_manifest(image_manifest(&layer_digests));
+    let document = serde_json::to_vec(&json!({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.6",
+        "components": [{ "type": "library", "name": "zlib1g", "purl": ZLIB }],
+    }))
+    .expect("a JSON document");
+    let document = store.hold_manifest(document);
+    let sbom = store.hold_manifest(referrer_manifest(&image, &document, CYCLONEDX));
+    Pushed {
+        store: Arc::new(store),
+        image,
+        sbom,
+    }
+}
+
+/// An image Vauban cannot read anything in, so its composition is recorded unknown.
+fn unreadable() -> Pushed {
+    pushed(&[layer(&[Entry::File("hello", b"\x7fELF")])])
+}
+
+fn readable() -> Pushed {
+    pushed(&[layer(&[Entry::File(DPKG_STATUS, ZLIB_PACKAGE)])])
+}
+
+/// The registry's `artefact.ingested` of `digest` delivered, both still held.
+async fn delivered(pushed: &Pushed, pool: &PgPool, digest: &Digest) {
+    delivered_while(both_held(pushed), pushed, pool, digest).await;
+}
+
+/// The registry's `artefact.ingested` of `digest` delivered while `holdings` stand.
+async fn delivered_while(
+    holdings: impl ArtefactHoldings + 'static,
+    pushed: &Pushed,
+    pool: &PgPool,
+    digest: &Digest,
+) {
+    let traversal = StoredLayerTraversal::new(pushed.store.clone(), TraversalLimits::default());
+    let composer = Composer::new(
+        StoredImageManifests::new(pushed.store.clone()),
+        Extractor::new(traversal, TemporaryRpmSqlite::default()),
+        PostgresCompositionRecords::new(pool.clone()),
+        Held::As(IMAGE_MANIFEST),
+    );
+    let ingested = serde_json::to_value(ArtefactIngested {
+        repository: "library/app".to_owned(),
+        digest: digest.to_string(),
+        media_type: IMAGE_MANIFEST.to_owned(),
+        pushed_by: Some(PUBLISHER.to_owned()),
+        held_as: None,
+    })
+    .expect("a serialisable event");
+    SuppliedSbomSettling::new(
+        ArtefactIngestedHandler::new(composer),
+        holdings,
+        PostgresCompositionRecords::new(pool.clone()),
+    )
+    .handle(&ingested)
+    .await
+    .expect("the delivery is handled");
+}
+
+/// Holds the digests named, each in one repository, and nothing else.
+#[derive(Clone)]
+struct HeldOnly(Vec<Digest>);
+
+impl ArtefactHoldings for HeldOnly {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        Ok(digests
+            .iter()
+            .filter(|digest| self.0.contains(digest))
+            .map(|digest| Holding {
+                digest: digest.clone(),
+                repository: "library/app".to_owned(),
+                authority: uuid::Uuid::nil(),
+                is_released: false,
+                aged_from: time::OffsetDateTime::UNIX_EPOCH,
+            })
+            .collect())
+    }
+}
+
+/// The SBOM deleted from every repository, its image still held.
+fn sbom_deleted(pushed: &Pushed) -> HeldOnly {
+    HeldOnly(vec![pushed.image.clone()])
+}
+
+/// Both still held, the SBOM deleted from another repository only.
+fn both_held(pushed: &Pushed) -> HeldOnly {
+    HeldOnly(vec![pushed.image.clone(), pushed.sbom.clone()])
+}
+
+/// The registry telling composition that the holdings of `digest` changed.
+async fn holdings_changed(
+    holdings: impl ArtefactHoldings + 'static,
+    pool: &PgPool,
+    digest: &Digest,
+) {
+    SbomHoldingsChangedHandler::new(holdings, PostgresCompositionRecords::new(pool.clone()))
+        .handle(&json!({ "digest": digest.to_string() }))
+        .await
+        .expect("the delivery is handled");
+}
+
+async fn undetermined(pool: &PgPool, digest: &Digest) -> Vec<Value> {
+    sqlx::query_scalar(
+        "SELECT payload FROM outbox WHERE topic = $1 AND payload->>'digest' = $2 ORDER BY id",
+    )
+    .bind(COMPOSITION_UNDETERMINED)
+    .bind(digest.to_string())
+    .fetch_all(pool)
+    .await
+    .expect("the outbox is readable")
+}
+
+async fn facts_version(pool: &PgPool, digest: &Digest) -> i64 {
+    PostgresCompositionRecords::new(pool.clone())
+        .facts_version(&digest.to_string())
+        .await
+        .expect("the read model is readable")
+}
+
+async fn supplied(pool: &PgPool, digest: &Digest) -> Vec<String> {
+    PostgresCompositionRecords::new(pool.clone())
+        .supplied(&digest.to_string())
+        .await
+        .expect("the read model is readable")
+        .into_iter()
+        .map(|sbom| sbom.sbom_digest)
+        .collect()
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_for_an_artefact_recorded_unknown_announces_it_undetermined_again() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 2);
+    assert!(facts_version(&pool, &pushed.image).await > before);
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_again_announces_nothing_more() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            facts_version(&pool, &pushed.image).await
+        ),
+        (2, before)
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_before_its_artefact_is_recorded_is_announced_once_with_it() {
+    let pool = pool().await;
+    let pushed = unreadable();
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    delivered(&pushed, &pool, &pushed.image).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_for_an_artefact_whose_composition_is_known_announces_nothing() {
+    let pool = pool().await;
+    let pushed = readable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            facts_version(&pool, &pushed.image).await
+        ),
+        (0, before)
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_from_every_repository_announces_its_artefact_undetermined_again() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 3);
+    assert!(facts_version(&pool, &pushed.image).await > before);
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_is_no_longer_among_those_supplied() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    assert_eq!(supplied(&pool, &pushed.image).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_twice_announces_its_artefact_once() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            facts_version(&pool, &pushed.image).await
+        ),
+        (3, before)
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_from_one_repository_but_held_in_another_stays_supplied() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    holdings_changed(both_held(&pushed), &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            supplied(&pool, &pushed.image).await
+        ),
+        (2, vec![pushed.sbom.to_string()])
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_for_an_artefact_whose_composition_is_known_announces_nothing() {
+    let pool = pool().await;
+    let pushed = readable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 0);
+}
+
+#[tokio::test]
+async fn an_sbom_pushed_again_once_deleted_is_supplied_and_announced_again() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            supplied(&pool, &pushed.image).await
+        ),
+        (4, vec![pushed.sbom.to_string()])
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_once_its_artefact_is_held_nowhere_announces_nothing() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    holdings_changed(HeldOnly(Vec::new()), &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        (
+            undetermined(&pool, &pushed.image).await.len(),
+            supplied(&pool, &pushed.image).await
+        ),
+        (2, Vec::<String>::new())
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_deleted_and_pushed_again_keeps_the_sbom_never_deleted() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    holdings_changed(HeldOnly(vec![pushed.sbom.clone()]), &pool, &pushed.image).await;
+
+    delivered(&pushed, &pool, &pushed.image).await;
+
+    assert_eq!(
+        supplied(&pool, &pushed.image).await,
+        vec![pushed.sbom.to_string()]
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_before_its_supply_is_delivered_is_never_supplied() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    delivered_while(sbom_deleted(&pushed), &pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(supplied(&pool, &pushed.image).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_before_its_supply_is_delivered_leaves_its_artefact_judged_without_it() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    delivered_while(sbom_deleted(&pushed), &pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 3);
+}
+
+/// Holds nothing when first asked, and pushes the SBOM again before it answers.
+struct PushedAgainWhileAsked {
+    pushed: Arc<Pushed>,
+    pool: PgPool,
+    again: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl PushedAgainWhileAsked {
+    async fn pushed_again(&self) {
+        let handle = self.again.lock().await.take();
+        if let Some(handle) = handle {
+            handle.await.expect("the push again is delivered");
+        }
+    }
+}
+
+impl ArtefactHoldings for PushedAgainWhileAsked {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        let mut again = self.again.lock().await;
+        if again.is_none() {
+            let (pushed, pool) = (self.pushed.clone(), self.pool.clone());
+            *again = Some(tokio::spawn(async move {
+                delivered(&pushed, &pool, &pushed.sbom).await;
+            }));
+            drop(again);
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            return HeldOnly(vec![self.pushed.image.clone()])
+                .held(digests)
+                .await;
+        }
+        drop(again);
+        both_held(&self.pushed).held(digests).await
+    }
+}
+
+#[tokio::test]
+async fn an_sbom_pushed_again_while_its_deletion_is_handled_stays_supplied() {
+    let pool = pool().await;
+    let pushed = Arc::new(unreadable());
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let holdings = Arc::new(PushedAgainWhileAsked {
+        pushed: pushed.clone(),
+        pool: pool.clone(),
+        again: tokio::sync::Mutex::new(None),
+    });
+
+    holdings_changed(SharedHoldings(holdings.clone()), &pool, &pushed.sbom).await;
+    holdings.pushed_again().await;
+
+    assert_eq!(
+        supplied(&pool, &pushed.image).await,
+        vec![pushed.sbom.to_string()]
+    );
+}
+
+/// One holdings answered from several deliveries.
+struct SharedHoldings(Arc<PushedAgainWhileAsked>);
+
+impl ArtefactHoldings for SharedHoldings {
+    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
+        self.0.held(digests).await
+    }
+}
+
+#[tokio::test]
+async fn an_sbom_deleted_while_its_artefact_is_held_nowhere_moves_the_artefact_s_facts() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    holdings_changed(HeldOnly(Vec::new()), &pool, &pushed.sbom).await;
+
+    assert!(facts_version(&pool, &pushed.image).await > before);
+}

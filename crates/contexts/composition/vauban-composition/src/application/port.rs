@@ -148,14 +148,40 @@ pub trait CompositionRecords: Send + Sync {
         held_as: &Occurrence,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
-    /// Records what `sbom` claims of `subject`, once, reconciled with the subject's composition
-    /// if it is already recorded.
+    /// Records what `sbom`, pushed to `repository`, claims of `subject`, once, reconciled with the
+    /// subject's composition if it is already recorded; a subject recorded unknown is announced
+    /// undetermined again, as an SBOM may now stand in for it.
     fn record_supplied(
         &self,
+        repository: &str,
         subject: &Digest,
         sbom: &Digest,
         supplier: &str,
         claims: &SuppliedClaims,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
+    type Settling: SupplySettling;
+
+    /// Holds what is recorded of `sbom` as supplied until it is settled, so the holdings asked
+    /// meanwhile are the ones it is settled from.
+    fn settling(
+        &self,
+        sbom: &Digest,
+    ) -> impl Future<Output = Result<Self::Settling, RecordsError>> + Send;
+}
+
+/// What is recorded of one SBOM as supplied, held until settled.
+pub trait SupplySettling: Send {
+    /// Every subject it was supplied for, found deleted or not.
+    fn subjects(&self) -> &[Digest];
+
+    /// Marks it deleted if `is_held` is false, supplied again if true. Each subject recorded unknown
+    /// whose mark changed has its facts moved, and is announced undetermined again in the
+    /// repository `held` names for it.
+    fn settle(
+        self,
+        is_held: bool,
+        held: &[(Digest, String)],
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 }
 
