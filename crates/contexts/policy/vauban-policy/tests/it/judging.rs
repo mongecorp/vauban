@@ -229,6 +229,50 @@ fn refuses_a_finding_at_the_score_threshold() {
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
 }
 
+fn is_severity_stated(verdict: Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
+        _ => None,
+    }
+}
+
+fn unstated(component: &str) -> Finding {
+    Finding {
+        is_severity_stated: false,
+        ..finding(component, Severity::Critical)
+    }
+}
+
+#[test]
+fn a_refusal_by_a_severity_rule_says_whether_the_severity_was_stated() {
+    let facts = with_finding(unstated("pkg:deb/debian/openssl@3.0.1"));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(is_severity_stated(verdict), Some(false));
+}
+
+#[test]
+fn a_refusal_by_a_fix_rule_says_whether_the_severity_was_stated() {
+    let facts = with_finding(Finding {
+        fixed_version: Some("3.0.2".to_owned()),
+        ..unstated("pkg:deb/debian/openssl@3.0.1")
+    });
+    let verdict = only(Rule::FixAvailable {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(is_severity_stated(verdict), Some(false));
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_says_nothing_of_the_severity() {
+    let facts = with_finding(unstated("pkg:deb/debian/openssl@3.0.1"));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(is_severity_stated(verdict), None);
+}
+
 #[test]
 fn accepts_a_finding_below_the_score_threshold() {
     let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
