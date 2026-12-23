@@ -1,6 +1,8 @@
 //! A Maven snapshot's builds: each deploy of `1.0-SNAPSHOT` is held under a version of its own,
 //! `1.0-20261223.021500-1`, its UTC timestamp then its build number.
 
+use time::OffsetDateTime;
+
 use super::MavenCoordinates;
 
 /// A build of a snapshot, as its version names it.
@@ -42,38 +44,95 @@ impl SnapshotBuild {
     }
 }
 
-/// The version advisories match a held version as: a build's base version, so a build sorts
-/// before the release it leads to; any other version as itself.
-pub fn matched_version(version: &str) -> String {
+/// The version a held version stands for: a build's base version, so advisories match a build as
+/// coming before the release it leads to and metadata lists it once; any other version itself.
+pub fn base_version_of(version: &str) -> String {
     SnapshotBuild::of(version).map_or_else(|| version.to_owned(), |build| build.base_version)
+}
+
+/// A file held for a build of a snapshot, and when it was deployed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldSnapshotFile {
+    pub coordinates: MavenCoordinates,
+    pub deployed_at: OffsetDateTime,
+}
+
+/// What a snapshot's `maven-metadata.xml` states: its newest build, and for each file its builds
+/// hold, by classifier and extension, the newest build that holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SnapshotVersions {
+    pub newest: SnapshotBuild,
+    pub files: Vec<HeldSnapshotFile>,
+    pub last_updated: OffsetDateTime,
+}
+
+impl SnapshotVersions {
+    /// What `held` states of the snapshot; none when it holds no build of it.
+    pub fn of(held: &[HeldSnapshotFile]) -> Option<Self> {
+        let mut files: Vec<HeldSnapshotFile> = Vec::new();
+        for file in held {
+            let coordinates = &file.coordinates;
+            let is_listed = files.iter().any(|listed| {
+                listed.coordinates.classifier == coordinates.classifier
+                    && listed.coordinates.extension == coordinates.extension
+            });
+            if is_listed {
+                continue;
+            }
+            let classifier = coordinates.classifier.as_deref();
+            if let Some(newest) = newest_holding(held, classifier, &coordinates.extension) {
+                files.push(newest.clone());
+            }
+        }
+        let newest = held
+            .iter()
+            .filter_map(|file| SnapshotBuild::of(&file.coordinates.version))
+            .max_by(|one, other| one.order().cmp(&other.order()))?;
+        let last_updated = files.iter().map(|file| file.deployed_at).max()?;
+        Some(Self {
+            newest,
+            files,
+            last_updated,
+        })
+    }
 }
 
 /// Of the files held for a snapshot's builds, the newest build's that holds a file with
 /// `classifier` and `extension`.
 pub fn newest_holding<'a>(
-    files: &'a [MavenCoordinates],
+    files: &'a [HeldSnapshotFile],
     classifier: Option<&str>,
     extension: &str,
-) -> Option<&'a MavenCoordinates> {
+) -> Option<&'a HeldSnapshotFile> {
     files
         .iter()
-        .filter(|file| file.classifier.as_deref() == classifier && file.extension == extension)
-        .filter_map(|file| Some((SnapshotBuild::of(&file.version)?, file)))
+        .filter(|file| {
+            file.coordinates.classifier.as_deref() == classifier
+                && file.coordinates.extension == extension
+        })
+        .filter_map(|file| Some((SnapshotBuild::of(&file.coordinates.version)?, file)))
         .max_by(|(one, _), (other, _)| one.order().cmp(&other.order()))
         .map(|(_, file)| file)
 }
 
 #[cfg(test)]
 mod tests {
+    use time::macros::datetime;
+
     use super::*;
 
-    fn file(version: &str, classifier: Option<&str>, extension: &str) -> MavenCoordinates {
-        MavenCoordinates {
-            group: "com.acme".to_owned(),
-            artifact: "app".to_owned(),
-            version: version.to_owned(),
-            classifier: classifier.map(str::to_owned),
-            extension: extension.to_owned(),
+    const DEPLOYED_AT: OffsetDateTime = datetime!(2026-12-23 02:15 UTC);
+
+    fn file(version: &str, classifier: Option<&str>, extension: &str) -> HeldSnapshotFile {
+        HeldSnapshotFile {
+            coordinates: MavenCoordinates {
+                group: "com.acme".to_owned(),
+                artifact: "app".to_owned(),
+                version: version.to_owned(),
+                classifier: classifier.map(str::to_owned),
+                extension: extension.to_owned(),
+            },
+            deployed_at: DEPLOYED_AT,
         }
     }
 
@@ -101,8 +160,8 @@ mod tests {
     fn matches_a_build_as_its_base_version_and_a_release_as_itself() {
         assert_eq!(
             [
-                matched_version("1.0-20261223.021500-1"),
-                matched_version("1.0")
+                base_version_of("1.0-20261223.021500-1"),
+                base_version_of("1.0")
             ],
             ["1.0-SNAPSHOT".to_owned(), "1.0".to_owned()]
         );
@@ -173,5 +232,35 @@ mod tests {
         let files = [file("1.0", None, "jar"), file("1.0-SNAPSHOT", None, "jar")];
 
         assert_eq!(newest_holding(&files, None, "jar"), None);
+    }
+
+    #[test]
+    fn states_the_newest_build_and_for_each_file_the_newest_build_that_holds_it() {
+        let held = [
+            file("1.0-20261223.021500-1", None, "jar"),
+            file("1.0-20261223.021500-1", None, "pom"),
+            file("1.0-20261224.000000-2", None, "pom"),
+        ];
+
+        assert_eq!(
+            SnapshotVersions::of(&held),
+            Some(SnapshotVersions {
+                newest: SnapshotBuild {
+                    base_version: "1.0-SNAPSHOT".to_owned(),
+                    timestamp: "20261224.000000".to_owned(),
+                    build_number: 2,
+                },
+                files: vec![
+                    file("1.0-20261223.021500-1", None, "jar"),
+                    file("1.0-20261224.000000-2", None, "pom"),
+                ],
+                last_updated: DEPLOYED_AT,
+            })
+        );
+    }
+
+    #[test]
+    fn states_nothing_of_files_held_for_no_build() {
+        assert_eq!(SnapshotVersions::of(&[file("1.0", None, "jar")]), None);
     }
 }

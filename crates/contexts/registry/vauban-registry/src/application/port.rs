@@ -8,10 +8,10 @@ use vauban_storage::contract::{Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
-    ArtifactVersions, HeldManifest, HeldMavenFile, HeldVersion, KeptManifest, KeptMavenFile,
-    KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer, Repository,
-    RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable, Upstream,
-    UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    ArtifactVersions, HeldManifest, HeldMavenFile, HeldSnapshotFile, HeldVersion, KeptManifest,
+    KeptMavenFile, KeptVersion, MavenCoordinates, PromotedImage, PushedManifest, Referrer,
+    Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName, Unjudgeable,
+    Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -923,6 +923,13 @@ pub trait MavenFiles: Send + Sync {
         group: &str,
         artifact: &str,
     ) -> impl Future<Output = Result<Option<ArtifactVersions>, MavenFilesError>> + Send;
+
+    /// The files `repository` holds of the builds of the snapshot `snapshot` names.
+    fn snapshot_files(
+        &self,
+        repository: &RepositoryName,
+        snapshot: &MavenCoordinates,
+    ) -> impl Future<Output = Result<Vec<HeldSnapshotFile>, MavenFilesError>> + Send;
 
     /// The files `repository` holds of the release `file` belongs to.
     fn release_files(
