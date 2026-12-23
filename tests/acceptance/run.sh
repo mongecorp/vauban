@@ -49,6 +49,7 @@ restore() {
   policy_restored
   kill "${WORK_PID:-}" 2>/dev/null || true
   docker image rm -f "${RELEASED_IMAGE:-none}" >/dev/null 2>&1 || true
+  docker image rm -f "127.0.0.1:${PORT}/${GUARDED}:refused" "127.0.0.1:${PORT}/${GUARDED}:waiting" >/dev/null 2>&1 || true
   stop_vauban
   rm -rf "${WORK}"
 }
@@ -183,8 +184,6 @@ read_after="$(objects_read)"
   || fail "the store handed out $((read_after - read_before)) objects while the verdict flipped"
 work_started
 
-# ── #648: an enforcing repository refuses, answers 503 while it cannot judge, serves once waived ──
-
 echo "→ an advisory for ${FLAWED}, then an image holding it pushed into ${GUARDED}"
 printf '{"id":"ACCEPTANCE-FLAWED-%s","modified":"2026-12-22T00:00:00Z","summary":"A flaw in %s that no release has fixed yet.","affected":[{"package":{"ecosystem":"Debian:12","name":"%s"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]}' \
   "${STAMP}" "${FLAWED}" "${FLAWED}" > "${WORK}/mirror/acceptance/flawed.json"
@@ -199,18 +198,29 @@ pulled_guarded() {
   docker_as_principal pull "127.0.0.1:${PORT}/${GUARDED}:$1" > "${WORK}/docker.out" 2>&1
 }
 
+# Waits until docker's pull of $1 is refused naming the rule; a pull served meanwhile fails the run.
+refused_by_rule() {
+  for _ in $(seq 60); do
+    if pulled_guarded "$1"; then fail "docker pulled $1 before the advisory it holds was waived"; fi
+    grep -q "refused by policy: rule \`acceptance-critical-${STAMP}\`" "${WORK}/docker.out" && return 0
+    sleep 1
+  done
+  cat "${WORK}/docker.out" >&2
+  return 1
+}
+
 echo "→ docker's pull is refused, naming the rule"
-for _ in $(seq 60); do
-  if ! pulled_guarded refused && grep -q "refused by policy: rule \`acceptance-critical-${STAMP}\`" "${WORK}/docker.out"; then
-    refused=yes; break
-  fi
-  sleep 1
-done
-[[ "${refused:-}" == yes ]] || { cat "${WORK}/docker.out" >&2; fail "the flawed image was not refused"; }
+refused_by_rule refused || fail "the flawed image was not refused"
 
 echo "→ with work stopped, a new image cannot be judged: docker meets a 503, not a refusal"
 kill "${WORK_PID}"; wait "${WORK_PID}" 2>/dev/null || true
 pushed "${GUARDED}" waiting "${FLAWED}" >/dev/null
+bearer="$(curl -s -H "authorization: Basic ${auth}" "${BASE}/v2/token" | jq -r .token)"
+status="$(curl -s -o "${WORK}/manifest.out" -w '%{http_code}' -H "authorization: Bearer ${bearer}" \
+  -H 'accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+  "${BASE}/v2/${GUARDED}/manifests/waiting")"
+[[ "${status}" == 503 ]] && grep -q "its composition is not recorded yet" "${WORK}/manifest.out" \
+  || { cat "${WORK}/manifest.out" >&2; fail "an image not composed yet answered ${status}"; }
 if pulled_guarded waiting; then fail "docker pulled an image no verdict was given for"; fi
 grep -qE "its composition is not recorded yet|503 Service Unavailable" "${WORK}/docker.out" \
   && ! grep -q "refused by policy" "${WORK}/docker.out" \
@@ -218,12 +228,7 @@ grep -qE "its composition is not recorded yet|503 Service Unavailable" "${WORK}/
 
 echo "→ once work is back, the same pull is refused for what it holds"
 work_started
-unset refused
-for _ in $(seq 60); do
-  if ! pulled_guarded waiting && grep -q "refused by policy" "${WORK}/docker.out"; then refused=yes; break; fi
-  sleep 1
-done
-[[ "${refused:-}" == yes ]] || { cat "${WORK}/docker.out" >&2; fail "the image was not refused once judged"; }
+refused_by_rule waiting || fail "the image was not refused once judged"
 
 echo "→ a waiver of the advisory in ${GUARDED} lets docker pull both"
 expires="$(date -u -d '+30 days' +%Y-%m-%dT%H:%M:%SZ)"
