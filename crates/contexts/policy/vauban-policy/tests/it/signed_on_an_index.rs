@@ -34,6 +34,22 @@ fn index_awaiting_its_algorithm() -> Digest {
     digest("ee")
 }
 
+/// An index signed by a trusted signer, with an algorithm [`APP`] does not accept.
+fn index_signed_with_an_algorithm_not_accepted() -> Digest {
+    digest("99")
+}
+
+/// An image signed by a signer [`APP`] does not trust.
+fn image_signed_by_a_stranger() -> Digest {
+    digest("ff")
+}
+
+fn not_accepted() -> SignatureShortfall {
+    SignatureShortfall::AlgorithmNotAccepted {
+        algorithm: "ecdsa-p256".to_owned(),
+    }
+}
+
 fn trusted() -> SignatureStanding {
     SignatureStanding::Trusted {
         identity: "release".to_owned(),
@@ -63,6 +79,10 @@ impl SignatureStandings for Signatures {
             signed_by_a_stranger()
         } else if held.artefact == index_awaiting_its_algorithm().to_string() {
             SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown)
+        } else if held.artefact == index_signed_with_an_algorithm_not_accepted().to_string() {
+            SignatureStanding::Untrusted(not_accepted())
+        } else if held.artefact == image_signed_by_a_stranger().to_string() {
+            signed_by_a_stranger()
         } else {
             SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
         };
@@ -257,4 +277,75 @@ async fn an_index_whose_signer_is_trusted_counts_before_one_awaiting_its_algorit
         .expect("the signatures are readable");
 
     assert_eq!(evidence.signed_index, Some(trusted_index().to_string()));
+}
+
+#[tokio::test]
+async fn an_image_signed_by_a_stranger_awaits_the_algorithm_of_an_index_listing_it() {
+    let evidence = evidence(vec![index_awaiting_its_algorithm()])
+        .of(&image_signed_by_a_stranger(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(
+        evidence.signature,
+        SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown)
+    );
+}
+
+#[tokio::test]
+async fn an_image_signed_by_a_stranger_stands_as_signed_by_an_index_listing_it_once_it_counts() {
+    let evidence = evidence(vec![trusted_index()])
+        .of(&image_signed_by_a_stranger(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(
+        (evidence.signature, evidence.signed_index),
+        (trusted(), Some(trusted_index().to_string()))
+    );
+}
+
+#[tokio::test]
+async fn an_unsigned_image_stands_refused_for_the_algorithm_of_an_index_listing_it() {
+    let evidence = evidence(vec![index_signed_with_an_algorithm_not_accepted()])
+        .of(&image(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(
+        (evidence.signature, evidence.signed_index),
+        (
+            SignatureStanding::Untrusted(not_accepted()),
+            Some(index_signed_with_an_algorithm_not_accepted().to_string())
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_index_awaiting_its_algorithm_counts_before_one_whose_algorithm_is_not_accepted() {
+    let evidence = evidence(vec![
+        index_signed_with_an_algorithm_not_accepted(),
+        index_awaiting_its_algorithm(),
+    ])
+    .of(&image(), APP, AUTHORITY)
+    .await
+    .expect("the signatures are readable");
+
+    assert_eq!(
+        evidence.signature,
+        SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown)
+    );
+}
+
+#[tokio::test]
+async fn an_image_signed_by_a_stranger_keeps_its_own_shortfall_beside_an_index_not_accepted() {
+    let evidence = evidence(vec![index_signed_with_an_algorithm_not_accepted()])
+        .of(&image_signed_by_a_stranger(), APP, AUTHORITY)
+        .await
+        .expect("the signatures are readable");
+
+    assert_eq!(
+        (evidence.signature, evidence.signed_index),
+        (signed_by_a_stranger(), None)
+    );
 }

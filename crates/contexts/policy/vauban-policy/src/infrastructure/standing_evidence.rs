@@ -98,10 +98,18 @@ where
         };
         let (signature, signed_index) = match listed {
             ListedStanding::Trusted(index, standing) => (standing, Some(index.to_string())),
-            ListedStanding::AwaitingAlgorithm if is_unsigned_standing(&under_trust.standing) => (
+            ListedStanding::AwaitingAlgorithm => (
                 SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown),
                 None,
             ),
+            ListedStanding::NotAccepted(index, shortfall)
+                if is_unsigned_standing(&under_trust.standing) =>
+            {
+                (
+                    SignatureStanding::Untrusted(shortfall),
+                    Some(index.to_string()),
+                )
+            }
             _ => (under_trust.standing, None),
         };
         let evidence = Evidence {
@@ -162,7 +170,8 @@ impl<S, P, L: ListingIndexes, A: ArtefactAttachments, R> StandingEvidence<S, P, 
 
 impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L, A, R> {
     /// The first index `repository` holds listing `digest` whose signer it trusts, and how its
-    /// signatures stand; else whether one awaits the reading of its signature's algorithm.
+    /// signatures stand; else whether one awaits the reading of its signature's algorithm; else
+    /// the first signed by whom it trusts with an algorithm it does not accept.
     async fn listed_standing(
         &self,
         digest: &Digest,
@@ -177,13 +186,18 @@ impl<S: SignatureStandings, P, L: ListingIndexes, A, R> StandingEvidence<S, P, L
                 authority,
             };
             let standing = self.signatures.standing(&held).await.map_err(unavailable)?;
-            if is_trusted(&standing.standing) {
-                return Ok(ListedStanding::Trusted(index, standing.standing));
-            }
-            if standing.standing
-                == SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown)
-            {
-                listed = ListedStanding::AwaitingAlgorithm;
+            match standing.standing {
+                SignatureStanding::Untrusted(SignatureShortfall::AlgorithmNotKnown) => {
+                    listed = ListedStanding::AwaitingAlgorithm;
+                }
+                SignatureStanding::Untrusted(
+                    shortfall @ (SignatureShortfall::AlgorithmNotAccepted { .. }
+                    | SignatureShortfall::LogAlgorithmNotAccepted { .. }),
+                ) if matches!(listed, ListedStanding::Uncounted) => {
+                    listed = ListedStanding::NotAccepted(index, shortfall);
+                }
+                SignatureStanding::Untrusted(_) => {}
+                trusted => return Ok(ListedStanding::Trusted(index, trusted)),
             }
         }
         Ok(listed)
@@ -210,6 +224,7 @@ async fn listing(
 enum ListedStanding {
     Trusted(Digest, SignatureStanding),
     AwaitingAlgorithm,
+    NotAccepted(Digest, SignatureShortfall),
     Uncounted,
 }
 

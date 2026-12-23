@@ -337,7 +337,7 @@ pub struct Evidence {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged the signatures, by name, where it is known.
     pub trusted_by: Option<String>,
-    /// The index whose signature counts for the artefact, where its own does not.
+    /// The index whose signature the artefact stands by, where its own does not count.
     pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
 }
@@ -648,7 +648,7 @@ pub struct Judgement {
     pub is_kept: bool,
     /// How its signatures stood when judged; none when nothing was judged of it.
     pub signature: Option<SignatureStanding>,
-    /// The index whose signature counted for it, where its own did not.
+    /// The index whose signature it stood by, where its own did not count.
     pub signed_index: Option<String>,
 }
 
