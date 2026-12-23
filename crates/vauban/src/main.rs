@@ -1601,6 +1601,7 @@ async fn oci_registry(
     let attachments = ReadAttachments::new(
         PostgresProvenance::new(pool.clone()),
         PostgresArtefactHoldings::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
     );
     let manifests = PostgresManifests::new(pool);
     let (observed, counted) = (cache.clone(), enforcement.clone());
