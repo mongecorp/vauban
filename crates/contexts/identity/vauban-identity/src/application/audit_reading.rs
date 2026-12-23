@@ -16,12 +16,12 @@ use super::port::{
 pub const AUDIT_PAGE: i64 = 50;
 
 /// Who acted, when Vauban acted by itself.
-const VAUBAN: &str = "Vauban";
+const VAUBAN: &str = "Vauban (system)";
 
 /// What a reader asks of the record, naming principals and repositories as a person does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuditQuery {
-    /// A principal's exact name, or Vauban.
+    /// A principal's exact name, or `Vauban (system)`.
     pub actor: Option<String>,
     pub action: Option<String>,
     pub outcome: Option<String>,
