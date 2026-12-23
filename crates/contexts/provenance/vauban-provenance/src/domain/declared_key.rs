@@ -42,15 +42,7 @@ pub fn declared_key(text: &str) -> Option<KeyDescription> {
 
 fn of_block(block: &Pem) -> Option<KeyDescription> {
     let der = block.contents();
-    let algorithm = match CosignVerificationKey::try_from_der(der).ok()? {
-        CosignVerificationKey::ECDSA_P256_SHA256_ASN1(_) => "ecdsa-p256",
-        CosignVerificationKey::ECDSA_P384_SHA384_ASN1(_) => "ecdsa-p384",
-        CosignVerificationKey::ECDSA_P521_SHA512_ASN1(_) => "ecdsa-p521",
-        CosignVerificationKey::ED25519(_) => "ed25519",
-        CosignVerificationKey::RSA_PSS_SHA256(_) | CosignVerificationKey::RSA_PKCS1_SHA256(_) => {
-            "rsa"
-        }
-    };
+    let algorithm = algorithm_of(&CosignVerificationKey::try_from_der(der).ok()?);
     let digest: String = Sha256::digest(der)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -63,6 +55,19 @@ fn of_block(block: &Pem) -> Option<KeyDescription> {
         algorithm,
         fingerprint: format!("sha256:{digest}"),
     })
+}
+
+/// The name of the algorithm `key` verifies.
+pub(crate) fn algorithm_of(key: &CosignVerificationKey) -> &'static str {
+    match key {
+        CosignVerificationKey::ECDSA_P256_SHA256_ASN1(_) => "ecdsa-p256",
+        CosignVerificationKey::ECDSA_P384_SHA384_ASN1(_) => "ecdsa-p384",
+        CosignVerificationKey::ECDSA_P521_SHA512_ASN1(_) => "ecdsa-p521",
+        CosignVerificationKey::ED25519(_) => "ed25519",
+        CosignVerificationKey::RSA_PSS_SHA256(_) | CosignVerificationKey::RSA_PKCS1_SHA256(_) => {
+            "rsa"
+        }
+    }
 }
 
 /// Whether `signature` over `message` was made with the PEM public key `pem`.

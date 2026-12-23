@@ -4,6 +4,7 @@
 #[path = "../../src/database_pool.rs"]
 mod database_pool;
 
+use crate::percentile::p95;
 use crate::round_trips::CountingRelay;
 
 use std::sync::Arc;
@@ -193,8 +194,7 @@ async fn p95_of_a_round(enforcement: &impl Enforcement, digest: &Digest) -> Dura
             .await;
         took.push(started.elapsed());
     }
-    took.sort();
-    took[took.len() * 95 / 100]
+    p95(took)
 }
 
 #[tokio::test]

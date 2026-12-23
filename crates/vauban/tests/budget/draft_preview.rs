@@ -32,6 +32,8 @@ use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresPlacements, PostgresPullLog,
 };
 
+use crate::percentile::{SAMPLES, p95};
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const PREVIEW_BUDGET: Duration = Duration::from_secs(1);
 const HELD: i64 = 1_000;
@@ -253,7 +255,7 @@ async fn a_page_of_a_draft_s_preview_is_judged_within_its_budget() {
     );
     let mut took = Vec::new();
     let mut refused = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..SAMPLES {
         let page = a_preview_at_the_repository(&pool, &caller, &draft).await;
         let started = Instant::now();
         pages
@@ -264,8 +266,7 @@ async fn a_page_of_a_draft_s_preview_is_judged_within_its_budget() {
         refused.push(refused_in_repository(&pool, &page).await);
         completed(&pool, &page).await;
     }
-    took.sort();
-    let p95 = took[took.len() * 95 / 100];
+    let p95 = p95(took);
     assert!(
         refused.iter().all(|count| *count == PREVIEW_PAGE as u64),
         "{refused:?}"
