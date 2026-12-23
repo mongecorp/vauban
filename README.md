@@ -549,9 +549,10 @@ platform at hand, pull each once.
 In a Maven repository, `enforce` judges every file of a release by the release's main archive: its
 jar, war, ear or aar without a classifier, read with the jars it holds. A release that holds more
 than one is judged by the one its pom's packaging names, and refused when its pom names none of
-them. A release with no main archive that holds anything besides its pom and the pom's signature
-(a zip, a classified jar on its own) is refused, every file of it; a release of a pom alone holds
-nothing to judge and is served.
+them. A release with no main archive that holds anything besides its pom, its Gradle module
+metadata (`<artifact>-<version>.module`) and their signatures (a zip, a classified jar on its own)
+is refused, every file of it; a release of a pom alone, or of a pom and its module metadata such as
+a Gradle platform, holds nothing to judge and is served.
 
 A CycloneDX SBOM deployed beside a release's main archive as `<artifact>-<version>-cyclonedx.json`
 is recorded as supplied for that archive by whoever deployed it, and compared with what Vauban read

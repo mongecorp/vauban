@@ -457,6 +457,50 @@ async fn serves_a_release_of_a_pom_and_its_signature_in_a_repository_that_enforc
 }
 
 #[tokio::test]
+async fn serves_unjudged_a_gradle_platform_of_a_pom_and_its_module_metadata_in_a_repository_that_enforces_policy()
+ {
+    let registry =
+        holding_a_release_without_a_main_jar(&[module_metadata(), file(None, "module.asc")]).await;
+    registry.enforcing_policy().await;
+    let policy = Deciding::always(refused());
+
+    let mut downloads = Vec::new();
+    for downloaded in [pom(), module_metadata(), file(None, "module.asc")] {
+        downloads.push(
+            registry
+                .maven_downloaded(None, &downloaded, policy.clone())
+                .await,
+        );
+    }
+
+    assert!(
+        downloads
+            .iter()
+            .all(|downloaded| matches!(downloaded, MavenDownloaded::Served(_)))
+    );
+    assert_eq!(policy.asked(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn refuses_any_other_file_of_a_release_beside_its_module_metadata_and_no_main_jar() {
+    let registry = holding_a_release_without_a_main_jar(&[module_metadata(), sources()]).await;
+    registry.enforcing_policy().await;
+
+    let downloaded = registry
+        .maven_downloaded(
+            None,
+            &module_metadata(),
+            Deciding::always(PullDecision::Serve),
+        )
+        .await;
+
+    assert!(matches!(
+        downloaded,
+        MavenDownloaded::Unjudgeable(UnjudgedRelease::NoMainArchive)
+    ));
+}
+
+#[tokio::test]
 async fn serves_a_war_release_in_a_repository_that_does_not_enforce_policy() {
     let registry = holding_a_release_without_a_main_jar(&[file(None, "war")]).await;
 
