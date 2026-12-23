@@ -5916,7 +5916,9 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde_json",
+ "serde_json_canonicalizer",
  "sha2 0.11.3",
+ "sigstore_protobuf_specs",
  "socket2",
  "sqlx",
  "tar",
@@ -5947,6 +5949,7 @@ dependencies = [
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
+ "x509-cert",
  "zip",
 ]
 
@@ -6049,6 +6052,7 @@ dependencies = [
  "vauban-identity-contract",
  "vauban-intel-contract",
  "vauban-public-origin",
+ "vauban-telemetry",
 ]
 
 [[package]]

@@ -624,6 +624,7 @@ impl MavenDownloads for Downloads {
     ) -> Result<Option<ArtifactVersions>, MavenDownloadsUnavailable> {
         Ok(self.is_kept()?.then(|| ArtifactVersions {
             versions: HELD_VERSIONS.map(str::to_owned).to_vec(),
+            plugins: Vec::new(),
             last_updated: LAST_UPDATED,
         }))
     }

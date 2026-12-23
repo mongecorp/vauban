@@ -3,7 +3,9 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict, VerdictCache};
-use vauban_policy::domain::{Denial, Judged, Severity, UnevaluableReason, Verdict, VerdictKey};
+use vauban_policy::domain::{
+    Denial, Judged, ProvenanceShortfall, Severity, UnevaluableReason, Verdict, VerdictKey,
+};
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
 use vauban_provenance::contract::SignatureShortfall;
@@ -157,6 +159,10 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
         severity: Some(Severity::Critical),
         fixed_version: Some("3.0.2".to_owned()),
         trusted_by: Some("acme/releases".to_owned()),
+        age_counted_from: Some(
+            OffsetDateTime::from_unix_timestamp_nanos(1_793_800_000_123_456_000)
+                .expect("a valid instant"),
+        ),
         signature: Some(SignatureShortfall::SignedByUntrusted {
             identity: "a stranger".to_owned(),
             issuer: Some("https://accounts.google.com".to_owned()),
@@ -557,6 +563,26 @@ async fn a_denial_keeps_what_it_was_judged_on_and_the_fix_of_its_finding() {
             }),
             severity: Some(Severity::High),
             fixed_version: Some("3.0.2".to_owned()),
+            ..denial()
+        }),
+    };
+    cache.keep(&verdict, None).await.unwrap();
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_the_provenance_shortfall_behind_it() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            provenance: Some(ProvenanceShortfall::SignedByUntrusted {
+                attestation: format!("sha256:{}", "55".repeat(32)),
+                identity: "ci@example.com".to_owned(),
+                issuer: "https://accounts.google.com".to_owned(),
+            }),
             ..denial()
         }),
     };
@@ -979,4 +1005,26 @@ async fn reads_a_refusal_kept_without_its_signer_s_issuer_as_signed_by_that_iden
             issuer: None,
         })
     );
+}
+
+#[tokio::test]
+async fn an_artefact_was_judged_once_a_verdict_is_kept_for_it_in_that_repository_under_any_key() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let on_newer_provenance = VerdictKey {
+        provenance_revision: key.provenance_revision + 1,
+        ..key.clone()
+    };
+    let elsewhere = VerdictKey {
+        repository: format!("{}-mirror", key.repository),
+        ..key.clone()
+    };
+    let asked = [on_newer_provenance, elsewhere];
+    let before = cache.ever_judged_among(&asked).await.unwrap();
+
+    cache.keep(&Verdict::Compliant { key }, None).await.unwrap();
+
+    let after = cache.ever_judged_among(&asked).await.unwrap();
+    assert_eq!((before, after), (vec![false; 2], vec![true, false]));
 }

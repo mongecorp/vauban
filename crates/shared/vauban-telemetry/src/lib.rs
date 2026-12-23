@@ -23,6 +23,8 @@ pub struct Sample {
 /// carries, such as a principal or a credential, can reach one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Label {
+    Protocol,
+    Status,
     Subscriber,
 }
 
@@ -35,10 +37,16 @@ pub enum Kind {
 impl Label {
     fn key(self) -> &'static str {
         match self {
+            Self::Protocol => "protocol",
+            Self::Status => "status",
             Self::Subscriber => "subscriber",
         }
     }
 }
+
+/// Carried by an answer whose status reads as a failure though it is meant: it is counted as none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusedOnPurpose;
 
 /// The samples in the Prometheus text exposition format, each metric's samples together under one
 /// HELP and TYPE, in the order the metrics first appear.

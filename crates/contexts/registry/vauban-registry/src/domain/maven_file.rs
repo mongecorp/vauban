@@ -1,7 +1,7 @@
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::Digest;
 
-use super::{RepositoryName, base_version_of};
+use super::{MavenPlugin, RepositoryName, base_version_of};
 
 /// A file of a Maven release, by the coordinates its path spells.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +72,8 @@ pub struct KeptMavenFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactVersions {
     pub versions: Vec<String>,
+    /// For a group, the plugins its prefixes name.
+    pub plugins: Vec<MavenPlugin>,
     pub last_updated: time::OffsetDateTime,
 }
 

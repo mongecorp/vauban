@@ -252,7 +252,7 @@ impl ArtefactHoldings for Hot {
             repository: format!("budget/hot-{n}"),
             authority: authority(n),
             is_released: true,
-            pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+            aged_from: time::OffsetDateTime::UNIX_EPOCH,
         };
         Ok(if self.is_held_twice {
             vec![holding(0), holding(1)]

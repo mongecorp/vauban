@@ -82,6 +82,10 @@ impl VerdictKeys for Unjudged {
 }
 
 impl VerdictCache for Unjudged {
+    async fn ever_judged(&self, _: &VerdictKey) -> Result<bool, VerdictCacheError> {
+        Ok(false)
+    }
+
     async fn find(&self, _: &VerdictKey) -> Result<Option<Verdict>, VerdictCacheError> {
         Ok(None)
     }

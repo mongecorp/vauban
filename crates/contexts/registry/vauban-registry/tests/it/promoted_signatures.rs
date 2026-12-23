@@ -1,7 +1,7 @@
 //! A promotion takes what is attached to the image with it: the signatures cosign 2 stores under
 //! the image's tag, and what refers to it, for an index and for each image it lists. No byte is
 //! copied, a target's own signatures are never replaced by fewer, and no more than 64 of what
-//! refers to one image are taken.
+//! refers to one image are taken, its signatures first.
 
 use crate::oci;
 
@@ -10,6 +10,8 @@ use oci::{AskedGate, OCI_INDEX, OCI_MANIFEST, Registry};
 use vauban_policy_contract::PromotionDecision;
 
 const SIGNATURE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
+const COSIGN_SIGNATURE: &str = "https://sigstore.dev/cosign/sign/v1";
+const PROVENANCE: &str = "https://slsa.dev/provenance/v1";
 
 async fn promoting(target_rules: &str) -> (Registry, String) {
     let id = uuid::Uuid::now_v7().simple();
@@ -102,6 +104,19 @@ async fn signed_as_cosign_2_does(
 /// Pushes a signature referring to `image` into the source; answers its digest.
 async fn signed_by_a_referrer(registry: &Registry, image: &[u8], digest: &str) -> String {
     let referrer = oci::referrer_manifest(image, digest, SIGNATURE, &registry.empty_config().await);
+    attached(registry, referrer).await
+}
+
+/// A referrer to `image` as cosign 3 writes one, stating `predicate` of it.
+async fn stating(registry: &Registry, image: &[u8], digest: &str, predicate: &str) -> Vec<u8> {
+    let referrer = oci::referrer_manifest(image, digest, SIGNATURE, &registry.empty_config().await);
+    let mut referrer: serde_json::Value = serde_json::from_slice(&referrer).expect("a manifest");
+    referrer["annotations"]["dev.sigstore.bundle.predicateType"] = predicate.into();
+    serde_json::to_vec(&referrer).expect("a manifest serialises")
+}
+
+/// Pushes `referrer` into the source; answers its digest.
+async fn attached(registry: &Registry, referrer: Vec<u8>) -> String {
     let referrer_digest = oci::blob_digest(&referrer);
     let uri = format!("/v2/{}/manifests/{referrer_digest}", registry.name);
     let response = registry
@@ -319,4 +334,27 @@ async fn takes_only_the_first_64_by_digest_of_what_refers_to_one_image() {
     registry.promote(&target, &digest, "1.0", None).await;
 
     assert_eq!(referrers_in(&registry, &target, &digest).await, referrers);
+}
+
+#[tokio::test]
+async fn takes_an_image_s_signature_though_64_attestations_come_before_it_by_digest() {
+    let (registry, target) = promoting("").await;
+    let (image, digest) = registry.pushed_manifest("1.0").await;
+    let mut attestations = Vec::new();
+    for _ in 0..64 {
+        let attestation = stating(&registry, &image, &digest, PROVENANCE).await;
+        attestations.push(attached(&registry, attestation).await);
+    }
+    attestations.sort();
+    let signature = loop {
+        let signature = stating(&registry, &image, &digest, COSIGN_SIGNATURE).await;
+        if oci::blob_digest(&signature) > attestations[63] {
+            break attached(&registry, signature).await;
+        }
+    };
+
+    registry.promote(&target, &digest, "1.0", None).await;
+
+    let taken = [&attestations[..63], &[signature]].concat();
+    assert_eq!(referrers_in(&registry, &target, &digest).await, taken);
 }

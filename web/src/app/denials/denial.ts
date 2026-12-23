@@ -134,6 +134,15 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                   >
                 </p>
               }
+            } @else if (denial.ageCountedFrom; as countedFrom) {
+              <p class="font-semibold" i18n>
+                It is older than {{ denial.repository }} allows: its age is counted from
+                {{ countedFrom | date: 'yyyy-MM-dd' : 'UTC' }}.
+              </p>
+              <p i18n>
+                That is not a known vulnerability. Moving to a newer build clears it, as does
+                {{ denial.repository }}’s policy allowing an older one.
+              </p>
             } @else if (!denial.advisory) {
               <p class="font-semibold" i18n>Its composition could not be read in full.</p>
               <p i18n>
