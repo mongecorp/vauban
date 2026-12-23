@@ -891,3 +891,28 @@ async fn an_event_due_before_the_rest_of_a_backlog_is_delivered_while_it_drains(
     assert_eq!(recording.received().len(), 1);
     assert!(waiting(&pool, &backlog).await > 0);
 }
+
+#[tokio::test]
+async fn how_a_delivery_is_planned_stays_out_of_the_connection_it_was_made_on() {
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(pool().await.connect_options().as_ref().clone())
+        .await
+        .expect("the migrated database `just up` starts");
+    let topic = format!("test.{}", uuid::Uuid::now_v7().simple());
+    let worker = Worker::new(pool.clone(), LEASE).subscribe(&topic, SUBSCRIBER, Failing);
+
+    worker
+        .deliver_next()
+        .await
+        .expect("the outbox is reachable");
+
+    let settings: Vec<String> = sqlx::query_scalar(
+        "SELECT current_setting(name)
+         FROM unnest(ARRAY['plan_cache_mode', 'enable_nestloop', 'enable_sort']) AS name",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("the settings are readable");
+    assert_eq!(settings, ["auto", "on", "on"]);
+}

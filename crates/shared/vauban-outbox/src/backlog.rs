@@ -54,17 +54,19 @@ pub async fn backlog(
 ) -> Result<Backlog, OutboxError> {
     let read = sqlx::query!(
         r#"WITH waiting AS (
-             SELECT greatest(o.enqueued_at, o.available_at) AS due_at, o.parked_at
-             FROM outbox o
-             WHERE o.topic = ANY($2) AND o.available_at <= now()
-               AND NOT EXISTS (
-                 SELECT 1 FROM outbox_delivery d WHERE d.event_id = o.id AND d.subscriber = $1
-               )
-             UNION ALL
-             SELECT greatest(o.enqueued_at, o.available_at), coalesce(d.parked_at, o.parked_at)
-             FROM outbox o
-             JOIN outbox_delivery d ON d.event_id = o.id AND d.subscriber = $1
-             WHERE o.topic = ANY($2) AND o.available_at <= now() AND d.delivered_at IS NULL
+             SELECT max(due_at) AS due_at, max(parked_at) AS parked_at
+             FROM (
+               SELECT id, greatest(enqueued_at, available_at) AS due_at, parked_at,
+                      NULL::timestamptz AS delivered_at
+               FROM outbox
+               WHERE topic = ANY($2) AND available_at <= now()
+               UNION ALL
+               SELECT event_id, NULL, parked_at, delivered_at
+               FROM outbox_delivery
+               WHERE subscriber = $1
+             ) AS standing
+             GROUP BY id
+             HAVING max(due_at) IS NOT NULL AND max(delivered_at) IS NULL
            )
            SELECT
              count(*) FILTER (WHERE parked_at IS NULL) AS "depth!",

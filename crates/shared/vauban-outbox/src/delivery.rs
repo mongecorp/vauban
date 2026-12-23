@@ -26,6 +26,12 @@ const IDLE_POLL: Duration = Duration::from_secs(1);
 /// How often deliveries are opened while others go out: what a new event waits at most to be seen.
 const OPENED_EVERY: Duration = Duration::from_secs(1);
 const PARKED_EVERY: Duration = Duration::from_secs(60);
+/// Planned as it runs, and never event by event: statistics from an empty outbox outlive it.
+const READING_IT_ONCE: &str =
+    "BEGIN; SET LOCAL plan_cache_mode = force_custom_plan; SET LOCAL enable_nestloop = off";
+/// Planned as it runs, and never by sorting every delivery, for the same reason.
+const CLAIMING_IN_ORDER: &str =
+    "BEGIN; SET LOCAL plan_cache_mode = force_custom_plan; SET LOCAL enable_sort = off";
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
 /// How long an event waits for a subscriber before it is parked: longer than any rollout.
@@ -322,6 +328,7 @@ impl Worker {
     /// meanwhile needs none, and the next poll opens what is still missing.
     async fn open_deliveries(&self) -> Result<(), OutboxError> {
         let (topics, subscribers) = self.subscriptions();
+        let mut transaction = self.pool.begin_with(READING_IT_ONCE).await?;
         let opened = sqlx::query!(
             "INSERT INTO outbox_delivery
                  (event_id, subscriber, topic, attempts, available_at, parked_at, failure)
@@ -336,11 +343,12 @@ impl Worker {
             &topics,
             &subscribers,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await;
         match opened {
             Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => Ok(()),
-            opened => opened.map(|_| ()).map_err(OutboxError::from),
+            Err(error) => Err(error.into()),
+            Ok(_) => Ok(transaction.commit().await?),
         }
     }
 
@@ -348,6 +356,7 @@ impl Worker {
     /// worker's subscribers takes: kept, never pending, and found parked by a subscriber added later.
     async fn park_unsubscribed(&self) -> Result<(), OutboxError> {
         let (topics, _) = self.subscriptions();
+        let mut transaction = self.pool.begin_with(READING_IT_ONCE).await?;
         sqlx::query!(
             "UPDATE outbox o SET parked_at = now(), failure = 'no subscriber takes its topic'
              WHERE o.parked_at IS NULL
@@ -357,13 +366,14 @@ impl Worker {
             &topics,
             PARKED_UNSUBSCRIBED_AFTER.as_secs_f64(),
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
-        Ok(())
+        Ok(transaction.commit().await?)
     }
 
     async fn claim(&self) -> Result<Option<Claimed>, OutboxError> {
         let (topics, subscribers) = self.subscriptions();
+        let mut transaction = self.pool.begin_with(CLAIMING_IN_ORDER).await?;
         let claimed = sqlx::query_as!(
             Claimed,
             r#"UPDATE outbox_delivery d
@@ -384,14 +394,20 @@ impl Worker {
             &subscribers,
             self.lease.as_secs_f64(),
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         Ok(claimed)
     }
 
     /// Marks the delivery done, and removes the event once every subscriber of its topic has it.
     async fn complete(&self, claimed: &Claimed) -> Result<Delivered, OutboxError> {
-        let (topics, subscribers) = self.subscriptions();
+        let subscribers: Vec<String> = self
+            .handlers
+            .keys()
+            .filter(|(topic, _)| *topic == claimed.topic)
+            .map(|(_, subscriber)| (*subscriber).to_owned())
+            .collect();
         let mut transaction = self.pool.begin().await?;
         sqlx::query!(
             "SELECT id FROM outbox WHERE id = $1 FOR UPDATE",
@@ -409,16 +425,11 @@ impl Worker {
         .execute(&mut *transaction)
         .await?;
         sqlx::query!(
-            "DELETE FROM outbox o WHERE o.id = $1 AND NOT EXISTS (
-                 SELECT 1 FROM unnest($2::text[], $3::text[]) AS s(topic, subscriber)
-                 WHERE s.topic = o.topic AND NOT EXISTS (
-                     SELECT 1 FROM outbox_delivery d
-                     WHERE d.event_id = o.id AND d.subscriber = s.subscriber
-                       AND d.delivered_at IS NOT NULL
-                 )
+            "DELETE FROM outbox WHERE id = $1 AND $2::text[] <@ ARRAY(
+                 SELECT subscriber FROM outbox_delivery
+                 WHERE event_id = $1 AND delivered_at IS NOT NULL
              )",
             claimed.event_id,
-            &topics,
             &subscribers,
         )
         .execute(&mut *transaction)
