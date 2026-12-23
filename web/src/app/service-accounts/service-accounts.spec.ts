@@ -35,7 +35,15 @@ const NIGHTLY = {
   scope: null,
 };
 
-const GRANTED = [{ repository: 'released/api', actions: ['read'] }];
+const GRANTED = [
+  {
+    repository: 'released/api',
+    actions: ['read'],
+    ecosystem: 'oci',
+    kind: 'local',
+    clientUrl: null,
+  },
+];
 
 const NONE_HELD = { tokens: [], reachable: [] };
 const HELD = { tokens: [PIPELINE, NIGHTLY], reachable: GRANTED };

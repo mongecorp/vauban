@@ -19,7 +19,9 @@ use crate::application::{
     self, FreshProofRequired, HeldSession, HeldToken, Principals, RepositoryDirectory, Sessions,
     TokenError, TokenRequest, Tokens,
 };
-use crate::domain::{PrincipalName, TokenKind, TokenScope};
+use crate::domain::{
+    ClientEcosystem, PrincipalName, RegistryHost, RepositoryShape, TokenKind, TokenScope,
+};
 
 pub const TOKENS: &str = "/api/tokens";
 pub const TOKEN: &str = "/api/tokens/{id}";
@@ -140,10 +142,39 @@ pub struct PersonalTokensView {
 }
 
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ReachableView {
     #[schema(example = "team-a/api")]
     pub repository: String,
     pub actions: Vec<ScopeAction>,
+    pub ecosystem: ClientEcosystemView,
+    pub kind: RepositoryKindView,
+    /// Where this ecosystem's client is pointed at for the repository, from the install's public
+    /// URL; null for OCI, whose clients log in to `registry`, or when the install names none.
+    #[schema(example = "https://vauban.example/npm/team-a/")]
+    pub client_url: Option<String>,
+    /// A virtual repository's members its owner may read and the token would not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreached_members: Option<Vec<String>>,
+    /// How many of a virtual repository's members its owner may not read, and so are not named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withheld_members: Option<usize>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ClientEcosystemView {
+    Oci,
+    Npm,
+    Maven,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RepositoryKindView {
+    Local,
+    Remote,
+    Virtual,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -401,10 +432,14 @@ pub async fn list<S: Sessions, P, K: Tokens, Z: Reach, A, D: RepositoryDirectory
     else {
         return unavailable().into_response();
     };
+    let origin = api.registry.as_ref().map(RegistryHost::origin);
     Json(PersonalTokensView {
         tokens,
         registry: api.registry.as_ref().map(ToString::to_string),
-        reachable: reachable.into_iter().map(ReachableView::from).collect(),
+        reachable: reachable
+            .into_iter()
+            .map(|reachable| ReachableView::of(reachable, origin))
+            .collect(),
         affordances: TokensAffordances {
             mint: Affordance::post(TOKENS),
             preview_reach: Some(Affordance::post(TOKEN_REACH)),
@@ -413,15 +448,34 @@ pub async fn list<S: Sessions, P, K: Tokens, Z: Reach, A, D: RepositoryDirectory
     .into_response()
 }
 
-impl From<application::Reachable> for ReachableView {
-    fn from(reachable: application::Reachable) -> Self {
+impl ReachableView {
+    /// `reachable` as a client set up under the public `origin` meets it.
+    fn of(reachable: application::Reachable, origin: Option<&str>) -> Self {
+        let is_virtual = reachable.shape == RepositoryShape::Virtual;
         Self {
-            repository: reachable.repository,
+            client_url: origin.and_then(|origin| {
+                reachable
+                    .ecosystem
+                    .client_url(origin, &reachable.repository)
+            }),
+            ecosystem: match reachable.ecosystem {
+                ClientEcosystem::Oci => ClientEcosystemView::Oci,
+                ClientEcosystem::Npm => ClientEcosystemView::Npm,
+                ClientEcosystem::Maven => ClientEcosystemView::Maven,
+            },
+            kind: match reachable.shape {
+                RepositoryShape::Local => RepositoryKindView::Local,
+                RepositoryShape::Remote => RepositoryKindView::Remote,
+                RepositoryShape::Virtual => RepositoryKindView::Virtual,
+            },
+            unreached_members: is_virtual.then_some(reachable.unreached_members),
+            withheld_members: is_virtual.then_some(reachable.withheld_members),
             actions: reachable
                 .actions
                 .into_iter()
                 .map(ScopeAction::from)
                 .collect(),
+            repository: reachable.repository,
         }
     }
 }
@@ -458,8 +512,12 @@ pub async fn preview_reach<S: Sessions, P, K, Z: Reach, A, D: RepositoryDirector
             .collect()
     });
     let reach = application::token_reach(reachable, scope.as_deref());
+    let origin = api.registry.as_ref().map(RegistryHost::origin);
     Json(TokenReachView {
-        reachable: reach.into_iter().map(ReachableView::from).collect(),
+        reachable: reach
+            .into_iter()
+            .map(|reachable| ReachableView::of(reachable, origin))
+            .collect(),
     })
     .into_response()
 }
@@ -792,12 +850,13 @@ pub async fn list_service_tokens<
             Err(problem) => return problem.into_response(),
         }
     }
+    let origin = api.registry.as_ref().map(RegistryHost::origin);
     Json(TokensView {
         tokens,
         reachable: owned
             .reachable
             .into_iter()
-            .map(ReachableView::from)
+            .map(|reachable| ReachableView::of(reachable, origin))
             .collect(),
         affordances: TokensAffordances {
             mint: Affordance::post(SERVICE_TOKENS.replace("{name}", &account.to_string())),

@@ -11,10 +11,13 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use vauban_identity::application::{
-    Holder, IdentityStoreError, LocalAuthorisation, RepositoryDirectory,
-    appoint_install_administrator, bootstrap_principal, declare_repository_grants,
+    DeclaredMember, DeclaredRepository, Holder, IdentityStoreError, LocalAuthorisation,
+    RepositoryDirectory, appoint_install_administrator, bootstrap_principal,
+    declare_repository_grants,
 };
-use vauban_identity::domain::{Password, RegistryHost, SessionLifetime};
+use vauban_identity::domain::{
+    ClientEcosystem, Password, RegistryHost, RepositoryShape, SessionLifetime,
+};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::http::{self, SessionApi, TokensApi, TrustedProxies};
 use vauban_identity::infrastructure::passwords::Argon2Passwords;
@@ -46,34 +49,59 @@ async fn audit() -> PgPool {
 
 /// The registry's declared repositories, as the composition root would answer for them.
 #[derive(Clone)]
-struct Declared(HashMap<String, uuid::Uuid>);
+struct Declared(Vec<DeclaredRepository>);
 
 impl RepositoryDirectory for Declared {
     async fn id_of(&self, name: &str) -> Result<Option<uuid::Uuid>, IdentityStoreError> {
-        Ok(self.0.get(name).copied())
+        Ok(self
+            .0
+            .iter()
+            .find(|declared| declared.name == name)
+            .map(|declared| declared.id))
     }
 
     async fn name_of(&self, id: uuid::Uuid) -> Result<Option<String>, IdentityStoreError> {
         Ok(self
             .0
             .iter()
-            .find(|(_, known)| **known == id)
-            .map(|(name, _)| name.clone()))
+            .find(|declared| declared.id == id)
+            .map(|declared| declared.name.clone()))
     }
 
-    async fn declared(&self) -> Result<Vec<(uuid::Uuid, String)>, IdentityStoreError> {
-        Ok(self
-            .0
+    async fn declared(&self) -> Result<Vec<DeclaredRepository>, IdentityStoreError> {
+        Ok(self.0.clone())
+    }
+}
+
+fn declared(name: &str, ecosystem: ClientEcosystem, shape: RepositoryShape) -> DeclaredRepository {
+    DeclaredRepository {
+        id: uuid::Uuid::now_v7(),
+        name: name.to_owned(),
+        ecosystem,
+        shape,
+        members: Vec::new(),
+    }
+}
+
+/// A virtual repository over `members`, each read on its own grants.
+fn virtual_over(name: &str, members: &[&DeclaredRepository]) -> DeclaredRepository {
+    DeclaredRepository {
+        members: members
             .iter()
-            .map(|(name, id)| (*id, name.clone()))
-            .collect())
+            .map(|member| DeclaredMember {
+                name: member.name.clone(),
+                authority: member.id,
+                authority_name: member.name.clone(),
+            })
+            .collect(),
+        ..declared(name, ClientEcosystem::Npm, RepositoryShape::Virtual)
     }
 }
 
 struct Install {
     app: Router,
     pool: PgPool,
-    repository: uuid::Uuid,
+    repositories: HashMap<String, uuid::Uuid>,
 }
 
 async fn install() -> Install {
@@ -81,8 +109,22 @@ async fn install() -> Install {
 }
 
 async fn install_serving(registry: Option<RegistryHost>) -> Install {
+    install_declaring(
+        registry,
+        vec![declared(
+            REPOSITORY,
+            ClientEcosystem::Oci,
+            RepositoryShape::Local,
+        )],
+    )
+    .await
+}
+
+async fn install_declaring(
+    registry: Option<RegistryHost>,
+    repositories: Vec<DeclaredRepository>,
+) -> Install {
     let pool = pool().await;
-    let repository = uuid::Uuid::now_v7();
     let session = SessionApi::new(
         PostgresPrincipals::new(pool.clone()),
         PostgresSessions::new(pool.clone()),
@@ -98,13 +140,16 @@ async fn install_serving(registry: Option<RegistryHost>) -> Install {
         PostgresTokens::new(pool.clone()),
         LocalAuthorisation::new(PostgresGrants::new(pool.clone())),
         PostgresAudit::new(audit().await),
-        Declared(HashMap::from([(REPOSITORY.to_owned(), repository)])),
+        Declared(repositories.clone()),
     )
     .serving_registry(registry);
     Install {
         app: crate::as_assembled(http::router(session).merge(http::tokens_router(tokens))),
         pool,
-        repository,
+        repositories: repositories
+            .into_iter()
+            .map(|declared| (declared.name, declared.id))
+            .collect(),
     }
 }
 
@@ -116,9 +161,23 @@ struct Answer {
 
 impl Install {
     async fn send(&self, method: Method, path: &str, cookie: &str, body: Option<Value>) -> Answer {
+        self.send_to_host(method, path, cookie, body, "localhost")
+            .await
+    }
+
+    /// Sends as a client that named `host` as the one it asks.
+    async fn send_to_host(
+        &self,
+        method: Method,
+        path: &str,
+        cookie: &str,
+        body: Option<Value>,
+        host: &str,
+    ) -> Answer {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
+            .header(header::HOST, host)
             .header(header::COOKIE, cookie)
             .header("sec-fetch-site", "same-origin");
         if body.is_some() {
@@ -174,6 +233,11 @@ impl Install {
 
     /// Grants `name` each of `actions` on the declared repository.
     async fn grant(&self, name: &str, actions: &[Action]) {
+        self.grant_on(name, REPOSITORY, actions).await;
+    }
+
+    /// Grants `name` each of `actions` on the declared repository `repository`.
+    async fn grant_on(&self, name: &str, repository: &str, actions: &[Action]) {
         let holders: Vec<(Action, Holder)> = actions
             .iter()
             .map(|action| (*action, Holder::Named(name.to_owned())))
@@ -181,7 +245,7 @@ impl Install {
         declare_repository_grants(
             &PostgresPrincipals::new(self.pool.clone()),
             &PostgresGrants::new(self.pool.clone()),
-            Resource::repository(self.repository),
+            Resource::repository(self.repositories[repository]),
             &holders,
         )
         .await
@@ -230,6 +294,18 @@ fn a_client_of_its_own() -> SocketAddr {
         1,
     );
     SocketAddr::new(network.into(), 40000)
+}
+
+/// Each reached repository's name and actions alone.
+fn repositories_and_actions(reachable: &Value) -> Value {
+    reachable
+        .as_array()
+        .expect("a list of reached repositories")
+        .iter()
+        .map(
+            |reached| json!({ "repository": reached["repository"], "actions": reached["actions"] }),
+        )
+        .collect()
 }
 
 fn token(name: &str) -> Value {
@@ -686,7 +762,7 @@ async fn the_tokens_list_the_repositories_the_caller_may_read_and_write() {
         .await;
 
     assert_eq!(
-        listed.body["reachable"],
+        repositories_and_actions(&listed.body["reachable"]),
         json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
     );
 }
@@ -726,7 +802,7 @@ async fn the_reach_a_token_would_have_follows_the_scope_it_names() {
 
     assert_eq!(previewed.status, StatusCode::OK);
     assert_eq!(
-        previewed.body["reachable"],
+        repositories_and_actions(&previewed.body["reachable"]),
         json!([{ "repository": REPOSITORY, "actions": ["read"] }])
     );
 }
@@ -748,7 +824,7 @@ async fn without_a_scope_a_token_would_reach_all_its_owner_reaches() {
         .await;
 
     assert_eq!(
-        previewed.body["reachable"],
+        repositories_and_actions(&previewed.body["reachable"]),
         json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
     );
 }
@@ -775,6 +851,222 @@ async fn a_token_would_reach_nothing_its_owner_cannot_reach() {
         .await;
 
     assert_eq!(previewed.body["reachable"], json!([]));
+}
+
+/// A person granted reading on each of `repositories` in an install declaring `declared`; answers
+/// the install and the person's session cookie.
+async fn reading(declared: Vec<DeclaredRepository>, repositories: &[&str]) -> (Install, String) {
+    let install = install_declaring(Some(REGISTRY.parse().expect("a public URL")), declared).await;
+    let (name, cookie) = install.signed_in().await;
+    for repository in repositories {
+        install.grant_on(&name, repository, &[Action::Read]).await;
+    }
+    (install, cookie)
+}
+
+async fn reached(install: &Install, cookie: &str) -> Value {
+    install
+        .send(Method::GET, "/api/tokens", cookie, None)
+        .await
+        .body["reachable"][0]
+        .clone()
+}
+
+#[tokio::test]
+async fn a_reached_npm_repository_names_its_ecosystem_kind_and_the_address_its_client_is_pointed_at()
+ {
+    let (install, cookie) = reading(
+        vec![declared(
+            "npm-team",
+            ClientEcosystem::Npm,
+            RepositoryShape::Local,
+        )],
+        &["npm-team"],
+    )
+    .await;
+
+    let reached = reached(&install, &cookie).await;
+
+    assert_eq!(
+        (
+            &reached["ecosystem"],
+            &reached["kind"],
+            &reached["clientUrl"]
+        ),
+        (
+            &json!("npm"),
+            &json!("local"),
+            &json!("https://vauban.example/npm/npm-team/")
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_maven_client_is_pointed_at_its_repository_without_a_trailing_slash() {
+    let (install, cookie) = reading(
+        vec![declared(
+            "central",
+            ClientEcosystem::Maven,
+            RepositoryShape::Remote,
+        )],
+        &["central"],
+    )
+    .await;
+
+    assert_eq!(
+        reached(&install, &cookie).await["clientUrl"],
+        "https://vauban.example/maven/central"
+    );
+}
+
+#[tokio::test]
+async fn an_oci_repository_names_no_client_address_beside_the_registry() {
+    let (install, cookie) = reading(
+        vec![declared(
+            "team/app",
+            ClientEcosystem::Oci,
+            RepositoryShape::Local,
+        )],
+        &["team/app"],
+    )
+    .await;
+
+    assert_eq!(reached(&install, &cookie).await["clientUrl"], Value::Null);
+}
+
+#[tokio::test]
+async fn without_a_public_url_no_client_address_is_named() {
+    let install = install_declaring(
+        None,
+        vec![declared(
+            "npm-team",
+            ClientEcosystem::Npm,
+            RepositoryShape::Local,
+        )],
+    )
+    .await;
+    let (name, cookie) = install.signed_in().await;
+    install.grant_on(&name, "npm-team", &[Action::Read]).await;
+
+    assert_eq!(reached(&install, &cookie).await["clientUrl"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_client_address_follows_the_public_url_whatever_host_the_request_names() {
+    let (install, cookie) = reading(
+        vec![declared(
+            "npm-team",
+            ClientEcosystem::Npm,
+            RepositoryShape::Local,
+        )],
+        &["npm-team"],
+    )
+    .await;
+
+    let listed = install
+        .send_to_host(
+            Method::GET,
+            "/api/tokens",
+            &cookie,
+            None,
+            "attacker.example",
+        )
+        .await;
+
+    assert_eq!(
+        listed.body["reachable"][0]["clientUrl"],
+        "https://vauban.example/npm/npm-team/"
+    );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_counts_the_members_its_reader_may_not_read_and_never_names_them() {
+    let shared = declared("npm-shared", ClientEcosystem::Npm, RepositoryShape::Local);
+    let secret = declared("npm-secret", ClientEcosystem::Npm, RepositoryShape::Local);
+    let all = virtual_over("npm-all", &[&shared, &secret]);
+    let (install, cookie) = reading(vec![all, shared, secret], &["npm-all", "npm-shared"]).await;
+
+    let listed = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await;
+
+    let all = &listed.body["reachable"][0];
+    assert_eq!(
+        (
+            &all["repository"],
+            &all["unreachedMembers"],
+            &all["withheldMembers"]
+        ),
+        (&json!("npm-all"), &json!([]), &json!(1))
+    );
+    assert!(!listed.text.contains("npm-secret"), "{}", listed.text);
+}
+
+#[tokio::test]
+async fn a_token_scoped_to_a_virtual_repository_alone_names_the_members_it_would_not_read() {
+    let team = declared("npm-team", ClientEcosystem::Npm, RepositoryShape::Local);
+    let all = virtual_over("npm-all", &[&team]);
+    let (install, cookie) = reading(vec![all, team], &["npm-all", "npm-team"]).await;
+
+    let previewed = install
+        .send(
+            Method::POST,
+            "/api/tokens/reach",
+            &cookie,
+            Some(json!({ "scope": [{ "repository": "npm-all", "action": "read" }] })),
+        )
+        .await;
+
+    assert_eq!(
+        previewed.body["reachable"][0]["unreachedMembers"],
+        json!(["npm-team"])
+    );
+}
+
+#[tokio::test]
+async fn a_member_is_read_on_the_grants_of_the_repository_it_is_declared_under() {
+    let team = declared("npm-team", ClientEcosystem::Npm, RepositoryShape::Local);
+    let mut all = virtual_over("npm-all", &[&team]);
+    all.members[0].name = "npm-team/mirror".to_owned();
+    let (install, cookie) = reading(vec![all, team], &["npm-all", "npm-team"]).await;
+
+    let previewed = install
+        .send(
+            Method::POST,
+            "/api/tokens/reach",
+            &cookie,
+            Some(json!({ "scope": [
+                { "repository": "npm-all", "action": "read" },
+                { "repository": "npm-team", "action": "read" }
+            ] })),
+        )
+        .await;
+
+    let all = &previewed.body["reachable"][0];
+    assert_eq!(
+        (&all["unreachedMembers"], &all["withheldMembers"]),
+        (&json!([]), &json!(0))
+    );
+}
+
+#[tokio::test]
+async fn a_repository_that_is_not_virtual_names_no_members() {
+    let (install, cookie) = reading(
+        vec![declared(
+            "npm-team",
+            ClientEcosystem::Npm,
+            RepositoryShape::Local,
+        )],
+        &["npm-team"],
+    )
+    .await;
+
+    let reached = reached(&install, &cookie).await;
+
+    assert!(
+        reached.get("unreachedMembers").is_none() && reached.get("withheldMembers").is_none(),
+        "{reached}"
+    );
 }
 
 #[tokio::test]
@@ -815,7 +1107,7 @@ async fn a_service_account_s_tokens_list_the_repositories_it_may_read_and_write(
         .await;
 
     assert_eq!(
-        listed.body["reachable"],
+        repositories_and_actions(&listed.body["reachable"]),
         json!([{ "repository": REPOSITORY, "actions": ["read", "write"] }])
     );
 }

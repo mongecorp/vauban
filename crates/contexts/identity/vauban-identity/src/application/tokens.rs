@@ -7,11 +7,12 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    FreshProofRequired, HeldSession, HeldToken, IdentityStoreError, Principals,
+    DeclaredMember, FreshProofRequired, HeldSession, HeldToken, IdentityStoreError, Principals,
     RepositoryDirectory, Tokens, fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
-    InvalidToken, PrincipalName, TokenKind, TokenName, TokenScope, TokenSecret, TokenTerms,
+    ClientEcosystem, InvalidToken, PrincipalName, RepositoryShape, TokenKind, TokenName,
+    TokenScope, TokenSecret, TokenTerms,
 };
 
 /// A token just minted, with the secret shown this once.
@@ -26,6 +27,14 @@ pub struct MintedToken {
 pub struct Reachable {
     pub repository: String,
     pub actions: Vec<Action>,
+    pub ecosystem: ClientEcosystem,
+    pub shape: RepositoryShape,
+    /// A virtual repository's members its owner may read, in resolution order.
+    pub readable_members: Vec<DeclaredMember>,
+    /// Of those, the ones a token would not read.
+    pub unreached_members: Vec<String>,
+    /// How many of a virtual repository's members its owner may not read, never named.
+    pub withheld_members: usize,
 }
 
 /// A service account's tokens, and the declared repositories it may reach.
@@ -208,7 +217,8 @@ async fn administering(
     Ok(decision)
 }
 
-/// What a token would reach: of what its owner reaches, only what its scope names, if it names any.
+/// What a token would reach: of what its owner reaches, only what its scope names, if it names any,
+/// and of a virtual repository's members, those it names reading.
 pub fn token_reach(
     reachable: Vec<Reachable>,
     scope: Option<&[(String, Action)]>,
@@ -216,21 +226,30 @@ pub fn token_reach(
     let Some(scope) = scope else {
         return reachable;
     };
+    let names = |repository: &str, action: Action| {
+        scope
+            .iter()
+            .any(|(named, named_action)| named == repository && *named_action == action)
+    };
     reachable
         .into_iter()
         .filter_map(|reachable| {
             let actions: Vec<_> = reachable
                 .actions
-                .into_iter()
-                .filter(|action| {
-                    scope.iter().any(|(repository, named)| {
-                        *repository == reachable.repository && named == action
-                    })
-                })
+                .iter()
+                .copied()
+                .filter(|action| names(&reachable.repository, *action))
+                .collect();
+            let unreached_members = reachable
+                .readable_members
+                .iter()
+                .filter(|member| !names(&member.authority_name, Action::Read))
+                .map(|member| member.name.clone())
                 .collect();
             (!actions.is_empty()).then_some(Reachable {
-                repository: reachable.repository,
                 actions,
+                unreached_members,
+                ..reachable
             })
         })
         .collect()
@@ -244,7 +263,7 @@ pub async fn reachable_repositories(
     principal: PrincipalId,
 ) -> Result<Vec<Reachable>, TokenError> {
     let mut declared = directory.declared().await?;
-    declared.sort_by(|left, right| left.1.cmp(&right.1));
+    declared.sort_by(|left, right| left.name.cmp(&right.name));
     let readable: HashSet<_> = reach
         .reached(principal, Action::Read)
         .await?
@@ -256,18 +275,28 @@ pub async fn reachable_repositories(
         .into_iter()
         .collect();
     let mut reachable = Vec::new();
-    for (authority, repository) in declared {
+    for repository in declared {
         let actions: Vec<_> = [(Action::Read, &readable), (Action::Write, &writable)]
             .into_iter()
-            .filter(|(_, reached)| reached.contains(&authority))
+            .filter(|(_, reached)| reached.contains(&repository.id))
             .map(|(action, _)| action)
             .collect();
-        if !actions.is_empty() {
-            reachable.push(Reachable {
-                repository,
-                actions,
-            });
+        if actions.is_empty() {
+            continue;
         }
+        let (readable_members, withheld): (Vec<_>, Vec<_>) = repository
+            .members
+            .into_iter()
+            .partition(|member| readable.contains(&member.authority));
+        reachable.push(Reachable {
+            repository: repository.name,
+            actions,
+            ecosystem: repository.ecosystem,
+            shape: repository.shape,
+            readable_members,
+            unreached_members: Vec::new(),
+            withheld_members: withheld.len(),
+        });
     }
     Ok(reachable)
 }
