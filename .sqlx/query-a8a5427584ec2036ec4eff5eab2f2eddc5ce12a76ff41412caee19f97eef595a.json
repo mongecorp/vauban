@@ -1,43 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "DELETE FROM finding WHERE artefact_digest = $1\n             RETURNING artefact_digest, component_purl, path, feed, advisory_id, severity, is_scored,\n                       score, fixed_version",
+  "query": "SELECT advisory_id AS advisory, feed, component_purl AS component, path,\n                      severity, is_scored, score, fixed_version, is_version_compared\n               FROM finding WHERE artefact_digest = $1\n               ORDER BY component_purl, path, feed, advisory_id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "artefact_digest",
+        "name": "advisory",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "finding",
-            "name": "artefact_digest"
+            "name": "advisory_id"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "component_purl",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "finding",
-            "name": "component_purl"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
-        "name": "path",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "finding",
-            "name": "path"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
         "name": "feed",
         "type_info": "Text",
         "origin": {
@@ -48,18 +26,29 @@
         }
       },
       {
-        "ordinal": 4,
-        "name": "advisory_id",
+        "ordinal": 2,
+        "name": "component",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "finding",
-            "name": "advisory_id"
+            "name": "component_purl"
           }
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 3,
+        "name": "path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "severity",
         "type_info": "Text",
         "origin": {
@@ -70,7 +59,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "is_scored",
         "type_info": "Bool",
         "origin": {
@@ -81,7 +70,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 6,
         "name": "score",
         "type_info": "Float8",
         "origin": {
@@ -92,13 +81,24 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 7,
         "name": "fixed_version",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "finding",
             "name": "fixed_version"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "is_version_compared",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "finding",
+            "name": "is_version_compared"
           }
         }
       }
@@ -113,12 +113,12 @@
       false,
       false,
       false,
-      false,
       true,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "6af55aaf750f99dda66d15bb1faa7b31ecc579f555771ef6764dae11d13e6c65"
+  "hash": "a8a5427584ec2036ec4eff5eab2f2eddc5ce12a76ff41412caee19f97eef595a"
 }

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO supplied_sbom (artefact_digest, sbom_digest, supplier, claimed)\n             VALUES ($1, $2, $3, $4)\n             ON CONFLICT (artefact_digest, sbom_digest) DO UPDATE SET deleted_at = NULL\n              WHERE supplied_sbom.deleted_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d6c4bc05935a86da3bdf2131dd0c8c1f7ea695e1c307b38a6fb75ee80b481d7"
+}

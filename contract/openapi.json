@@ -9719,7 +9719,8 @@
           "advisory",
           "feed",
           "component",
-          "path"
+          "path",
+          "isVersionCompared"
         ],
         "properties": {
           "advisory": {
@@ -9741,6 +9742,10 @@
             ],
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
+          },
+          "isVersionCompared": {
+            "type": "boolean",
+            "description": "False where the component's version or the advisory's bounds could not be ordered: the\nadvisory may affect it."
           },
           "path": {
             "type": "string",

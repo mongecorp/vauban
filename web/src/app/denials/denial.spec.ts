@@ -132,16 +132,30 @@ describe('Denial', () => {
     );
   });
 
-  it('claims neither for a critical finding kept before it said whether its severity was stated', async () => {
-    const fixture = await opened(denial({ isSeverityStated: undefined }));
+  it('says the CVSS base score after a severity counted as critical', async () => {
+    const fixture = await opened(denial({ isSeverityStated: false, score: 9.8 }));
 
-    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (counted as critical)');
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no severity stated; counted as critical; CVSS base score 9.8)',
+    );
   });
 
-  it('says the severity of a finding below critical as stated', async () => {
-    const fixture = await opened(denial({ severity: 'high', isSeverityStated: undefined }));
+  it('claims neither for a finding kept before it said whether its severity was stated', async () => {
+    const fixture = await opened(denial({ isSeverityStated: undefined }));
 
-    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (High)');
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical)');
+  });
+
+  it('says the CVSS base score of the advisory beside its severity', async () => {
+    const fixture = await opened(denial({ score: 9.8 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical, CVSS base score 9.8)');
+  });
+
+  it('says the CVSS base score of an advisory that states no severity', async () => {
+    const fixture = await opened(denial({ severity: null, score: 10 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (CVSS base score 10.0)');
   });
 
   it('says a removed principal set the rule when no name answers for its author, never their id', async () => {

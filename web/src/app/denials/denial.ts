@@ -1,5 +1,5 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, formatNumber, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,6 +9,7 @@ import {
   input,
   signal,
   viewChild,
+  LOCALE_ID,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
@@ -16,9 +17,9 @@ import { authorSaid } from '@shared/author-said';
 import { algorithmSaid } from '@shared/key-algorithm';
 import { GrantForm } from '@shared/grant-form';
 import { Refusal } from '@shared/refusal';
+import { severitySaid } from '@shared/severity';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { DenialPage } from './denial-page';
-import { findingSeveritySaid } from './finding-severity';
 import { shortfallSaid } from './provenance-shortfall';
 
 type DenialView = components['schemas']['DenialView'];
@@ -391,8 +392,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
             @if (denial.advisory) {
               <dt class="text-muted-foreground" i18n>Finding</dt>
               <dd>
-                @let severity = findingSeveritySaid(denial);
-                {{ denial.advisory }}{{ severity ? ' (' + severity + ')' : '' }}
+                {{ findingSaid(denial) }}
               </dd>
             }
             @if (denial.component) {
@@ -504,7 +504,32 @@ export class Denial {
   private readonly waiverRouteSummary = viewChild<ElementRef<HTMLElement>>('waiverRouteSummary');
   protected readonly hasCopiedSummary = signal(false);
   protected readonly hasCopiedPath = signal(false);
-  protected readonly findingSeveritySaid = findingSeveritySaid;
+  private readonly locale = inject(LOCALE_ID);
+
+  /** The advisory, with its severity and CVSS base score where it states them. */
+  protected findingSaid(denial: DenialView): string {
+    const advisory = denial.advisory ?? '';
+    const severity = denial.severity;
+    const scored =
+      denial.score == null ? undefined : formatNumber(denial.score, this.locale, '1.1-1');
+    if (denial.isSeverityStated === false && scored) {
+      return $localize`${advisory}:advisory: (no severity stated; counted as critical; CVSS base score ${scored}:score:)`;
+    }
+    if (denial.isSeverityStated === false) {
+      return $localize`${advisory}:advisory: (no severity stated; counted as critical)`;
+    }
+    if (severity && scored) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:, CVSS base score ${scored}:score:)`;
+    }
+    if (severity) {
+      return $localize`${advisory}:advisory: (${severitySaid(severity)}:severity:)`;
+    }
+    if (scored) {
+      return $localize`${advisory}:advisory: (CVSS base score ${scored}:score:)`;
+    }
+    return advisory;
+  }
+
   protected readonly algorithmSaid = algorithmSaid;
   protected readonly authorSaid = authorSaid;
 
