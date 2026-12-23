@@ -7,6 +7,6 @@ const ALGORITHMS: Readonly<Record<string, string>> = {
 };
 
 /** A key's algorithm as its standard names it; one not known is said as the server names it. */
-export function algorithmSaid(algorithm: string): string {
-  return ALGORITHMS[algorithm] ?? algorithm;
+export function algorithmSaid(algorithm: string | null | undefined): string {
+  return algorithm ? (ALGORITHMS[algorithm] ?? algorithm) : '';
 }

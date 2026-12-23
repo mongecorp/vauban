@@ -41,6 +41,7 @@ does yet.
 | Provenance that verifies                        | "Built by …", "From …", "Its attestation verifies, signed by …"                                                                                       | `artefact.spec.ts`; by hand, on an image attested with cosign                                                                         |
 | Provenance not verified                         | "Not verified: {why} What it states is kept as stated until it verifies."                                                                             | `artefact.spec.ts`; not seeded end to end                                                                                             |
 | An npm version                                  | "@acme/ui@2.3.1", "npm package tarball", and no Promotion section                                                                                     | `scenarios/npm-journeys.spec.ts` › "a published version is listed and titled…"                                                        |
+| A Maven release                                 | "com.acme:billing-core:2.4.0", "Maven archive", and no Promotion section                                                                              | `scenarios/maven-artefacts.spec.ts` › "a deployed release is listed and titled…"                                                      |
 
 ## Checks
 

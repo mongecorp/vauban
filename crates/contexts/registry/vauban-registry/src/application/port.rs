@@ -147,6 +147,20 @@ pub struct ListedPlacement {
     pub placement: Placement,
 }
 
+/// Which listed artefacts carry a signature that verifies.
+pub trait SignedArtefacts: Send + Sync {
+    /// One answer per placement, in the order asked: whether its artefact carries a signature that
+    /// verifies, keyless whoever signed it, or with a key the trust of its repository declares.
+    fn signed_among(
+        &self,
+        listed: &[ListedPlacement],
+    ) -> impl Future<Output = Result<Vec<bool>, SignaturesUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the signatures cannot be read: {0}")]
+pub struct SignaturesUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
 /// Where the next page of a list starts: just after this placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListCursor {
@@ -595,6 +609,23 @@ pub trait Manifests: Send + Sync {
         tag: &TagName,
         cached: &Digest,
         upstream: &Digest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, once per
+    /// `interval` however many ask, where it is a remote repository that holds it; whether this ask
+    /// was the one.
+    fn want_attachments(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+        interval: std::time::Duration,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Forgets that the upstream of `repository` could not be asked what is attached to `digest`.
+    fn forget_attachments_to_ask(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
     /// The digest `tag` points at in `repository`, if the tag exists.
