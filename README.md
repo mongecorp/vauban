@@ -27,6 +27,11 @@ Signatures are read in the two forms cosign writes them: the Sigstore bundle cos
 image as a referrer, and the layers cosign 2 stores under the image's tag, `sha256-<digest>.sig`.
 A bundle's log entry counts only with its inclusion proof; cosign 2 keeps only the log's signed
 promise, and a signature that promise vouches for is kept as vouched for by a promise, not a proof.
+In a repository that enforces policy, a manifest holding only signatures or attestations about an
+image that repository holds is served beside it, recognised by what it holds: each layer one whole
+cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
+in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
+`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
 
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore

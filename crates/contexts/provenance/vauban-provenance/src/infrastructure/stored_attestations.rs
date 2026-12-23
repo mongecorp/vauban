@@ -12,9 +12,9 @@ use super::cosign_tag_signatures::{
     MOST_SIGNATURES_UNDER_A_TAG, signed_layer, signed_layers, signed_under,
 };
 use crate::application::port::{
-    AttachedBundle, AttestationError, Attestations, KeptDocuments, TagSignature,
+    AttachedBundle, AttachedLayers, AttestationError, Attestations, KeptDocuments, TagSignature,
 };
-use crate::domain::ProvenanceClaim;
+use crate::domain::{MOST_ATTACHED_LAYERS, ProvenanceClaim};
 
 const IMAGE_MANIFESTS: [&str; 2] = [
     "application/vnd.oci.image.manifest.v1+json",
@@ -51,7 +51,60 @@ struct Descriptor {
     digest: String,
 }
 
+/// The layer and artifact types a manifest of signatures or attestations presents itself by.
+const ATTACHED_TYPES: [&str; 4] = [
+    "application/vnd.dev.cosign.simplesigning.v1+json",
+    "application/vnd.dev.sigstore.bundle",
+    "application/vnd.dsse.envelope.v1+json",
+    "application/vnd.in-toto+json",
+];
+
+fn is_attached_type(media_type: &str) -> bool {
+    ATTACHED_TYPES
+        .iter()
+        .any(|attached| media_type.starts_with(attached))
+}
+
 impl<S: BlobStore, T: ManifestTags> Attestations for StoredAttestations<S, T> {
+    async fn attached_layers(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<Option<AttachedLayers>, AttestationError> {
+        if !IMAGE_MANIFESTS.contains(&media_type) {
+            return Ok(None);
+        }
+        let Ok(manifest) = serde_json::from_slice::<Referrer>(&self.read(digest, None).await?)
+        else {
+            return Ok(None);
+        };
+        let presents = manifest
+            .artifact_type
+            .as_deref()
+            .is_some_and(is_attached_type)
+            || manifest
+                .layers
+                .iter()
+                .any(|layer| is_attached_type(&layer.media_type));
+        if !presents {
+            return Ok(None);
+        }
+        let subject = manifest
+            .subject
+            .and_then(|subject| subject.digest.parse().ok());
+        if manifest.layers.len() > MOST_ATTACHED_LAYERS {
+            return Ok(Some(AttachedLayers {
+                subject,
+                layers: vec![None; manifest.layers.len()],
+            }));
+        }
+        let mut layers = Vec::with_capacity(manifest.layers.len());
+        for layer in &manifest.layers {
+            layers.push(self.whole(&layer.digest).await?);
+        }
+        Ok(Some(AttachedLayers { subject, layers }))
+    }
+
     async fn attached_bundle(
         &self,
         digest: &Digest,
@@ -170,6 +223,18 @@ impl<S: BlobStore, T: Send + Sync> KeptDocuments for StoredAttestations<S, T> {
 }
 
 impl<S: BlobStore, T> StoredAttestations<S, T> {
+    /// A layer's bytes, `None` when it is past the bound, missing or names no digest.
+    async fn whole(&self, layer: &str) -> Result<Option<Vec<u8>>, AttestationError> {
+        let Ok(layer) = layer.parse() else {
+            return Ok(None);
+        };
+        match self.read(&layer, Some(Self::BUNDLE_SIZE_BOUND)).await {
+            Ok(bytes) if bytes.len() <= Self::BUNDLE_SIZE_BOUND => Ok(Some(bytes)),
+            Ok(_) | Err(AttestationError::Missing(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The blob's bytes; given a bound, no more than one byte past it.
     async fn read(
         &self,

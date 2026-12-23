@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO attached_content (manifest_digest, attached_to) VALUES ($1, $2)\n             ON CONFLICT (manifest_digest) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9247798eb89636cfc19b510be2e8b42daca4d1f6a9f0d2cc4e0ac042c0b2bfd4"
+}
