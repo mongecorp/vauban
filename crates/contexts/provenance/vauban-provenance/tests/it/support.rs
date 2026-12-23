@@ -87,9 +87,10 @@ impl ManifestTags for Untagged {
     }
 }
 
-/// Holds every artefact in some repository, or none in any.
+/// Holds every artefact in some repository, as an image or as an npm package, or none in any.
 pub enum Held {
     Somewhere,
+    AsAnNpmPackage,
     Nowhere,
 }
 
@@ -99,6 +100,7 @@ impl HeldMediaTypes for Held {
             Held::Somewhere => Ok(vec![
                 "application/vnd.oci.image.manifest.v1+json".to_owned(),
             ]),
+            Held::AsAnNpmPackage => Ok(vec![vauban_registry::contract::NPM_TARBALL.to_owned()]),
             Held::Nowhere => Ok(Vec::new()),
         }
     }

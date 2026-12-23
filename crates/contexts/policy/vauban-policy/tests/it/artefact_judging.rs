@@ -26,6 +26,7 @@ use vauban_policy::domain::{
     UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
+use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
 
@@ -282,7 +283,7 @@ impl ProvenanceEvidence for Unsigned {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
-            provenance: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         })
     }
 }

@@ -84,6 +84,15 @@ impl SignatureChecks for SigstoreSignatures {
         }
     }
 
+    async fn checked_attestation(&self, bundle: &[u8], subject: &Digest) -> SignatureCheck {
+        let outcome = verified_attestation(bundle, subject, &self.root).await;
+        SignatureCheck {
+            trusted_root: self.root.digest.clone(),
+            assurance: Assurance::InclusionProof,
+            outcome: outcome.map(|(verified, _, _)| verified),
+        }
+    }
+
     async fn checked_under_tag(&self, signed: &TagSignature) -> SignatureCheck {
         let outcome = match signed_layer(&signed.manifest_content, &signed.signature) {
             Some(layer) => {
@@ -191,6 +200,21 @@ async fn attested(
     trusted: &[Signer],
     root: &TrustRoot,
 ) -> Result<Attestation, SignatureRefusal> {
+    let (verified, statement, signed) = verified_attestation(bundle, artefact, root).await?;
+    Ok(Attestation {
+        signer: trusted_signer(verified.signer, trusted)?,
+        predicate_type: statement.predicate_type,
+        statement: signed,
+    })
+}
+
+/// Who signed the attestation `bundle` holds about `artefact`, as the trusted root verifies it,
+/// whether or not they are trusted; with its statement, and the statement's bytes as signed.
+async fn verified_attestation(
+    bundle: &[u8],
+    artefact: &Digest,
+    root: &TrustRoot,
+) -> Result<(VerifiedSignature, InTotoStatement, Vec<u8>), SignatureRefusal> {
     let parsed = parsed(bundle)?;
     let Some(Content::DsseEnvelope(envelope)) = &parsed.content else {
         return Err(SignatureRefusal::NotAnAttestation);
@@ -198,17 +222,8 @@ async fn attested(
     let signed = envelope.payload.clone();
     let statement = statement_of(&parsed).ok_or(SignatureRefusal::NotAnAttestation)?;
     about(&statement, artefact)?;
-    let signer = trusted_signer(
-        verified_signer(parsed, artefact, root, Assurance::InclusionProof)
-            .await?
-            .signer,
-        trusted,
-    )?;
-    Ok(Attestation {
-        signer,
-        predicate_type: statement.predicate_type,
-        statement: signed,
-    })
+    let verified = verified_signer(parsed, artefact, root, Assurance::InclusionProof).await?;
+    Ok((verified, statement, signed))
 }
 
 /// The bundle, read once and strictly: never larger than a bundle needs, no field named twice.

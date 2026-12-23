@@ -1,5 +1,6 @@
 use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::NothingVerified;
+use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 use vauban_storage::contract::Digest;
 
@@ -16,7 +17,7 @@ async fn nothing_is_verified_about_an_artefact_before_provenance_is_built() {
         Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
-            provenance: None,
+            provenance: ProvenanceRead::Attached(Vec::new()),
         }
     );
 }

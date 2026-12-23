@@ -59,7 +59,8 @@ What it does, by ecosystem:
 And across them:
 
 - **Policy.** Rules on a finding's severity or score, on a fix being available, on licences, on
-  how completely an artefact could be read, and on the age of the artefact or of the advisories.
+  how completely an artefact could be read, on the age of the artefact or of the advisories, on a
+  trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
   outage never reads as a refusal.
@@ -80,9 +81,8 @@ What it does not do yet:
 
 - PyPI, or any ecosystem besides these three.
 - Promotion of npm packages and Maven artefacts.
-- Judging signatures and provenance. Vauban verifies Sigstore signatures and reads SLSA
-  provenance pushed beside an image, offline, and keeps them, but verdicts do not read them yet: a
-  rule requiring either refuses every artefact.
+- Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
+  requiring one refuses every package (see [the provenance rule](#provenance-rule)).
 - Advisories for RPM-based distributions, Go modules, Rust crates and Python packages: their
   packages are read inside images but matched against nothing.
 - Federation between installs.
@@ -602,6 +602,20 @@ Each change to what a verdict is judged on leaves the one before superseded. `ma
 day later, so the release before an upgrade can still judge by it. An artefact's latest verdict stays
 for as long as nothing supersedes it, as does the last one from before its latest advisory set, which
 tells whether it has become non-compliant. A recorded refusal is never removed.
+
+<a id="provenance-rule"></a>A policy may require a SLSA provenance (`provenance_required`), naming the
+`builder` an image was built by and the `source` it was built from; each is matched exactly, and with
+neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
+only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
+trust policy of the repository holding the image names. The signer states the builder and the source,
+so that trust policy decides whose word counts. A refusal names the attestation that came closest and
+why it did not count: none attached, its signature not holding, its signer not trusted, or another
+builder or source than required. Vauban reads provenance for images only, so the rule refuses every
+npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+
+A provenance kept by a release that did not check its signature counts as unverified until it is read
+again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To
+not wait for them, push the attestation again.
 
 An upstream is declared as a host and a path, without credentials: those go only in the file
 `VAUBAN_UPSTREAM_CREDENTIALS` or `VAUBAN_NPM_UPSTREAM_CREDENTIALS` names. A declaration that states

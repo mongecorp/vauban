@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, Occurrence};
-use vauban_provenance::contract::SignatureStanding;
+use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 
 use super::{Severity, Waiver};
 
@@ -21,7 +21,7 @@ pub struct ArtefactFacts {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
-    pub provenance: Option<Provenance>,
+    pub provenance: ProvenanceRead,
     pub pushed_at: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
 }
@@ -87,10 +87,4 @@ pub struct Finding {
 pub struct JudgedFinding {
     pub finding: Finding,
     pub waived_by: Option<Uuid>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Provenance {
-    pub builder: String,
-    pub source: String,
 }

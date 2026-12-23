@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::future::Future;
-use vauban_provenance::contract::SignatureStanding;
+use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -19,8 +19,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, JudgedFinding, Policy, Provenance, RegisteredWaiver,
-    UnevaluableReason, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, JudgedFinding, Policy, RegisteredWaiver, UnevaluableReason,
+    Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -263,7 +263,7 @@ pub struct Evidence {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged the signatures, by name, where it is known.
     pub trusted_by: Option<String>,
-    pub provenance: Option<Provenance>,
+    pub provenance: ProvenanceRead,
 }
 
 /// Where the signature and provenance verified for an artefact are read.

@@ -9,10 +9,12 @@ use std::time::{Duration, Instant};
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, CompositionUndetermined, UnknownReason};
-use vauban_provenance::application::port::ProvenanceRecords;
 use vauban_provenance::application::port::TrustPolicies;
+use vauban_provenance::application::port::{ProvenanceRecords, SignatureCheck};
 use vauban_provenance::contract::{HeldUnder, ProvenanceRevisions};
-use vauban_provenance::domain::{ProvenanceClaim, Signer, TrustPolicy};
+use vauban_provenance::domain::{
+    Assurance, ProvenanceClaim, SignatureRefusal, Signer, TrustPolicy,
+};
 use vauban_provenance::infrastructure::{PostgresProvenance, PostgresTrustPolicies};
 
 use crate::own_database::OwnDatabase;
@@ -860,8 +862,13 @@ async fn provenance_kept_of(pool: &PgPool, digest: &str) -> i64 {
         builder: "https://example.org/builder".to_owned(),
         source: "git+https://example.org/app".to_owned(),
     };
+    let unchecked = SignatureCheck {
+        trusted_root: "sha256:root".to_owned(),
+        assurance: Assurance::InclusionProof,
+        outcome: Err(SignatureRefusal::NotAnAttestation),
+    };
     provenance
-        .keep(&digest, &digest, &claim)
+        .keep(&digest, &digest, &digest, &claim, &unchecked)
         .await
         .expect("the provenance is kept");
     provenance
