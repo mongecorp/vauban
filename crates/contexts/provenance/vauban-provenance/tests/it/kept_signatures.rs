@@ -4,6 +4,7 @@ use sqlx::PgPool;
 use time::macros::datetime;
 use uuid::Uuid;
 use vauban_provenance::application::port::{KeptCheck, KeptSignature, KeptSignatures};
+use vauban_provenance::contract::{HeldUnder, VerifiedSignatures};
 use vauban_provenance::domain::{Assurance, KeyChecks, SignatureRefusal, Signer};
 use vauban_provenance::infrastructure::PostgresProvenance;
 
@@ -120,4 +121,106 @@ async fn reads_why_a_refused_signature_does_not_verify() {
         kept(&pool, &artefact).await[0].check,
         KeptCheck::Refused(SignatureRefusal::OverAnotherArtefact(subjects))
     );
+}
+
+const ECDSA_KEY: &str = "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJ0zV17pJY5lcrJjyWiPoGSBezCXX\n9NKV7UKHQjmSIIZk5UiVQtfrNu7xwUzjchFJsdPIttTevj4Rl8mmtquRLg==\n-----END PUBLIC KEY-----\n";
+
+async fn signed_keyless(pool: &PgPool, artefact: &str) {
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, identity, issuer,
+                 log_id, integrated_at)
+         VALUES ($1, $2, $2, 'sha256:root', $3, $4, 'a log', now())",
+    )
+    .bind(artefact)
+    .bind(a_digest())
+    .bind(RELEASE)
+    .bind(GITHUB)
+    .execute(pool)
+    .await
+    .expect("a verified signature is kept");
+}
+
+async fn signed_with(pool: &PgPool, artefact: &str, fingerprint: &str, is_verified: bool) {
+    let signature = a_digest();
+    sqlx::query(
+        "INSERT INTO signature_fact
+                (artefact_digest, signature_digest, bundle_digest, trusted_root, refusal)
+         VALUES ($1, $2, $2, 'sha256:root', 'signed-with-a-key')",
+    )
+    .bind(artefact)
+    .bind(&signature)
+    .execute(pool)
+    .await
+    .expect("a signature made with a key is kept");
+    sqlx::query(
+        "INSERT INTO key_signature_fact
+                (artefact_digest, signature_digest, key_fingerprint, is_verified)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(artefact)
+    .bind(&signature)
+    .bind(fingerprint)
+    .bind(is_verified)
+    .execute(pool)
+    .await
+    .expect("its key check is kept");
+}
+
+async fn trusting_the_key(pool: &PgPool, repository: Uuid) {
+    sqlx::query(
+        "INSERT INTO trust_policy (repository, version, signers, keys) VALUES ($1, 1, '[]', $2)",
+    )
+    .bind(repository)
+    .bind(vec![ECDSA_KEY])
+    .execute(pool)
+    .await
+    .expect("a trust is kept");
+}
+
+async fn verified(pool: &PgPool, artefact: &str, authority: Uuid) -> bool {
+    let held = [HeldUnder {
+        artefact: artefact.to_owned(),
+        authority,
+    }];
+    PostgresProvenance::new(pool.clone())
+        .verified_among(&held)
+        .await
+        .expect("the signatures are readable")
+        == [true]
+}
+
+#[tokio::test]
+async fn a_keyless_signature_that_verifies_counts_whoever_signed_it() {
+    let (pool, artefact) = (pool().await, a_digest());
+    signed_keyless(&pool, &artefact).await;
+
+    assert!(verified(&pool, &artefact, Uuid::now_v7()).await);
+}
+
+#[tokio::test]
+async fn a_signature_made_with_a_key_the_repository_trusts_counts() {
+    let (pool, artefact, repository) = (pool().await, a_digest(), Uuid::now_v7());
+    signed_with(&pool, &artefact, KEY, true).await;
+    trusting_the_key(&pool, repository).await;
+
+    assert!(verified(&pool, &artefact, repository).await);
+}
+
+#[tokio::test]
+async fn a_signature_made_with_a_key_only_another_repository_trusts_does_not_count() {
+    let (pool, artefact, trusting) = (pool().await, a_digest(), Uuid::now_v7());
+    signed_with(&pool, &artefact, KEY, true).await;
+    trusting_the_key(&pool, trusting).await;
+
+    assert!(!verified(&pool, &artefact, Uuid::now_v7()).await);
+}
+
+#[tokio::test]
+async fn a_signature_that_does_not_verify_does_not_count() {
+    let (pool, artefact, repository) = (pool().await, a_digest(), Uuid::now_v7());
+    signed_with(&pool, &artefact, KEY, false).await;
+    trusting_the_key(&pool, repository).await;
+
+    assert!(!verified(&pool, &artefact, repository).await);
 }

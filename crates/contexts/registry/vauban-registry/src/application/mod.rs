@@ -67,8 +67,8 @@ pub use read_repositories::{
     readable_repository,
 };
 pub use readable_placements::{
-    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, Narrowing, ReadablePlacements,
-    VERDICT_SCAN_PAGES,
+    ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
+    ReadablePlacements, VERDICT_SCAN_PAGES,
 };
 pub use retire_undeclared_repositories::retire_undeclared_repositories;
 pub use tag_package_versions::{PackageTagging, TaggingRefused};

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM signature_fact s\n                               WHERE s.artefact_digest = asked.artefact\n                                 AND s.refusal IS NULL) AS \"is_keyless!\",\n                      array(SELECT DISTINCT k.key_fingerprint FROM key_signature_fact k\n                             WHERE k.artefact_digest = asked.artefact\n                               AND k.is_verified) AS \"fingerprints!\"\n                 FROM unnest($1::text[]) WITH ORDINALITY AS asked(artefact, n)\n                ORDER BY asked.n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_keyless!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "fingerprints!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "1ad2f2f976ddaa4f9c49ec13d661a206b264850b036952fd46977059ce7262ab"
+}

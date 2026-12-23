@@ -5,6 +5,7 @@ mod provenance_changed;
 mod provenance_standing;
 mod repository_trust_changed;
 mod signature_standing;
+mod verified_signatures;
 
 pub use addresses::provenance_of;
 pub use addresses::signatures_of;
@@ -20,6 +21,7 @@ pub use repository_trust_changed::{REPOSITORY_TRUST_CHANGED, RepositoryTrustChan
 pub use signature_standing::{
     SignatureShortfall, SignatureStanding, SignatureStandings, StandingUnderTrust,
 };
+pub use verified_signatures::VerifiedSignatures;
 
 use std::future::Future;
 
