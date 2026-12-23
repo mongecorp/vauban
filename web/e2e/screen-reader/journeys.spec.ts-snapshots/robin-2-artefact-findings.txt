@@ -39,12 +39,13 @@ end of listitem, level 1, position 1, set size 1
 end of list
 end of region, In <n> repository
 tablist, Facets of this artefact, orientated horizontally
-tab, Composition, not selected, <n> control, not disabled, position 1, set size 3
-tab, Findings <n>, selected, <n> control, not disabled, position 2, set size 3
+tab, Composition, not selected, <n> control, not disabled, position 1, set size 4
+tab, Provenance, not selected, <n> control, not disabled, position 2, set size 4
+tab, Findings <n>, selected, <n> control, not disabled, position 3, set size 4
 Findings
 <n>
-end of tab, Findings <n>, selected, <n> control, not disabled, position 2, set size 3
-tab, Waivers, not selected, <n> control, not disabled, position 3, set size 3
+end of tab, Findings <n>, selected, <n> control, not disabled, position 3, set size 4
+tab, Waivers, not selected, <n> control, not disabled, position 4, set size 4
 end of tablist, Facets of this artefact, orientated horizontally
 tabpanel, Findings <n>
 list
