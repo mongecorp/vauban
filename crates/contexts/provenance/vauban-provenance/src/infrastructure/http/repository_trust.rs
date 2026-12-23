@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use utoipa::{OpenApi, ToSchema};
+use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, Caller, PrincipalId, Sessions};
 
 use crate::application::port::{RepositoryAuthorities, TrustPolicies};
@@ -181,8 +181,7 @@ pub struct RepositoryTrustView {
     signers: Vec<TrustedSignerView>,
     /// The public keys trusted, each as declared, with its algorithm and fingerprint.
     keys: Vec<TrustedKeyView>,
-    /// Whether a signature made with a declared key is verified: not yet, so a repository trusting
-    /// keys alone has every artefact it holds refused where a signature is required.
+    /// Whether a signature made with a declared key is verified against it: it is.
     #[serde(rename = "areKeysVerified")]
     are_keys_verified: bool,
     links: RepositoryTrustLinks,
@@ -205,7 +204,7 @@ impl RepositoryTrustView {
                 .iter()
                 .map(|kept| TrustedKeyView::of(kept))
                 .collect(),
-            are_keys_verified: false,
+            are_keys_verified: true,
             links: RepositoryTrustLinks {
                 own: Affordance {
                     method: "GET",
@@ -217,7 +216,11 @@ impl RepositoryTrustView {
     }
 }
 
-fn problem(status: StatusCode, kind: &'static str, detail: impl Into<String>) -> Response {
+pub(super) fn problem(
+    status: StatusCode,
+    kind: &'static str,
+    detail: impl Into<String>,
+) -> Response {
     let body = Problem {
         kind: kind.to_owned(),
         detail: detail.into(),
@@ -459,10 +462,3 @@ where
         .layer(DefaultBodyLimit::max(DECLARATION_LIMIT))
         .with_state(Arc::new(api))
 }
-
-#[derive(OpenApi)]
-#[openapi(
-    paths(read, declare),
-    tags((name = "repository trust", description = "Whom a repository trusts to sign, read and declared over the version read."))
-)]
-pub(super) struct RepositoryTrustDocument;

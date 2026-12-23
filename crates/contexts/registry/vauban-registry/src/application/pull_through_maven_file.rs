@@ -14,8 +14,9 @@ use time::OffsetDateTime;
 
 use super::port::{
     KeptUpstreamVersions, MavenFiles, MavenFilesError, MavenUpstream, MavenUpstreamError,
-    RemoteMavenVersions, RemoteMavenVersionsError,
+    RemoteMavenVersions, RemoteMavenVersionsError, Repositories,
 };
+use super::pull_through_package::record;
 use crate::domain::{
     HeldMavenFile, ListedVersions, MavenChecksum, MavenCoordinates, Repository, RepositoryName,
     Upstream, versions_listed_in,
@@ -115,6 +116,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
     /// remote.
     pub(super) async fn versions(
         &self,
+        repositories: &impl Repositories,
         repository: &Repository,
         group: &str,
         artifact: &str,
@@ -134,6 +136,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
             return Ok(kept);
         }
         let read = tokio::time::timeout(LONGEST_METADATA_READ, self.listed(remote, &path)).await;
+        record(repositories, repository, matches!(read, Ok(Ok(_)))).await;
         let listed = match read {
             Ok(Ok(listed)) => listed,
             Ok(Err(failed)) => return stale_or(kept, failed, name),
@@ -158,6 +161,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
         let Some(blob) = self.upstream.file(remote, path).await? else {
             return Ok(ListedVersions {
                 versions: Vec::new(),
+                plugins: Vec::new(),
                 last_updated: None,
                 dropped: 0,
             });
@@ -300,18 +304,25 @@ pub async fn pull_through(
     }
 }
 
-/// Whether the file's digest by the strongest algorithm its upstream offers a checksum for
-/// matches that checksum, the first word of the checksum file.
+/// Whether the file's digest by the strongest algorithm its upstream answers a checksum for
+/// matches that checksum, the first word of the checksum file; the first failure when none is
+/// answered and one failed.
 async fn matched(
     upstream: &impl MavenUpstream,
     remote: &Upstream,
     path: &str,
     digest_by: impl Fn(MavenChecksum) -> String,
 ) -> Result<(), MavenPullThroughFailed> {
+    let mut failed = None;
     for algorithm in STRONGEST_FIRST {
         let checksum_path = format!("{path}.{}", algorithm.extension());
-        let Some(blob) = upstream.file(remote, &checksum_path).await? else {
-            continue;
+        let blob = match upstream.file(remote, &checksum_path).await {
+            Ok(Some(blob)) => blob,
+            Ok(None) => continue,
+            Err(error) => {
+                failed.get_or_insert(error);
+                continue;
+            }
         };
         let mut offered = String::new();
         blob.content
@@ -325,7 +336,10 @@ async fn matched(
             false => Err(MavenPullThroughFailed::Mismatch(algorithm.extension())),
         };
     }
-    Err(MavenPullThroughFailed::NoChecksum)
+    Err(failed.map_or(
+        MavenPullThroughFailed::NoChecksum,
+        MavenPullThroughFailed::Upstream,
+    ))
 }
 
 #[cfg(test)]

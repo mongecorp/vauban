@@ -71,7 +71,7 @@ fn is_advisory_data_too_old(
 fn fires_after(rule: &Rule, facts: &ArtefactFacts) -> Option<OffsetDateTime> {
     match rule {
         Rule::ArtefactStaleness { maximum_age_days } => facts
-            .pushed_at
+            .aged_from
             .checked_add(Duration::days(i64::from(*maximum_age_days))),
         Rule::AdvisoryDataStaleness { maximum_age_hours } => facts
             .advisories_refreshed_at

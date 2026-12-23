@@ -190,6 +190,7 @@ expect "the maintain alert watches this release's CronJob" \
   "$(rule VaubanMaintainFailed) | .expr | test(\"vauban-maintain\")" true
 expect "a maintain overdue pages" "$(rule VaubanMaintainOverdue) | .labels.severity" page
 expect "a read cache bypassed asks for a person" "$(rule VaubanReadCacheBypassing) | .labels.severity" ticket
+expect "a serve that keeps failing pages" "$(rule VaubanServeFailing) | .labels.severity" page
 expect "an outbox work cannot reach pages" "$(rule VaubanOutboxUnreachable) | .labels.severity" page
 expect "the unreachable alert reads work's counter" \
   "$(rule VaubanOutboxUnreachable) | .expr | test(\"vauban_outbox_unreachable_total\")" true
@@ -199,6 +200,7 @@ expect "a feed is stale after a day" \
 expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluated) | .labels.severity" ticket
 expect "the unevaluated alert reads policy's counter" \
   "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true
+expect "pulls refused because policy cannot be asked page" "$(rule VaubanPullsUnavailable) | .labels.severity" page
 expect "a full read cache never alerts" \
   'select(.kind == "PrometheusRule") | .spec.groups[].rules[] | select(.expr | test("evictions")) | .alert' ""
 expect "every alert points at its runbook line" \
@@ -260,6 +262,10 @@ expect "the migrate hook checks room for a rebuild in the storage the operator d
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
 expect "the migrate hook checks no room without a declared storage" \
   "$(env "$migrate" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
+expect "maintain checks room for a rebuild in the storage the operator declares" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" 107374182400
+expect "maintain checks no room without a declared storage" \
+  "$(env "$maintain" VAUBAN_DATABASE_STORAGE_BYTES) | .value" "" --set migrate.databaseStorageBytes=
 
 for process in serve work maintain migrate; do
   case $process in

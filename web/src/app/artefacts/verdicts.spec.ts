@@ -30,11 +30,24 @@ describe('the verdict vocabulary', () => {
     );
   });
 
+  it('says an artefact whose signatures are not read yet could not be judged for that reason', () => {
+    expect(unevaluableBecause('attachments-not-read')).toBe(
+      'its signatures and attestations are not read yet',
+    );
+  });
+
   it('says an artefact nothing evaluates any more could not be evaluated', () => {
     expect(verdictSaid('given-up').said).toBe('Could not be evaluated');
     expect(unevaluableBecause('matching-given-up')).toBe(
       'matching it against the advisories failed',
     );
+  });
+
+  it('says a signature beside its image is attached and not judged, with an icon of its own', () => {
+    expect(verdictSaid('attached')).toEqual({
+      said: 'Attached to an image — not judged',
+      icon: 'lucidePaperclip',
+    });
   });
 
   it('says an untranslated verdict in English, the source language', () => {

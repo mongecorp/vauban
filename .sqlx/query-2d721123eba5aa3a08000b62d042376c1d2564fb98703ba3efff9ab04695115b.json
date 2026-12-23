@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT manifest.repository_id, manifest.artefact_id, manifest.media_type,\n                    coalesce(manifest.first_fetched_at, manifest.pushed_at) AS \"aged_from!\"\n             FROM manifest\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             JOIN repository ON repository.id = manifest.repository_id\n             WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "repository_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "repository_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "artefact_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "artefact_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "media_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "manifest",
+            "name": "media_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "aged_from!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "2d721123eba5aa3a08000b62d042376c1d2564fb98703ba3efff9ab04695115b"
+}

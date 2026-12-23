@@ -201,6 +201,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artefacts/{digest}/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["read_artefact_provenance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/artefacts/{digest}/verdicts": {
         parameters: {
             query?: never;
@@ -1603,6 +1619,7 @@ export interface components {
             composition?: components["schemas"]["Affordance"] | null;
             findings?: components["schemas"]["Affordance"] | null;
             images?: components["schemas"]["Affordance"] | null;
+            provenance?: components["schemas"]["Affordance"] | null;
             self: components["schemas"]["Affordance"];
             verdicts?: components["schemas"]["Affordance"] | null;
             waivers?: components["schemas"]["Affordance"] | null;
@@ -1621,6 +1638,11 @@ export interface components {
             /** @example released/app */
             repository: string;
             tags: string[];
+        };
+        ArtefactProvenanceView: {
+            /** @description Those attached in a repository the caller may read; none unless `reading` is `read`. */
+            attestations: components["schemas"]["AttestationView"][];
+            reading: components["schemas"]["ProvenanceReading"];
         };
         ArtefactVerdictsView: {
             verdicts: components["schemas"]["RepositoryVerdictView"][];
@@ -1645,6 +1667,23 @@ export interface components {
         ArtefactsView: {
             artefacts: components["schemas"]["ListedArtefactView"][];
             next?: components["schemas"]["Affordance"] | null;
+        };
+        /**
+         * @description A SLSA provenance attached to the artefact: what it claims, and whether its signature
+         *     verifies against the trusted root.
+         */
+        AttestationView: {
+            builder: components["schemas"]["ClaimedNameView"];
+            /** @example sha256:9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b */
+            digest: string;
+            /**
+             * @description Present when it does not verify: a sentence.
+             * @example It is about another artefact.
+             */
+            notVerifiedBecause?: string | null;
+            signedBy?: components["schemas"]["SignerView"] | null;
+            source: components["schemas"]["ClaimedNameView"];
+            verifies: boolean;
         };
         /** @description A page of the audit record, newest first. */
         AuditRecordPageView: {
@@ -1751,6 +1790,20 @@ export interface components {
         ChangeRefusedView: components["schemas"]["ProofRequiredView"] | components["schemas"]["Problem"];
         ChangeSecondFactorPolicy: {
             isRequired: boolean;
+        };
+        /**
+         * @description A builder or source as the provenance names it, in full. Verifying says who signed the
+         *     provenance, not that anyone trusts what it names.
+         */
+        ClaimedNameView: {
+            /**
+             * @description The name as a link; present when the provenance verifies and the name is an `https`
+             *     address.
+             * @example https://github.com/acme/app
+             */
+            href?: string | null;
+            /** @example https://github.com/acme/app */
+            name: string;
         };
         /** @description A component at one path of the artefact; one per path, never merged. */
         ComponentView: {
@@ -1882,13 +1935,26 @@ export interface components {
              * @description The advisory set it was judged against.
              */
             advisorySet?: number | null;
+            /**
+             * @description When the artefact's age is counted from, for a refusal for its age.
+             * @example 2026-11-01T09:00:00Z
+             */
+            ageCountedFrom?: string | null;
             /** @description The artefact's digest. */
             artefact?: string | null;
             component?: string | null;
             /** @description The version that fixes the finding, as known when it was judged. */
             fixedVersion?: string | null;
+            /**
+             * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
+             *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
+             *     was recorded whose kind nothing it holds tells.
+             * @example provenance
+             */
+            kind: string;
             links: components["schemas"]["DenialLinks"];
             path?: string | null;
+            provenance?: components["schemas"]["ProvenanceShortfallView"] | null;
             /** @example dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f6 */
             reference: string;
             /**
@@ -1911,7 +1977,8 @@ export interface components {
             severity?: string | null;
             /**
              * @description Why no signature was trusted, for a rule requiring one: `unsigned`, `signed-by-untrusted`,
-             *     or `keys-not-verified` where the repository trusts keys alone.
+             *     `signed-with-untrusted-key`, `check-under-way` while a declared key is being checked, or
+             *     `keys-not-verified` as an earlier version kept it.
              * @example signed-by-untrusted
              */
             signature?: string | null;
@@ -1921,8 +1988,8 @@ export interface components {
             signedByIssuer?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
             /**
-             * @description The declared repository whose trust judged the signatures, for a refusal requiring one:
-             *     the repository judged, or the declared one above it.
+             * @description The declared repository whose trust judged the signatures or the provenance, for a refusal
+             *     requiring one: the repository judged, or the declared one above it.
              * @example acme/releases
              */
             trustDeclaredBy?: string | null;
@@ -2308,8 +2375,9 @@ export interface components {
             repository: string;
             tags: string[];
             /**
-             * @description `compliant`, `non-compliant`, `unevaluable`, or `pending`: not judged under the inputs
-             *     as they are now, which is never compliant.
+             * @description `compliant`, `non-compliant`, `unevaluable`, `pending`: not judged under the inputs as they
+             *     are now, or `attached`: signatures or attestations served beside their image, not judged.
+             *     Neither of the last two is compliant.
              * @example pending
              */
             verdict: string;
@@ -2421,6 +2489,11 @@ export interface components {
              *     out.
              */
             parkedDeliveries: components["schemas"]["OverviewCount"];
+            /**
+             * @description Pulls refused since yesterday because policy could not be asked, each time a client asked. A
+             *     replica that dies loses those of its last minute, or since the database went away.
+             */
+            unavailablePulls: components["schemas"]["OverviewCount"];
             /** @description Pulls served without a verdict since yesterday, which bypassed enforcement. */
             unevaluatedPulls: components["schemas"]["OverviewCount"];
         };
@@ -2684,7 +2757,7 @@ export interface components {
             to: string;
             /**
              * @description Why it would be refused when it cannot be judged: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable`,
              *     `policy-inputs-unavailable`, `lists-no-image`, `lists-what-is-no-image`,
              *     `lists-what-is-too-large`, `attestation-too-large`, `attestations-too-large`,
@@ -2753,6 +2826,37 @@ export interface components {
             status: number;
             /** @example urn:vauban:problem:second-factor-proof-required */
             type: string;
+        };
+        /**
+         * @description How far the artefact's provenance is read.
+         * @enum {string}
+         */
+        ProvenanceReading: "read" | "not-read-yet" | "never-read-for-this-kind";
+        /**
+         * @description Why no SLSA provenance counted: `never-read-for-this-kind`, `none-attached`, `unverified`,
+         *     `signed-by-untrusted` or `built-elsewhere`, with the attestation that came closest.
+         */
+        ProvenanceShortfallView: {
+            attestation?: string | null;
+            /** @description What the provenance claims, for `built-elsewhere`. */
+            builder?: string | null;
+            /**
+             * @description A sentence, for `unverified`.
+             * @example It is about another artefact.
+             */
+            notVerifiedBecause?: string | null;
+            /** @description What the rule requires, where it requires it. */
+            requiredBuilder?: string | null;
+            requiredSource?: string | null;
+            /** @example built-elsewhere */
+            shortfall: string;
+            signedBy?: components["schemas"]["ProvenanceSignerView"] | null;
+            source?: string | null;
+        };
+        /** @description The identity a keyless certificate names, and the issuer that vouched. */
+        ProvenanceSignerView: {
+            identity: string;
+            issuer: string;
         };
         /** @description The session began with a recovery code: how many are left, and where to enrol a factor again. */
         ReEnrolmentView: {
@@ -2873,10 +2977,7 @@ export interface components {
          *     names in `If-Match`; a repository that declared none is at version 0 and trusts nobody.
          */
         RepositoryTrustView: {
-            /**
-             * @description Whether a signature made with a declared key is verified: not yet, so a repository trusting
-             *     keys alone has every artefact it holds refused where a signature is required.
-             */
+            /** @description Whether a signature made with a declared key is verified against it: it is. */
             areKeysVerified: boolean;
             /** @description The public keys trusted, each as declared, with its algorithm and fingerprint. */
             keys: components["schemas"]["TrustedKeyView"][];
@@ -2894,6 +2995,11 @@ export interface components {
         RepositoryVerdictView: {
             affordances: components["schemas"]["VerdictAffordances"];
             asOf: components["schemas"]["VerdictAsOfView"];
+            /**
+             * @description The image it is served beside, present when attached.
+             * @example sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e
+             */
+            attachedTo?: string | null;
             /** @description The findings it was judged on, waived ones included. */
             findings: components["schemas"]["VerdictFindingView"][];
             refusal?: components["schemas"]["VerdictRefusalView"] | null;
@@ -2902,14 +3008,15 @@ export interface components {
             signature?: components["schemas"]["VerdictSignatureView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
-             *     `composition-not-recorded`, `findings-not-matched`, `composition-given-up`,
+             *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
              *     `matching-given-up`, `composition-partial`, `provenance-unverifiable` or
              *     `policy-inputs-unavailable`.
              */
             unevaluable?: string | null;
             /**
              * @description `compliant`, `non-compliant`, `unevaluable`, `pending` while its composition is not
-             *     recorded or not matched, or `given-up` once either failed for good.
+             *     recorded or not matched, `given-up` once either failed for good, or `attached`: signatures
+             *     or attestations, served beside the image they are about and not judged.
              * @example non-compliant
              */
             verdict: string;
@@ -3181,6 +3288,13 @@ export interface components {
             /** @example urn:vauban:problem:session-required */
             type: string;
         };
+        /** @description The identity a keyless certificate names, and the issuer that vouched. */
+        SignerView: {
+            /** @example https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main */
+            identity: string;
+            /** @example https://token.actions.githubusercontent.com */
+            issuer: string;
+        };
         /**
          * @description Where a waiver stands now.
          * @enum {string}
@@ -3308,7 +3422,7 @@ export interface components {
             explanation: string;
             /**
              * @description `no-package-database`, `unreadable-database`, `unsupported-database`, `limit-crossed`,
-             *     `escapes-root` or `unreadable-layer`.
+             *     `escapes-root`, `unreadable-layer` or `unreadable-manifest`.
              * @example limit-crossed
              */
             reason: string;
@@ -3378,8 +3492,9 @@ export interface components {
         };
         /**
          * @description How an artefact's signatures stood: `trusted`, with the signer and whether the log only
-         *     promised to include its signature, or why none was: `unsigned`, `signed-by-untrusted` or
-         *     `keys-not-verified`.
+         *     promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
+         *     `unsigned`, `signed-by-untrusted`, `signed-with-untrusted-key`, `check-under-way`, or
+         *     `keys-not-verified` as an earlier version kept it.
          */
         VerdictSignatureView: {
             identity?: string | null;
@@ -3389,6 +3504,11 @@ export interface components {
              */
             isPromisedOnly?: boolean | null;
             issuer?: string | null;
+            /**
+             * @description Present for a signature made with a key the repository trusts: that key's fingerprint.
+             * @example sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577
+             */
+            keyFingerprint?: string | null;
             /** @example trusted */
             standing: string;
         };
@@ -3648,8 +3768,8 @@ export interface operations {
                 /** @description `oci` or `npm`. */
                 ecosystem?: string;
                 /**
-                 * @description `compliant`, `non-compliant`, `unevaluable`, or `pending` for one not judged under the
-                 *     inputs as they are now. A list narrowed so reads a bounded number of placements per
+                 * @description `compliant`, `non-compliant`, `unevaluable`, `pending` for one not judged under the inputs
+                 *     as they are now, or `attached` for signatures or attestations served beside their image. A list narrowed so reads a bounded number of placements per
                  *     request: a page may hold fewer rows than a full one, or none, and still name a `next`.
                  */
                 verdict?: string;
@@ -4097,6 +4217,56 @@ export interface operations {
                 };
             };
             /** @description Access could not be asked */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    read_artefact_provenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The artefact's digest, `sha256:` and all */
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The SLSA provenances attached to the artefact, and whether they verify */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtefactProvenanceView"];
+                };
+            };
+            /** @description The request is malformed: a parameter or the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No artefact the caller may read is known under this digest */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The provenance cannot be read for now */
             503: {
                 headers: {
                     [name: string]: unknown;

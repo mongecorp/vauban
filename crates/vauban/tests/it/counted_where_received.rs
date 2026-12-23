@@ -244,7 +244,7 @@ async fn an_npm_version_fetched_through_a_remote_repository_is_counted_there_too
     let path = format!("/npm/{SECOND}/left-pad/-/left-pad-1.0.0.tgz");
     let fetched = registry.asks("GET", &path, JSON, b"");
 
-    assert_eq!(fetched.status, 200);
+    assert_eq!(fetched.status, 200, "{}", fetched.body);
     counts(&pool, 2).await;
     assert_eq!(counted_after_a_rebuild(&pool).await, 2);
 }

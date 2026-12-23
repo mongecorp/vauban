@@ -14,7 +14,9 @@ mod vulnerable_versions;
 pub use audit_severity::{audit_severity, told_severity};
 pub use deprecation::{Deprecation, InvalidDeprecation};
 pub use integrity::{Integrity, InvalidIntegrity};
-pub use maven_metadata::{SnapshotFile, SnapshotVersions, artifact_metadata, version_metadata};
+pub use maven_metadata::{
+    MavenPlugin, SnapshotFile, SnapshotVersions, artifact_metadata, version_metadata,
+};
 pub use maven_path::{MalformedMavenPath, MavenPath};
 pub use maven_write::{ChecksumAlgorithm, MavenWrite};
 pub use package_name::{InvalidPackageName, PackageName};

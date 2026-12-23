@@ -9,9 +9,9 @@ use vauban_storage::contract::{Blob, Digest, UploadId};
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
 use crate::domain::{
     ArtifactVersions, HeldManifest, HeldMavenFile, HeldSnapshotFile, HeldVersion, KeptManifest,
-    KeptMavenFile, KeptVersion, ListedVersions, MavenCoordinates, PromotedImage, PushedManifest,
-    Referrer, Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove, TagName,
-    Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
+    KeptMavenFile, KeptVersion, ListedVersions, MavenCoordinates, MavenPlugin, PromotedImage,
+    PushedManifest, Referrer, Repository, RepositoryId, RepositoryName, RepositoryRules, TagMove,
+    TagName, Unjudgeable, Upstream, UpstreamOutcome, UpstreamPackument, UpstreamStanding,
 };
 
 /// Turns at applying the repository declaration: a start applies it whole, alone.
@@ -647,6 +647,15 @@ pub enum ManifestsError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// What is kept of the images removed from remote repositories: when each was first fetched.
+pub trait RemovedFetches: Send + Sync {
+    /// Forgets those removed before `moment`: one fetched again after that starts its age anew.
+    fn forget_removed_before(
+        &self,
+        moment: OffsetDateTime,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+}
+
 /// The image manifests held that composition may not have read yet.
 pub trait UncomposedManifests: Send + Sync {
     /// The image manifests pushed before `pushed_before` and never examined, as their push
@@ -935,6 +944,7 @@ pub trait RemoteMavenVersions: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeptUpstreamVersions {
     pub versions: Vec<String>,
+    pub plugins: Vec<MavenPlugin>,
     pub last_updated: Option<OffsetDateTime>,
     pub fetched_at: OffsetDateTime,
 }
