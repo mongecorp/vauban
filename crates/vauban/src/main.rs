@@ -94,7 +94,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{
     ArtefactJudging, AttachedStates, AttachmentsBeside, CurrentVerdictKeys, DraftPreview,
-    EnforcementPreview, HeldRejudging, HourlyPulls, LiveWaivers, NamedRefusals,
+    EnforcementPreview, HeldRejudging, HourlyPulls, KeptOrForeseen, LiveWaivers, NamedRefusals,
     NewlyEnforcedJudging, PULLS_WAITING_AT_ONCE, PageVerdicts, PreviewPages, PullEnforcement,
     PullLimits, RebuiltReleasedJudging, ReleasedReevaluation, WaiverLapsing, WhereEnforcedJudging,
     expiring_waivers, judge_expired_again, keep_flushing_hourly_pulls, lapse_waivers,
@@ -2235,14 +2235,22 @@ async fn web_session(
         .merge(denials_router(DenialsApi::new(
             PostgresDenials::new(pool.clone()),
             AuthorisedDenialAccess::new(authorisation()),
-            CurrentVerdictKeys::new(
-                PostgresCompositionRecords::new(pool.clone()),
-                PostgresFindings::new(pool.clone()),
-                PostgresProvenance::new(pool.clone()),
-                PostgresAdvisorySets::new(pool.clone()),
-                PostgresVersionsInForce::new(pool.clone()),
-            ),
-            PostgresVerdictCache::new(pool.clone()),
+            KeptOrForeseen {
+                keys: CurrentVerdictKeys::new(
+                    PostgresCompositionRecords::new(pool.clone()),
+                    PostgresFindings::new(pool.clone()),
+                    PostgresProvenance::new(pool.clone()),
+                    PostgresAdvisorySets::new(pool.clone()),
+                    PostgresVersionsInForce::new(pool.clone()),
+                ),
+                cache: PostgresVerdictCache::new(pool.clone()),
+                placements: ReadablePlacements::new(
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresRepositories::new(pool.clone()),
+                    RegistryReading::new(authorisation()),
+                ),
+                judging: artefact_judging(pool.clone(), manifests.clone()),
+            },
             SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
             PostgresAuditNames::new(pool.clone()),
         )))
