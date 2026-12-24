@@ -1,3 +1,5 @@
+use std::fmt;
+
 use vauban_ecosystem::contract::Ecosystem;
 
 use super::{RepositoryName, RepositoryRules, Upstream};
@@ -23,6 +25,16 @@ pub enum RepositoryKind {
     Remote,
     /// Resolves through an ordered group of local and remote repositories.
     Virtual,
+}
+
+impl fmt::Display for RepositoryKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+            Self::Virtual => "virtual",
+        })
+    }
 }
 
 /// A named namespace holding artefacts: the unit policy attaches to.
