@@ -795,3 +795,26 @@ async fn fetches_for_an_index_only_the_images_of_the_platforms_held() {
         [true, false]
     );
 }
+
+#[tokio::test]
+async fn keeps_the_tag_and_lets_the_delivery_go_while_the_new_image_is_still_downloading() {
+    let upstream = Registry::start().await;
+    let (_, held) = upstream.pushed_manifest("v1").await;
+    let (served, blobs) = upstream.serve_holding_blobs_back().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name))
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest("v1").await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    blobs.hold();
+
+    let delivering = delivered_judged(&mirror, VerdictState::Compliant);
+    let delivered = tokio::time::timeout(Duration::from_secs(30), delivering).await;
+
+    blobs.release();
+    assert!(delivered.is_ok(), "the delivery waited on the download");
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
