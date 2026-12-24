@@ -90,12 +90,14 @@ async fn an_artefact_that_is_not_an_image_is_not_awaited() {
 async fn an_sbom_attached_to_an_image_is_not_awaited() {
     let sbom = format!(
         r#"{{"schemaVersion":2,"artifactType":"application/vnd.cyclonedx+json",
-             "config":{{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"{0}"}},
-             "layers":[{{"mediaType":"application/vnd.cyclonedx+json","digest":"{0}"}}],
+             "config":{{"mediaType":"application/vnd.oci.empty.v1+json","digest":"{0}","size":2}},
+             "layers":[{{"mediaType":"application/vnd.cyclonedx+json","digest":"{1}","size":1}}],
              "subject":{{"digest":"{0}"}}}}"#,
-        crate::support::position_digest(0)
+        crate::support::position_digest(0),
+        crate::support::position_digest(1)
     );
-    let store = MemoryStore::of(&[b"{}".to_vec()]).0;
+    let document = br#"{"bomFormat":"CycloneDX","specVersion":"1.6"}"#.to_vec();
+    let store = MemoryStore::of(&[b"{}".to_vec(), document]).0;
     let digest = store.hold_manifest(sbom.into_bytes());
     let manifests = StoredImageManifests::new(Arc::new(store));
     let sbom = StoredAwaitedCompositions::new(Held::As(IMAGE_MANIFEST), manifests, GivenUp(false))

@@ -215,3 +215,109 @@ async fn an_sbom_pushed_as_a_referrer_of_an_image_is_served_where_a_signature_is
 
     assert_eq!(pulled(&registry, &sbom, IMAGE).status, 200);
 }
+
+/// An image of one layer that declares itself an SBOM pushed as a referrer of `subject`.
+fn an_image_declared_an_sbom_of(registry: &ServedRegistry, subject: &str) -> String {
+    let empty = tar::Builder::new(Vec::new()).into_inner().expect("a layer");
+    let manifest = manifest_of(
+        registry,
+        "application/vnd.oci.image.config.v1+json",
+        br#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#,
+        "application/vnd.oci.image.layer.v1.tar",
+        &empty,
+        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": subject, "size": 1 } }),
+    );
+    registry.pushes(CHARTS, IMAGE, &manifest)
+}
+
+#[tokio::test]
+async fn an_image_declared_an_sbom_referrer_is_refused_where_a_signature_is_required() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    in_force(&registry, Rule::SignatureRequired).await;
+
+    let declared = an_image_declared_an_sbom_of(&registry, &image);
+
+    assert_eq!(pulled(&registry, &declared, IMAGE).status, 403);
+}
+
+#[tokio::test]
+async fn an_image_declared_an_sbom_referrer_is_judged_on_its_composition() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    in_force(
+        &registry,
+        Rule::CompositionQuality {
+            refuses_partial: true,
+            accepts_signed_supply: false,
+        },
+    )
+    .await;
+
+    let declared = an_image_declared_an_sbom_of(&registry, &image);
+
+    assert_eq!(pulled(&registry, &declared, IMAGE).status, 403);
+}
+
+#[tokio::test]
+async fn a_chart_declared_an_sbom_referrer_is_refused_where_a_signature_is_required() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    in_force(&registry, Rule::SignatureRequired).await;
+    let manifest = manifest_of(
+        &registry,
+        HELM_CONFIG,
+        br#"{"name":"app","version":"1.0.0","apiVersion":"v2"}"#,
+        HELM_CHART,
+        b"\x1f\x8b a chart",
+        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": image, "size": 1 } }),
+    );
+
+    let declared = registry.pushes(CHARTS, IMAGE, &manifest);
+
+    assert_eq!(pulled(&registry, &declared, IMAGE).status, 403);
+}
+
+#[tokio::test]
+async fn an_sbom_referrer_holding_a_layer_of_another_type_is_refused_where_a_signature_is_required()
+{
+    let registry = enforcing().await;
+    let image = image(&registry);
+    in_force(&registry, Rule::SignatureRequired).await;
+    let document =
+        json!({ "bomFormat": "CycloneDX", "specVersion": "1.6", "components": [] }).to_string();
+    let config = b"{}";
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE, "artifactType": CYCLONEDX,
+        "config": { "mediaType": "application/vnd.oci.empty.v1+json", "digest": registry.uploads(CHARTS, config), "size": config.len() },
+        "layers": [
+            { "mediaType": CYCLONEDX, "digest": registry.uploads(CHARTS, document.as_bytes()), "size": document.len() },
+            { "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": registry.uploads(CHARTS, b"anything"), "size": 8 },
+        ],
+        "subject": { "mediaType": IMAGE, "digest": image, "size": 1 },
+    })
+    .to_string();
+
+    let declared = registry.pushes(CHARTS, IMAGE, &manifest);
+
+    assert_eq!(pulled(&registry, &declared, IMAGE).status, 403);
+}
+
+#[tokio::test]
+async fn an_sbom_layer_that_holds_no_sbom_is_refused_where_a_signature_is_required() {
+    let registry = enforcing().await;
+    let image = image(&registry);
+    in_force(&registry, Rule::SignatureRequired).await;
+    let manifest = manifest_of(
+        &registry,
+        "application/vnd.oci.empty.v1+json",
+        b"{}",
+        CYCLONEDX,
+        b"not an SBOM at all",
+        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": image, "size": 1 } }),
+    );
+
+    let declared = registry.pushes(CHARTS, IMAGE, &manifest);
+
+    assert_eq!(pulled(&registry, &declared, IMAGE).status, 403);
+}

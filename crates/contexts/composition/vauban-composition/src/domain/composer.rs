@@ -106,14 +106,20 @@ where
             .supplied_sbom(digest, &ingested.media_type)
             .await?;
         if let Some(document) = supplied {
-            return self
-                .record_supplied(
-                    &ingested.repository,
-                    ingested.pushed_by.as_deref(),
-                    digest,
-                    document,
-                )
-                .await;
+            self.record_supplied(
+                &ingested.repository,
+                ingested.pushed_by.as_deref(),
+                digest,
+                document,
+            )
+            .await?;
+            if self
+                .manifests
+                .is_supplied_sbom(digest, &ingested.media_type)
+                .await?
+            {
+                return Ok(());
+            }
         }
         if self.records.is_recorded(digest).await? {
             if let Some(held_as) = &held_as {

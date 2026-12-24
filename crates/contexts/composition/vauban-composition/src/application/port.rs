@@ -103,6 +103,13 @@ pub trait ImageManifests: Send + Sync {
         media_type: &str,
     ) -> impl Future<Output = Result<Option<SuppliedDocument>, ManifestError>> + Send;
 
+    /// Whether the manifest is an SBOM pushed as a referrer, recognised by what it holds.
+    fn is_supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<bool, ManifestError>> + Send;
+
     /// The bytes of an SBOM deployed on its own; none past the largest one read.
     fn supplied_document(
         &self,

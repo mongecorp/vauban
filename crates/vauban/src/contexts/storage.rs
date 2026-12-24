@@ -158,6 +158,14 @@ impl ImageManifests for InstalledManifests {
         self.stored()?.supplied_sbom(digest, media_type).await
     }
 
+    async fn is_supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<bool, ManifestError> {
+        self.stored()?.is_supplied_sbom(digest, media_type).await
+    }
+
     async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
         self.stored()?.supplied_document(digest).await
     }

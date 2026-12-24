@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -22,6 +24,7 @@ const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const IN_TOTO: &str = "application/vnd.in-toto+json";
 const SPDX: &str = "application/spdx+json";
+const EMPTY: &str = "application/vnd.oci.empty.v1+json";
 
 /// Pushes a manifest whose one layer holds `content`, with its `extra` fields, and answers how an
 /// index lists it.
@@ -46,6 +49,25 @@ fn pushed(registry: &ServedRegistry, media_type: &str, content: &str, extra: Val
     json!({ "mediaType": IMAGE, "digest": registry.pushes(APP, IMAGE, &manifest), "size": manifest.len() })
 }
 
+/// An in-toto statement about `image`, in a DSSE envelope.
+fn envelope_about(image: &Value) -> String {
+    let encoded = image["digest"]
+        .as_str()
+        .and_then(|digest| digest.strip_prefix("sha256:"));
+    let statement = json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{ "name": APP, "digest": { "sha256": encoded } }],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {},
+    });
+    json!({
+        "payloadType": IN_TOTO,
+        "payload": STANDARD.encode(statement.to_string()),
+        "signatures": [{ "sig": "c2lnbmVk" }],
+    })
+    .to_string()
+}
+
 /// A repository that received what `docker build` pushes, an index of an image and of its
 /// attestation, then an SBOM of the image; its holder may set policy.
 async fn built_once() -> (ServedRegistry, Caller) {
@@ -53,8 +75,9 @@ async fn built_once() -> (ServedRegistry, Caller) {
     let layer = "application/vnd.oci.image.layer.v1.tar";
     let image = pushed(&registry, layer, "no operating system", json!({}));
     let attested = json!({ "artifactType": IN_TOTO, "subject": image });
-    let attestation = pushed(&registry, IN_TOTO, "{}", attested);
-    let described = json!({ "artifactType": SPDX, "subject": image });
+    let attestation = pushed(&registry, IN_TOTO, &envelope_about(&image), attested);
+    let empty = json!({ "mediaType": EMPTY, "digest": registry.uploads(APP, b"{}"), "size": 2 });
+    let described = json!({ "artifactType": SPDX, "subject": image, "config": empty });
     pushed(&registry, SPDX, r#"{"spdxVersion":"SPDX-2.3"}"#, described);
     let index =
         json!({ "schemaVersion": 2, "mediaType": INDEX, "manifests": [image, attestation] });

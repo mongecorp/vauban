@@ -63,8 +63,8 @@ impl<H: HeldMediaTypes, M: ImageManifests, G> StoredAwaitedCompositions<H, M, G>
     }
 
     async fn is_image(&self, digest: &Digest, media_type: &str) -> Result<bool, ReadModelError> {
-        let supplied = self.manifests.supplied_sbom(digest, media_type).await;
-        if supplied.map_err(unread)?.is_some() {
+        let is_supplied = self.manifests.is_supplied_sbom(digest, media_type).await;
+        if is_supplied.map_err(unread)? {
             return Ok(false);
         }
         match self.manifests.layers(digest, media_type).await {

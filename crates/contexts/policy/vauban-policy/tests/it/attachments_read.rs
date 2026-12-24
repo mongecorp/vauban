@@ -177,22 +177,39 @@ async fn among_many_only_what_is_held_with_its_image_is_attached() {
 }
 
 #[tokio::test]
-async fn among_many_a_manifest_that_refers_to_another_is_attached_whatever_it_holds() {
-    let provenance = Provenance(AttachedTo::Nothing);
+async fn among_many_a_manifest_that_refers_to_another_and_holds_no_sbom_is_not_attached() {
     let attachments = ReadAttachments::new(
-        provenance,
+        Provenance(AttachedTo::Nothing),
         HeldIn(REPOSITORY),
         Tagged(signature_tag()),
         SbomOf(None),
     );
-    let (sbom, another) = (digest('d'), digest('c'));
+    let referrer = digest('d');
 
     let attached = attachments
-        .are_attached(&[(REPOSITORY, &another), (REPOSITORY, &sbom)])
+        .are_attached(&[(REPOSITORY, &referrer)])
         .await
         .expect("the attachments are readable");
 
-    assert_eq!(attached, [false, true]);
+    assert_eq!(attached, [false]);
+}
+
+#[tokio::test]
+async fn among_many_an_sbom_pushed_as_a_referrer_is_attached_where_its_image_is_held() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(REPOSITORY),
+        Tagged(signature_tag()),
+        SbomOf(Some(image())),
+    );
+    let sbom = digest('d');
+
+    let attached = attachments
+        .are_attached(&[(REPOSITORY, &sbom), (ELSEWHERE, &sbom)])
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(attached, [true, false]);
 }
 
 #[tokio::test]

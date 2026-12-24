@@ -80,7 +80,9 @@ impl<P, H: ArtefactHoldings, T: ManifestTags, B> ReadAttachments<P, H, T, B> {
             Attachment::NotBesideItsSubject
         })
     }
+}
 
+impl<P, H: ArtefactHoldings, T, B> ReadAttachments<P, H, T, B> {
     async fn beside(
         &self,
         repository: &str,
@@ -104,11 +106,12 @@ impl<P, H: ArtefactHoldings, T: ManifestTags, B> ReadAttachments<P, H, T, B> {
     }
 }
 
-impl<P, H, T, B: Send + Sync> HeldAttachments for ReadAttachments<P, H, T, B>
+impl<P, H, T, B> HeldAttachments for ReadAttachments<P, H, T, B>
 where
     P: ProvenanceAttachments,
     H: ArtefactHoldings,
     T: HeldReferrers,
+    B: SuppliedSbomSubjects,
 {
     async fn are_attached(
         &self,
@@ -119,12 +122,29 @@ where
             .are_referrers(held)
             .await
             .map_err(unavailable)?;
-        let beside = self.are_beside_their_subject(held).await?;
-        Ok(referrers
-            .into_iter()
-            .zip(beside)
-            .map(|(is_referrer, is_beside)| is_referrer || is_beside)
-            .collect())
+        let mut attached = self.are_beside_their_subject(held).await?;
+        for (((repository, digest), is_referrer), is_attached) in
+            held.iter().zip(referrers).zip(attached.iter_mut())
+        {
+            if is_referrer && !*is_attached {
+                *is_attached = self.is_sbom_beside_its_subject(repository, digest).await?;
+            }
+        }
+        Ok(attached)
+    }
+}
+
+impl<P, H: ArtefactHoldings, T, B: SuppliedSbomSubjects> ReadAttachments<P, H, T, B> {
+    async fn is_sbom_beside_its_subject(
+        &self,
+        repository: &str,
+        manifest: &Digest,
+    ) -> Result<bool, AttachmentsUnavailable> {
+        let Some(subject) = self.sboms.subject_of(manifest).await.map_err(unavailable)? else {
+            return Ok(false);
+        };
+        let standing = self.beside(repository, subject).await?;
+        Ok(matches!(standing, Attachment::BesideItsSubject(_)))
     }
 }
 

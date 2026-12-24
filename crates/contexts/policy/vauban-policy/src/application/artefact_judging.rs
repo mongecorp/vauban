@@ -765,7 +765,6 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
     }
 }
 
-/// Why an artefact is not judged on its findings while matching it is as far as `matching` says.
 /// The composition of an artefact of a type nothing composes: none is known.
 pub(super) fn nothing_composed() -> CompositionQuality {
     CompositionQuality::Unknown {
@@ -773,6 +772,7 @@ pub(super) fn nothing_composed() -> CompositionQuality {
     }
 }
 
+/// Why an artefact is not judged on its findings while matching it is as far as `matching` says.
 pub(super) fn unmatched(matching: Matching) -> Option<UnevaluableReason> {
     match matching {
         Matching::Settled => None,

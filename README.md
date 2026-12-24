@@ -32,7 +32,8 @@ image that repository holds is served beside it, recognised by what it holds: ea
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
 `sha256-<digest>.sbom`: attach it as a referrer of an image that repository holds, which is served
-beside it, or as an attestation. What is served so is shown as attached to its image, never as
+beside it, recognised by what it holds too: no image's config and each layer one whole CycloneDX or
+SPDX JSON document; or attach it as an attestation. What is served so is shown as attached to its image, never as
 compliant, and what enforcing a policy would refuse leaves it out.
 
 The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other

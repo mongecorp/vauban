@@ -394,15 +394,21 @@ pub fn rpmdb_sqlite(headers: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// A referrer manifest attaching `document`, of `media_type`, to `subject`, as a publisher pushes
-/// a supplied SBOM.
-pub fn referrer_manifest(subject: &Digest, document: &Digest, media_type: &str) -> Vec<u8> {
+/// a supplied SBOM, its empty config held in `store`.
+pub fn referrer_manifest(
+    store: &MemoryStore,
+    subject: &Digest,
+    document: &Digest,
+    media_type: &str,
+) -> Vec<u8> {
+    let config = store.hold_manifest(b"{}".to_vec());
     serde_json::to_vec(&serde_json::json!({
         "schemaVersion": 2,
         "mediaType": IMAGE_MANIFEST,
         "artifactType": media_type,
         "config": {
             "mediaType": "application/vnd.oci.empty.v1+json",
-            "digest": position_digest(998).to_string(),
+            "digest": config.to_string(),
             "size": 2,
         },
         "layers": [{ "mediaType": media_type, "digest": document.to_string(), "size": 1 }],
