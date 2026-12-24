@@ -22,10 +22,19 @@ const REBUILT = 'scenarios/rebuilt';
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
-/** Puts in force, under `id`, a rule refusing what has a critical finding. */
+/** The rule refusing what has a critical finding, as the policy's text holds it. */
+const CRITICAL_FINDINGS_REFUSED = `[rules.rule]
+kind = "severity_threshold"
+minimum = "critical"
+`;
+
+/** Puts in force, under `id`, a rule refusing what has a critical finding, unless one already is. */
 async function refusingCriticalFindings(page: Page, id: string): Promise<void> {
   const inForce = await page.request.get('/api/policy');
   const { text } = (await inForce.json()) as { text: string };
+  if (text.includes(CRITICAL_FINDINGS_REFUSED)) {
+    return;
+  }
   const saved = await page.request.put('/api/policy', {
     headers: {
       ...SAME_ORIGIN,
@@ -38,10 +47,7 @@ id = "${id}"
 author = "${OPERATOR}"
 modified_at = "2026-12-11T00:00:00Z"
 
-[rules.rule]
-kind = "severity_threshold"
-minimum = "critical"
-`,
+${CRITICAL_FINDINGS_REFUSED}`,
   });
   expect(saved.status(), await saved.text()).toBe(204);
   await untilVerdictInputChangesAreJudged();
@@ -110,7 +116,9 @@ test('an image rebuilt on the fixed version is pulled under its new tag, and the
 
   const pulled = await pulledManifest(page.request, OPERATOR, REBUILT, `1.4-${at}`);
   expect(pulled.status).toBe(403);
-  const denial = new URL(pulled.refusal?.errors[0]?.detail.address ?? '').pathname;
+  const address = pulled.refusal?.errors[0]?.detail.address;
+  expect(address, 'the refusal names its denial').toBeDefined();
+  const denial = new URL(address ?? '').pathname;
   await page.goto(denial);
   await expect(page.getByRole('region', { name: 'What you can do' })).toContainText(
     `to ${FIXED.version}`,
