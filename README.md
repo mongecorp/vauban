@@ -878,6 +878,7 @@ is inside, compared with the advisories where Vauban can: beside the verdict, th
 how many of its components were compared with none. Where a licence rule is in force no SBOM stands in,
 so only disabling `components_known` for the repository, with `disabled_for`, lets the artefact pass.
 A waiver is about an advisory, and lifts no such refusal.
+[Pushing a chart with Helm](#pushing-a-chart-with-helm) gives the steps.
 
 Through the API, a session is signed in at `/api/session`, with its second factor at
 `/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's
@@ -1473,6 +1474,20 @@ with `charts/web` declared, the chart `web` is pushed by
 ```sh
 helm push web-1.0.0.tgz oci://vauban.example/charts
 ```
+
+Where the repository enforces a policy that wants its components known, as the default one does, push it, attach its SBOM, sign the SBOM, then
+push the chart again. The first push is refused, and names the chart's digest; `oras attach` answers
+the SBOM's:
+
+```sh
+helm push web-1.0.0.tgz oci://vauban.example/charts
+oras attach --artifact-type application/vnd.cyclonedx+json \
+  vauban.example/charts/web@<chart digest> sbom.json:application/vnd.cyclonedx+json
+cosign sign vauban.example/charts/web@<SBOM digest>
+helm push web-1.0.0.tgz oci://vauban.example/charts
+```
+
+An SBOM inside an attestation, as `cosign attest` makes one, does not count here.
 
 ### Connecting npm, pnpm and Yarn
 

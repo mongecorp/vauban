@@ -178,7 +178,8 @@ rule = { kind = "components_known" }
 ```
 
 For each artefact the preview would refuse, push an SBOM of it as its referrer, signed by a signer its
-repository trusts, or disable the rule for that repository with `disabled_for = ["charts"]`. Where a
+repository trusts
+([how](https://github.com/mongecorp/vauban#pushing-a-chart-with-helm)), or disable the rule for that repository with `disabled_for = ["charts"]`. Where a
 licence rule is in force, no SBOM stands in, so disable it there.
 
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
