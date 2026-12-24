@@ -38,7 +38,7 @@ impl<P, H, T, B> Attachments for ReadAttachments<P, H, T, B>
 where
     P: ProvenanceAttachments,
     H: ArtefactHoldings,
-    T: ManifestTags,
+    T: ManifestTags + HeldReferrers,
     B: SuppliedSbomSubjects,
 {
     async fn standing(
@@ -46,9 +46,14 @@ where
         repository: &str,
         manifest: &Digest,
     ) -> Result<Attachment, AttachmentsUnavailable> {
-        let sbom_of = self.sboms.subject_of(manifest).await.map_err(unavailable)?;
-        if let Some(subject) = sbom_of {
-            return self.beside(repository, subject).await;
+        let referrers = self
+            .manifests
+            .are_referrers(&[(repository, manifest)])
+            .await;
+        if referrers.map_err(unavailable)?.contains(&true)
+            && let Some(subject) = self.sbom_beside_its_subject(repository, manifest).await?
+        {
+            return Ok(Attachment::BesideItsSubject(subject));
         }
         let attached_to = self
             .provenance
@@ -127,7 +132,10 @@ where
             held.iter().zip(referrers).zip(attached.iter_mut())
         {
             if is_referrer && !*is_attached {
-                *is_attached = self.is_sbom_beside_its_subject(repository, digest).await?;
+                *is_attached = self
+                    .sbom_beside_its_subject(repository, digest)
+                    .await?
+                    .is_some();
             }
         }
         Ok(attached)
@@ -135,16 +143,19 @@ where
 }
 
 impl<P, H: ArtefactHoldings, T, B: SuppliedSbomSubjects> ReadAttachments<P, H, T, B> {
-    async fn is_sbom_beside_its_subject(
+    /// The image a referrer is an SBOM of, where `repository` holds it beside it.
+    async fn sbom_beside_its_subject(
         &self,
         repository: &str,
-        manifest: &Digest,
-    ) -> Result<bool, AttachmentsUnavailable> {
-        let Some(subject) = self.sboms.subject_of(manifest).await.map_err(unavailable)? else {
-            return Ok(false);
+        referrer: &Digest,
+    ) -> Result<Option<Digest>, AttachmentsUnavailable> {
+        let Some(subject) = self.sboms.subject_of(referrer).await.map_err(unavailable)? else {
+            return Ok(None);
         };
-        let standing = self.beside(repository, subject).await?;
-        Ok(matches!(standing, Attachment::BesideItsSubject(_)))
+        Ok(match self.beside(repository, subject).await? {
+            Attachment::BesideItsSubject(subject) => Some(subject),
+            _ => None,
+        })
     }
 }
 

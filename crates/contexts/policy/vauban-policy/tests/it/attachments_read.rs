@@ -222,11 +222,28 @@ async fn an_sbom_pushed_as_a_referrer_of_an_image_held_with_it_is_attached() {
     );
 
     let standing = attachments
-        .standing(REPOSITORY, &manifest())
+        .standing(REPOSITORY, &digest('d'))
         .await
         .expect("the attachments are readable");
 
     assert_eq!(standing, Attachment::BesideItsSubject(image()));
+}
+
+#[tokio::test]
+async fn a_manifest_that_refers_to_nothing_is_no_sbom_beside_any_subject() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(REPOSITORY),
+        Tagged(String::new()),
+        SbomOf(Some(image())),
+    );
+
+    let standing = attachments
+        .standing(REPOSITORY, &manifest())
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(standing, Attachment::NotBesideItsSubject);
 }
 
 #[tokio::test]
