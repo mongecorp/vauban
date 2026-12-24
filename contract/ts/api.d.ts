@@ -1638,6 +1638,12 @@ export interface components {
             affected: components["schemas"]["AffectedGroupView"];
             /**
              * Format: int64
+             * @description How many of the undetermined were judged on the SBOM their publisher signed, which is not
+             *     searched here; absent when none was.
+             */
+            judgedOnSupplied?: number;
+            /**
+             * Format: int64
              * @description How many more it names, none found in what the caller may read.
              * @example 0
              */
