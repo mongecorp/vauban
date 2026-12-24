@@ -48,7 +48,8 @@ serve:
     name: ""
     key: uri
   # The operator's principal, created at first start and never overwritten: keys `name` and
-  # `password`. Requires databaseSecret.
+  # `password`. Leave `password` out for a person who signs in through the identity provider, and
+  # name this Secret once they have signed in. Requires databaseSecret.
   bootstrapSecret:
     name: ""
   # The proxies in front of serve whose X-Forwarded-For names the client sign-in throttles by:
