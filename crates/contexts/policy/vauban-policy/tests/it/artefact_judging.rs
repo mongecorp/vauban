@@ -1778,6 +1778,25 @@ async fn no_signed_sbom_is_asked_for_where_the_policy_accepts_none() {
 }
 
 #[tokio::test]
+async fn no_signed_sbom_is_asked_for_in_a_repository_its_composition_rule_is_disabled_for() {
+    let cache = Cache::default();
+    let supply = StandsIn::holding(vec![]);
+    let mut rules = accepting_signed_supply().rules().to_vec();
+    rules[0].disabled_for = vec![REPOSITORY.to_owned()];
+    let disabled_here = Policy::new(rules).expect("distinct rules");
+
+    judged_on(judged_with_supply(
+        &cache,
+        unknown(),
+        disabled_here,
+        &supply,
+    ))
+    .await;
+
+    assert_eq!(supply.times_asked(), 0);
+}
+
+#[tokio::test]
 async fn no_signed_sbom_is_asked_for_an_artefact_whose_composition_is_known() {
     let cache = Cache::default();
     let supply = StandsIn::holding(vec![]);
