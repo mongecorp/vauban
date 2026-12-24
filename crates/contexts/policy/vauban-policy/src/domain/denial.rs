@@ -322,7 +322,8 @@ impl Denial {
     fn uncompared_explanation(&self, refusing: &str) -> Option<String> {
         let (component, advisory) = (self.component.as_deref()?, self.advisory.as_deref()?);
         let may_be_affected = format!(
-            "The version of {component} could not be compared with {}, so it may be affected.",
+            "The version of {} could not be compared with {}, so it may be affected.",
+            printable(component),
             printable(advisory)
         );
         let weighed = match (self.is_severity_stated, self.is_score_stated, self.score) {
@@ -1203,6 +1204,21 @@ mod tests {
                 .as_deref(),
             Some(
                 "The version of pkg:deb/debian/openssl@3.0.1 could not be compared with \
+                 CVE-2026-1234, so it may be affected."
+            )
+        );
+    }
+
+    #[test]
+    fn writes_an_uncompared_component_s_name_as_an_advisory_s_is() {
+        let denial = Denial {
+            component: Some("pkg:npm/left\npad@1.3.0".to_owned()),
+            ..refused_uncompared(Some(true), None)
+        };
+        assert_eq!(
+            denial.explanation().as_deref(),
+            Some(
+                "The version of pkg:npm/left\\npad@1.3.0 could not be compared with \
                  CVE-2026-1234, so it may be affected."
             )
         );
