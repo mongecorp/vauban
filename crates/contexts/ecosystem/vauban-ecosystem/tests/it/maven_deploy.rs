@@ -212,7 +212,8 @@ async fn answers_each_refusal_of_a_file_with_its_status() {
     let answers = [
         answered_with(|| MavenDeployRefused::NotPermitted, JAR).await,
         answered_with(|| MavenDeployRefused::Retired, JAR).await,
-        answered_with(|| MavenDeployRefused::NotLocal, JAR).await,
+        answered_with(|| MavenDeployRefused::Virtual("team/java".to_owned()), JAR).await,
+        answered_with(|| MavenDeployRefused::Remote("team/java".to_owned()), JAR).await,
         answered_with(|| MavenDeployRefused::Taken, JAR).await,
         answered_with(|| MavenDeployRefused::QuotaExceeded, JAR).await,
         answered_with(|| MavenDeployRefused::TooLarge, JAR).await,
@@ -225,10 +226,31 @@ async fn answers_each_refusal_of_a_file_with_its_status() {
             StatusCode::FORBIDDEN,
             StatusCode::FORBIDDEN,
             StatusCode::METHOD_NOT_ALLOWED,
+            StatusCode::METHOD_NOT_ALLOWED,
             StatusCode::CONFLICT,
             StatusCode::FORBIDDEN,
             StatusCode::PAYLOAD_TOO_LARGE,
             StatusCode::SERVICE_UNAVAILABLE,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn says_where_to_deploy_instead_of_a_virtual_or_remote_repository() {
+    let said = |refusal: fn() -> MavenDeployRefused| async move {
+        let answer = put(Deployments::refusing(refusal), JAR, Some(TOKEN), "bytes").await;
+        answer.text.trim_end().to_owned()
+    };
+
+    assert_eq!(
+        [
+            said(|| MavenDeployRefused::Virtual("team/java".to_owned())).await,
+            said(|| MavenDeployRefused::Remote("central".to_owned())).await,
+        ],
+        [
+            "team/java is a virtual repository: it takes no deploy. \
+             Deploy to a local repository it lists.",
+            "central is a remote repository: it takes no deploy. Deploy to a local repository.",
         ]
     );
 }
