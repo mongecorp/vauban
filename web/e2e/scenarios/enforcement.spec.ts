@@ -1,9 +1,11 @@
+import { Page } from '@playwright/test';
 import { pulledManifest, pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import {
   applyDeclaration,
   expect,
   expectAccessible,
+  openedUntilShown,
   test,
   untilVerdictInputChangesAreJudged,
 } from './scenario';
@@ -13,8 +15,37 @@ const REPOSITORY = 'scenarios/held';
 /** The CVE tests/scenarios/advisories gives the scenarios, and the package it affects. */
 const CVE = 'CVE-2099-20001';
 const VULNERABLE = { name: 'scenarios-policies-lib', version: '2.0' };
+/** The version of the same package that the advisory says fixes it. */
+const FIXED = { name: 'scenarios-policies-lib', version: '2.0.1' };
+/** A repository that enforces policy from the moment it is declared. */
+const REBUILT = 'scenarios/rebuilt';
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
+
+/** Puts in force, under `id`, a rule refusing what has a critical finding. */
+async function refusingCriticalFindings(page: Page, id: string): Promise<void> {
+  const inForce = await page.request.get('/api/policy');
+  const { text } = (await inForce.json()) as { text: string };
+  const saved = await page.request.put('/api/policy', {
+    headers: {
+      ...SAME_ORIGIN,
+      'if-match': inForce.headers()['etag'] ?? '',
+      'content-type': 'text/plain',
+    },
+    data: `${text}
+[[rules]]
+id = "${id}"
+author = "${OPERATOR}"
+modified_at = "2026-12-11T00:00:00Z"
+
+[rules.rule]
+kind = "severity_threshold"
+minimum = "critical"
+`,
+  });
+  expect(saved.status(), await saved.text()).toBe(204);
+  await untilVerdictInputChangesAreJudged();
+}
 
 test('turning enforcement on refuses a pull of an artefact the repository already held', async ({
   page,
@@ -37,27 +68,7 @@ test('turning enforcement on refuses a pull of an artefact the repository alread
       { timeout: 120_000 },
     )
     .toContain(digest);
-  const inForce = await page.request.get('/api/policy');
-  const { text } = (await inForce.json()) as { text: string };
-  const saved = await page.request.put('/api/policy', {
-    headers: {
-      ...SAME_ORIGIN,
-      'if-match': inForce.headers()['etag'] ?? '',
-      'content-type': 'text/plain',
-    },
-    data: `${text}
-[[rules]]
-id = "held-${Date.now()}"
-author = "${OPERATOR}"
-modified_at = "2026-12-11T00:00:00Z"
-
-[rules.rule]
-kind = "severity_threshold"
-minimum = "critical"
-`,
-  });
-  expect(saved.status(), await saved.text()).toBe(204);
-  await untilVerdictInputChangesAreJudged();
+  await refusingCriticalFindings(page, `held-${Date.now()}`);
 
   await page.goto(`/supply/repositories/${REPOSITORY}`);
   await page.getByRole('button', { name: 'Enforce policy…' }).click();
@@ -74,4 +85,39 @@ minimum = "critical"
     })
     .toBe(403);
   await expectAccessible(page, 'a repository enforcing policy');
+});
+
+/** The artefact's holding in the repository that enforces, as the artefact page lists it. */
+function holdingIn(page: Page) {
+  return page
+    .getByRole('region', { name: /^In \d+ repositor/ })
+    .getByRole('listitem')
+    .filter({ hasText: REBUILT });
+}
+
+test('an image rebuilt on the fixed version is pulled under its new tag, and the refused one stays refused', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  applyDeclaration(`${REBUILT};read=${OPERATOR};write=${OPERATOR};enforce`);
+  await refusingCriticalFindings(page, `rebuilt-${Date.now()}`);
+  const at = Date.now();
+  const refused = await pushedImage(page.request, OPERATOR, REBUILT, `1.4-${at}`, [VULNERABLE]);
+  await openedUntilShown(page, `/supply/artefacts/${refused}`, holdingIn, 'Non-compliant');
+
+  const pulled = await pulledManifest(page.request, OPERATOR, REBUILT, `1.4-${at}`);
+  expect(pulled.status).toBe(403);
+  const denial = new URL(pulled.refusal?.errors[0]?.detail.address ?? '').pathname;
+  await page.goto(denial);
+  await expect(page.getByRole('region', { name: 'What you can do' })).toContainText(
+    `to ${FIXED.version}`,
+  );
+
+  const rebuilt = await pushedImage(page.request, OPERATOR, REBUILT, `1.5-${at}`, [FIXED]);
+  await openedUntilShown(page, `/supply/artefacts/${rebuilt}`, holdingIn, /\bCompliant/);
+  expect((await pulledManifest(page.request, OPERATOR, REBUILT, `1.5-${at}`)).status).toBe(200);
+  expect((await pulledManifest(page.request, OPERATOR, REBUILT, `1.4-${at}`)).status).toBe(403);
 });
