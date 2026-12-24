@@ -79,7 +79,11 @@ pub struct AdvisorySetChangesView {
     advisory_set: i64,
     /// The set committed before it: 0 before the first.
     previous: i64,
+    /// The first 100 it changed, by feed and id.
     changed_advisories: Vec<AdvisorySetChangedAdvisoryView>,
+    /// How many advisories it changed in all.
+    #[schema(example = 41350)]
+    changed_advisory_count: u64,
     /// Released artefacts only: every other verdict is judged when it is asked for.
     became_non_compliant: Vec<BecameNonCompliantView>,
 }
@@ -97,6 +101,7 @@ impl From<AdvisorySetReport> for AdvisorySetChangesView {
                     id: changed.id,
                 })
                 .collect(),
+            changed_advisory_count: report.changed_count,
             became_non_compliant: report
                 .became_non_compliant
                 .into_iter()
