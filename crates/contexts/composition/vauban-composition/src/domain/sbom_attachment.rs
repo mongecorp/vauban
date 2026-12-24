@@ -43,6 +43,7 @@ impl<C: ArtefactCompositions, A: AttachReferrer> AttachSbom for SbomAttachment<C
             artifact_type: Sbom::MEDIA_TYPE.to_owned(),
             media_type: Sbom::MEDIA_TYPE.to_owned(),
             content: sbom.as_bytes().to_vec(),
+            file_name: Sbom::FILE_NAME.to_owned(),
         };
         match self.attachment.attach(&document).await {
             Err(AttachError::SubjectNotHeld(_)) => Ok(()),

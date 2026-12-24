@@ -7,7 +7,7 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::{AssertSqlSafe, PgConnection};
 
 /// Whoever migrates holds this advisory lock for as long as the connection it took it on.
-const MIGRATING: i64 = 0x7661_7562_616e_0001;
+const MIGRATING: i64 = 0x7661_7562_616e_0003;
 const NEXT_LOOK: Duration = Duration::from_millis(500);
 /// How long a migration waits for a table: every read of it that comes meanwhile waits behind.
 const HOLDING_OTHERS_UP: Duration = Duration::from_secs(2);

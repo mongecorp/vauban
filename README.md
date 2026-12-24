@@ -35,6 +35,11 @@ in one, it is judged like an image. So is an SBOM cosign 2 stores under the imag
 What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
 would refuse leaves it out.
 
+Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
+referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
+Vauban named it has no file name, so `oras pull` skips it and `oras blob fetch` of its layer gets
+it; attaching the same SBOM again leaves it as it is rather than adding a named copy.
+
 A signature made with a key is verified against the public keys a repository's trust declares, at
 most 16 of them, each an ECDSA P-256, P-384 or P-521, Ed25519 or RSA key in PEM: the kinds sigstore
 0.15 verifies. No log entry is read for it, and a key does not expire: removing it from the trust
@@ -604,6 +609,9 @@ location / {
 }
 ```
 
+nginx looks these names up once, when it starts: reload it (`nginx -s reload`) after an upgrade,
+which starts the containers again at addresses that may change.
+
 ### Outbound connections
 
 Vauban reaches nothing its settings do not name. Every destination, and what names it:
@@ -1012,7 +1020,7 @@ lists them. The ones an operator sets:
 | Variable | Read by | What it is |
 | --- | --- | --- |
 | `DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
-| `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup unless it exists and never overwritten: changing the password here later changes nothing. No principal ships otherwise |
+| `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup with the password unless it exists, and never overwritten: changing the password here later changes nothing. It may name a person who signs in through the identity provider, once they have signed in; the password is then left out. No principal ships otherwise |
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
 | `VAUBAN_STALLED_CONNECTION_SECONDS` | `serve` | How long a connection may go without progress, receiving a request, an upload or a download, or between requests, before `serve` closes it, and the most a request's head may take to arrive, at least 1 and 120 by default, longer than ingress-nginx keeps an idle connection to it; a transfer is closed only once nothing has moved for that long, however slow it is. A pod stopping mid-transfer finishes it within `terminationGracePeriodSeconds` only. `serve.stalledConnectionSeconds` in the chart |
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
@@ -1298,7 +1306,8 @@ below it. Reading through a virtual repository takes the right to read both the 
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
-changes it.
+changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
+this release: administering is a right on the install.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as

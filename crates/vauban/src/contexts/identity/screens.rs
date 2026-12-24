@@ -101,22 +101,24 @@ impl SignIn {
     }
 }
 
-/// Creates the operator's principal unless it exists, and has it administer the install.
+/// Creates the operator's principal unless it exists or no password is given, and has it
+/// administer the install.
 async fn bootstrap(
     pool: &PgPool,
     settings: &IdentitySettings,
     passwords: &Argon2Passwords,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let (Some(name), Some(password)) = (
-        &settings.bootstrap_principal,
-        settings.bootstrap_password.clone(),
-    ) else {
+    let Some(name) = &settings.bootstrap_principal else {
         return Ok(());
     };
     let principals = PostgresPrincipals::new(pool.clone());
     let name: PrincipalName = name.parse()?;
-    let created =
-        bootstrap_principal(&principals, passwords, &name, &Password::new(password)).await?;
+    let created = match settings.bootstrap_password.clone() {
+        Some(password) => {
+            bootstrap_principal(&principals, passwords, &name, &Password::new(password)).await?
+        }
+        None => false,
+    };
     if PostgresPersonAccess::new(pool.clone())
         .has_ended(&name)
         .await?
