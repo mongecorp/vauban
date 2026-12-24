@@ -804,7 +804,7 @@ async fn first_found_in(
     .map_err(findings_unavailable)
 }
 
-/// The score each of `reached` states, as its findings carry it, in their order.
+/// The score each of `reached` states, in their order.
 async fn scorings_of(
     connection: &mut PgConnection,
     reached: &[Reached],

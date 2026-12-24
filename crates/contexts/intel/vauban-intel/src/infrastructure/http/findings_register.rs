@@ -138,7 +138,7 @@ pub struct RegisteredAdvisoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
-    /// The highest CVSS base score it states, as policy judges by; absent when it states none.
+    /// The highest CVSS base score it states; absent when it states none, or until it is scored.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 7.5)]
     score: Option<f64>,

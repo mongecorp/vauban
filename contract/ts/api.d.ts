@@ -3114,7 +3114,7 @@ export interface components {
             released: number;
             /**
              * Format: double
-             * @description The highest CVSS base score it states, as policy judges by; absent when it states none.
+             * @description The highest CVSS base score it states; absent when it states none, or until it is scored.
              * @example 7.5
              */
             score?: number | null;
