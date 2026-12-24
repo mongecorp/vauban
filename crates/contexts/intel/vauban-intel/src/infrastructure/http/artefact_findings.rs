@@ -11,12 +11,15 @@ use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Caller, Sessions};
+use vauban_long_reads::stopped;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::artefact_findings;
-use crate::contract::{ArtefactFindings, ComparedComponents, Comparison, PublishedFinding};
+use crate::contract::{
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, PublishedFinding,
+};
 
 pub const ARTEFACT_FINDINGS: &str = "/api/artefacts/{digest}/findings";
 
@@ -90,10 +93,20 @@ pub struct FindingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
+    /// The highest CVSS base score its advisory states, as policy judges by; absent when none is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 7.5)]
+    score: Option<f64>,
+    /// Whether its advisory states a score; absent until the score is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_score_stated: Option<bool>,
     /// The first version that fixes it; absent when none is published.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "7.8.2")]
     fixed_version: Option<String>,
+    /// False where the component's version or the advisory's bounds could not be ordered: the
+    /// advisory may affect it.
+    is_version_compared: bool,
 }
 
 impl From<PublishedFinding> for FindingView {
@@ -104,7 +117,10 @@ impl From<PublishedFinding> for FindingView {
             component: finding.component,
             path: finding.path,
             severity: finding.severity,
+            score: finding.scoring.stated().map(BaseScore::value),
+            is_score_stated: finding.scoring.is_stated(),
             fixed_version: finding.fixed_version,
+            is_version_compared: finding.is_version_compared,
         }
     }
 }
@@ -171,7 +187,7 @@ where
         })
         .into_response(),
         Ok(None) => unknown(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 

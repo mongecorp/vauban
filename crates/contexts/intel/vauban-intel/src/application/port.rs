@@ -313,6 +313,7 @@ pub struct AffectedVersion {
     pub severity: Option<String>,
     pub scoring: Scoring,
     pub fixed_version: Option<String>,
+    pub is_version_compared: bool,
 }
 
 /// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
@@ -618,6 +619,7 @@ pub struct FoundAdvisory {
     /// The advisory set in force when it first reached a holding in scope; none when that was
     /// before it was kept.
     pub first_found_in: Option<i64>,
+    pub scoring: Scoring,
 }
 
 /// Where a reading of the register left off.

@@ -65,14 +65,16 @@ And across them:
   trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
-  outage never reads as a refusal.
+  outage never reads as a refusal. A download policy refuses is audited as denied, naming its
+  refusal, the first time each reader meets that refusal.
 - **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
   justification and an end date; waivers lapse on their own and every grant and revocation is
   audited.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
-  feed withdraws or no longer lists stops producing findings. Find affected answers which
-  artefacts an advisory reaches; the findings register lists every advisory found.
+  feed withdraws or no longer lists stops producing findings. A version that cannot be compared
+  with an advisory's range is never spared by it. Find affected answers which artefacts an
+  advisory reaches; the findings register lists every advisory found.
 - **Sign-in.** Passwords, an OIDC provider, TOTP, passkeys and recovery codes; invitations, sign-up
   requests an administrator approves, and reset links. Access is granted per repository, and
   clients sign in with tokens that expire.
@@ -357,7 +359,7 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
 | `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
-| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
+| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, nor is a read its upstream limits, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
@@ -385,6 +387,15 @@ credentials reads them from a Secret named in `telemetry.otlp.headersSecret` (ke
 kubectl -n vauban create secret generic vauban-otlp \
   --from-literal=headers="authorization=Bearer …"
 ```
+
+A read behind a screen that only shows is stopped when PostgreSQL has not answered it after 30
+seconds, and its connection serves the next one. The request is answered 503 as
+`urn:vauban:problem:read-stopped`, and the screen says so; one made of many reads may take longer in
+all. Signing in, tokens, whatever is saved from a screen, the previews, pushes, pulls, `work`,
+`maintain` and `migrate` have no such limit.
+
+Each `serve` opens at most 41 connections to PostgreSQL: 20 for pushes and pulls, 7 for the screens
+that only show, 13 for everything else the screens do, and one for announcements.
 
 ### Routing
 
@@ -643,8 +654,11 @@ renew it, or stop naming it, when a release brings a newer one.
 
 The policy is one TOML text, under **Policy as text** on the Policies screen, or through
 `/api/policy`. Each rule is a `[[rules]]` table: an `id` of your choosing, the `rule` itself, and
-`disabled_for`, the repositories that do not inherit it, if any. `author` and `modified_at` must be
-there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
+`disabled_for`, the repositories that do not inherit it, if any. Name a repository as it is declared:
+nothing reached under it inherits the rule either, so `hub` covers `hub/library/nginx`, while
+`hub/library/nginx` covers that image alone. What a virtual repository serves is still judged where a
+member enforces policy, unless the rule is disabled for that member too. `author` and `modified_at`
+must be there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
 Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
 before it is in force.
 
@@ -907,7 +921,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
-| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
+| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped, and the refusals readers met with them; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `work` · `maintain` · `migrate` | The durable store |
 | `VAUBAN_LISTEN` | `serve` · `work` | The address to serve on, `0.0.0.0:8080` by default; `work` serves only its metrics there |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
@@ -949,12 +963,18 @@ holds it, whoever asks: a caller who may read none of the members holding it fin
 A virtual Maven repository answers for an artifact the same way, from its local members alone once
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
-upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
-group's plugin prefixes as the first member to list each maps it; a member whose upstream is down
-lists what it kept or holds, and never hides the others'. A file pulled through a virtual repository
-is held in the remote member it came through, so that member's own trust, policy and retention apply
-to it there.
+upstream fails for a file it never pulled, the download answers 502, or 503 where it limits
+requests, rather than reaching a later member. Its `maven-metadata.xml` lists the versions of every
+member that answers, each once, and a group's plugin prefixes as the first member to list each maps
+it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+pulled through a virtual repository is held in the remote member it came through, so that member's
+own trust, policy and retention apply to it there.
+
+A remote npm or Maven repository whose upstream limits requests answers a read it cannot serve from
+what it holds 503, with the upstream's `Retry-After` where it gave one, saying that the upstream
+limits requests. mvn 3.9, Gradle, npm, pnpm and Yarn 4 then wait and ask again; Yarn 1 stops at a
+tarball and Maven 4's default transport at once, and running the build again picks up where it
+stopped.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
@@ -1002,6 +1022,21 @@ first `maintain` run after the upgrade, on `maintain.schedule`, scores it from t
 run then rebuilds the findings so they carry their scores, which needs the room
 [above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
 rule refuses where it refused nothing before.
+
+An advisory affects a component when the component's version falls in the advisory's range, as the
+ecosystem orders versions. A version its ecosystem's rules do not define cannot be ordered: one that
+is not SemVer 2.0.0 for npm, does not follow Debian Policy for Debian, fails apk's own validation for
+Alpine, holds a character RPM packaging refuses for Red Hat, or holds an expression or a character
+Maven's model validator refuses. Neither can a version longer than 256 characters. An npm advisory
+bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
+`1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
+a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
+finding names the fix the advisory names and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
+per advisory: where several of its ranges hold the version, the finding is read from one that
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade
+rebuilds the findings, which needs the room [above](#how-much-disk-postgresql-needs), so that a
+component no comparison spared before is found.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
@@ -1185,6 +1220,24 @@ grant to a name nobody holds yet is skipped, and a token's scope names declared 
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
+
+### When someone leaves
+
+Under Settings, Principals, an install administrator ends a person's access with "End access…" in
+their row, after proving who they are again. The question says how many sessions and tokens stop and
+which repositories the person administers. Their sessions end and their tokens are revoked at once;
+a registry client is refused from its next request, two seconds later at most. They can no longer
+sign in, by password or through the identity provider, and the reset links and invitations they
+issued do not work until it is restored. Nobody ends their own access.
+
+Their name stays taken, and the audit record keeps what they did under it. "Show: Access ended"
+lists them, and "Restore access…" lets them back in: with a new password, chosen through a link
+shown once to hand over, or through the identity provider. The tokens revoked stay revoked. The
+grants a repository declares for them are kept, and count again once their access is restored; take
+their name out of the declaration when they leave for good.
+
+The tokens of service accounts are not theirs and keep working: revoke any they could have
+copied, and issue new ones. A service account itself has no access to end.
 
 ### Connecting npm, pnpm and Yarn
 

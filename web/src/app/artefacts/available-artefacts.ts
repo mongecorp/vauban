@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { Session } from '@core/session/session';
 import { ecosystemSaid } from '@shared/ecosystem';
 import { filtersNotKnown } from '@shared/list-statement';
 import { Clearing } from '@shared/no-match';
@@ -58,6 +59,7 @@ const UNAVAILABLE: Problem = {
 @Injectable()
 export class AvailableArtefacts {
   private readonly home = inject(ApiHome);
+  private readonly session = inject(Session);
   private readonly server = inject(ArtefactsService);
 
   readonly artefacts = signal<ListedArtefactView[] | undefined>(undefined);
@@ -121,6 +123,13 @@ export class AvailableArtefacts {
     return clearings.filter((clearing) => clearing !== false);
   });
 
+  /** Whether the server offers Get started, whose steps include pushing a first image. */
+  readonly isPushOffered = computed(() => Boolean(this.home.affordances().gettingStarted));
+  /** Whether the session offers tokens, which Get set up mints and shows each client's login for. */
+  readonly isGetSetUpOffered = computed(() => {
+    const state = this.session.state();
+    return state.status === 'authenticated' && Boolean(state.view.affordances.tokens);
+  });
   readonly login = computed(() => `docker login ${this.registry()}`);
   readonly push = computed(() => `docker push ${this.registry()}/<repository>:<tag>`);
 

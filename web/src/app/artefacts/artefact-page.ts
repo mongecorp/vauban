@@ -6,7 +6,7 @@ import { expanded } from '@core/api-home/uri-template';
 import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
-import { packageVersion } from './named';
+import { packageVersion } from '@shared/named';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];

@@ -7,6 +7,7 @@ use vauban_ecosystem::domain::Publication;
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
+use crate::logged::Logged;
 use crate::support::{Advisories, Answer, Answering, Packages, TOKEN, Tokens, answered, declared};
 
 const ABBREVIATED: &str = "application/vnd.npm.install-v1+json";
@@ -171,6 +172,57 @@ async fn the_packument_is_unavailable_while_the_packages_are() {
     .await;
 
     assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn logs_a_packument_its_upstream_limits_as_a_warning_not_an_error() {
+    let logged = Logged::listening();
+
+    get(
+        npm(Packages::answering(Answering::UpstreamLimiting(Some(42)))),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    let log = logged.text();
+    assert!(log.contains("WARN") && !log.contains("ERROR"), "{log}");
+}
+
+#[tokio::test]
+async fn the_packument_is_unavailable_with_the_upstream_s_wait_while_it_limits_requests() {
+    let answer = get(
+        npm(Packages::answering(Answering::UpstreamLimiting(Some(42)))),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            answer.status,
+            answer
+                .headers
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+        ),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
+}
+
+#[tokio::test]
+async fn the_packument_says_the_upstream_limits_requests() {
+    let answer = get(
+        npm(Packages::answering(Answering::UpstreamLimiting(None))),
+        "/npm/team/js/left-pad",
+        "application/json",
+    )
+    .await;
+
+    assert_eq!(
+        answer.body,
+        json!({ "error": "the upstream limits requests; retry later" })
+    );
 }
 
 /// `@team/left-pad@1.0.0` and the legacy `JSONStream@1.0.0`, kept in `team/js`.

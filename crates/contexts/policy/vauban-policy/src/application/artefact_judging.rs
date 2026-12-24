@@ -10,13 +10,14 @@ use vauban_storage::contract::Digest;
 
 use super::page_judging::{JUDGED_AT_ONCE, digests_of};
 use super::port::{
-    ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, JudgeArtefact,
-    Judgement, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers, one_at_a_time,
+    ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, InheritedPolicies,
+    JudgeArtefact, Judgement, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    one_at_a_time,
 };
 use super::pull_enforcement::refusal;
 use crate::domain::{
-    ArtefactFacts, Decision, Finding, Judged, JudgedFinding, Policy, Severity, UnevaluableReason,
-    Verdict, VerdictKey, Waiver,
+    ArtefactFacts, Decision, Finding, InheritedPolicy, Judged, JudgedFinding, Policy, Severity,
+    UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 
@@ -57,7 +58,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -182,7 +183,7 @@ where
             waiver_set_version,
             ..key
         };
-        let inherited = policy.for_repository(repository);
+        let inherited = policy.by_reached(repository, authority);
         let waits = self
             .waiting_on_attachments(&[(&inherited, &key, digest)])
             .await?;
@@ -356,7 +357,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -397,7 +398,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -414,7 +415,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -450,7 +451,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -507,13 +508,13 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
     async fn decide_under(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
@@ -539,7 +540,7 @@ where
     /// What every holding shares is read once; each artefact's facts in one read per input.
     async fn decide_among(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         holdings: &[Holding],
         now: OffsetDateTime,
     ) -> Result<Vec<Decision>, JudgingError> {
@@ -551,7 +552,7 @@ where
             .quality_among(&digests)
             .await
             .map_err(failed)?;
-        let read = self.page_facts(draft, waivers, &digests).await?;
+        let read = self.page_facts(draft.policy(), waivers, &digests).await?;
         let mut decided = Vec::with_capacity(holdings.len());
         for holding in holdings {
             let artefact = holding.digest.to_string();
@@ -572,7 +573,7 @@ where
             };
             decided.push(
                 draft
-                    .for_repository(&holding.repository)
+                    .by_reached(&holding.repository, holding.authority)
                     .decide(&facts, judged, now),
             );
         }
@@ -588,7 +589,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -622,7 +623,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -689,6 +690,7 @@ pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
         component: published.component,
         path: published.path,
         severity: Severity::as_stated(published.severity.as_deref()),
+        is_severity_stated: published.severity.is_some(),
         scoring: published.scoring,
         fixed_version: published.fixed_version,
     }

@@ -43,7 +43,15 @@ function tokens(overrides: object = {}) {
   return {
     tokens: [LAPTOP, OLD_CI],
     registry: 'vauban.example',
-    reachable: [{ repository: 'team-a/api', actions: ['read', 'write'] }],
+    reachable: [
+      {
+        repository: 'team-a/api',
+        actions: ['read', 'write'],
+        ecosystem: 'oci',
+        kind: 'local',
+        clientUrl: null,
+      },
+    ],
     affordances: { mint: MINT },
     ...overrides,
   };
@@ -442,14 +450,121 @@ describe('GetSetUp', () => {
       reached('team-a/api', 'oci', 'local', { clientUrl: null }),
     ],
     ['the install names no public address', reached('npm', 'npm', 'virtual', { clientUrl: null })],
-    ['nothing may be read', reached('npm-team', 'npm', 'local', { actions: ['write'] })],
-  ])('gives docker alone where %s', async (_, reachable) => {
+    ['nothing may be read', reached('npm', 'npm', 'virtual', { actions: ['write'] })],
+  ])('gives no package client’s lines where %s', async (_, reachable) => {
     const fixture = await opened(tokens({ reachable: [reachable] }));
 
-    expect(control('Copy the docker login command')).toBeDefined();
     expect(control('Copy the .npmrc lines')).toBeUndefined();
     expect(control('Copy the settings.xml')).toBeUndefined();
     expect(text(fixture)).not.toContain('VAUBAN_TOKEN');
+  });
+
+  it('gives docker login only where the token reaches an OCI repository', async () => {
+    await opened(
+      tokens({
+        reachable: [reached('npm', 'npm', 'virtual'), reached('maven', 'maven', 'virtual')],
+      }),
+    );
+
+    expect(control('Copy the docker login command')).toBeUndefined();
+  });
+
+  it('says the operator has not named where clients log in, where that leaves nothing to copy', async () => {
+    const fixture = await opened(
+      tokens({
+        registry: null,
+        reachable: [reached('npm', 'npm', 'virtual', { clientUrl: null })],
+      }),
+    );
+
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /The operator has not named where registry clients log in\.$/,
+    );
+  });
+
+  it('says in one sentence that a token reaching nothing a client reads has nothing to copy', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reached('npm', 'npm', 'virtual', { actions: ['write'] })] }),
+    );
+
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /This token reaches no repository a client can be pointed at\.$/,
+    );
+  });
+
+  it('keeps docker login for a token that reaches nothing yet, as on a fresh install', async () => {
+    const fixture = await opened(tokens({ reachable: [] }));
+
+    expect(control('Copy the docker login command')).toBeDefined();
+    expect(text(fixture)).not.toContain('This token reaches no repository');
+  });
+
+  it('says in one sentence that a token narrowed to nothing has no client to point', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [reached('npm', 'npm', 'virtual')],
+        affordances: { mint: MINT, previewReach: PREVIEW_REACH },
+      }),
+    );
+
+    field('read on npm').click();
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush({ reachable: [] }, OK);
+    await settled(fixture);
+
+    expect(control('Copy the docker login command')).toBeUndefined();
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /This token reaches no repository a client can be pointed at\.$/,
+    );
+  });
+
+  it('gives what npm, pnpm and Yarn publish with where the token may write to a local npm repository', async () => {
+    await opened(
+      tokens({
+        reachable: [
+          reached('npm', 'npm', 'virtual'),
+          reached('npm-team', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+        ],
+      }),
+    );
+
+    expect([
+      snippet('the .npmrc line to publish'),
+      snippet('the publishConfig'),
+      snippet('the .yarnrc.yml line to publish'),
+    ]).toEqual([
+      '//vauban.example/npm/npm-team/:_authToken=${VAUBAN_TOKEN}',
+      '"publishConfig": { "registry": "https://vauban.example/npm/npm-team/" }',
+      'npmPublishRegistry: "https://vauban.example/npm/npm-team/"',
+    ]);
+  });
+
+  it('offers each local repository the token may write to, to publish to the one chosen', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [
+          reached('npm-a', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+          reached('npm-b', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+        ],
+      }),
+    );
+    expect(options('npm repository to publish to')).toEqual(['npm-a', 'npm-b']);
+
+    choose('npm repository to publish to', 'npm-b');
+    await settled(fixture);
+
+    expect(snippet('the .npmrc line to publish')).toBe(
+      '//vauban.example/npm/npm-b/:_authToken=${VAUBAN_TOKEN}',
+    );
+  });
+
+  it('gives nothing to publish with where the server says the token may publish nowhere', async () => {
+    await opened(
+      tokens({
+        reachable: [reached('npm-team', 'npm', 'local', { actions: ['read', 'write'] })],
+      }),
+    );
+
+    expect(control('Copy the .npmrc line to publish')).toBeUndefined();
   });
 
   it('points clients at what a token narrowed as ticked would reach', async () => {
@@ -620,13 +735,38 @@ describe('GetSetUp', () => {
     expect(text(fixture)).toContain('expires 2027-03-01');
     expect(text(fixture)).toContain('old-ci-token');
     expect(text(fixture)).toContain('revoked 2026-06-01 · kept for audit');
-    expect(control('Revoke old-ci-token')).toBeUndefined();
+    expect(control('Revoke old-ci-token…')).toBeUndefined();
+  });
+
+  it('asks before revoking a token, naming it', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Revoke the token jordan-laptop?',
+    );
+  });
+
+  it('keeps a token when asking to revoke it is cancelled', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text(fixture)).toContain('expires 2027-03-01');
   });
 
   it('revokes a token as offered', async () => {
     const fixture = await opened();
 
-    control('Revoke jordan-laptop')!.click();
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+    control('Revoke')!.click();
     await settled(fixture);
     server
       .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
@@ -641,6 +781,31 @@ describe('GetSetUp', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('revoked 2026-12-06 · kept for audit');
+  });
+
+  it('keeps focus with the token once it is revoked, on what its row now says', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+    control('Revoke')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
+      .flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(
+      tokens({
+        tokens: [{ ...LAPTOP, revokedAt: '2026-12-06T13:00:00Z', affordances: { revoke: null } }],
+      }),
+      OK,
+    );
+    await settled(fixture);
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent?.replace(/\s+/g, ' ').trim()).toMatch(
+      /^revoked 2026-12-06 · kept for audit/,
+    );
   });
 
   it('asks for a fresh proof when the server holds a mint for one, then mints', async () => {

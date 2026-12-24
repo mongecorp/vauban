@@ -15,6 +15,36 @@ impl VersionOrdering for Dpkg {
             .then_with(|| compare_fragment(left_upstream, right_upstream))
             .then_with(|| compare_fragment(left_revision, right_revision))
     }
+
+    /// An epoch dpkg can hold, an upstream version starting with a digit, and only the
+    /// characters the policy allows in each part.
+    fn follows_the_rules(&self, version: &str) -> bool {
+        let (epoch, rest) = match version.split_once(':') {
+            Some((epoch, rest)) => (Some(epoch), rest),
+            None => (None, version),
+        };
+        let (upstream, revision) = match rest.rsplit_once('-') {
+            Some((upstream, revision)) => (upstream, Some(revision)),
+            None => (rest, None),
+        };
+        epoch.is_none_or(is_epoch)
+            && upstream.starts_with(|c: char| c.is_ascii_digit())
+            && upstream
+                .bytes()
+                .all(|c| is_revision_character(c) || c == b'-')
+            && revision.is_none_or(|revision| {
+                !revision.is_empty() && revision.bytes().all(is_revision_character)
+            })
+    }
+}
+
+/// Digits only, no larger than dpkg's `int`.
+fn is_epoch(epoch: &str) -> bool {
+    epoch.bytes().all(|c| c.is_ascii_digit()) && epoch.parse::<i32>().is_ok()
+}
+
+fn is_revision_character(character: u8) -> bool {
+    character.is_ascii_alphanumeric() || b".+~".contains(&character)
 }
 
 fn split(version: &str) -> (u64, &str, &str) {

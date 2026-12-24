@@ -41,6 +41,12 @@ pub struct Denial {
     /// `None` for a denial kept before it was recorded.
     pub judged: Option<Judged>,
     pub severity: Option<Severity>,
+    /// Whether the source of the finding states its severity; `None` for a refusal naming no
+    /// finding, or one kept before it was recorded.
+    pub is_severity_stated: Option<bool>,
+    /// Whether the source of the finding states its CVSS base score; `None` for a refusal by
+    /// another rule than a score rule, or one kept before it was recorded.
+    pub is_score_stated: Option<bool>,
     pub score: Option<BaseScore>,
     /// The version that fixes the finding behind it, as known when it was judged.
     pub fixed_version: Option<String>,
@@ -193,6 +199,8 @@ impl Denial {
             authority: None,
             judged: None,
             severity: None,
+            is_severity_stated: None,
+            is_score_stated: None,
             score: None,
             fixed_version: None,
             signature: None,
@@ -274,6 +282,16 @@ impl Denial {
         }
         if let Some(shortfall) = &self.provenance {
             return Some(provenance_explanation(shortfall, refusing));
+        }
+        if self.is_severity_stated == Some(false) {
+            return Some(format!(
+                "Its source states no severity, and {refusing}'s policy counts it as critical."
+            ));
+        }
+        if self.is_score_stated == Some(false) {
+            return Some(format!(
+                "Its source states no CVSS base score, and {refusing}'s policy counts it as 10.0."
+            ));
         }
         if self.refusal_kind() == Some(RefusalKind::Licence) {
             let component = self.component.as_deref()?;
@@ -1079,6 +1097,64 @@ mod tests {
         );
 
         assert_eq!(denial.explanation(), None);
+    }
+
+    fn refused_for_a_finding(is_severity_stated: Option<bool>) -> Denial {
+        Denial {
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: Some("pkg:deb/debian/openssl@3.0.1".to_owned()),
+            severity: Some(Severity::Critical),
+            is_severity_stated,
+            kind: Some(RefusalKind::Finding),
+            ..refused_for_licence(None)
+        }
+    }
+
+    #[test]
+    fn explains_a_refusal_for_a_finding_whose_source_states_no_severity_as_counted_critical() {
+        assert_eq!(
+            refused_for_a_finding(Some(false)).explanation().as_deref(),
+            Some(
+                "Its source states no severity, and acme/releases's policy counts it as critical."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_nothing_of_a_refusal_for_a_finding_whose_source_states_its_severity() {
+        assert_eq!(refused_for_a_finding(Some(true)).explanation(), None);
+    }
+
+    #[test]
+    fn explains_nothing_of_a_refusal_for_a_finding_kept_before_it_said_whether_severity_was_stated()
+    {
+        assert_eq!(refused_for_a_finding(None).explanation(), None);
+    }
+
+    fn refused_by_a_score_rule(is_score_stated: Option<bool>) -> Denial {
+        Denial {
+            is_score_stated,
+            ..refused_for_a_finding(None)
+        }
+    }
+
+    #[test]
+    fn explains_a_refusal_by_a_score_rule_whose_source_states_no_score_as_counted_highest() {
+        assert_eq!(
+            refused_by_a_score_rule(Some(false))
+                .explanation()
+                .as_deref(),
+            Some(
+                "Its source states no CVSS base score, and acme/releases's policy counts it as \
+                 10.0."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_nothing_of_a_refusal_by_a_score_rule_kept_before_it_said_whether_a_score_was_stated()
+     {
+        assert_eq!(refused_by_a_score_rule(None).explanation(), None);
     }
 
     fn kept_before_its_kind() -> Denial {

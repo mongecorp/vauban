@@ -12,7 +12,8 @@ use vauban_registry::contract::Holding;
 
 use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
 use super::port::{
-    Evidence, KeptVerdict, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    Evidence, InheritedPolicies, KeptVerdict, ProvenanceEvidence, VerdictCache, VerdictKeys,
+    Waivers,
 };
 use crate::domain::{ArtefactFacts, Policy, UnevaluableReason, Verdict, VerdictKey, Waiver};
 
@@ -72,7 +73,7 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
@@ -145,11 +146,11 @@ where
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
         let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
         let read = self
-            .page_facts(&policy, waivers, &digests_of(holdings))
+            .page_facts(policy.policy(), waivers, &digests_of(holdings))
             .await?;
         let inherited: Vec<Policy> = holdings
             .iter()
-            .map(|holding| policy.for_repository(&holding.repository))
+            .map(|holding| policy.by_reached(&holding.repository, holding.authority))
             .collect();
         let evaluated = self
             .once_attachments_are_read(&inherited, holdings, &keys, evaluated)

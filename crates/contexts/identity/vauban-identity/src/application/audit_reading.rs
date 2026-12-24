@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use vauban_identity_contract::{
-    Action, Authorisation, AuthorisationError, Outcome, PrincipalId, Resource,
+    Action, AuditError, Authorisation, AuthorisationError, Outcome, PrincipalId, Resource,
 };
 
 use super::port::{
@@ -54,6 +54,8 @@ pub struct AuditPage {
 pub enum AuditReadingError {
     #[error("only an install administrator may read the audit record")]
     NotAdministrator,
+    #[error(transparent)]
+    Records(#[from] AuditError),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { Browser, Page } from '@playwright/test';
+import { landed } from '../landing';
 import { signInAs, signInAsOperator } from '../principal';
 import { expect, expectAccessible, test, whileServeIsStopped } from './scenario';
 
@@ -131,8 +132,7 @@ test.describe('signed in', () => {
 
   test('a session that ends under a person sends them to sign in, saying so', async ({ page }) => {
     await page.goto('/login');
-    await signInAsOperator(page);
-    await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+    await landed(page, () => signInAsOperator(page));
     endTheSessionsOf(OPERATOR);
     await page
       .getByRole('navigation', { name: 'Supply' })

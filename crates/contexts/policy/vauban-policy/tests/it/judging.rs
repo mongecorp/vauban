@@ -109,6 +109,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         component: component.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
+        is_severity_stated: true,
         scoring: Scoring::read(BaseScore::new(7.5)),
         fixed_version: None,
     }
@@ -226,6 +227,112 @@ fn refuses_a_finding_at_the_score_threshold() {
     let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
     let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+fn is_severity_stated(verdict: Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
+        _ => None,
+    }
+}
+
+fn unstated(component: &str) -> Finding {
+    Finding {
+        is_severity_stated: false,
+        ..finding(component, Severity::Critical)
+    }
+}
+
+#[test]
+fn a_refusal_by_a_severity_rule_says_whether_the_severity_was_stated() {
+    let facts = with_finding(unstated("pkg:deb/debian/openssl@3.0.1"));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(is_severity_stated(verdict), Some(false));
+}
+
+#[test]
+fn a_refusal_by_a_fix_rule_says_whether_the_severity_was_stated() {
+    let facts = with_finding(Finding {
+        fixed_version: Some("3.0.2".to_owned()),
+        ..unstated("pkg:deb/debian/openssl@3.0.1")
+    });
+    let verdict = only(Rule::FixAvailable {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(is_severity_stated(verdict), Some(false));
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_says_nothing_of_the_severity() {
+    let facts = with_finding(unstated("pkg:deb/debian/openssl@3.0.1"));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(is_severity_stated(verdict), None);
+}
+
+fn is_score_stated(verdict: Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_score_stated,
+        _ => None,
+    }
+}
+
+fn scored(scoring: Scoring) -> Finding {
+    Finding {
+        scoring,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)
+    }
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_over_a_finding_whose_source_states_no_score_says_so() {
+    let facts = with_finding(scored(Scoring::NoneStated));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(is_score_stated(verdict), Some(false));
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_over_a_finding_whose_source_states_its_score_says_so() {
+    let facts = with_finding(scored(Scoring::read(BaseScore::new(9.8))));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(is_score_stated(verdict), Some(true));
+}
+
+fn kept_severity(verdict: Verdict) -> Option<Severity> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.severity,
+        _ => None,
+    }
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_keeps_no_severity_its_source_does_not_state() {
+    let facts = with_finding(Finding {
+        is_severity_stated: false,
+        ..scored(Scoring::NoneStated)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(kept_severity(verdict), None);
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_keeps_the_severity_its_source_states() {
+    let facts = with_finding(scored(Scoring::NoneStated));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    assert_eq!(kept_severity(verdict), Some(Severity::Critical));
+}
+
+#[test]
+fn a_refusal_by_a_severity_rule_says_nothing_of_the_score() {
+    let facts = with_finding(scored(Scoring::NoneStated));
+    let verdict = only(Rule::SeverityThreshold {
+        minimum: Severity::High,
+    })
+    .judge(key(), &facts, NOW);
+    assert_eq!(is_score_stated(verdict), None);
 }
 
 #[test]
@@ -577,6 +684,99 @@ fn names_a_trusted_provenance_before_an_untrusted_one_when_none_matches() {
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::BuiltElsewhere { attestation, .. }) if attestation == ANOTHER_ATTESTATION
     ));
+}
+
+/// A trusted provenance naming another builder than `CI`.
+fn built_elsewhere() -> AttachedProvenance {
+    AttachedProvenance {
+        builder: "https://ci.example/elsewhere".to_owned(),
+        ..attached(ANOTHER_ATTESTATION, trusted())
+    }
+}
+
+/// A provenance by a trusted signer whose algorithm is not read yet.
+fn yet_to_read() -> AttestationStanding {
+    AttestationStanding::Unaccepted {
+        why: "its algorithm is not read yet".to_owned(),
+        is_yet_to_read: true,
+    }
+}
+
+/// The attestation an artefact carrying `attached` is refused on where a provenance by `CI` is
+/// required, and whether that refusal awaits what is not read.
+fn refused_on(attached: Vec<AttachedProvenance>) -> (Option<String>, bool) {
+    let verdict = required(Some(CI), None).judge(key(), &provenanced(attached), NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        return (None, false);
+    };
+    let attestation = match &denial.provenance {
+        Some(
+            ProvenanceShortfall::BuiltElsewhere { attestation, .. }
+            | ProvenanceShortfall::Unverified { attestation, .. },
+        ) => Some(attestation.clone()),
+        _ => None,
+    };
+    (attestation, denial.is_awaiting_what_is_not_read())
+}
+
+#[test]
+fn awaits_the_provenance_naming_what_is_required_read_after_one_built_elsewhere() {
+    let refused = refused_on(vec![
+        built_elsewhere(),
+        attached(ATTESTATION, yet_to_read()),
+    ]);
+
+    assert_eq!(refused, (Some(ATTESTATION.to_owned()), true));
+}
+
+#[test]
+fn awaits_the_provenance_naming_what_is_required_read_before_one_built_elsewhere() {
+    let refused = refused_on(vec![
+        attached(ATTESTATION, yet_to_read()),
+        built_elsewhere(),
+    ]);
+
+    assert_eq!(refused, (Some(ATTESTATION.to_owned()), true));
+}
+
+#[test]
+fn does_not_await_a_provenance_built_elsewhere() {
+    let refused = refused_on(vec![
+        built_elsewhere(),
+        AttachedProvenance {
+            standing: yet_to_read(),
+            attestation_digest: ATTESTATION.to_owned(),
+            ..built_elsewhere()
+        },
+    ]);
+
+    assert_eq!(refused, (Some(ANOTHER_ATTESTATION.to_owned()), false));
+}
+
+#[test]
+fn names_the_provenance_built_elsewhere_once_the_other_s_algorithm_is_read_and_not_accepted() {
+    let not_accepted = AttestationStanding::Unaccepted {
+        why: "its algorithm is not accepted".to_owned(),
+        is_yet_to_read: false,
+    };
+
+    let refused = refused_on(vec![attached(ATTESTATION, not_accepted), built_elsewhere()]);
+
+    assert_eq!(refused, (Some(ANOTHER_ATTESTATION.to_owned()), false));
+}
+
+#[test]
+fn a_refusal_awaiting_a_provenance_not_read_yet_is_judged_again_within_minutes() {
+    let policy = required(Some(CI), None);
+    let facts = provenanced(vec![
+        built_elsewhere(),
+        attached(ATTESTATION, yet_to_read()),
+    ]);
+    let verdict = policy.judge(key(), &facts, NOW);
+
+    let holds_until = policy.holds_until(&verdict, &facts, NOW);
+
+    assert_eq!(holds_until, Some(NOW + Duration::minutes(5)));
 }
 
 #[test]

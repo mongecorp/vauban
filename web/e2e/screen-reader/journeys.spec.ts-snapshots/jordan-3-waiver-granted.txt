@@ -38,7 +38,7 @@ term
 Finding
 end of term
 definition
-JOURNEYS-ROBIN-<n> (Critical)
+JOURNEYS-ROBIN-<n> (no severity stated; counted as critical)
 end of definition
 term
 In

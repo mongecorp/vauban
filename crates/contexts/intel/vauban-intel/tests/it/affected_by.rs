@@ -2,6 +2,8 @@
 //! determined is undetermined, never unaffected, and the affected and the undetermined are listed
 //! released first.
 
+use std::collections::HashMap;
+
 use uuid::Uuid;
 use vauban_composition::contract::{
     CompleteCompositions, CompositionQuality, IncompleteComposition, PartialReason, ReadModelError,
@@ -18,7 +20,7 @@ use vauban_intel::application::{
 };
 use vauban_intel::contract::FindingsUnavailable;
 use vauban_registry::contract::{
-    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder, Holding, HoldingsError,
+    HeldArtefact, HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
     ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
@@ -52,7 +54,7 @@ pub struct Install {
     holdings: Vec<(String, &'static str, bool)>,
     complete: Vec<String>,
     found: Vec<String>,
-    unheld: Vec<String>,
+    attachments: Vec<String>,
     incomplete: Vec<IncompleteComposition>,
 }
 
@@ -65,7 +67,7 @@ impl Install {
             holdings: Vec::new(),
             complete: Vec::new(),
             found: Vec::new(),
-            unheld: Vec::new(),
+            attachments: Vec::new(),
             incomplete: Vec::new(),
         }
     }
@@ -89,6 +91,12 @@ impl Install {
     pub fn held(mut self, name: &str, repository: &'static str) -> Self {
         self.holdings.push((digest(name), repository, false));
         self
+    }
+
+    /// Held in `repository` as a signature, an attestation or an SBOM of an image there.
+    pub fn attached(mut self, name: &str, repository: &'static str) -> Self {
+        self.attachments.push(digest(name));
+        self.held(name, repository)
     }
 
     pub fn released(mut self, name: &str, repository: &'static str) -> Self {
@@ -131,7 +139,6 @@ impl Install {
 
     /// Received once, of complete composition, found affected, and held by no repository now.
     pub fn no_longer_held(mut self, name: &str) -> Self {
-        self.unheld.push(digest(name));
         self.complete.push(digest(name));
         self.found.push(digest(name));
         self
@@ -164,17 +171,23 @@ impl ReadableAuthorities for &Install {
 impl HeldUnder for &Install {
     async fn held_under(
         &self,
-        authorities: &[Uuid],
-    ) -> Result<Vec<String>, HeldArtefactsUnavailable> {
-        let mut held: Vec<String> = self
-            .holdings
-            .iter()
-            .filter(|(_, repository, _)| authorities.contains(&authority_of(repository)))
-            .map(|(digest, ..)| digest.clone())
-            .collect();
-        held.sort();
-        held.dedup();
-        Ok(held)
+        authorities: Option<&[Uuid]>,
+    ) -> Result<Vec<HeldArtefact>, HeldArtefactsUnavailable> {
+        let mut held: HashMap<&String, bool> = HashMap::new();
+        for (digest, repository, is_released) in &self.holdings {
+            let is_asked =
+                authorities.is_none_or(|asked| asked.contains(&authority_of(repository)));
+            if is_asked && !self.attachments.contains(digest) {
+                *held.entry(digest).or_default() |= is_released;
+            }
+        }
+        Ok(held
+            .into_iter()
+            .map(|(digest, is_released)| HeldArtefact {
+                digest: digest.clone(),
+                is_released,
+            })
+            .collect())
     }
 }
 
@@ -209,10 +222,6 @@ impl AffectedArtefacts for &Install {
 }
 
 impl CompleteCompositions for &Install {
-    async fn complete(&self) -> Result<u64, ReadModelError> {
-        Ok(self.complete.len() as u64)
-    }
-
     async fn complete_among(&self, digests: &[String]) -> Result<u64, ReadModelError> {
         Ok(digests
             .iter()
@@ -225,42 +234,39 @@ impl CompleteCompositions for &Install {
     }
 }
 
-impl HeldArtefacts for &Install {
-    async fn held_artefacts(&self) -> Result<u64, HeldArtefactsUnavailable> {
-        let mut held: Vec<&String> = self.holdings.iter().map(|(digest, ..)| digest).collect();
-        held.sort();
-        held.dedup();
-        Ok(held.len() as u64)
-    }
-
-    async fn unheld(&self) -> Result<Vec<String>, HeldArtefactsUnavailable> {
-        Ok(self.unheld.clone())
-    }
-}
-
-impl ArtefactHoldings for &Install {
-    async fn held(&self, digests: &[Digest]) -> Result<Vec<Holding>, HoldingsError> {
-        let asked: Vec<String> = digests.iter().map(Digest::to_string).collect();
-        Ok(self
-            .holdings
-            .iter()
-            .filter(|(digest, ..)| asked.contains(digest))
-            .map(|(digest, repository, is_released)| Holding {
-                digest: digest.parse().expect("a well-formed digest"),
-                repository: (*repository).to_owned(),
-                authority: authority_of(repository),
-                is_released: *is_released,
-                aged_from: time::OffsetDateTime::UNIX_EPOCH,
-            })
-            .collect())
+/// Every artefact is an image under the tag `1.0`.
+impl PlacementsAmong for &Install {
+    async fn placements_among(
+        &self,
+        digests: &[Digest],
+    ) -> Result<HashMap<Digest, Vec<Placement>>, PlacementsError> {
+        let mut placements: HashMap<Digest, Vec<Placement>> = HashMap::new();
+        for (digest, repository, is_released) in &self.holdings {
+            let digest: Digest = digest.parse().expect("a well-formed digest");
+            if digests.contains(&digest) {
+                placements.entry(digest).or_default().push(Placement {
+                    repository: (*repository).to_owned(),
+                    authority: authority_of(repository),
+                    media_type: "application/vnd.oci.image.manifest.v1+json".to_owned(),
+                    tags: vec!["1.0".to_owned()],
+                    is_released: *is_released,
+                    pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+                    aged_from: time::OffsetDateTime::UNIX_EPOCH,
+                    package: None,
+                });
+            }
+        }
+        Ok(placements)
     }
 }
 
 async fn asked_of(install: &Install, pages: Pages) -> Option<AffectedAnswer> {
-    AffectedBy::new(install, install, install, install, install, install)
-        .answer(&administrator(), CVE, pages)
-        .await
-        .expect("the install is readable")
+    AffectedBy::new(
+        install, install, install, install, install, install, install,
+    )
+    .answer(&administrator(), CVE, pages)
+    .await
+    .expect("the install is readable")
 }
 
 async fn answer(install: &Install) -> AffectedAnswer {
@@ -275,6 +281,17 @@ fn counts(answer: &AffectedAnswer) -> (u64, u64, u64) {
         answer.undetermined.count,
         answer.unaffected,
     )
+}
+
+/// Where the artefact `name` stands for is said to be held, and its tags there.
+fn placed(answer: &AffectedAnswer, name: &str) -> Vec<(String, Vec<String>)> {
+    let held = answer.placements.get(&digest(name)).into_iter().flatten();
+    held.map(|placement| (placement.repository.clone(), placement.tags.clone()))
+        .collect()
+}
+
+fn under_one_tag(repository: &str) -> (String, Vec<String>) {
+    (repository.to_owned(), vec!["1.0".to_owned()])
 }
 
 fn listed(answer: &AffectedAnswer) -> Vec<String> {
@@ -330,7 +347,73 @@ async fn counts_an_artefact_no_repository_holds_in_no_group() {
 }
 
 #[tokio::test]
-async fn lists_each_affected_artefact_with_its_repositories_and_the_records_found_in_it() {
+async fn counts_what_is_attached_to_an_image_in_no_group() {
+    let install = Install::knowing_the_advisory()
+        .held("image", "team/app")
+        .complete("image")
+        .attached("signature", "team/app")
+        .attached("sbom", "team/app")
+        .complete("sbom")
+        .found_in("sbom");
+
+    assert_eq!(counts(&answer(&install).await), (0, 0, 1));
+}
+
+#[tokio::test]
+async fn counts_and_lists_nothing_attached_to_an_image() {
+    let install = Install::knowing_the_advisory()
+        .attached("found", "team/app")
+        .found_in("found")
+        .attached("partial", "team/app")
+        .partial("partial");
+
+    let answer = answer(&install).await;
+
+    assert_eq!(
+        (counts(&answer), listed(&answer), undetermined(&answer)),
+        ((0, 0, 0), Vec::<String>::new(), Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn answers_a_reader_over_nothing_attached_to_an_image() {
+    let install = Install::knowing_the_advisory()
+        .attached("found", "team/app")
+        .found_in("found")
+        .attached("partial", "team/app")
+        .partial("partial")
+        .read_by_a_reader_of(&["team/app"]);
+
+    let answer = answer(&install).await;
+
+    assert_eq!(
+        (counts(&answer), listed(&answer), undetermined(&answer)),
+        ((0, 0, 0), Vec::<String>::new(), Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn names_where_each_artefact_listed_is_held_and_its_tags_there() {
+    let install = Install::knowing_the_advisory()
+        .held("affected", "team/app")
+        .released("affected", "released/app")
+        .found_in("affected")
+        .held("partial", "team/base")
+        .partial("partial");
+
+    let answer = answer(&install).await;
+
+    assert_eq!(
+        (placed(&answer, "affected"), placed(&answer, "partial")),
+        (
+            vec![under_one_tag("team/app"), under_one_tag("released/app")],
+            vec![under_one_tag("team/base")]
+        )
+    );
+}
+
+#[tokio::test]
+async fn lists_each_affected_artefact_with_the_records_found_in_it() {
     let install = Install::knowing_the_advisory()
         .held("affected", "team/app")
         .released("affected", "released/app")
@@ -340,7 +423,6 @@ async fn lists_each_affected_artefact_with_its_repositories_and_the_records_foun
         answer(&install).await.affected.artefacts,
         vec![AffectedArtefact {
             digest: digest("affected"),
-            repositories: vec!["released/app".to_owned(), "team/app".to_owned()],
             is_released: true,
             advisories: vec![ghsa()],
         }]
@@ -458,8 +540,8 @@ async fn names_to_a_reader_only_the_repositories_they_may_read_that_hold_an_arte
         .read_by_a_reader_of(&["team/app"]);
 
     assert_eq!(
-        answer(&install).await.affected.artefacts[0].repositories,
-        ["team/app"]
+        placed(&answer(&install).await, "affected"),
+        [under_one_tag("team/app")]
     );
 }
 
@@ -520,7 +602,7 @@ fn cause(cause: UndeterminedCause, count: u64) -> CauseCount {
 }
 
 #[tokio::test]
-async fn lists_an_undetermined_artefact_with_its_repositories_and_why() {
+async fn lists_an_undetermined_artefact_with_why() {
     let install = Install::knowing_the_advisory()
         .held("partial", "team/app")
         .partial("partial");
@@ -529,7 +611,6 @@ async fn lists_an_undetermined_artefact_with_its_repositories_and_why() {
         answer(&install).await.undetermined.artefacts,
         vec![UndeterminedArtefact {
             digest: digest("partial"),
-            repositories: vec!["team/app".to_owned()],
             is_released: false,
             cause: UndeterminedCause::PartialComposition,
         }]

@@ -14,7 +14,7 @@ use vauban_ecosystem::domain::{
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
-    MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories, RepositoryAccess,
+    AuditTrail, MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories, RepositoryAccess,
     RepositoryReading,
 };
 use vauban_registry::application::{
@@ -139,9 +139,11 @@ where
 }
 
 /// Maven files, downloaded as the registry downloads any.
-pub struct RegistryMavenDownloads<R, G, F, S, E, U, K>(pub MavenDownload<R, G, F, S, E, U, K>);
+pub struct RegistryMavenDownloads<R, G, F, S, E, U, K, T>(
+    pub MavenDownload<R, G, F, S, E, U, K, T>,
+);
 
-impl<R, G, F, S, E, U, K> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U, K>
+impl<R, G, F, S, E, U, K, T> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U, K, T>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -150,6 +152,7 @@ where
     E: Enforcement,
     U: MavenUpstream,
     K: RemoteMavenVersions,
+    T: AuditTrail,
 {
     async fn file(
         &self,
@@ -299,6 +302,9 @@ fn download_unavailable(failed: PackageReadingUnavailable) -> MavenDownloadsUnav
     match failed {
         PackageReadingUnavailable::UpstreamFailed(upstream) => {
             MavenDownloadsUnavailable::UpstreamFailed(upstream)
+        }
+        PackageReadingUnavailable::UpstreamLimited { retry_after } => {
+            MavenDownloadsUnavailable::UpstreamLimited { retry_after }
         }
         unavailable => MavenDownloadsUnavailable::Unavailable(Box::new(unavailable)),
     }

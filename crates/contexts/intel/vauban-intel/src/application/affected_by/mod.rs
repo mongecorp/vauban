@@ -1,22 +1,24 @@
 //! What an advisory affects across every held artefact an administrator, or the artefacts a reader
 //! may read: affected, undetermined, unaffected. Only an artefact of complete composition is ever
-//! counted unaffected, and one no repository holds is counted in no group.
+//! counted unaffected, and one no repository holds, or that is attached to an image, is counted in no
+//! group.
 
 mod answer;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use vauban_composition::contract::{CompleteCompositions, ReadModelError};
+use vauban_composition::contract::{CompleteCompositions, IncompleteComposition, ReadModelError};
 use vauban_identity_contract::Caller;
 use vauban_registry::contract::{
-    ArtefactHoldings, HeldArtefacts, HeldArtefactsUnavailable, HeldUnder, HoldingsError,
+    HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
     ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, FeedsAccessError,
+    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, ArtefactFound,
+    FeedsAccessError,
 };
 use crate::contract::FindingsUnavailable;
 use answer::{cause_of, causes, in_list_order, page_after};
@@ -39,7 +41,7 @@ pub enum AffectedByError {
     #[error(transparent)]
     Held(#[from] HeldArtefactsUnavailable),
     #[error(transparent)]
-    Holdings(#[from] HoldingsError),
+    Placements(#[from] PlacementsError),
 }
 
 /// What an advisory affects, asked by its id.
@@ -53,16 +55,17 @@ pub trait FindAffected: Send + Sync {
     ) -> impl Future<Output = Result<Option<AffectedAnswer>, AffectedByError>> + Send;
 }
 
-pub struct AffectedBy<A, R, V, F, C, H> {
+pub struct AffectedBy<A, R, V, F, C, H, P> {
     access: A,
     readable: R,
     resolution: V,
     findings: F,
     compositions: C,
     held: H,
+    placements: P,
 }
 
-impl<A, R, V, F, C, H> AffectedBy<A, R, V, F, C, H> {
+impl<A, R, V, F, C, H, P> AffectedBy<A, R, V, F, C, H, P> {
     pub fn new(
         access: A,
         readable: R,
@@ -70,6 +73,7 @@ impl<A, R, V, F, C, H> AffectedBy<A, R, V, F, C, H> {
         findings: F,
         compositions: C,
         held: H,
+        placements: P,
     ) -> Self {
         Self {
             access,
@@ -78,165 +82,132 @@ impl<A, R, V, F, C, H> AffectedBy<A, R, V, F, C, H> {
             findings,
             compositions,
             held,
+            placements,
         }
     }
 }
 
-/// Whose holdings an answer counts: every one of the install, or those under the declared
-/// repositories a reader may read, by authority.
-enum Scope {
-    Install,
-    Authorities(Vec<uuid::Uuid>),
+/// What an answer counts: each artefact held where the caller may read, by digest, and whether it
+/// is released there.
+struct Counted {
+    /// The declared repositories the caller may read; none when they may read every one.
+    authorities: Option<Vec<uuid::Uuid>>,
+    held: HashMap<String, bool>,
 }
 
-impl Scope {
-    fn admits(&self, authority: &uuid::Uuid) -> bool {
-        match self {
-            Self::Install => true,
-            Self::Authorities(readable) => readable.contains(authority),
-        }
+impl Counted {
+    fn admits(&self, authority: uuid::Uuid) -> bool {
+        self.authorities
+            .as_ref()
+            .is_none_or(|readable| readable.contains(&authority))
     }
 }
 
-/// The repositories that hold an artefact, and whether any of them is released.
-#[derive(Default)]
-struct Holders {
-    repositories: BTreeSet<String>,
-    is_released: bool,
-}
-
-impl<A, R, V, F, C, H> AffectedBy<A, R, V, F, C, H>
+impl<A, R, V, F, C, H, P> AffectedBy<A, R, V, F, C, H, P>
 where
+    A: AffectedAccess,
+    R: ReadableAuthorities,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldArtefacts + ArtefactHoldings + HeldUnder,
+    H: HeldUnder,
+    P: PlacementsAmong,
 {
-    /// Who in `scope` holds each of `digests`; a digest none of them holds is left out.
-    async fn holders_of(
-        &self,
-        digests: &[String],
-        scope: &Scope,
-    ) -> Result<HashMap<String, Holders>, HoldingsError> {
-        let digests: Vec<Digest> = digests
-            .iter()
-            .filter_map(|digest| digest.parse().ok())
-            .collect();
-        let mut holders: HashMap<String, Holders> = HashMap::new();
-        for holding in self.held.held(&digests).await? {
-            if !scope.admits(&holding.authority) {
-                continue;
-            }
-            let holder = holders.entry(holding.digest.to_string()).or_default();
-            holder.repositories.insert(holding.repository);
-            holder.is_released |= holding.is_released;
-        }
-        Ok(holders)
+    async fn counted_for(&self, caller: &Caller) -> Result<Counted, AffectedByError> {
+        let authorities = if self.access.may_ask(caller).await? {
+            None
+        } else {
+            Some(self.readable.readable(caller).await?)
+        };
+        let held = self.held.held_under(authorities.as_deref()).await?;
+        Ok(Counted {
+            authorities,
+            held: held
+                .into_iter()
+                .map(|artefact| (artefact.digest, artefact.is_released))
+                .collect(),
+        })
     }
 
-    /// The held artefacts any of `advisories` is found in, in list order.
-    async fn affected(
-        &self,
-        advisories: &[AdvisoryReference],
-        scope: &Scope,
-    ) -> Result<Vec<AffectedArtefact>, AffectedByError> {
-        let found = self.findings.affected(advisories).await?;
-        let digests: Vec<String> = found
-            .iter()
-            .map(|artefact| artefact.digest.clone())
-            .collect();
-        let mut holders = self.holders_of(&digests, scope).await?;
+    /// The artefacts `counted` among those `found`, in list order.
+    fn affected(found: Vec<ArtefactFound>, counted: &Counted) -> Vec<AffectedArtefact> {
         let mut affected: Vec<AffectedArtefact> = found
             .into_iter()
             .filter_map(|artefact| {
-                let holder = holders.remove(&artefact.digest)?;
                 Some(AffectedArtefact {
+                    is_released: *counted.held.get(&artefact.digest)?,
                     digest: artefact.digest,
-                    repositories: holder.repositories.into_iter().collect(),
-                    is_released: holder.is_released,
                     advisories: artefact.advisories,
                 })
             })
             .collect();
         in_list_order(&mut affected);
-        Ok(affected)
+        affected
     }
 
-    /// The held artefacts of partial or unknown composition not among `affected`, in list order.
-    async fn incomplete(
-        &self,
-        affected: &[AffectedArtefact],
-        scope: &Scope,
-    ) -> Result<Vec<UndeterminedArtefact>, AffectedByError> {
-        let is_affected: HashSet<&str> = affected.iter().map(|a| a.digest.as_str()).collect();
-        let incomplete: Vec<_> = self
-            .compositions
-            .incomplete()
-            .await?
-            .into_iter()
-            .filter(|composition| !is_affected.contains(composition.artefact_digest.as_str()))
-            .collect();
-        let digests: Vec<String> = incomplete
-            .iter()
-            .map(|composition| composition.artefact_digest.clone())
-            .collect();
-        let mut holders = self.holders_of(&digests, scope).await?;
+    /// The artefacts `counted` among those of partial or unknown composition, not among
+    /// `affected`, in list order.
+    fn incomplete(
+        incomplete: Vec<IncompleteComposition>,
+        affected: &HashSet<&str>,
+        counted: &Counted,
+    ) -> Vec<UndeterminedArtefact> {
         let mut undetermined: Vec<UndeterminedArtefact> = incomplete
             .into_iter()
+            .filter(|composition| !affected.contains(composition.artefact_digest.as_str()))
             .filter_map(|composition| {
-                let cause = cause_of(&composition.quality)?;
-                let holder = holders.remove(&composition.artefact_digest)?;
                 Some(UndeterminedArtefact {
+                    is_released: *counted.held.get(&composition.artefact_digest)?,
+                    cause: cause_of(&composition.quality)?,
                     digest: composition.artefact_digest,
-                    repositories: holder.repositories.into_iter().collect(),
-                    is_released: holder.is_released,
-                    cause,
                 })
             })
             .collect();
         in_list_order(&mut undetermined);
-        Ok(undetermined)
+        undetermined
     }
 
-    /// How many artefacts `scope` holds, and how many of them are of complete composition and
-    /// not among `affected`.
-    async fn held_and_unaffected(
+    /// How many of the artefacts `counted` are of complete composition and not among `affected`.
+    async fn unaffected(
         &self,
-        affected: &[AffectedArtefact],
-        scope: &Scope,
-    ) -> Result<(u64, u64), AffectedByError> {
-        let affected: Vec<String> = affected.iter().map(|a| a.digest.clone()).collect();
-        let (held, complete_and_held) = match scope {
-            Scope::Install => {
-                let unheld = self.held.unheld().await?;
-                let complete = self
-                    .compositions
-                    .complete()
-                    .await?
-                    .saturating_sub(self.compositions.complete_among(&unheld).await?);
-                (self.held.held_artefacts().await?, complete)
-            }
-            Scope::Authorities(readable) => {
-                let held = self.held.held_under(readable).await?;
-                let complete = self.compositions.complete_among(&held).await?;
-                (held.len() as u64, complete)
-            }
-        };
-        let complete_and_affected = self.compositions.complete_among(&affected).await?;
-        Ok((
-            held,
-            complete_and_held.saturating_sub(complete_and_affected),
-        ))
+        affected: &HashSet<&str>,
+        counted: &Counted,
+    ) -> Result<u64, ReadModelError> {
+        let others: Vec<String> = counted
+            .held
+            .keys()
+            .filter(|digest| !affected.contains(digest.as_str()))
+            .cloned()
+            .collect();
+        self.compositions.complete_among(&others).await
+    }
+
+    /// Where each of the artefacts `listed` is held, as far as the caller may read.
+    async fn placements_of(
+        &self,
+        listed: impl Iterator<Item = &String> + Send,
+        counted: &Counted,
+    ) -> Result<HashMap<String, Vec<Placement>>, PlacementsError> {
+        let listed: Vec<Digest> = listed.filter_map(|digest| digest.parse().ok()).collect();
+        let placements = self.placements.placements_among(&listed).await?;
+        Ok(placements
+            .into_iter()
+            .map(|(digest, mut placements)| {
+                placements.retain(|placement| counted.admits(placement.authority));
+                (digest.to_string(), placements)
+            })
+            .collect())
     }
 }
 
-impl<A, R, V, F, C, H> FindAffected for AffectedBy<A, R, V, F, C, H>
+impl<A, R, V, F, C, H, P> FindAffected for AffectedBy<A, R, V, F, C, H, P>
 where
     A: AffectedAccess,
     R: ReadableAuthorities,
     V: AdvisoryResolution,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldArtefacts + ArtefactHoldings + HeldUnder,
+    H: HeldUnder,
+    P: PlacementsAmong,
 {
     async fn answer(
         &self,
@@ -244,10 +215,6 @@ where
         id: &str,
         pages: Pages,
     ) -> Result<Option<AffectedAnswer>, AffectedByError> {
-        let scope = match self.access.may_ask(caller).await? {
-            true => Scope::Install,
-            false => Scope::Authorities(self.readable.readable(caller).await?),
-        };
         let advisories = self.resolution.resolve(id).await?;
         if advisories.is_empty() {
             return Ok(None);
@@ -256,14 +223,24 @@ where
             .iter()
             .map(|resolved| resolved.advisory.clone())
             .collect();
-        let affected = self.affected(&references, &scope).await?;
-        let incomplete = self.incomplete(&affected, &scope).await?;
-        let (held, unaffected) = self.held_and_unaffected(&affected, &scope).await?;
+        let (counted, found, incomplete) = tokio::try_join!(
+            self.counted_for(caller),
+            async { Ok(self.findings.affected(&references).await?) },
+            async { Ok(self.compositions.incomplete().await?) },
+        )?;
+        let affected = Self::affected(found, &counted);
+        let are_affected: HashSet<&str> = affected.iter().map(|a| a.digest.as_str()).collect();
+        let incomplete = Self::incomplete(incomplete, &are_affected, &counted);
+        let unaffected = self.unaffected(&are_affected, &counted).await?;
+        let held = counted.held.len() as u64;
         let undetermined = held.saturating_sub(affected.len() as u64 + unaffected);
         let not_analysed = undetermined.saturating_sub(incomplete.len() as u64);
         let (affected_page, affected_next) = page_after(&affected, pages.affected_after.as_ref());
         let (undetermined_page, undetermined_next) =
             page_after(&incomplete, pages.undetermined_after.as_ref());
+        let listed = affected_page.iter().map(|artefact| &artefact.digest);
+        let listed = listed.chain(undetermined_page.iter().map(|artefact| &artefact.digest));
+        let placements = self.placements_of(listed, &counted).await?;
         Ok(Some(AffectedAnswer {
             advisories,
             affected: AffectedGroup {
@@ -278,6 +255,7 @@ where
                 next: undetermined_next,
             },
             unaffected,
+            placements,
         }))
     }
 }

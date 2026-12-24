@@ -11,15 +11,19 @@ use vauban_composition::infrastructure::http::LineageApi;
 use vauban_composition::infrastructure::{
     ArtefactHeldAsHandler, ArtefactIngestedHandler, AuthorisedReading, COMPOSITION,
     CompositionRecordedHandler, MavenSbomSuppliedHandler, PostgresCompositionRecords,
-    PostgresLineage, StoredImageManifests, StoredLayerTraversal, TemporaryRpmSqlite,
+    PostgresLineage, SbomHoldingsChangedHandler, SbomProvenanceChangedHandler,
+    StoredImageManifests, StoredLayerTraversal, SuppliedSbomSettling, TemporaryRpmSqlite,
     http as composition_http,
 };
 use vauban_identity::domain::SessionLifetime;
 use vauban_identity::infrastructure::http::SessionCaller;
 use vauban_identity::infrastructure::postgres::PostgresSessions;
 use vauban_outbox::Worker;
+use vauban_provenance::contract::PROVENANCE_CHANGED;
 use vauban_registry::application::ReferrerAttachment;
-use vauban_registry::contract::{ARTEFACT_HELD_AS, ARTEFACT_INGESTED, MAVEN_SBOM_SUPPLIED};
+use vauban_registry::contract::{
+    ARTEFACT_HELD_AS, ARTEFACT_INGESTED, HOLDINGS_CHANGED, MAVEN_SBOM_SUPPLIED,
+};
 use vauban_registry::infrastructure::postgres::{
     PostgresArtefactHoldings, PostgresManifests, PostgresPlacements,
 };
@@ -70,9 +74,11 @@ pub const SUBSCRIPTION: (&str, &[&str]) = (
     COMPOSITION,
     &[
         ARTEFACT_HELD_AS,
+        HOLDINGS_CHANGED,
         ARTEFACT_INGESTED,
         COMPOSITION_RECORDED,
         MAVEN_SBOM_SUPPLIED,
+        PROVENANCE_CHANGED,
     ],
 );
 
@@ -87,7 +93,11 @@ pub fn subscribed(
         .subscribe(
             ARTEFACT_INGESTED,
             COMPOSITION,
-            ArtefactIngestedHandler::new(composer()),
+            SuppliedSbomSettling::new(
+                ArtefactIngestedHandler::new(composer()),
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+            ),
         )
         .subscribe(
             ARTEFACT_HELD_AS,
@@ -103,6 +113,22 @@ pub fn subscribed(
             COMPOSITION_RECORDED,
             COMPOSITION,
             CompositionRecordedHandler::new(sbom_attachment(custody.clone(), pool.clone())),
+        )
+        .subscribe(
+            HOLDINGS_CHANGED,
+            COMPOSITION,
+            SbomHoldingsChangedHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+            ),
+        )
+        .subscribe(
+            PROVENANCE_CHANGED,
+            COMPOSITION,
+            SbomProvenanceChangedHandler::new(
+                PostgresArtefactHoldings::new(pool.clone()),
+                PostgresCompositionRecords::new(pool.clone()),
+            ),
         )
 }
 
@@ -139,10 +165,10 @@ fn sbom_attachment(
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
-pub fn lineage(pool: &PgPool, lifetime: SessionLifetime) -> Router {
+pub fn lineage(pool: &PgPool, reads: &PgPool, lifetime: SessionLifetime) -> Router {
     composition_http::lineage_router(LineageApi::new(
-        PostgresLineage::new(pool.clone()),
-        PostgresArtefactHoldings::new(pool.clone()),
+        PostgresLineage::new(reads.clone()),
+        PostgresArtefactHoldings::new(reads.clone()),
         AuthorisedReading::new(authorising(pool)),
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
     ))
@@ -150,8 +176,8 @@ pub fn lineage(pool: &PgPool, lifetime: SessionLifetime) -> Router {
 
 pub fn screens(screens: &Screens) -> Router {
     composition_http::artefact_composition_router(composition_http::ArtefactCompositionApi::new(
-        screens.placements(),
-        PostgresCompositionRecords::new(screens.pool.clone()),
+        screens.placements_through(&screens.reads),
+        PostgresCompositionRecords::new(screens.reads.clone()),
         screens.caller(),
     ))
 }

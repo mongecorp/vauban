@@ -71,8 +71,13 @@ where
             Err(ManifestError::Missing(_)) => return Ok(()),
             Err(error) => return Err(error.into()),
         };
-        self.record_supplied(Some(&supplied.supplied_by), &sbom, document)
-            .await
+        self.record_supplied(
+            &supplied.repository,
+            Some(&supplied.supplied_by),
+            &sbom,
+            document,
+        )
+        .await
     }
 }
 
@@ -102,7 +107,12 @@ where
             .await?;
         if let Some(document) = supplied {
             return self
-                .record_supplied(ingested.pushed_by.as_deref(), digest, document)
+                .record_supplied(
+                    &ingested.repository,
+                    ingested.pushed_by.as_deref(),
+                    digest,
+                    document,
+                )
                 .await;
         }
         if self.records.is_recorded(digest).await? {
@@ -144,6 +154,7 @@ impl<M, E, R: CompositionRecords, H> Composer<M, E, R, H> {
     /// that cannot be read claims nothing.
     async fn record_supplied(
         &self,
+        repository: &str,
         supplied_by: Option<&str>,
         sbom: &Digest,
         document: SuppliedDocument,
@@ -156,7 +167,7 @@ impl<M, E, R: CompositionRecords, H> Composer<M, E, R, H> {
             return Ok(());
         };
         self.records
-            .record_supplied(&document.subject, sbom, supplier, &claims)
+            .record_supplied(repository, &document.subject, sbom, supplier, &claims)
             .await?;
         Ok(())
     }

@@ -1,3 +1,4 @@
+mod access;
 mod audit_reading;
 mod authorise;
 mod due_enrolment;
@@ -24,6 +25,10 @@ mod sign_up;
 mod tokens;
 mod totp_enrolment;
 
+pub use access::{
+    AccessAtStake, AccessError, HeldAccess, RestoredAccess, access_at_stake, end_access,
+    restore_access,
+};
 pub use audit_reading::{
     AUDIT_PAGE, AuditPage, AuditQuery, AuditReading, AuditReadingError, NamedRecord,
 };
@@ -64,9 +69,9 @@ pub use port::{
     IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal, LiveToken,
     OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys, PasswordResets,
     Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingReset, PendingSessions,
-    PrincipalDirectory, Principals, ProviderCreation, ProviderError, ProviderPrincipal,
-    ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace, RecordTarget,
-    RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
+    PersonAccess, PrincipalDirectory, Principals, ProviderCreation, ProviderError,
+    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace,
+    RecordTarget, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
     SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
     TotpFactors,
 };

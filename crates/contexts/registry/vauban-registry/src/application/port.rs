@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
+use std::time::Duration;
 
 use time::OffsetDateTime;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Action, Caller, PrincipalId};
+use vauban_policy_contract::DenialReference;
 use vauban_storage::contract::{Blob, Digest, UploadId};
 
 use crate::contract::{ArtefactIngested, Placement, PlacementsError};
@@ -274,6 +276,15 @@ pub trait AuditTrail: Send + Sync {
         target: &Repository,
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
+    /// Policy refused `reader` the pull of `digest` from `repository` by `refusal`; answers whether
+    /// that was recorded.
+    fn pull_refused(
+        &self,
+        reader: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        refusal: &DenialReference,
+    ) -> impl Future<Output = bool> + Send;
     /// `actor` made `repository` enforce policy.
     fn enforcement_enabled(
         &self,
@@ -855,6 +866,9 @@ pub enum PackageUpstreamError {
     Unreachable(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("the upstream refused with status {0}")]
     Refused(u16),
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    Limited { retry_after: Option<Duration> },
     #[error("the upstream answered more than this registry reads")]
     TooLarge,
     #[error("the upstream names a tarball on another origin")]
@@ -872,8 +886,13 @@ pub trait MavenUpstream: Send + Sync {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the upstream failed: {0}")]
-pub struct MavenUpstreamError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+pub enum MavenUpstreamError {
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    Limited { retry_after: Option<Duration> },
+    #[error("the upstream failed: {0}")]
+    Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
 
 /// The package documents a remote repository keeps from its upstream.
 pub trait UpstreamPackuments: Send + Sync {
@@ -1074,3 +1093,31 @@ pub enum MavenFilesError {
     #[error("the Maven files are unavailable: {0}")]
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
+
+/// The refusals each reader met, so that a refused pull reaches the audit trail once per reader.
+pub trait RefusalsMet: Send + Sync {
+    /// Marks `refusal` met by `reader`, answering whether this was the first time.
+    fn first_met(
+        &self,
+        reader: PrincipalId,
+        refusal: &DenialReference,
+    ) -> impl Future<Output = Result<bool, RefusalsMetUnavailable>> + Send;
+
+    /// Forgets that `reader` met `refusal`, so that meeting it again counts as the first time.
+    fn forget(
+        &self,
+        reader: PrincipalId,
+        refusal: &DenialReference,
+    ) -> impl Future<Output = Result<(), RefusalsMetUnavailable>> + Send;
+
+    /// Forgets every refusal met before the audit record kept for `months` begins, answering how
+    /// many.
+    fn forget_met_past_retention(
+        &self,
+        months: u16,
+    ) -> impl Future<Output = Result<u64, RefusalsMetUnavailable>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the refusals met cannot be read: {0}")]
+pub struct RefusalsMetUnavailable(#[source] pub Box<dyn std::error::Error + Send + Sync>);

@@ -334,6 +334,60 @@ async fn a_reader_gets_what_the_denial_was_judged_on_the_severity_and_the_fix() 
     );
 }
 
+async fn severity_stated_read(is_severity_stated: Option<bool>) -> Option<serde_json::Value> {
+    let denial = Denial {
+        is_severity_stated,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body.get("isSeverityStated").cloned()
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_source_of_the_finding_states_no_severity() {
+    assert_eq!(
+        severity_stated_read(Some(false)).await,
+        Some(serde_json::json!(false))
+    );
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_source_of_the_finding_states_its_severity() {
+    assert_eq!(
+        severity_stated_read(Some(true)).await,
+        Some(serde_json::json!(true))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_said_whether_severity_was_stated_claims_neither() {
+    assert_eq!(severity_stated_read(None).await, None);
+}
+
+async fn score_stated_read(is_score_stated: Option<bool>) -> Option<serde_json::Value> {
+    let denial = Denial {
+        is_score_stated,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body.get("isScoreStated").cloned()
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_source_of_the_finding_states_no_score() {
+    assert_eq!(
+        score_stated_read(Some(false)).await,
+        Some(serde_json::json!(false))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_said_whether_a_score_was_stated_claims_neither() {
+    assert_eq!(score_stated_read(None).await, None);
+}
+
 #[tokio::test]
 async fn a_denial_stands_while_the_artefact_s_current_verdict_is_still_it() {
     let denial = judged();

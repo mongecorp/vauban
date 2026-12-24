@@ -96,6 +96,11 @@ impl OwnDatabase {
     }
 
     /// The address migrations reach this database at.
+    /// The address the audit writer reaches this database at.
+    pub fn audit_url(&self) -> String {
+        self.url("vauban_audit_writer:audit_pw")
+    }
+
     pub fn migration_url(&self) -> String {
         self.url("vauban_migration:migration_pw")
     }

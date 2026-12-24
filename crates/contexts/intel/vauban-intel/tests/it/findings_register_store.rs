@@ -3,7 +3,7 @@
 //! components each affects.
 
 use crate::THE_ADVISORY_SET;
-use vauban_intel::contract::Scoring;
+use vauban_intel::contract::{BaseScore, Scoring};
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -42,6 +42,7 @@ fn finding(digest: &str, feed: &str, advisory: &str, component: &str) -> Finding
         severity: Some("HIGH".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 
@@ -147,7 +148,38 @@ async fn reads_an_advisory_with_the_holdings_it_reaches_its_severity_and_whether
             affected: 2,
             released: 1,
             first_found_in: Some(set),
+            scoring: Scoring::NotScoredYet,
         }]
+    );
+}
+
+#[tokio::test]
+async fn reads_the_score_an_advisory_states_as_policy_judges_by() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (feed, advisory, authority) = (unique("feed"), unique("GHSA"), Uuid::now_v7());
+    let set = next_advisory_set(&pool).await;
+    sqlx::query(
+        "INSERT INTO advisory (feed, id, modified, aliases, document, changed_in_set, changed_at,
+                               is_scored, score)
+         VALUES ($1, $2, now(), '{}', '{}', $3, clock_timestamp(), true, 9.1)",
+    )
+    .bind(&feed)
+    .bind(&advisory)
+    .bind(set)
+    .execute(&pool)
+    .await
+    .expect("the advisory is kept with its score");
+    reaching(&pool, &feed, &advisory, authority).await;
+
+    let page = PostgresFindings::new(pool.clone())
+        .page(&under(authority), &RegisterFilter::default(), None, 50)
+        .await
+        .expect("the register is read");
+
+    assert_eq!(
+        page[0].scoring,
+        Scoring::Stated(BaseScore::new(9.1).expect("a base score"))
     );
 }
 

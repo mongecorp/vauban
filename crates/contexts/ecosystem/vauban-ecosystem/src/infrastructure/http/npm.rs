@@ -307,7 +307,7 @@ async fn dist_tags(
             Ok(Some(tags)) => Json(tags).into_response(),
             Ok(None) => not_found(),
             Err(failed) => {
-                tracing::error!(%failed, "the npm packages failed a dist-tag listing");
+                log_failed(&failed, "the npm packages failed a dist-tag listing");
                 packages_failed(&failed)
             }
         };
@@ -452,7 +452,7 @@ fn answered(
         Ok(NpmTarball::NotKept) if is_anonymous(caller) => unauthorized(),
         Ok(NpmTarball::NotKept) => not_found(),
         Err(failed) => {
-            tracing::error!(%failed, "the npm packages failed a download");
+            log_failed(&failed, "the npm packages failed a download");
             packages_failed(&failed)
         }
     }
@@ -506,7 +506,7 @@ async fn serve_packument(
     let (versions, tags) = match read {
         Ok(read) => read,
         Err(failed) => {
-            tracing::error!(%failed, "the npm packages failed a packument");
+            log_failed(&failed, "the npm packages failed a packument");
             return packages_failed(&failed);
         }
     };
@@ -628,10 +628,22 @@ pub(super) fn unavailable() -> Response {
     error(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
 }
 
-/// A bad gateway where a remote's upstream failed the read, unavailable where Vauban did.
+/// A bad gateway where a remote's upstream failed the read, unavailable with its wait where it
+/// limits requests, and unavailable where Vauban failed.
+/// Logs `failed`: a warning where the upstream limits requests, an error otherwise.
+fn log_failed(failed: &NpmPackagesUnavailable, what: &str) {
+    match failed {
+        NpmPackagesUnavailable::UpstreamLimited { .. } => tracing::warn!(%failed, "{what}"),
+        _ => tracing::error!(%failed, "{what}"),
+    }
+}
+
 fn packages_failed(failed: &NpmPackagesUnavailable) -> Response {
     match failed {
         NpmPackagesUnavailable::UpstreamFailed(_) => error(StatusCode::BAD_GATEWAY, "Bad gateway"),
+        NpmPackagesUnavailable::UpstreamLimited { retry_after } => {
+            undecided("the upstream limits requests; retry later", *retry_after)
+        }
         NpmPackagesUnavailable::Unavailable(_) => unavailable(),
     }
 }
@@ -645,5 +657,12 @@ mod tests {
         let refused = undecided("the version could not be evaluated", None);
 
         assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
+
+    #[test]
+    fn an_upstream_limiting_requests_is_a_meant_answer_even_with_no_wait() {
+        let limited =
+            packages_failed(&NpmPackagesUnavailable::UpstreamLimited { retry_after: None });
+        assert!(limited.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }

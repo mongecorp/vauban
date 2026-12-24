@@ -801,17 +801,19 @@ fn refusal_detail(refusal: &SignatureRefusal) -> Option<String> {
 /// Gives the artefact a fresh provenance revision, so a verdict judged on its claims before is
 /// not found again, and announces it.
 async fn revise(transaction: &mut PgConnection, digest: &str) -> Result<(), RecordsError> {
-    sqlx::query!(
+    let revision = sqlx::query_scalar!(
         "INSERT INTO provenance_recorded (artefact_digest, revision)
          VALUES ($1, nextval('provenance_revision'))
-         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')",
+         ON CONFLICT (artefact_digest) DO UPDATE SET revision = nextval('provenance_revision')
+         RETURNING revision",
         digest,
     )
-    .execute(&mut *transaction)
+    .fetch_one(&mut *transaction)
     .await
     .map_err(unavailable)?;
     let changed = ProvenanceChanged {
         artefact: digest.to_owned(),
+        revision,
     };
     vauban_outbox::enqueue(transaction, PROVENANCE_CHANGED, &changed)
         .await

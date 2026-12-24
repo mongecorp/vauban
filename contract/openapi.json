@@ -3078,6 +3078,15 @@
         "operationId": "list_principals",
         "parameters": [
           {
+            "name": "accessEnded",
+            "in": "query",
+            "description": "Only the people whose access has ended, when `true`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to answer, as a previous answer's `next` names it.",
@@ -3130,6 +3139,231 @@
           },
           "503": {
             "description": "Principals cannot be read for now",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/principals/{name}/access": {
+      "get": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "What ending a person's access would stop, and the repositories they administer.",
+        "operationId": "read_held_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access is read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What their access holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldAccessView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "Gives a person access again; the tokens revoked when it ended stay revoked. A person who signs\nin with a password chooses a new one through the link answered, shown this once.",
+        "operationId": "restore_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access is restored",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Their access is restored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredAccessView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install, sent this from another origin, or must prove its session afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Their access has not ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "Ends a person's access: their sessions end, their tokens are revoked, and they can no longer\nsign in. Their name stays theirs.",
+        "operationId": "end_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access ends",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Their access has ended"
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install, sent this from another origin, or must prove its session afresh",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRefusedView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller's own access, or access already ended",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8105,7 +8339,7 @@
         "type": "object",
         "required": [
           "digest",
-          "repositories",
+          "placements",
           "isReleased",
           "advisories"
         ],
@@ -8125,12 +8359,12 @@
             "type": "boolean",
             "description": "Held by a repository declared immutable."
           },
-          "repositories": {
+          "placements": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AffectedPlacementView"
             },
-            "description": "Each repository that holds it."
+            "description": "Each place that holds it, by repository."
           }
         }
       },
@@ -8156,6 +8390,60 @@
           },
           "links": {
             "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
+      "AffectedPackageView": {
+        "type": "object",
+        "description": "A package's version, as its ecosystem names it.",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "left-pad"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.0.0"
+          }
+        }
+      },
+      "AffectedPlacementView": {
+        "type": "object",
+        "description": "One repository holding the artefact, and what it is known as there.",
+        "required": [
+          "repository",
+          "mediaType",
+          "tags"
+        ],
+        "properties": {
+          "mediaType": {
+            "type": "string",
+            "example": "application/vnd.oci.image.manifest.v1+json"
+          },
+          "package": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffectedPackageView",
+                "description": "The package version it is held as; absent for an image."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -9434,6 +9722,20 @@
             ],
             "description": "The version that fixes the finding, as known when it was judged."
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the source of the finding states its CVSS base score; one it does not is counted\nas 10.0. Absent for a refusal by another rule than a score rule, or one kept before it was\nrecorded."
+          },
+          "isSeverityStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the source of the finding states its severity; one it does not is counted as\ncritical. Absent for a refusal naming no finding, or one kept before it was recorded."
+          },
           "kind": {
             "type": "string",
             "description": "The kind of rule that refused: `finding`, `licence`, `composition`, `age`,\n`advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind\nwas recorded whose kind nothing it holds tells.",
@@ -9712,7 +10014,8 @@
           "advisory",
           "feed",
           "component",
-          "path"
+          "path",
+          "isVersionCompared"
         ],
         "properties": {
           "advisory": {
@@ -9735,9 +10038,29 @@
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether its advisory states a score; absent until the score is read."
+          },
+          "isVersionCompared": {
+            "type": "boolean",
+            "description": "False where the component's version or the advisory's bounds could not be ordered: the\nadvisory may affect it."
+          },
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score its advisory states, as policy judges by; absent when none is.",
+            "example": 7.5
           },
           "severity": {
             "type": [
@@ -10052,6 +10375,41 @@
           "version": {
             "type": "string",
             "example": "0.1.0"
+          }
+        }
+      },
+      "HeldAccessView": {
+        "type": "object",
+        "description": "What ending a person's access would stop, for an administrator to read before ending it.",
+        "required": [
+          "sessions",
+          "tokens",
+          "administeredRepositories",
+          "signsInWithAPassword"
+        ],
+        "properties": {
+          "administeredRepositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The declared repositories they administer, by name."
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their live sessions, which end.",
+            "minimum": 0
+          },
+          "signsInWithAPassword": {
+            "type": "boolean",
+            "description": "Whether they sign in here with a password, rather than through the identity provider."
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their live tokens, which are revoked.",
+            "minimum": 0
           }
         }
       },
@@ -11600,6 +11958,28 @@
       "PrincipalAffordances": {
         "type": "object",
         "properties": {
+          "endAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Ends a person's access; absent for the caller's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heldAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a person's access holds, where it may be ended or restored."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "issueResetLink": {
             "oneOf": [
               {
@@ -11621,6 +12001,17 @@
                 "type": "null"
               }
             ]
+          },
+          "restoreAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "Gives a person whose access ended access again."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11629,9 +12020,14 @@
         "required": [
           "name",
           "kind",
+          "accessEnded",
           "affordances"
         ],
         "properties": {
+          "accessEnded": {
+            "type": "boolean",
+            "description": "Whether an administrator ended this person's access."
+          },
           "affordances": {
             "$ref": "#/components/schemas/PrincipalAffordances"
           },
@@ -12205,7 +12601,8 @@
           "repository",
           "actions",
           "ecosystem",
-          "kind"
+          "kind",
+          "canPublish"
         ],
         "properties": {
           "actions": {
@@ -12213,6 +12610,10 @@
             "items": {
               "$ref": "#/components/schemas/ScopeAction"
             }
+          },
+          "canPublish": {
+            "type": "boolean",
+            "description": "A local repository in service the token may read and write, where its clients publish."
           },
           "clientUrl": {
             "type": [
@@ -12305,6 +12706,13 @@
             "type": "boolean",
             "description": "A version that fixes it is published for a component the caller may read of."
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it states a score; absent until the score is read."
+          },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
           },
@@ -12314,6 +12722,15 @@
             "description": "Of those, the holdings in a repository declared immutable.",
             "example": 3,
             "minimum": 0
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score it states; absent when it states none, or until it is scored.",
+            "example": 7.5
           },
           "severity": {
             "type": [
@@ -12958,6 +13375,23 @@
           },
           "isWithdrawn": {
             "type": "boolean"
+          }
+        }
+      },
+      "RestoredAccessView": {
+        "type": "object",
+        "description": "A person given access again.",
+        "properties": {
+          "resetLink": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssuedResetLinkView",
+                "description": "The link they choose a new password through; absent for a person who signs in through the\nidentity provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -13975,7 +14409,7 @@
         "type": "object",
         "required": [
           "digest",
-          "repositories",
+          "placements",
           "isReleased",
           "cause"
         ],
@@ -13991,10 +14425,10 @@
           "isReleased": {
             "type": "boolean"
           },
-          "repositories": {
+          "placements": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AffectedPlacementView"
             }
           }
         }

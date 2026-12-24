@@ -39,7 +39,7 @@ use vauban_outbox::Worker;
 use vauban_policy::application::LiveWaivers;
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
 use vauban_registry::contract::{HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED};
-use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
+use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
 use crate::contexts::Screens;
 use crate::contexts::identity::AuditSettings;
@@ -158,9 +158,9 @@ pub async fn keep_exposures_counted(exposures: PostgresExposures) {
 }
 
 pub fn screens(screens: &Screens) -> Router {
-    let pool = &screens.pool;
+    let reads = &screens.reads;
     intel_http::advisory_feeds_router(AdvisoryFeedsApi::new(
-        PostgresAdvisorySets::new(pool.clone()),
+        PostgresAdvisorySets::new(screens.pool.clone()),
         AuthorisedFeedsAccess::new(screens.authorisation()),
         screens.caller(),
     ))
@@ -168,10 +168,10 @@ pub fn screens(screens: &Screens) -> Router {
         intel_http::FindingsRegisterApi::new(
             AuthorisedFeedsAccess::new(screens.authorisation()),
             screens.reading(),
-            PostgresFindings::new(pool.clone()),
-            PostgresArtefactHoldings::new(pool.clone()),
-            LiveWaivers::new(PostgresWaivers::new(pool.clone())),
-            PostgresAdvisorySets::new(pool.clone()),
+            PostgresFindings::new(reads.clone()),
+            PostgresArtefactHoldings::new(reads.clone()),
+            LiveWaivers::new(PostgresWaivers::new(reads.clone())),
+            PostgresAdvisorySets::new(reads.clone()),
             screens.caller(),
         ),
     ))
@@ -179,18 +179,19 @@ pub fn screens(screens: &Screens) -> Router {
         AffectedBy::new(
             AuthorisedFeedsAccess::new(screens.authorisation()),
             screens.reading(),
-            PostgresAdvisoryResolution::new(pool.clone()),
-            PostgresFindings::new(pool.clone()),
-            PostgresCompositionRecords::new(pool.clone()),
-            PostgresArtefactHoldings::new(pool.clone()),
+            PostgresAdvisoryResolution::new(reads.clone()),
+            PostgresFindings::new(reads.clone()),
+            PostgresCompositionRecords::new(reads.clone()),
+            PostgresArtefactHoldings::new(reads.clone()),
+            PostgresPlacements::new(reads.clone()),
         ),
         screens.caller(),
     )))
     .merge(intel_http::artefact_findings_router(
         intel_http::ArtefactFindingsApi::new(
-            screens.placements(),
-            PostgresFindings::new(pool.clone()),
-            component_comparison(pool),
+            screens.placements_through(reads),
+            PostgresFindings::new(reads.clone()),
+            component_comparison(reads),
             screens.caller(),
         ),
     ))

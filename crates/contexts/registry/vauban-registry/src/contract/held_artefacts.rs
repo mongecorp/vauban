@@ -1,22 +1,22 @@
 use std::future::Future;
 
-/// How many artefacts the registry holds, each counted once however many repositories hold it.
-pub trait HeldArtefacts: Send + Sync {
-    fn held_artefacts(&self) -> impl Future<Output = Result<u64, HeldArtefactsUnavailable>> + Send;
-
-    /// The artefacts the registry once received that no repository holds any more, by digest.
-    fn unheld(&self) -> impl Future<Output = Result<Vec<String>, HeldArtefactsUnavailable>> + Send;
-}
-
 /// The artefacts held under declared repositories: for a context counting them, never for an
 /// answer to a caller.
 pub trait HeldUnder: Send + Sync {
-    /// Each artefact held under one of `authorities`, once, by digest; what is attached to an
-    /// image is not counted.
+    /// Each artefact held under one of `authorities`, or anywhere when none are named, once,
+    /// without what is attached to an image where it is held, nor an index that only lists images:
+    /// each of those counts where it is held.
     fn held_under(
         &self,
-        authorities: &[uuid::Uuid],
-    ) -> impl Future<Output = Result<Vec<String>, HeldArtefactsUnavailable>> + Send;
+        authorities: Option<&[uuid::Uuid]>,
+    ) -> impl Future<Output = Result<Vec<HeldArtefact>, HeldArtefactsUnavailable>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldArtefact {
+    pub digest: String,
+    /// Held by a repository declared `immutable`, among those asked about.
+    pub is_released: bool,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -1,6 +1,8 @@
 //! Where artefacts are held, read from manifests, package versions and Maven releases' main archives,
 //! and their tags.
 
+use std::collections::HashMap;
+
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_storage::contract::Digest;
@@ -12,7 +14,8 @@ use crate::application::port::{
 use crate::contract::{
     ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
     HeldPackage, HeldReferrers, ListingIndexes, MAVEN_JAR, MAVEN_POM, MOST_ATTACHMENTS,
-    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsError, SIGNED_KINDS,
+    ManifestCursor, ManifestTags, NPM_TARBALL, Placement, PlacementsAmong, PlacementsError,
+    SIGNED_KINDS,
 };
 
 pub struct PostgresPlacements {
@@ -288,23 +291,30 @@ impl ManifestHolders for PostgresPlacements {
     }
 }
 
-impl Placements for PostgresPlacements {
-    async fn of(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
+impl PlacementsAmong for PostgresPlacements {
+    async fn placements_among(
+        &self,
+        digests: &[Digest],
+    ) -> Result<HashMap<Digest, Vec<Placement>>, PlacementsError> {
+        let digests: Vec<String> = digests.iter().map(Digest::to_string).collect();
         let rows = sqlx::query!(
-            r#"SELECT r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
+            r#"WITH tagged AS MATERIALIZED (
+                 SELECT repository_id, artefact_id, name FROM tag
+                  WHERE artefact_id IN (SELECT id FROM artefact WHERE digest = ANY($1)))
+               SELECT a.digest AS "digest!", r.name AS "repository!", coalesce(r.declared_by, r.id) AS "authority!",
                     m.media_type AS "media_type!", r.is_immutable AS "is_immutable!",
                     m.pushed_at AS "pushed_at!",
                     coalesce(m.first_fetched_at, m.pushed_at) AS "aged_from!",
-                    array(SELECT t.name FROM tag t
+                    array(SELECT t.name FROM tagged t
                            WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                            ORDER BY t.name) AS "tags!",
                     NULL::text AS "package?", NULL::text AS "version?"
                FROM artefact a
                JOIN manifest m ON m.artefact_id = a.id
                JOIN repository r ON r.id = m.repository_id
-              WHERE a.digest = $1
+              WHERE a.digest = ANY($1)
              UNION ALL
-             SELECT r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
+             SELECT a.digest, r.name, coalesce(r.declared_by, r.id), $2, r.is_immutable, v.published_at,
                     v.published_at,
                     array(SELECT t.tag FROM package_tag t
                            WHERE t.repository_id = v.repository_id AND t.package = v.package
@@ -314,35 +324,46 @@ impl Placements for PostgresPlacements {
                FROM artefact a
                JOIN package_version v ON v.artefact_id = a.id
                JOIN repository r ON r.id = v.repository_id
-              WHERE a.digest = $1
+              WHERE a.digest = ANY($1)
              UNION ALL
-             SELECT r.name, coalesce(r.declared_by, r.id), $3, r.is_immutable, f.deployed_at,
+             SELECT a.digest, r.name, coalesce(r.declared_by, r.id), $3, r.is_immutable, f.deployed_at,
                     f.deployed_at, '{}'::text[], f.group_id || ':' || f.artifact_id, f.version
                FROM artefact a
                JOIN maven_file f ON f.held_artefact_id = a.id
                JOIN repository r ON r.id = f.repository_id
-              WHERE a.digest = $1
-              ORDER BY 1"#,
-            digest.to_string(),
+              WHERE a.digest = ANY($1)
+              ORDER BY 2"#,
+            &digests,
             NPM_TARBALL,
             MAVEN_JAR,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| Placement {
-                repository: row.repository,
-                authority: row.authority,
-                media_type: row.media_type,
-                tags: row.tags,
-                is_released: row.is_immutable,
-                pushed_at: row.pushed_at,
-                aged_from: row.aged_from,
-                package: held_package(row.package, row.version),
-            })
-            .collect())
+        let mut placements: HashMap<Digest, Vec<Placement>> = HashMap::new();
+        for row in rows {
+            placements
+                .entry(row.digest.parse().map_err(unavailable)?)
+                .or_default()
+                .push(Placement {
+                    repository: row.repository,
+                    authority: row.authority,
+                    media_type: row.media_type,
+                    tags: row.tags,
+                    is_released: row.is_immutable,
+                    pushed_at: row.pushed_at,
+                    aged_from: row.aged_from,
+                    package: held_package(row.package, row.version),
+                });
+        }
+        Ok(placements)
+    }
+}
+
+impl Placements for PostgresPlacements {
+    async fn of(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
+        let mut placements = self.placements_among(std::slice::from_ref(digest)).await?;
+        Ok(placements.remove(digest).unwrap_or_default())
     }
 
     async fn placed_by_pom(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {

@@ -18,13 +18,14 @@ use vauban_intel::contract::{
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, JudgeArtefact, Judgement,
-    Policies, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache,
+    DecideUnderDraft, Evidence, ForeseeJudgement, ForeseeVerdict, InheritedPolicies, JudgeArtefact,
+    Judgement, PoliciesError, ProvenanceEvidence, ProvenanceEvidenceError, VerdictCache,
     VerdictCacheError, VerdictKeys, VerdictKeysError, Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Denial, Finding, IndexProvenances, JudgedFinding, Policy, Rule,
-    Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, Denial, Finding, IndexProvenances, InheritedPolicy, JudgedFinding,
+    Policy, Rule, Severity, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest,
+    WaiverScope,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 use vauban_provenance::contract::ProvenanceRead;
@@ -222,30 +223,21 @@ impl CurrentAdvisorySet for AdvisorySet {
 
 struct Install(Policy);
 
-impl Policies for Install {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        Ok((1, self.0.clone()))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl InheritedPolicies for Install {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
+        Ok((1, InheritedPolicy::new(self.0.clone(), [])))
     }
 }
 
 /// The policy in force, saved as version 2 after the verdict key read version 1.
 struct SavedMeanwhile(Policy);
 
-impl Policies for SavedMeanwhile {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
-        Ok((key().policy_version + 1, self.0.clone()))
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the verdict key reads the policy version")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
+impl InheritedPolicies for SavedMeanwhile {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
+        Ok((
+            key().policy_version + 1,
+            InheritedPolicy::new(self.0.clone(), []),
+        ))
     }
 }
 
@@ -331,6 +323,7 @@ fn critical_finding() -> PublishedFinding {
         severity: Some("CRITICAL".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 
@@ -385,6 +378,24 @@ fn refusing_rule(verdict: &Verdict) -> Option<&str> {
 async fn judges_the_artefact_by_its_findings_against_the_repository_s_policy() {
     let cache = Cache::default();
     let verdict = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+    assert_eq!(refusing_rule(&verdict), Some("the-rule"));
+}
+
+#[tokio::test]
+async fn a_fix_rule_refuses_a_finding_whose_version_was_not_compared_when_its_advisory_names_a_fix()
+{
+    let cache = Cache::default();
+    let uncompared = PublishedFinding {
+        fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
+        is_version_compared: false,
+        ..critical_finding()
+    };
+    let fix_available = only(Rule::FixAvailable {
+        minimum: Severity::Medium,
+    });
+
+    let verdict = judged(&judging(&cache, fix_available, vec![uncompared])).await;
+
     assert_eq!(refusing_rule(&verdict), Some("the-rule"));
 }
 
@@ -607,6 +618,31 @@ async fn a_finding_whose_feed_states_no_severity_counts_as_critical() {
     };
     let verdict = judged(&judging(&cache, above_high(), vec![unstated])).await;
     assert_eq!(refusing_rule(&verdict), Some("the-rule"));
+}
+
+fn is_severity_stated(verdict: &Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_no_severity_says_it_is_not_stated() {
+    let cache = Cache::default();
+    let unstated = PublishedFinding {
+        severity: None,
+        ..critical_finding()
+    };
+    let verdict = judged(&judging(&cache, above_high(), vec![unstated])).await;
+    assert_eq!(is_severity_stated(&verdict), Some(false));
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_its_severity_says_it_is_stated() {
+    let cache = Cache::default();
+    let verdict = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+    assert_eq!(is_severity_stated(&verdict), Some(true));
 }
 
 #[tokio::test]
@@ -914,6 +950,7 @@ fn judged_critical_finding() -> Finding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
+        is_severity_stated: true,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
@@ -1121,7 +1158,7 @@ async fn deciding_under_a_draft_neither_reads_nor_keeps_a_verdict() {
 
     let decision = judging
         .decide_under(
-            &above_high(),
+            &InheritedPolicy::new(above_high(), []),
             REPOSITORY,
             AUTHORITY,
             &digest(),

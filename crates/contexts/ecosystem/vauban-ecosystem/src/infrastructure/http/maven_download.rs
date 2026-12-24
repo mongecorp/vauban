@@ -211,12 +211,17 @@ fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
 }
 
 fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
-    tracing::error!(%failed, "the Maven files failed a download");
     match failed {
         MavenDownloadsUnavailable::UpstreamFailed(_) => {
+            tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::BAD_GATEWAY, "Bad gateway")
         }
+        MavenDownloadsUnavailable::UpstreamLimited { retry_after } => {
+            tracing::warn!(%failed, "the Maven files failed a download");
+            undecided("The upstream limits requests; retry later", *retry_after)
+        }
         MavenDownloadsUnavailable::Unavailable(_) => {
+            tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
         }
     }
@@ -231,5 +236,12 @@ mod tests {
         let refused = undecided("The release could not be evaluated", None);
 
         assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
+
+    #[test]
+    fn an_upstream_limiting_requests_is_a_meant_answer_even_with_no_wait() {
+        let limited =
+            unavailable(&MavenDownloadsUnavailable::UpstreamLimited { retry_after: None });
+        assert!(limited.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }

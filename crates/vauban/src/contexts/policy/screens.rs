@@ -3,11 +3,11 @@
 use axum::Router;
 use vauban_identity::infrastructure::postgres::PostgresAuditNames;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::{DraftPreview, KeptOrForeseen};
+use vauban_policy::application::{DraftPreview, KeptOrForeseen, PoliciesUnderNames};
 use vauban_policy::infrastructure::http::{
-    AdvisorySetChangesApi, DenialsApi, PolicyApi, PolicyPreviewsApi, WaiversApi,
-    advisory_set_changes_router, denials_router, policy_previews_router, policy_router,
-    waivers_router,
+    AdvisorySetChangesApi, DenialsApi, InheritedRulesApi, PolicyApi, PolicyPreviewsApi, WaiversApi,
+    advisory_set_changes_router, denials_router, inherited_rules_router, policy_previews_router,
+    policy_router, waivers_router,
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
@@ -32,7 +32,7 @@ pub fn screens(screens: &Screens, bearers: Bearers) -> Router {
 
 /// What artefacts are judged, where, and what was refused.
 fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
-    let pool = &screens.pool;
+    let (pool, reads) = (&screens.pool, &screens.reads);
     let judging = || artefact_judging(pool.clone(), screens.manifests.clone());
     let promotions = || PromotionPreviews {
         placements: screens.placements(),
@@ -55,12 +55,12 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
     ))
     .merge(policy_http::artefact_verdicts_router(
         policy_http::ArtefactVerdictsApi::new(
-            screens.placements(),
-            judging(),
-            read_attachments(pool),
+            screens.placements_through(reads),
+            artefact_judging(reads.clone(), screens.manifests.clone()),
+            read_attachments(reads),
             AuthorisedWaiverAccess::new(screens.authorisation()),
             promotions(),
-            component_comparison(pool),
+            component_comparison(reads),
             screens.caller(),
         ),
     ))
@@ -77,9 +77,9 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
         ),
     ))
     .merge(advisory_set_changes_router(AdvisorySetChangesApi::new(
-        PostgresAdvisorySets::new(pool.clone()),
-        PostgresReevaluations::new(pool.clone()),
-        PostgresDenials::new(pool.clone()),
+        PostgresAdvisorySets::new(reads.clone()),
+        PostgresReevaluations::new(reads.clone()),
+        PostgresDenials::new(reads.clone()),
         AuthorisedDenialAccess::new(screens.authorisation()),
         screens.caller(),
     )))
@@ -114,6 +114,15 @@ fn policies(screens: &Screens) -> Router {
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
     ))
+    .merge(inherited_rules_router(InheritedRulesApi {
+        policies: PoliciesUnderNames {
+            policies: PostgresPolicies::new(pool.clone()),
+            names: screens.directory(),
+        },
+        repositories: screens.directory(),
+        sessions: screens.caller(),
+        names: PostgresAuditNames::new(pool.clone()),
+    }))
     .merge(policy_previews_router(PolicyPreviewsApi::new(
         DraftPreview {
             authorisation: screens.authorisation(),

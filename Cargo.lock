@@ -5945,6 +5945,7 @@ dependencies = [
  "vauban-identity",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-long-reads",
  "vauban-openapi",
  "vauban-outbox",
  "vauban-policy",
@@ -5977,6 +5978,7 @@ dependencies = [
  "utoipa-axum",
  "uuid",
  "vauban-identity-contract",
+ "vauban-long-reads",
  "vauban-openapi",
  "vauban-same-origin",
  "vauban-telemetry",
@@ -6020,7 +6022,9 @@ dependencies = [
  "vauban-composition-contract",
  "vauban-ecosystem",
  "vauban-identity-contract",
+ "vauban-long-reads",
  "vauban-outbox",
+ "vauban-provenance",
  "vauban-registry",
  "vauban-storage",
  "vauban-telemetry",
@@ -6054,6 +6058,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "uuid",
  "vauban-identity-contract",
  "vauban-intel-contract",
@@ -6098,6 +6103,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "vauban-identity-contract",
+ "vauban-long-reads",
  "vauban-public-origin",
  "vauban-same-origin",
  "vauban-storage",
@@ -6140,6 +6146,7 @@ dependencies = [
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-intel-contract",
+ "vauban-long-reads",
  "vauban-outbox",
  "vauban-policy-contract",
  "vauban-registry",
@@ -6154,6 +6161,17 @@ name = "vauban-intel-contract"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "vauban-long-reads"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -6202,6 +6220,7 @@ dependencies = [
  "vauban-composition",
  "vauban-identity-contract",
  "vauban-intel",
+ "vauban-long-reads",
  "vauban-openapi",
  "vauban-outbox",
  "vauban-policy-contract",
@@ -6255,6 +6274,7 @@ dependencies = [
  "utoipa",
  "uuid",
  "vauban-identity-contract",
+ "vauban-long-reads",
  "vauban-outbox",
  "vauban-registry",
  "vauban-storage",
@@ -6298,6 +6318,7 @@ dependencies = [
  "vauban-ecosystem",
  "vauban-identity-contract",
  "vauban-intel-contract",
+ "vauban-long-reads",
  "vauban-outbox",
  "vauban-policy-contract",
  "vauban-public-origin",

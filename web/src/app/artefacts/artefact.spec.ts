@@ -563,6 +563,37 @@ describe('Artefact', () => {
     );
   });
 
+  const INDEX = 'sha256:7d1c2a3b4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9';
+
+  it('names the index whose signer a repository trusts, when it is trusted through the index listing it', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted',
+      identity: 'ci@acme.example',
+      issuer: 'https://token.actions.githubusercontent.com',
+      index: INDEX,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the signer of the index sha256:7d1c2a3b4e5f that lists it, ci@acme.example, identity issued by https://token.actions.githubusercontent.com.',
+    );
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(`a[href="/supply/artefacts/${INDEX}"]`),
+    ).not.toBeNull();
+  });
+
+  it('names the index whose key a repository trusts, when it is trusted through the index listing it', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted-key',
+      keyFingerprint: 'sha256:921f1ae0',
+      index: INDEX,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the key that signed the index sha256:7d1c2a3b4e5f that lists it, sha256:921f1ae0.',
+    );
+    expect(heldIn(fixture, 'team/app')).not.toContain('trusts the key that signed it');
+  });
+
   it('says a repository trusts the key that signed it, by fingerprint', async () => {
     const fixture = await signedIn('team/app', {
       standing: 'trusted-key',
@@ -852,12 +883,14 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               fixedVersion: '3.0.13-1',
+              isVersionCompared: true,
             },
             {
               advisory: 'CVE-2026-5678',
               component: 'pkg:deb/debian/zlib@1.2.13',
               path: 'var/lib/dpkg/status',
               feed: 'osv',
+              isVersionCompared: true,
             },
           ],
         },
@@ -866,6 +899,29 @@ describe('Artefact', () => {
 
     expect(panel(fixture, 'Findings')).toMatch(
       /CVE-2026-1234.*High.*openssl@3\.0\.9-1.*Fixed in 3\.0\.13-1.*CVE-2026-5678.*No fixed version is known yet/,
+    );
+  });
+
+  it('says a finding may affect it when its version could not be compared', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              component: 'pkg:deb/debian/openssl@3.0.9_1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              isVersionCompared: false,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(panel(fixture, 'Findings')).toContain(
+      'Its version could not be compared with the advisory, so it may be affected',
     );
   });
 
