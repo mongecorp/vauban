@@ -157,7 +157,9 @@ describe('Waivers', () => {
 
     expect(section('ended')).toContain('CVE-2025-0001');
     expect(section('ended')).toContain('revoked 2026-12-01 · kept for audit');
-    expect(control('Revoke the waiver of CVE-2025-0001')).toBeUndefined();
+    expect(
+      control(`Revoke the waiver of CVE-2025-0001 for ${OPENSSL} in ${ARTEFACT}`),
+    ).toBeUndefined();
   });
 
   it('names what each waiver covers, in the words of its scope', async () => {
@@ -422,10 +424,30 @@ describe('Waivers', () => {
     );
   });
 
+  it('names which artefact each Revoke is about, after the word it shows', async () => {
+    const OTHER = `sha256:${'b1d6'.repeat(16)}`;
+    const twin = {
+      ...EXPIRING,
+      id: '0190c8f0-0000-7000-8000-0000000000w4',
+      scope: { ...EXPIRING.scope, artefact: OTHER },
+      revoke: { method: 'DELETE', href: '/api/waivers/0190c8f0-0000-7000-8000-0000000000w4' },
+    };
+    await opened(register({ waivers: [EXPIRING, twin] }));
+
+    const names = Array.from(document.querySelectorAll('button'))
+      .map((button) => button.getAttribute('aria-label') ?? '')
+      .filter((name) => name.startsWith('Revoke'));
+
+    expect(names).toEqual([
+      `Revoke the waiver of CVE-2026-1234 for ${OPENSSL} in ${ARTEFACT}`,
+      `Revoke the waiver of CVE-2026-1234 for ${OPENSSL} in ${OTHER}`,
+    ]);
+  });
+
   it('revokes a waiver as offered', async () => {
     const fixture = await opened();
 
-    control('Revoke the waiver of CVE-2026-5678')!.click();
+    control(`Revoke the waiver of CVE-2026-5678 for every finding in ${ARTEFACT}`)!.click();
     await settled(fixture);
     server.expectOne({ method: 'DELETE', url: IN_FORCE.revoke.href }).flush(null, NO_CONTENT);
     await settled(fixture);

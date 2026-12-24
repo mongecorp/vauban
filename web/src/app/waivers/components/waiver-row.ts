@@ -85,7 +85,8 @@ export class WaiverRow {
   }
 
   protected revokeLabel(): string {
-    return $localize`Revoke the waiver of ${this.waiver().advisory}:advisory:`;
+    const { advisory, scope } = this.waiver();
+    return $localize`Revoke the waiver of ${advisory}:advisory: for ${this.covers(scope)}:scope:`;
   }
 
   protected async revoke() {

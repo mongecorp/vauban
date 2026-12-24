@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  input,
+  LOCALE_ID,
+} from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
@@ -54,13 +61,10 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                   <a
                     class="font-medium wrap-anywhere underline-offset-4 hover:underline"
                     [routerLink]="'/supply/artefacts/' + artefact.digest"
+                    [attr.aria-label]="linkName(artefact)"
                     (keydown.arrowdown)="step($event, 1)"
                     (keydown.arrowup)="step($event, -1)"
-                    >{{
-                      artefact.package
-                        ? packageVersion(artefact.package, artefact.mediaType)
-                        : artefact.repository
-                    }}</a
+                    >{{ shown(artefact) }}</a
                   >
                   @for (tag of artefact.tags; track tag) {
                     <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
@@ -105,9 +109,9 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
 })
 export class ArtefactRows {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly locale = inject(LOCALE_ID);
 
   protected readonly ecosystemSaid = ecosystemSaid;
-  protected readonly packageVersion = packageVersion;
 
   public readonly artefacts = input.required<ListedArtefactView[]>();
 
@@ -117,6 +121,24 @@ export class ArtefactRows {
     const links = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('tbody a'));
     const next = links[links.indexOf(event.target as HTMLElement) + by];
     next?.focus();
+  }
+
+  /** The words the link shows: the package and version, or the repository holding the image. */
+  protected shown(artefact: ListedArtefactView): string {
+    return artefact.package
+      ? packageVersion(artefact.package, artefact.mediaType)
+      : artefact.repository;
+  }
+
+  /** What the link opens, beginning with the words it shows. */
+  protected linkName(artefact: ListedArtefactView): string {
+    const shown = this.shown(artefact);
+    const digest = this.short(artefact.digest);
+    if (artefact.tags.length === 0) {
+      return $localize`${shown}:artefact:, ${digest}:digest:`;
+    }
+    const tags = new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(artefact.tags);
+    return $localize`${shown}:artefact:, tagged ${tags}:tags:, ${digest}:digest:`;
   }
 
   protected short(digest: string): string {
