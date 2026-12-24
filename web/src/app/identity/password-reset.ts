@@ -11,11 +11,14 @@ type WeakPasswordProblem = components['schemas']['WeakPasswordProblem'];
 export interface ResetRefusal {
   readonly detail: string;
   readonly suggestions: readonly string[];
+  /** The link no longer opens: it was used, withdrawn or it expired. */
+  readonly isSpent: boolean;
 }
 
 const UNAVAILABLE: ResetRefusal = {
   detail: $localize`Resetting a password is unavailable for now. Try again in a moment.`,
   suggestions: [],
+  isSpent: false,
 };
 
 /** Setting a new password by the reset link a person was handed, as the home offers it. */
@@ -59,5 +62,9 @@ function refusalOf(refusal: unknown): ResetRefusal {
   if (!problem?.detail) {
     return UNAVAILABLE;
   }
-  return { detail: problem.detail, suggestions: problem.suggestions ?? [] };
+  return {
+    detail: problem.detail,
+    suggestions: problem.suggestions ?? [],
+    isSpent: problem.status === 404,
+  };
 }

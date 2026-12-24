@@ -73,6 +73,8 @@ test('an invitation past its expiry cannot be accepted, and says so', async ({ p
   await expect(page.getByRole('alert')).toHaveText(
     'This invitation cannot be accepted: it was used, withdrawn or has expired.',
   );
+  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  await expect(page.getByLabel('Choose a password (required)')).toBeHidden();
   await expectAccessible(page, 'Join, an invitation expired');
 });
 
