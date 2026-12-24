@@ -300,14 +300,14 @@ reads the lines alone: roll back by putting them back on the lines first, or rol
 `registry.access.install` names who administers the install, under `administer`, and who sets its
 policy, under `set-policy`: people, or `@<name>` for a group of them. A service account named there,
 directly or in a group, kept or listed in `service-accounts`, refuses the whole declaration, applying
-nothing. A name no person with an
-active account holds is skipped and said in the Job's log, and holds nothing once its account is
-active: apply again then. A right the file no longer gives, or gave to an account since ended, is
-taken back, and each right given or taken back is audited. A list naming no repository applies
-nothing, `install` included. The
-operator's two rights are never taken back, nor any held on the install before this release. An
-image that predates `install` refuses an access file naming it, and applies nothing; the rights it
-gave stay held under an older image, so take them out of the file and apply it before rolling back.
+nothing. A name no person with an active account holds is skipped and said in the Job's log, with
+the group it came through: once their account is active, run the Job again, with `helm upgrade` or a
+sync of the whole application in Argo CD. A right the file no longer gives, or gave to an account
+since ended, is taken back; the Job's log names each right given or taken back, and each is audited.
+A list naming no repository applies nothing, `install` included. The operator's two rights are
+never taken back, nor any held on the install before this release. An image that predates `install`
+refuses an access file naming it, and applies nothing; the rights it gave stay held under an older
+image, so take them out of the file and apply it before rolling back.
 
 `registry.access.service-accounts.<name>: {}` makes a service account, before the rights it is given.
 Taken off the list, an account goes out of use and its tokens are refused for good: listed again, it
