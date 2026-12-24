@@ -1,4 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  viewChild,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { components } from '@contract';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -67,6 +78,7 @@ const QUOTA_WARNING_SHARE = 0.9;
                 variant="outline"
                 size="sm"
                 type="button"
+                #switching
                 (click)="settings.previewEnforcement()"
                 i18n
               >
@@ -79,6 +91,7 @@ const QUOTA_WARNING_SHARE = 0.9;
                 variant="outline"
                 size="sm"
                 type="button"
+                #switching
                 (click)="settings.askToStopEnforcing()"
                 i18n
               >
@@ -216,20 +229,21 @@ const QUOTA_WARNING_SHARE = 0.9;
             }
           </section>
         }
+        <p role="status" class="text-sm" id="enforcement-switched">{{ switchedSaid() }}</p>
         <vb-enforcement-dialog
           [repository]="repository.name"
           [impact]="settings.impact()"
           [refusal]="settings.enforcementRefusal()"
           [isAdjustable]="!!repository.links.adjustPolicy"
           (adjusting)="adjustPolicy(repository.name)"
-          (confirmed)="settings.enforce()"
+          (confirmed)="switchTo(settings.enforce())"
           (cancelled)="settings.dismissEnforcement()"
         />
         <vb-stop-enforcement-dialog
           [repository]="repository.name"
           [isAsking]="settings.isStopping()"
           [refusal]="settings.stopRefusal()"
-          (confirmed)="settings.stopEnforcing()"
+          (confirmed)="switchTo(settings.stopEnforcing())"
           (cancelled)="settings.dismissStopping()"
         />
       }
@@ -241,6 +255,7 @@ export class Repository {
   protected readonly signing = inject(RepositoryTrust);
 
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
 
   /** The repository's name, slashes and all, from the route. */
   readonly name = input.required<string>();
@@ -256,6 +271,20 @@ export class Repository {
     }
     return repository?.isEnforcementEnabled ? $localize`Enforced` : $localize`Not enforced`;
   });
+  /** That the repository now enforces policy, or no longer does; nothing before it is switched. */
+  protected readonly switchedSaid = computed(() => {
+    const name = this.settings.repository()?.name ?? '';
+    switch (this.settings.switched()) {
+      case 'enforcing':
+        return $localize`:@@enforcement.now:${name}:repository: now enforces policy.`;
+      case 'stopped':
+        return $localize`:@@enforcement.no-longer:${name}:repository: no longer enforces policy.`;
+      default:
+        return '';
+    }
+  });
+  /** The button that switches enforcement, focused once a switch takes the other's place. */
+  private readonly switching = viewChild<ElementRef<HTMLButtonElement>>('switching');
   protected readonly retention = computed(() => retentionOf(this.settings.repository()?.retention));
   protected readonly quota = computed(() => quotaOf(this.settings.repository()?.quota));
   protected readonly isNearQuota = computed(() => isNearLimit(this.settings.repository()?.quota));
@@ -274,6 +303,14 @@ export class Repository {
     }
     if (isPreviewing) {
       await this.settings.previewEnforcement();
+    }
+  }
+
+  /** Waits for a switch of enforcement, then moves focus to the button that took the other's place. */
+  protected async switchTo(switching: Promise<void>): Promise<void> {
+    await switching;
+    if (this.settings.switched()) {
+      afterNextRender(() => this.switching()?.nativeElement.focus(), { injector: this.injector });
     }
   }
 

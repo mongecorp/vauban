@@ -47,5 +47,6 @@ does yet.
 | "Adjust policy" is read beside "Enforce policy", and leads to the policies             |        |      |
 | On the policies, "Back to the enforcement preview" names the repository and reopens it |        |      |
 | A refused enforcement is announced in the preview, and says why                        |        |      |
+| Enforcing, or stopping, is announced once, with focus on the button that switches back |        |      |
 
 **Notes**

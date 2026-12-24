@@ -6,9 +6,11 @@ import { Page } from '@playwright/test';
 import { pulledManifest, pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import {
+  announced,
   applyDeclaration,
   expect,
   expectAccessible,
+  listenForAnnouncements,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
@@ -180,10 +182,12 @@ async function promoted(page: Page, digest: string, from: string, tag: string): 
   await source.getByRole('button', { name: `Promote into ${RELEASE}` }).click();
   const dialog = page.getByRole('dialog', { name: `Promote from ${from} into ${RELEASE}?` });
   await dialog.getByLabel(`Tag in ${RELEASE}`).fill(tag);
+  await listenForAnnouncements(page);
   await dialog.getByRole('button', { name: 'Promote', exact: true }).click();
   await expect(page.getByText(`Promoted into ${RELEASE} as ${tag}.`)).toBeVisible({
     timeout: 30_000,
   });
+  await expect.poll(() => announced(page)).toBe(`Promoted into ${RELEASE} as ${tag}.`);
   await expectAccessible(page, 'Artefact, promoted');
 }
 

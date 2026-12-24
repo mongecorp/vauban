@@ -56,11 +56,7 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               </button>
             }
           </div>
-          <p role="status">
-            @if (promoted()[target.repository]; as tag) {
-              <ng-container i18n>Promoted into {{ target.repository }} as {{ tag }}.</ng-container>
-            }
-          </p>
+          <p role="status">{{ promotedSaid(target.repository) }}</p>
           <p role="status">
             @if (previews()[target.repository]; as foreseen) {
               @if (foreseen.missing; as missing) {
@@ -111,6 +107,14 @@ export class ArtefactPromotion {
   protected readonly listedImageSaid = listedImageSaid;
   protected readonly missingImagesSaid = missingImagesSaid;
   private readonly locale = inject(LOCALE_ID);
+
+  /** That a promotion into `repository` was made, and as what tag; nothing before it is. */
+  protected promotedSaid(repository: string): string {
+    const tag = this.promoted()[repository];
+    return tag
+      ? $localize`:@@promotion.made:Promoted into ${repository}:repository: as ${tag}:tag:.`
+      : '';
+  }
 
   protected previewInto(repository: string): string {
     return $localize`Preview promotion into ${repository}:repository:`;

@@ -530,6 +530,30 @@ describe('Repository', () => {
     expect(setting(fixture, 'Enforcement')).toBe('Enforced');
   });
 
+  /** What the page announces of a change to its enforcement. */
+  function switched(fixture: ComponentFixture<Repository>): string {
+    const said = (fixture.nativeElement as HTMLElement).querySelector('#enforcement-switched');
+    return (said?.textContent ?? '').trim();
+  }
+
+  it('announces that the repository now enforces policy, and moves focus to stopping it', async () => {
+    const fixture = await previewed();
+    expect(switched(fixture)).toBe('');
+
+    button('Enforce policy')?.click();
+    server
+      .expectOne({ method: 'PUT', url: ENABLE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: SELF.href }).flush(settings({ links: STOPPABLE }), OK);
+    await settled(fixture);
+
+    expect([switched(fixture), document.activeElement?.textContent?.trim()]).toEqual([
+      'released/app now enforces policy.',
+      'Stop enforcing…',
+    ]);
+  });
+
   it('shows the server refusing to enforce policy, in the dialog', async () => {
     const fixture = await previewed();
 
@@ -581,6 +605,25 @@ describe('Repository', () => {
     await settled(fixture);
 
     expect(setting(fixture, 'Enforcement')).toBe('Not enforced');
+  });
+
+  it('announces that the repository no longer enforces policy, and moves focus to enforcing it', async () => {
+    const fixture = await askedToStop();
+
+    button('Stop enforcing')?.click();
+    server
+      .expectOne({ method: 'DELETE', url: DISABLE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: SELF.href })
+      .flush(settings({ isEnforcementEnabled: false, links: ENFORCEABLE }), OK);
+    await settled(fixture);
+
+    expect([switched(fixture), document.activeElement?.textContent?.trim()]).toEqual([
+      'released/app no longer enforces policy.',
+      'Enforce policy…',
+    ]);
   });
 
   it('shows the server refusing to stop enforcing policy, in the dialog', async () => {
