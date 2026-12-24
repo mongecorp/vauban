@@ -2,10 +2,12 @@ mod access;
 mod arrivals;
 mod audit_reading;
 mod authorise;
+mod declared_service_accounts;
 mod due_enrolment;
 mod exchange;
 mod fresh_proof;
 mod fresh_session;
+mod install_rights;
 mod invitations;
 mod no_second_factors;
 mod own_credentials;
@@ -36,7 +38,11 @@ pub use audit_reading::{
 };
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
-    declared_access,
+    declared_access, expanded, undeclared_groups,
+};
+pub use declared_service_accounts::{
+    DeclaredServiceAccount, DeclaredServiceAccounts, ServiceAccountsApplied, ServiceAccountsError,
+    declare_service_accounts, refuse_names_people_hold,
 };
 pub use due_enrolment::{
     DueEnrolmentError, DueTotpConfirmation, EnrolledSession, begin_due_passkey_enrolment,
@@ -48,6 +54,7 @@ pub use fresh_proof::{
     held_factor_kinds, prove_with_passkey,
 };
 pub use fresh_session::{FreshProofRequired, Proofs, require_fresh_session};
+pub use install_rights::{declare_install_grants, service_accounts_among};
 pub use invitations::{
     Acceptance, AcceptanceError, Accepted, InvitationError, IssuedInvitation, RequiredEnrolment,
     accept_invitation, forget_expired_invitations, invite, pending_invitations,
@@ -69,14 +76,14 @@ pub use port::{
     AuditNames, AuditRecords, AwaitedGrant, BreachedPasswords, DeclaredMember, DeclaredRepository,
     EnrolledAs, EnrolledTotp, Enrolment, EnrolmentOutcome, Filing, Grants, HeldCredential,
     HeldPasskey, HeldPasskeyCeremony, HeldPendingSession, HeldProviderSignIn, HeldSession,
-    HeldToken, IdentityProvider, IdentityStoreError, Invitations, KeptRecord, ListedPrincipal,
-    LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind, Passkeys,
-    PasswordResets, Passwords, PasswordsBusy, PendingInvitation, PendingRequest, PendingReset,
-    PendingSessions, PersonAccess, PrincipalDirectory, Principals, ProviderCreation, ProviderError,
-    ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment, RecordFilter, RecordPlace,
-    RecordTarget, RecoveryCodes, RepositoryDirectory, SecondFactorPolicy, SecondFactorPolicySwitch,
-    SecondFactorReset, SecondStepProof, Sessions, SignInThrottle, SignUpSwitch, SignUps, Tokens,
-    TotpFactors,
+    HeldToken, IdentityProvider, IdentityStoreError, InstallGrantChanges, Invitations, KeptRecord,
+    ListedPrincipal, LiveToken, OpenInvitation, OpenReset, PasskeyCeremonies, PasskeyCeremonyKind,
+    Passkeys, PasswordResets, Passwords, PasswordsBusy, PendingInvitation, PendingRequest,
+    PendingReset, PendingSessions, PersonAccess, PrincipalDirectory, Principals, ProviderCreation,
+    ProviderError, ProviderPrincipal, ProviderPrincipals, ProviderSignIns, ReEnrolment,
+    RecordFilter, RecordPlace, RecordTarget, RecoveryCodes, RepositoryDirectory,
+    SecondFactorPolicy, SecondFactorPolicySwitch, SecondFactorReset, SecondStepProof, Sessions,
+    SignInThrottle, SignUpSwitch, SignUps, Tokens, TotpFactors,
 };
 pub use principal_listing::{
     PRINCIPALS_PAGE, PrincipalListingError, PrincipalPage, list_principals,

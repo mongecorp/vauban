@@ -2,7 +2,7 @@ use sqlx::PgPool;
 
 use super::awaited_grants::hold_arrivals;
 use super::store_error;
-use crate::application::{Grants, Holder, IdentityStoreError};
+use crate::application::{Grants, Holder, IdentityStoreError, InstallGrantChanges};
 use vauban_identity_contract::{Action, PrincipalId};
 
 use crate::domain::Grant;
@@ -66,7 +66,7 @@ impl Grants for PostgresGrants {
         sqlx::query!(
             "INSERT INTO permission_grant (principal_id, action, repository) VALUES ($1, $2, $3)
              ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))
-             DO NOTHING",
+             DO UPDATE SET is_taken_back_when_undeclared = false",
             grant.principal().as_uuid(),
             grant.action().code(),
             grant.resource().repository_id()
@@ -170,6 +170,69 @@ impl Grants for PostgresGrants {
         .map_err(store_error)?;
         transaction.commit().await.map_err(store_error)?;
         Ok(unheld)
+    }
+
+    async fn declare_install(
+        &self,
+        declared: &[(Action, String)],
+    ) -> Result<InstallGrantChanges, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        let mut changes = InstallGrantChanges::default();
+        for action in [Action::Administer, Action::SetPolicy] {
+            let names: Vec<&str> = declared
+                .iter()
+                .filter(|(declared, _)| *declared == action)
+                .map(|(_, name)| name.as_str())
+                .collect();
+            let taken_back = sqlx::query_scalar!(
+                "DELETE FROM permission_grant
+                 WHERE repository IS NULL AND action = $1 AND is_taken_back_when_undeclared
+                   AND principal_id NOT IN (SELECT id FROM principal
+                                            WHERE name = ANY($2)
+                                              AND kind = 'person' AND state = 'active')
+                 RETURNING principal_id",
+                action.code(),
+                &names as &[&str]
+            )
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(store_error)?;
+            let given = sqlx::query_scalar!(
+                "INSERT INTO permission_grant
+                   (principal_id, action, repository, is_taken_back_when_undeclared)
+                 SELECT id, $1, NULL, true FROM principal
+                 WHERE name = ANY($2) AND kind = 'person' AND state = 'active'
+                 ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))
+                 DO NOTHING
+                 RETURNING principal_id",
+                action.code(),
+                &names as &[&str]
+            )
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(store_error)?;
+            let of_action = |id| (action, PrincipalId::from_uuid(id));
+            changes
+                .taken_back
+                .extend(taken_back.into_iter().map(of_action));
+            changes.given.extend(given.into_iter().map(of_action));
+        }
+        let names: Vec<&str> = declared.iter().map(|(_, name)| name.as_str()).collect();
+        changes.unheld = sqlx::query_scalar!(
+            r#"SELECT DISTINCT declared.name AS "name!"
+               FROM unnest($1::text[]) AS declared (name)
+               WHERE NOT EXISTS (SELECT 1 FROM principal
+                                 WHERE principal.name = declared.name
+                                   AND principal.kind = 'person'
+                                   AND principal.state = 'active')
+               ORDER BY 1"#,
+            &names as &[&str]
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+        transaction.commit().await.map_err(store_error)?;
+        Ok(changes)
     }
 
     async fn forget_awaited_beyond(

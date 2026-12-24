@@ -40,9 +40,11 @@ compliant, and what enforcing a policy would refuse leaves it out.
 
 The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
 OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
-composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
-whose composition is unknown is, and the composition, severity and licence rules judge nothing of
-it.
+composition of is refused, where its repository enforces the default policy, until a signed SBOM that
+repository trusts names its components. Where the policy in force allows it, it is served as
+unevaluable, as an image whose composition is unknown is: the composition, severity and licence rules
+judge nothing of it. Judged on a signed SBOM, it answers to the severity rules on what that SBOM
+claims.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -134,10 +136,10 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; podman and Helm pushing and pulling unmodified, and podman refused an unsigned image; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; podman and Helm pushing and pulling unmodified, podman refused an unsigned image and Helm an unsigned chart; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it cannot be judged, then served once waived. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
-| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
+| `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on a `serve` pod that ended by itself, was evicted or restarted, and not on one the cluster deleted, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
 | `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. After the run it prints what serve and work logged during each attempt that failed, a retried one included, with every setting's value masked. Run by `candidates` |
@@ -145,8 +147,9 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
-| `release-images <tag>` | CI on `main` and on a version tag: build this tree's images and push them under `tag`, with the Actions cache, which pull requests read but never write |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
+| `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, refused unless binary, images and chart name the same version (`versions-agree`), the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s. A version's release then gets its page, with the notes of `releases/` |
+| `release-notes <tag>` · `newer-than-released` | whether a tag has the notes it needs, asked before a release builds anything; and whether `main` went on above the last release, its charts and the contract compared with, run by `ci`. [Releasing](./CONTRIBUTING.md#releasing) says when to do what |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
@@ -557,7 +560,9 @@ curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|con
 ### Running the images without the chart
 
 Two images make an install: `vauban`, one binary whose command says what it runs, and `vauban-web`,
-the web interface. Both listen on port 8080 and run as an unprivileged user.
+the web interface. Both listen on port 8080 and run as an unprivileged user. Each names its version and
+its commit in its `org.opencontainers.image.version` and `org.opencontainers.image.revision` labels;
+`vauban --version` answers both.
 
 | Command | Runs | Listens |
 | --- | --- | --- |
@@ -817,6 +822,12 @@ rule = { kind = "undetermined_licence" }
 id = "complete-composition"
 rule = { kind = "composition_quality", refuses_partial = true }
 
+# An artefact Vauban reads no components of, a Helm chart or any other OCI artefact that is no image,
+# unless a signed SBOM its repository trusts states them.
+[[rules]]
+id = "known-components"
+rule = { kind = "components_known" }
+
 # An artefact no signer or key its repository trusts has signed.
 [[rules]]
 id = "signed"
@@ -850,6 +861,10 @@ composition was supplied, names that SBOM's signer or key, and leads to the SBOM
 repository's verdict it says whether that repository judged on it, and a denial names it too. A
 component it claims that Vauban compares with no advisory counts as read only in part, which
 `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+The same setting covers what Vauban reads no components of, a Helm chart or any other OCI artefact
+that is no image: where a signed SBOM stands in for it, the severity, score and fix rules judge it on
+what that SBOM claims, before anybody pulls it. It is judged again once the SBOM is signed or deleted,
+and once its repository trusts other signers.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
 advisories are filed under. Where some packages of that kind in the SBOM name theirs, as syft names
 those whose source differs, one that names none is its own source; where none of them does, one is
@@ -858,6 +873,16 @@ repository where a licence rule is in force judges no artefact on an SBOM, which
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
 older one answers by what it knows.
+
+An install that never saved a policy has two rules in force: `composition_quality` as `known-composition`,
+and `components_known` as `known-components`. `components_known` needs no setting to take an SBOM: one
+pushed as a referrer of the artefact, and signed by a signer or a key its repository trusts, satisfies
+it by naming at least one component beside the artefact itself. That is a trusted signer's word on what
+is inside, compared with the advisories where Vauban can: beside the verdict, the artefact's page says
+how many of its components were compared with none. Where a licence rule is in force no SBOM stands in,
+so only disabling `components_known` for the repository, with `disabled_for`, lets the artefact pass.
+A waiver is about an advisory, and lifts no such refusal.
+[Pushing a chart with Helm](#pushing-a-chart-with-helm) gives the steps.
 
 Through the API, a session is signed in at `/api/session`, with its second factor at
 `/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's
@@ -986,6 +1011,14 @@ signed before it gets there, by a signer the repository's trust policy names, or
 - **An image pushed straight to the repository after the rule is on:** push it again to a repository
   that does not require a signature, sign it there, and promote it. A refusal for a missing signature
   cannot be waived: a waiver names a finding, and this refusal has none.
+- **A Helm chart, or another artefact Vauban reads no composition of:** the same way. `helm push` it
+  to a repository that does not require a signature, `cosign sign` it there by its digest, then
+  promote it: it is promoted where the target's rules refuse nothing, and `helm pull` takes it from
+  there. Under the default policy, which wants a chart's components known, attach its SBOM and sign
+  that too where it is pushed ([Pushing a chart with Helm](#pushing-a-chart-with-helm)): the SBOM
+  goes with the chart into the target, as the chart's own signature does. Helm reads a chart back
+  as it pushes it, so a chart a rule refuses can't be pushed straight into a repository that enforces
+  that rule.
 - **A multi-platform image:** sign its index, as `cosign sign` does by default. In a repository
   holding the index, a signature on it by a signer the repository trusts counts for each image the
   index lists, and the verdict names the index. Promoting the index counts its signature the same
@@ -1036,12 +1069,13 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
-| `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared, applied with them — see below. `registry.access` in the chart |
+| `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared and on the install, applied with them — see below. `registry.access` in the chart |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
 | `VAUBAN_NPM_UPSTREAM_CREDENTIALS` | `serve` · `work` | An `.npmrc` whose `//host/:_authToken=` tokens remote npm repositories send their upstreams, each only to its host and only over HTTPS; the chart mounts it from the Secret `registry.npmUpstreamCredentialsSecret` names. Unset, every npm upstream is read anonymously |
 | `VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS` | `serve` · `work` | How long a remote npm repository answers from a package's kept upstream document before `work` reads it again, 600 by default; `serve` answers at once from the kept one meanwhile. `registry.npmPackumentRefreshSeconds` in the chart |
+| `VAUBAN_OCI_TAG_REFRESH_SECONDS` | `serve` · `work` | How long a remote OCI repository trusts where a tag points before `work` asks its upstream again, 600 by default; `serve` answers at once from what it holds meanwhile, and `0` never asks. `registry.ociTagRefreshSeconds` in the chart |
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS` | `serve` | How long a pull from a repository that enforces policy is held while its artefact is still being evaluated, 20 by default, before it is answered 503 with `Retry-After`. Keep it under what every client and proxy in front of `serve` waits for an answer: Docker and containerd give up after 30 seconds, and a proxy that gives up sooner needs its own timeout raised. `registry.pullEvaluationTimeoutSeconds` in the chart |
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
@@ -1113,9 +1147,22 @@ A remote of a whole registry, or of everything below a path, holds each image in
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
 keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
 Its `quota` counts everything held below it together: once it is reached, an image not held yet is
-refused, and what is held is still served. An image below it that is declared too, with a retention or
-a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+refused, and what is held is still served. An image `maintain` deletes from a remote is fetched again
 when it is next asked for, as long as its upstream still has it.
+
+A path below such a remote may have a line of its own, as
+`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
+then its own, whether or not an image was held there first: who may do what in it is what its line, or
+its entry in the access declared apart, says, and whether policy is enforced, its retention and its
+quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
+for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
+the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
+can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
+the path's own from then on: the remote's may change later without it.
+
+The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
+remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
+repository, and doesn't put it back below the remote: add the line again to return it to service.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1289,7 +1336,10 @@ an error naming it, since changing kind would touch what it holds.
 
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
-alone. Declaring it again returns it to service. Both are audited.
+alone. A remote one, and whatever is below it with no line of its own, asks its upstream nothing more:
+what it doesn't hold is not found. An image it holds is held with all its layers, but of a
+multi-platform one only the platforms somebody pulled: before retiring a remote, pull those you will
+need. Declaring it again returns it to service, and it fetches as before. Both are audited.
 
 Only a repository declared `immutable` can be promoted into.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
@@ -1315,12 +1365,13 @@ first sign-in through the identity provider, or once the service account is crea
 be the same, letter for letter. Through the identity provider it comes from the claim
 `VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
 change themselves. A grant on a remote or virtual repository covers everything reached
-below it. Reading through a virtual repository takes the right to read both the virtual repository
-and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+below it, except a path with a line of its own. Reading through a virtual repository takes the right to
+read both the virtual repository and the member that answers: a grant on the virtual repository alone
+reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
-trusts; the policy itself is one text for the whole install, and only the install's administrator
-changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
-this release: administering is a right on the install.
+trusts; the policy itself is one text for the whole install, and only whoever sets the install's
+policy changes it. `administer=` is kept, and named when a person's access is ended, but opens
+nothing in this release: administering is a right on the install.
 
 Who may do what can be declared apart instead, in the file `VAUBAN_ACCESS_FILE` names, by each
 repository's name:
@@ -1330,9 +1381,52 @@ repository's name:
 ```
 
 It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
-the list's own grants are. Both are read whole before anything is written, and nothing is applied
-when either is wrong: a key the file does not know, rights on a repository the list does not
-declare, or a repository given rights both on its line and in the file, each refused by name.
+the list's own grants are. A group of people is declared once there, and named with `@` wherever a
+principal can be, in the file or on a repository's line:
+
+```json
+{"groups": {"backend": ["ana", "ben"]},
+ "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
+```
+
+The file also names who administers the install and who sets its policy, people or groups of
+them, in `install`:
+
+```json
+{"groups": {"security": ["sam"]},
+ "install": {"administer": ["ana"], "set-policy": ["@security"]}}
+```
+
+Only a person whose account is active holds them: a service account named there, kept or listed in
+`service-accounts`, refuses the whole declaration, and any other name is skipped and said, and is not given the right once its account is
+active; apply again then. A right the file no longer gives, or gave to an account since ended, is
+taken back, unless its holder held it otherwise: the operator keeps both rights `serve` appoints
+them to. Each right given or taken back on the install is audited. A declaration that names no
+repository applies nothing, `install` included.
+
+Applying gives each member what its groups are granted, and takes back from whoever left a group
+what only the group gave them. A group holds names, not groups. A member nobody holds the name of
+yet receives what the group is granted once somebody does, as any name the list grants does, and a
+member named as no principal could be, or a group named but not declared, refuses the whole
+declaration.
+
+The file can list the install's service accounts too, each by its name:
+
+```json
+{"service-accounts": {"ci": {}, "cluster": {}},
+ "repositories": {"web": {"read": ["ci", "cluster"], "write": ["ci"]}}}
+```
+
+One listed exists once the file is applied, before the rights it is given. One taken off the list is
+out of use: its tokens are refused and its rights gone. Listed again, it needs new tokens. Leaving
+`service-accounts` out of the file leaves every account as it is, while an empty `{}` takes all those
+listed before out of use. An account created by hand is left alone until it is listed: it then keeps
+its tokens, and belongs to the list from there on, so taking it off puts it out of use too. A name a
+person holds refuses the whole declaration.
+
+The list and the file are read whole before anything is written, and nothing is applied when
+either is wrong: a key the file does not know or names twice, rights on a repository the list does
+not declare, or a repository given rights both on its line and in the file, each refused by name.
 `anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
 with it: a list applied without the file takes back every right the file gave.
 
@@ -1347,10 +1441,12 @@ read without naming them.
 
 ### Service accounts and their tokens
 
-A pipeline signs in as a service account, which has no password, only tokens. An install
-administrator, such as the operator's principal, creates both through the API, from a session: a
-token does not open these addresses. `Origin` is the install's own address; a request that changes
-something is refused without it. These steps are for an administrator with no second factor:
+A pipeline signs in as a service account, which has no password, only tokens. The account is best
+listed in the file `VAUBAN_ACCESS_FILE` names, beside the rights it is given. An install
+administrator, such as the operator's principal, can also create it through the API, and creates its
+tokens there, from a session: a token does not open these addresses. `Origin` is the install's own
+address; a request that changes something is refused without it. These steps are for an administrator
+with no second factor:
 
 ```sh
 umask 077
@@ -1453,6 +1549,27 @@ with `charts/web` declared, the chart `web` is pushed by
 ```sh
 helm push web-1.0.0.tgz oci://vauban.example/charts
 ```
+
+Where the repository enforces a policy that wants the chart's components known, as the default one does,
+an SBOM of the chart is needed. The repository first trusts whoever signs it: declare the signer or
+the key ([Naming whom a repository trusts](#naming-whom-a-repository-trusts)). The rule takes a signed
+SBOM without any other setting, unless a licence rule applies there. Then push the chart, attach the
+SBOM to the chart's digest, which `helm push` prints, sign the SBOM by the digest `oras attach` prints,
+and push the chart again a few seconds later, once Vauban has verified the signature. Helm reads the
+chart back as it pushes, so the first push ends refused; the second gives the chart its version:
+
+```sh
+helm push web-1.0.0.tgz oci://vauban.example/charts
+oras attach --artifact-type application/vnd.cyclonedx+json \
+  vauban.example/charts/web@<chart digest> sbom.json:application/vnd.cyclonedx+json
+cosign sign vauban.example/charts/web@<SBOM digest>
+helm push web-1.0.0.tgz oci://vauban.example/charts
+```
+
+An SBOM inside an attestation, as `cosign attest` makes one, does not count here.
+
+A chart can also be pushed, given its SBOM and signed in a repository that enforces no policy, then
+promoted where one is: what refers to it, its SBOM included, goes with it.
 
 ### Connecting npm, pnpm and Yarn
 
@@ -1616,13 +1733,14 @@ tests/
 ├─ gradle-clients/run.sh Gradle publishing a library of two variants and resolving the one its module metadata names
 ├─ maven-clients/run.sh  mvn and Gradle deploying and resolving through a virtual repository, unmodified
 ├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
-├─ oci-clients/run.sh    podman and Helm pushing and pulling unmodified, and podman refused an unsigned image
+├─ oci-clients/run.sh    podman and Helm pushing and pulling unmodified, each refused what is unsigned
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
 ├─ ci/compose.yaml       the images the gates and the release run, pinned where Dependabot bumps them
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
+releases/                the notes of each release, written before its tag
 deny.toml                the licence boundary, as cargo-deny reads it
 osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
@@ -1671,7 +1789,7 @@ decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
-| `oci-clients` | podman or Helm cannot sign in with a token, push to Vauban or pull back what it pushed, or podman pulls an unsigned image where a signature is required, or does not print the reason and the page to open |
+| `oci-clients` | podman or Helm cannot sign in with a token, push to Vauban or pull back what it pushed, or either pulls something unsigned where a signature is required, or does not print the reason and the page to open |
 | `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
 | `gradle-clients` | Gradle cannot publish a library of two variants to Vauban, or resolve the variant only its module metadata names |
 | `maven-clients` | mvn cannot deploy a release or a SNAPSHOT build to Vauban, or mvn or Gradle cannot resolve them, their plugins or a plugin's prefix through a virtual repository, with the README's settings |

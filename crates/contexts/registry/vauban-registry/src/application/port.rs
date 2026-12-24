@@ -37,8 +37,8 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
     ) -> impl Future<Output = Result<Option<Repository>, RepositoriesError>> + Send;
 
-    /// Every repository a retention rule applies to, under it: its own, else that of the declared
-    /// one it was reached below.
+    /// Every repository a retention rule applies to, under it: its own, or that of the declared one
+    /// it was reached below.
     fn retained(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
 
     /// Replaces the rules of a repository already kept.
@@ -89,6 +89,13 @@ pub trait Repositories: Send + Sync {
 
     /// Returns a retired repository to service, declared again.
     fn unretire(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a repository reached below a declared one answer to a declaration of its own, in
+    /// service and enforcing policy as that one does; any other is left as it is.
+    fn declare_itself(
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
@@ -255,6 +262,14 @@ pub trait AuditTrail: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `tag` of the remote `repository` moved onto `digest`, as its upstream had.
+    fn tag_followed_upstream(
+        &self,
+        repository: &Repository,
+        tag: &TagName,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// Retention removed `digest` from `repository`.
     fn manifest_expired(
         &self,
@@ -306,6 +321,9 @@ pub trait AuditTrail: Send + Sync {
         repository: &Repository,
         is_enforced: bool,
     ) -> impl Future<Output = ()> + Send;
+
+    /// `repository`, reached below a declared one, was declared itself.
+    fn declared_itself(&self, repository: &Repository) -> impl Future<Output = ()> + Send;
 
     /// `repository` left the declaration and was retired, or came back to it.
     fn retirement_declared(
@@ -638,6 +656,16 @@ pub trait Manifests: Send + Sync {
         source: &RepositoryName,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
+    /// Moves `tag` of `repository` from `from` onto `to`, held there, as the system; whether it
+    /// still named `from` and moved.
+    fn move_tag(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        from: &Digest,
+        to: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
     /// Records that the upstream moved `tag` to `upstream` while `repository` keeps `cached`.
     fn record_divergence(
         &self,
@@ -645,6 +673,45 @@ pub trait Manifests: Send + Sync {
         tag: &TagName,
         cached: &Digest,
         upstream: &Digest,
+    ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Asks a worker to ask the upstream of `repository` where `tag` points now, once per `interval`
+    /// however many ask, when it was last asked longer ago than that and later than it asked to be
+    /// left alone until; whether this ask was the one.
+    fn ask_tag_refresh(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        interval: std::time::Duration,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Claims asking the upstream of `repository` where `tag` points, while it was last asked
+    /// longer ago than `interval`, and no other worker has held the claim for less than `lease`;
+    /// when it was last asked, which what it answers is kept against.
+    fn claim_tag_refresh(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        interval: std::time::Duration,
+        lease: std::time::Duration,
+    ) -> impl Future<Output = Result<Option<OffsetDateTime>, ManifestsError>> + Send;
+
+    /// Keeps where the upstream says `tag` points, none when it names nothing, if it was last
+    /// asked at `claimed`, and gives the claim up; whether it was kept.
+    fn tag_checked(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        upstream: Option<&Digest>,
+        claimed: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
+    /// Gives a claim on `tag` up unanswered, its upstream left alone until `retry_after`.
+    fn tag_unanswered(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        retry_after: OffsetDateTime,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
 
     /// Asks a worker to ask the upstream of `repository` again what is attached to `digest`, and to
@@ -902,6 +969,25 @@ pub trait MavenUpstream: Send + Sync {
         upstream: &Upstream,
         path: &str,
     ) -> impl Future<Output = Result<Option<Blob>, MavenUpstreamError>> + Send;
+}
+
+/// The OCI registry a remote repository follows the tags of.
+pub trait TagUpstream: Send + Sync {
+    /// The digest `tag` points at in `upstream` now; none when the upstream names no such tag.
+    fn points_to(
+        &self,
+        upstream: &Upstream,
+        tag: &TagName,
+    ) -> impl Future<Output = Result<Option<Digest>, TagUpstreamError>> + Send;
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TagUpstreamError {
+    /// The upstream limits requests, asking for a wait where it gave one.
+    #[error("the upstream limits requests")]
+    Limited { retry_after: Option<Duration> },
+    #[error("the upstream failed: {0}")]
+    Failed(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 #[derive(Debug, thiserror::Error)]

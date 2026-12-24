@@ -246,6 +246,20 @@ describe('Policies', () => {
     expect(document.querySelector('[role="dialog"] input')).toBeNull();
   });
 
+  it('counts what the draft would refuse in repositories its reader may not read, naming none', async () => {
+    const fixture = await opened();
+
+    await drafted(
+      fixture,
+      impact({
+        refusedByRepository: [],
+        refusedElsewhere: { repositories: 2, artefacts: 3 },
+      }),
+    );
+
+    expect(dialog()).toContain('3 in 2 repositories you may not read');
+  });
+
   it('shows the draft’s rules as the server reads them', async () => {
     const fixture = await opened();
 
@@ -534,6 +548,41 @@ describe('Policies', () => {
       const status = document.querySelector('[role="dialog"] [role="status"]')?.textContent ?? '';
       expect(dialog()).toContain('So far, this draft would refuse 5 of the 30 artefacts judged');
       expect(status).toContain('Still judging what the repositories hold');
+      await reread(fixture, impact());
+    });
+
+    it('says in one change to its region that the counts have stalled, so it is announced once', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      const region = document.querySelector('[role="dialog"] [role="status"]')!;
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => changes.push(...records));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false, isStalled: true }));
+      changes.push(...observer.takeRecords());
+      observer.disconnect();
+
+      expect(changes).toHaveLength(1);
+      server.expectNone({ method: 'GET', url: PREVIEWED.href });
+      await vi.advanceTimersByTimeAsync(15_000);
+      server.expectOne({ method: 'GET', url: PREVIEWED.href }).flush(impact(), OK);
+      await settled(fixture);
+    });
+
+    it('leaves its region unchanged while the counts refine and judging goes on', async () => {
+      const fixture = await opened();
+      await drafted(fixture, JUDGING);
+      const region = document.querySelector('[role="dialog"] [role="status"]')!;
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => changes.push(...records));
+      observer.observe(region, { childList: true, subtree: true, characterData: true });
+
+      await reread(fixture, impact({ judged: 10, refused: 2, isComplete: false }));
+      changes.push(...observer.takeRecords());
+      observer.disconnect();
+
+      expect(changes).toHaveLength(0);
       await reread(fixture, impact());
     });
 

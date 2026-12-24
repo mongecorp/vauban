@@ -12,9 +12,9 @@ use vauban_storage::contract::Digest;
 
 use super::page_judging::{JUDGED_AT_ONCE, digests_of};
 use super::port::{
-    ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, InheritedPolicies,
-    JudgeArtefact, Judgement, KeptVerdict, ProvenanceEvidence, SignedSupply, VerdictCache,
-    VerdictKeys, Waivers, one_at_a_time,
+    ArtefactEvaluation, Claiming, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict,
+    InheritedPolicies, JudgeArtefact, Judgement, KeptVerdict, ProvenanceEvidence, SignedSupply,
+    VerdictCache, VerdictKeys, Waivers, one_at_a_time,
 };
 use super::pull_enforcement::refusal;
 use super::reaching_waivers::with_waivers_reaching;
@@ -257,7 +257,7 @@ where
         })
     }
 
-    /// `facts` judged on the signed SBOM standing in for a composition Vauban could not read, where
+    /// `facts` judged on the signed SBOM standing in for a composition Vauban does not know, where
     /// `inherited` accepts one, with the advisory set its claims were read in; where `inherited`
     /// judges licences, which an SBOM states none of, the SBOM is named and stands in for nothing.
     pub(super) async fn on_signed_supply(
@@ -267,11 +267,10 @@ where
         digest: &Digest,
         authority: Uuid,
     ) -> Result<(ArtefactFacts, Option<i64>), JudgingError> {
-        let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
-        if !is_unknown || !facts.is_composed || !inherited.accepts_signed_supply() {
+        let Some(claiming) = asked_of_an_sbom(inherited, &facts) else {
             return Ok((facts, None));
-        }
-        let stand_in = self.supply.stand_in(digest, authority).await;
+        };
+        let stand_in = self.supply.stand_in(digest, authority, claiming).await;
         let Some(stand_in) = stand_in.map_err(failed)? else {
             return Ok((facts, None));
         };
@@ -690,7 +689,7 @@ where
         arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(match arriving_with {
+        let judged = match arriving_with {
             Some(index) => {
                 self.judged_arriving(repository, authority, digest, pushed_at, index)
                     .await
@@ -699,7 +698,8 @@ where
                 self.judge(repository, authority, digest, pushed_at, now)
                     .await
             }
-        })
+        };
+        self.promotion_of(digest, judged).await
     }
 }
 
@@ -726,7 +726,7 @@ where
         arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(match arriving_with {
+        let judged = match arriving_with {
             Some(index) => {
                 self.judged_arriving(repository, authority, digest, pushed_at, index)
                     .await
@@ -735,7 +735,39 @@ where
                 self.foresee(repository, authority, digest, pushed_at, now)
                     .await
             }
-        })
+        };
+        self.promotion_of(digest, judged).await
+    }
+}
+
+impl<K, C, O, N, F, A, P, W, E, S> ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
+where
+    N: AwaitedCompositions,
+{
+    /// What promoting `digest` judged so does: what nothing composes is promoted as a compliant
+    /// artefact is, where no rule refuses it.
+    async fn promotion_of(
+        &self,
+        digest: &Digest,
+        judged: Result<Verdict, JudgingError>,
+    ) -> PromotionDecision {
+        let is_composition_unknown = matches!(
+            judged,
+            Ok(Verdict::Unevaluable {
+                reason: UnevaluableReason::CompositionUnknown,
+                ..
+            })
+        );
+        let is_never_composed = || async {
+            matches!(
+                self.awaited.why_uncomposed(digest).await,
+                Ok(Uncomposed::Never)
+            )
+        };
+        if is_composition_unknown && is_never_composed().await {
+            return PromotionDecision::Promote;
+        }
+        promotion_decision(judged)
     }
 }
 
@@ -770,6 +802,16 @@ pub(super) fn nothing_composed() -> CompositionQuality {
     CompositionQuality::Unknown {
         reason: UnknownReason::NoPackageDatabase,
     }
+}
+
+/// What an SBOM must claim to stand in for the composition of an artefact under `inherited`; none
+/// where its composition is known, or where no rule accepts one.
+fn asked_of_an_sbom(inherited: &Policy, facts: &ArtefactFacts) -> Option<Claiming> {
+    if !facts.is_composed && inherited.requires_known_components() {
+        return Some(Claiming::SomethingInside);
+    }
+    let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
+    (is_unknown && inherited.accepts_signed_supply()).then_some(Claiming::SomethingCompared)
 }
 
 /// Why an artefact is not judged on its findings while matching it is as far as `matching` says.

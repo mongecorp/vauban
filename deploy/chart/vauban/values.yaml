@@ -98,12 +98,23 @@ registry:
   # deleted.
   repositories: []
   # Who may do what on the repositories the list declares, by name, applied with it, e.g.
+  #   service-accounts:
+  #     ci: {}
+  #   groups:
+  #     backend: [ana, ben]
+  #   install:
+  #     administer: [ana]
+  #     set-policy: ["@backend"]
   #   repositories:
   #     team/app:
-  #       read: [jordan, ci]
+  #       read: ["@backend", ci]
   #       write: [ci]
-  # Each of `read`, `write`, `promote`, `waive` and `set-policy` lists principals or service
-  # accounts. A repository given rights on its line in `repositories` is given none here.
+  # Each of `read`, `write`, `promote`, `waive` and `set-policy` lists principals, service
+  # accounts or `@` and a group `groups` declares. A repository given rights on its line in
+  # `repositories` is given none here. `service-accounts` makes the accounts it lists and takes out of
+  # use those it no longer does, tokens included; left out, it leaves them all as they are. One
+  # created by hand belongs to the list once listed. `install` gives `administer` and `set-policy`
+  # to people only.
   access: {}
   # The keys /v2/token signs bearer tokens with: `id=base64` pairs, comma-separated.
   signingKeysSecret:
@@ -150,6 +161,9 @@ registry:
   # Seconds a remote npm repository answers from a package's kept upstream document before work
   # reads it again; serve answers at once from the kept one meanwhile.
   npmPackumentRefreshSeconds: 600
+  # Seconds a remote OCI repository trusts where a tag points before work asks its upstream
+  # again; serve answers at once from what it holds meanwhile. 0 never asks.
+  ociTagRefreshSeconds: 600
   # Bytes of memory the read cache keeps small blobs in; zero runs without it.
   cacheMemorySize: 0
   # Bytes of node disk the read cache claims at startup; zero runs without it. The cache

@@ -33,7 +33,7 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
     MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, SnapshotVersions, Upstream,
+    RepositoryName, SnapshotVersions, TagName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -453,6 +453,11 @@ pub enum Accounted {
         repository: String,
         digest: String,
     },
+    TagFollowedUpstream {
+        repository: String,
+        tag: String,
+        digest: String,
+    },
     Promoted {
         repository: String,
         digest: String,
@@ -473,6 +478,9 @@ pub enum Accounted {
     RetirementDeclared {
         repository: String,
         is_retired: bool,
+    },
+    DeclaredItself {
+        repository: String,
     },
     UpstreamDeclared {
         repository: String,
@@ -666,6 +674,14 @@ impl AuditTrail for RecordingTrail {
         });
     }
 
+    async fn tag_followed_upstream(&self, repository: &Repository, tag: &TagName, digest: &Digest) {
+        self.keep(Accounted::TagFollowedUpstream {
+            repository: repository.name().to_string(),
+            tag: tag.to_string(),
+            digest: digest.to_string(),
+        });
+    }
+
     async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {
         self.keep(Accounted::ManifestExpired {
             repository: repository.name().to_string(),
@@ -726,6 +742,12 @@ impl AuditTrail for RecordingTrail {
         self.keep(Accounted::EnforcementDeclared {
             repository: repository.name().to_string(),
             is_enforced,
+        });
+    }
+
+    async fn declared_itself(&self, repository: &Repository) {
+        self.keep(Accounted::DeclaredItself {
+            repository: repository.name().to_string(),
         });
     }
 
@@ -1143,6 +1165,24 @@ impl Registry {
             router: self.router.layer(MockConnectInfo(peer)),
             ..self
         }
+    }
+
+    /// The same registry, having a worker ask a remote's upstream where a tag points once the
+    /// last answer is older than `interval`; never when none.
+    pub fn refreshing_tags_after(self, interval: Option<std::time::Duration>) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                downloads(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .recording_pulls_in(self.pulled.clone())
+            .refreshing_tags_after(interval),
+        );
+        Self { router, ..self }
     }
 
     /// The same registry, where read access is decided as `readable` says.
@@ -2615,6 +2655,21 @@ impl Registry {
         serve(self.router.clone().layer(gate)).await
     }
 
+    /// Serves this registry, naming no digest when a manifest is asked for by HEAD.
+    pub async fn serve_naming_no_digest_on_head(&self) -> Served {
+        let gate = axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                let is_head = request.method() == Method::HEAD;
+                let mut response = next.run(request).await;
+                if is_head {
+                    response.headers_mut().remove("docker-content-digest");
+                }
+                response
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
     /// Serves this registry, giving other bytes than its own for the manifest under `digest`.
     pub async fn serve_other_bytes_under(&self, digest: &str) -> Served {
         let path = format!("/manifests/{digest}");
@@ -2655,6 +2710,14 @@ impl Registry {
             .retire(&name.parse().expect("a repository name"))
             .await
             .expect("the repository is retired");
+    }
+
+    /// Returns this registry's repository to service, as a start whose declaration names it again.
+    pub async fn unretire(&self) {
+        PostgresRepositories::new(self.pool.clone())
+            .unretire(&self.repository())
+            .await
+            .expect("the repository is back in service");
     }
 
     /// Applies every repository's retention rules, accounting to this registry's trail.
@@ -2750,6 +2813,10 @@ impl Registry {
     }
 
     /// What this registry accounted for so far, oldest first.
+    pub fn trail(&self) -> RecordingTrail {
+        self.trail.clone()
+    }
+
     pub fn accounted(&self) -> Vec<Accounted> {
         self.trail.0.lock().expect("an unpoisoned trail").clone()
     }

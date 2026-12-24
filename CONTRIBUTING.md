@@ -38,3 +38,14 @@ Code sections before your first change. The ones a first pull request most often
 Branch from `main`, keep one concern, and open once `just ci` is green; the template asks for
 the rest. A pull request from a fork does not run `candidates`, which pushes images to the
 project's registry: the maintainer runs it before merging.
+
+## Releasing
+
+1. Write `releases/vX.Y.Z.md` in a pull request: what the release brings, what to do before and after the
+   upgrade, its known limits, and how to verify it. `just release-notes vX.Y.Z` says which section is missing.
+2. Tag the commit of `main` to release `vX.Y.Z`, or `vX.Y.Z-rc.N` for a candidate. CI runs every gate again,
+   publishes the images and the chart, signs them, and creates the release's page with those notes. A tag
+   without notes is refused before an image is built.
+3. Raise the version in `deploy/chart/vauban/Chart.yaml` to the next minor, and copy `contract/openapi.json` as
+   the tag has it to `contract/openapi.base.json`. Until both are done, `just newer-than-released` fails on
+   every commit after the tag: `main`'s charts would sort below the release for an install that follows them.

@@ -296,7 +296,7 @@ gradle-clients:
 maven-clients: gradle-clients
     ./tests/maven-clients/run.sh
 
-# podman and Helm push to Vauban and pull from it, unmodified; podman is refused an unsigned image.
+# podman and Helm push to Vauban and pull from it, unmodified; each is refused what is unsigned.
 oci-clients: empty-outbox
     ./tests/oci-clients/run.sh
 
@@ -318,6 +318,9 @@ airgap-test:
 release-test:
     ./tests/release/tag.sh
     ./tests/release/images.sh
+    ./tests/release/versions.sh
+    ./tests/release/notes.sh
+    ./tests/release/newer.sh
     ./tests/release/registry.sh
     ./tests/release/run.sh
 
@@ -325,7 +328,7 @@ release-test:
 s3-compat implementation:
     ./tests/s3-compat/run.sh {{ implementation }}
 
-# The read cache under sustained push and pull; given a namespace, no serve pod evicted.
+# The read cache under sustained push and pull; given a namespace, no serve pod evicted, ended or restarted.
 soak url seconds namespace="":
     @./tests/soak/run.sh {{ quote(url) }} {{ seconds }} {{ quote(namespace) }}
 
@@ -469,17 +472,37 @@ prune-candidates days="14":
     done
 
 # Main's and a version's images, built from this tree with a cache only main and tags write.
-release-images tag:
+release-images tag version:
     #!/usr/bin/env bash
     set -euo pipefail
+    commit=$(git rev-parse HEAD)
     pushed=$(mktemp)
     trap 'rm -f "$pushed"' EXIT
     for image in vauban:. vauban-web:web; do
       name="${image%%:*}"
       cache="type=gha,scope=$name"
       docker buildx build --push --tag "{{ REGISTRY }}/$name:{{ tag }}" --build-context contract=contract/ts \
+        --build-arg VERSION="{{ version }}" --build-arg COMMIT="$commit" \
         --metadata-file "$pushed" --cache-from "$cache" --cache-to "$cache,mode=max" "${image#*:}"
       {{ just_executable() }} served "{{ REGISTRY }}/$name:{{ tag }}" "$(jq -r '."containerimage.digest"' "$pushed")"
+    done
+
+# Refuses a build whose binary, images and packaged chart don't all name its version and this commit.
+versions-agree tag package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    commit=$(git rev-parse HEAD)
+    chart=$(helm show chart "{{ package }}")
+    version=$(sed -n 's/^version: //p' <<<"$chart")
+    agree() { [[ "$2" == "$3" ]] || { echo "$1 says '$2', not '$3'" >&2; exit 1; }; }
+    agree "the chart's appVersion" "$(sed -n 's/^appVersion: //p' <<<"$chart")" "{{ tag }}"
+    agree "the binary" "$(docker run --rm "{{ REGISTRY }}/vauban:{{ tag }}" --version)" "vauban $version (commit $commit)"
+    labels='version revision source'
+    format=$(for label in $labels; do printf '{{{{index .Config.Labels "org.opencontainers.image.%s"}} ' "$label"; done)
+    for name in vauban vauban-web; do
+      docker pull -q "{{ REGISTRY }}/$name:{{ tag }}" >/dev/null
+      agree "$name's labels" "$(docker inspect --format "${format% }" "{{ REGISTRY }}/$name:{{ tag }}")" \
+        "$version $commit https://github.com/mongecorp/vauban"
     done
 
 # The digest the registry serves under a name.
@@ -520,25 +543,63 @@ publish build_number:
     version="$(helm show chart deploy/chart/vauban | sed -n 's/^version: //p')"
     {{ just_executable() }} promote "sha-$(git rev-parse --short=12 HEAD)" "$version-main.{{ build_number }}"
 
-# A version tag's release, under its version.
-release tag: (version-tag tag)
+# A version tag's release, under its version, then its page with its notes.
+release tag: (version-tag tag) (release-notes tag)
     {{ just_executable() }} promote "{{ tag }}" "{{ trim_start_match(tag, "v") }}"
+    {{ just_executable() }} publish-notes "{{ tag }}"
+
+# Refuses a tag whose notes are missing, or leave out what someone acts on.
+release-notes tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    notes="releases/{{ tag }}.md"
+    [[ -s "$notes" ]] || { echo "write $notes before tagging {{ tag }}" >&2; exit 1; }
+    for section in "What it brings" "Before you upgrade" "After you upgrade" "Known limits" "Verify it"; do
+      grep -qx "## $section" "$notes" || { echo "$notes has no section '$section'" >&2; exit 1; }
+    done
+
+# Creates the release's page with its notes, or corrects them where it exists.
+publish-notes tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    asked=(create "{{ tag }}" --verify-tag)
+    ! gh release view "{{ tag }}" >/dev/null 2>&1 || asked=(edit "{{ tag }}")
+    [[ "{{ tag }}" != *-* ]] || prerelease=--prerelease
+    gh release "${asked[@]}" --title "Vauban {{ trim_start_match(tag, "v") }}" --notes-file "releases/{{ tag }}.md" \
+      ${prerelease:+"$prerelease"}
+
+# Refuses a commit after a release whose chart would sort below it, or whose contract is compared with an older one.
+newer-than-released:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    line() { sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/'; }
+    tag=$(git tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD | sed 's/-/~/' | sort -V | tail -1 | tr '~' '-')
+    [[ -n "$tag" ]] || exit 0
+    released=$(line <<<"$tag")
+    chart=$(sed -n 's/^version: //p' deploy/chart/vauban/Chart.yaml | line)
+    if [[ "$chart" == "$released" || "$(printf '%s\n' "$chart" "$released" | sort -V | tail -1)" != "$chart" ]]; then
+      echo "main's charts, $chart-main.N, would sort below $tag: raise the version in deploy/chart/vauban/Chart.yaml" >&2
+      exit 1
+    fi
+    git show "$tag:contract/openapi.json" | cmp -s - contract/openapi.base.json || {
+      echo "$tag is released: copy its contract/openapi.json to contract/openapi.base.json" >&2; exit 1; }
 
 # Refuses any name but a version tag, before a release puts it in a command.
 version-tag tag:
     @[[ {{ quote(tag) }} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: "{{ quote(tag) }} >&2; exit 1; }
 
 # Builds this tree's images, then pushes the chart, each signed and verified offline before the next.
-promote tag chart_version: release-test (release-images tag) (web-check REGISTRY + "/vauban-web:" + tag)
+promote tag chart_version: release-test (release-images tag chart_version) (web-check REGISTRY + "/vauban-web:" + tag)
     #!/usr/bin/env bash
     set -euo pipefail
+    helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
+    {{ just_executable() }} versions-agree "{{ tag }}" "dist/vauban-{{ chart_version }}.tgz"
     for name in vauban vauban-web; do
       image="{{ REGISTRY }}/$name:{{ tag }}"
       {{ just_executable() }} sign "$image"
       {{ just_executable() }} attest-provenance "$image"
       {{ just_executable() }} release-verify "$image"
     done
-    helm package deploy/chart/vauban --version "{{ chart_version }}" --app-version "{{ tag }}" --destination dist
     chart="{{ REGISTRY }}/charts/vauban:{{ chart_version }}"
     {{ just_executable() }} push-chart "dist/vauban-{{ chart_version }}.tgz" "$chart"
     {{ just_executable() }} sign "$chart" "file:/source/dist/vauban-{{ chart_version }}.tgz"
@@ -552,7 +613,7 @@ ci: ci-static ci-test
     {{ just_executable() }} up
     {{ just_executable() }} ci-system
 
-ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test images-test soak-test check-sql api-check && (disk "after ci-static")
+ci-static: (disk "before ci-static") lint shell-check workflow-check secret-check-test migration-check-test hooks-test prune-test empty-outbox-test advisory-summary-test web-licences-test (secret-check "origin/main..HEAD") migration-check licence-check web-licence-check crate-rules chart-check release-test newer-than-released images-test soak-test check-sql api-check && (disk "after ci-static")
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 

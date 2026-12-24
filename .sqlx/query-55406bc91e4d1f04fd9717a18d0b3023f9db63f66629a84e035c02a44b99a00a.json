@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO upstream_tag (repository_id, tag, checked_at)\n             SELECT tag.repository_id, tag.name, tag.updated_at\n               FROM tag JOIN repository ON repository.id = tag.repository_id\n              WHERE repository.name = $1 AND tag.name = $2\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "55406bc91e4d1f04fd9717a18d0b3023f9db63f66629a84e035c02a44b99a00a"
+}

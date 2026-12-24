@@ -264,6 +264,36 @@ async fn maintain_names_a_repository_it_retired_and_one_it_returned_to_service()
     );
 }
 
+/// The version of the waiver set in force, which every verdict kept is found by.
+async fn waiver_set_version(database: &OwnDatabase) -> i64 {
+    sqlx::query_scalar("SELECT coalesce(max(version), 0) FROM waiver_set")
+        .fetch_one(&database.pool().await)
+        .await
+        .expect("the waiver set is readable")
+}
+
+#[tokio::test]
+async fn maintain_leaves_behind_the_verdicts_of_a_path_given_its_own_line_with_no_work_running() {
+    let database = OwnDatabase::migrated().await;
+    said_applying(&database, "dockerhub=registry.example");
+    sqlx::query(
+        "INSERT INTO repository (id, name, kind, ecosystem, is_immutable, upstream, declared_by)
+         SELECT gen_random_uuid(), 'dockerhub/app', 'remote', 'oci', false,
+                'https://registry.example/app', id
+         FROM repository WHERE name = 'dockerhub'",
+    )
+    .execute(&database.pool().await)
+    .await
+    .expect("a path below the remote is kept");
+
+    said_applying(
+        &database,
+        "dockerhub=registry.example,dockerhub/app=registry.example/app",
+    );
+
+    assert_eq!(waiver_set_version(&database).await, 1);
+}
+
 #[tokio::test]
 async fn maintain_names_a_repository_it_retired_when_a_grant_then_fails() {
     let database = OwnDatabase::migrated().await;

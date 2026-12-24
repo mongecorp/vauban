@@ -5,18 +5,13 @@ use std::time::Duration;
 
 use futures_util::future::try_join_all;
 use sha2::{Digest as _, Sha256};
-use vauban_storage::contract::{BlobStore, BlobStoreError, BlobUploads, Digest};
+use vauban_storage::contract::{BlobStore, BlobStoreError, Digest};
 
-use vauban_policy_contract::Enforcement;
-
-use super::Oci;
 use super::error::OciError;
 use super::manifests::{self, Arrival};
 use super::remote_attachments::{LONGEST_ASKING, is_attachment};
-use crate::application::port::{
-    AuditTrail, Manifests, Repositories, RepositoriesError, RepositoryAccess,
-};
-use crate::domain::{MOST_LISTED_MANIFESTS, Repository, TagName, Upstream, UpstreamOutcome};
+use crate::application::port::{Manifests, Repositories, RepositoriesError};
+use crate::domain::{MOST_LISTED_MANIFESTS, Repository, Upstream, UpstreamOutcome};
 use crate::infrastructure::download_places::DownloadPlaces;
 use crate::infrastructure::joined::Joined;
 use crate::infrastructure::upstream::{HttpUpstream, UpstreamError, UpstreamManifest};
@@ -280,71 +275,4 @@ pub(super) fn unreachable(error: UpstreamError) -> OciError {
         UpstreamError::ManifestTooLarge => OciError::ManifestInvalid,
         _ => OciError::UpstreamUnreachable,
     }
-}
-
-/// After a remote answers `tag` from what it cached, checks in the background whether the
-/// upstream has moved the tag since, and records it if so; the cached manifest stays.
-pub(super) fn watch_tag<R, M, S, T, G, E>(
-    oci: Arc<Oci<R, M, S, T, G, E>>,
-    name: String,
-    tag: String,
-) where
-    R: Repositories + 'static,
-    M: Manifests + 'static,
-    S: BlobStore + BlobUploads + 'static,
-    T: AuditTrail + 'static,
-    G: RepositoryAccess + 'static,
-    E: Enforcement + 'static,
-{
-    tokio::spawn(async move {
-        if let Err(error) = compare_with_upstream(&oci, &name, &tag).await {
-            tracing::warn!(%error, %name, %tag, "an upstream tag could not be compared");
-        }
-    });
-}
-
-async fn compare_with_upstream<R, M, S, T, G, E>(
-    oci: &Oci<R, M, S, T, G, E>,
-    name: &str,
-    tag: &str,
-) -> Result<(), String>
-where
-    R: Repositories,
-    M: Manifests,
-    S: BlobStore + BlobUploads,
-{
-    let Ok(tag) = tag.parse::<TagName>() else {
-        return Ok(());
-    };
-    let repository = oci
-        .declared(name)
-        .await
-        .map_err(|error| format!("{error:?}"))?;
-    let Some(upstream) = repository.upstream() else {
-        return Ok(());
-    };
-    let cached = oci
-        .manifests
-        .tagged(repository.name(), &tag)
-        .await
-        .map_err(|error| error.to_string())?;
-    let path = upstream.repository_for("");
-    let current = oci
-        .remote
-        .downloads
-        .upstream
-        .tagged(upstream, &path, &tag.to_string())
-        .await
-        .map_err(|error| error.to_string())?;
-    let (Some(cached), Some(current)) = (cached, current) else {
-        return Ok(());
-    };
-    if cached == current {
-        return Ok(());
-    }
-    tracing::warn!(%cached, upstream = %current, %tag, "the upstream moved a tag a remote pinned");
-    oci.manifests
-        .record_divergence(repository.name(), &tag, &cached, &current)
-        .await
-        .map_err(|error| error.to_string())
 }

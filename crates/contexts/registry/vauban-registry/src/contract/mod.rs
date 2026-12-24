@@ -51,6 +51,15 @@ pub struct EnforcementEnabled {
     pub repository: String,
 }
 
+/// The outbox topic of [`RepositoryDeclaredItself`].
+pub const REPOSITORY_DECLARED_ITSELF: &str = "repository.declared_itself";
+
+/// A repository reached below a declared one answers to a declaration of its own from now on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryDeclaredItself {
+    pub repository: String,
+}
+
 /// The manifest media types the registry pulls through and promotes: OCI's and Docker's.
 pub const OCI_MANIFEST_TYPES: [&str; 4] = [
     "application/vnd.oci.image.index.v1+json",
@@ -170,6 +179,17 @@ pub struct UpstreamPackumentStale {
     pub package: String,
 }
 
+/// The outbox topic of [`UpstreamTagStale`].
+pub const UPSTREAM_TAG_STALE: &str = "registry.upstream_tag_stale";
+
+/// A remote OCI repository resolved a tag its upstream was last asked about longer ago than the
+/// interval: a worker asks the upstream where the tag points now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpstreamTagStale {
+    pub repository: String,
+    pub tag: String,
+}
+
 /// The outbox topic of [`MavenSbomSupplied`].
 pub const MAVEN_SBOM_SUPPLIED: &str = "maven.sbom_supplied";
 
@@ -198,8 +218,8 @@ pub struct HoldingsChanged {
 /// The outbox topic of [`RepositoryHoldingsChanged`].
 pub const REPOSITORY_HOLDINGS_CHANGED: &str = "repository.holdings_changed";
 
-/// Every holding under the declared repository changed at once: it became, or stopped being,
-/// immutable.
+/// Every holding under the repository changed at once: it became, or stopped being, immutable, or
+/// was declared itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepositoryHoldingsChanged {
     pub repository: String,

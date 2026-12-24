@@ -1,0 +1,161 @@
+//! Where a remote OCI repository's tags point upstream, asked again once older than an interval:
+//! `serve` answers from what it holds and asks, a worker asks the upstream and moves the tag after it.
+
+use std::time::Duration;
+
+use time::OffsetDateTime;
+use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates};
+use vauban_storage::contract::Digest;
+
+use super::port::{
+    AuditTrail, Manifests, ManifestsError, MissingManifests, Repositories, TagUpstream,
+    TagUpstreamError,
+};
+use super::pull_through_package::record;
+use crate::domain::{Repository, TagName};
+
+/// How long a worker holds a claim on a tag before another may take it over; longer than any
+/// answer of an upstream takes.
+const REFRESH_LEASE: Duration = Duration::from_secs(5 * 60);
+
+/// Asks a worker to ask the upstream of `repository` where the tag `reference` points, once per
+/// `interval`; never by digest, for a repository that is not a remote, nor an immutable one, nor
+/// with no interval. Failing to ask never fails the pull.
+pub async fn ask_tag_refresh(
+    manifests: &impl Manifests,
+    repository: &Repository,
+    reference: &str,
+    interval: Option<Duration>,
+) {
+    let (Some(interval), Some(_)) = (interval, repository.fetches_from()) else {
+        return;
+    };
+    let Ok(tag) = reference.parse::<TagName>() else {
+        return;
+    };
+    if repository.rules().is_immutable {
+        return;
+    }
+    if let Err(error) = manifests
+        .ask_tag_refresh(repository.name(), &tag, interval)
+        .await
+    {
+        tracing::warn!(%error, "a refresh of a remote's upstream tag could not be asked");
+    }
+}
+
+/// The upstreams a remote's tags are asked of, how long an answer is trusted, never asked when
+/// none, and where the image a tag moves onto is fetched and its verdict read.
+pub struct UpstreamTagRefresh<U, F, V> {
+    pub upstream: U,
+    pub interval: Option<Duration>,
+    pub fetches: F,
+    pub verdicts: V,
+}
+
+impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U, F, V> {
+    /// Asks the upstream of `repository` where `tag` points now, unless it was asked within the
+    /// interval or another worker is asking it, and keeps the answer. A tag the upstream moved
+    /// follows it once a verdict is kept for the image it now names, refused or not; until then it
+    /// stays, and the next interval looks again. An upstream that fails or limits requests is left
+    /// alone until the next interval, or as long as it asks when that is longer.
+    pub async fn refresh(
+        &self,
+        repositories: &impl Repositories,
+        manifests: &impl Manifests,
+        trail: &impl AuditTrail,
+        repository: &Repository,
+        tag: &TagName,
+    ) -> Result<(), ManifestsError> {
+        let (Some(interval), Some(upstream)) = (self.interval, repository.fetches_from()) else {
+            return Ok(());
+        };
+        if repository.rules().is_immutable {
+            return Ok(());
+        }
+        let name = repository.name();
+        let claim = manifests.claim_tag_refresh(name, tag, interval, REFRESH_LEASE);
+        let Some(claimed) = claim.await? else {
+            return Ok(());
+        };
+        let answered = self.upstream.points_to(upstream, tag).await;
+        record(repositories, repository, answered.is_ok()).await;
+        let points = match answered {
+            Ok(points) => points,
+            Err(TagUpstreamError::Limited { retry_after }) => {
+                let wait = retry_after.unwrap_or_default().max(interval);
+                let until = OffsetDateTime::now_utc() + wait;
+                return manifests.tag_unanswered(name, tag, until).await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, repository = %name, %tag, "a remote's upstream tag could not be asked");
+                let until = OffsetDateTime::now_utc() + interval;
+                return manifests.tag_unanswered(name, tag, until).await;
+            }
+        };
+        let is_kept = manifests.tag_checked(name, tag, points.as_ref(), claimed);
+        if !is_kept.await? {
+            return Ok(());
+        }
+        let Some(points) = points else {
+            tracing::warn!(repository = %name, %tag, "the upstream names no such tag; the image held keeps it");
+            return Ok(());
+        };
+        let Some(held) = manifests.tagged(name, tag).await? else {
+            return Ok(());
+        };
+        if held == points {
+            return Ok(());
+        }
+        tracing::warn!(cached = %held, upstream = %points, %tag, "the upstream moved a tag a remote holds");
+        manifests
+            .record_divergence(name, tag, &held, &points)
+            .await?;
+        self.follow(manifests, trail, repository, tag, (&held, &points))
+            .await
+    }
+
+    /// Moves `tag` from the image held onto the one its upstream now names, once fetched and
+    /// judged in `repository`.
+    async fn follow(
+        &self,
+        manifests: &impl Manifests,
+        trail: &impl AuditTrail,
+        repository: &Repository,
+        tag: &TagName,
+        (held, points): (&Digest, &Digest),
+    ) -> Result<(), ManifestsError> {
+        let name = repository.name();
+        if let Err(error) = self.fetches.fetch(name, points).await {
+            tracing::warn!(%error, repository = %name, %tag, upstream = %points, "the image an upstream tag names could not be fetched; the tag stays");
+            return Ok(());
+        }
+        if !self.is_judged(repository, points).await {
+            tracing::info!(repository = %name, %tag, upstream = %points, "the image an upstream tag names is not judged yet; the tag stays");
+            return Ok(());
+        }
+        if manifests.move_tag(name, tag, held, points).await? {
+            trail.tag_followed_upstream(repository, tag, points).await;
+        }
+        Ok(())
+    }
+
+    /// Whether a verdict is kept for `digest` in `repository`, whatever it says.
+    async fn is_judged(&self, repository: &Repository, digest: &Digest) -> bool {
+        let held = HeldArtefact {
+            repository: repository.name().to_string(),
+            authority: repository.authority().as_uuid(),
+            digest: digest.to_string(),
+        };
+        match self.verdicts.of(&[held]).await {
+            Ok(states) => matches!(
+                states.first(),
+                Some(VerdictState::Compliant | VerdictState::NonCompliant)
+            ),
+            Err(error) => {
+                tracing::warn!(%error, "the verdict of an image an upstream tag names could not be read");
+                false
+            }
+        }
+    }
+}

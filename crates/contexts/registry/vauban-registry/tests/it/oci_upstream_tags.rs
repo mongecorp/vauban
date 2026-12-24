@@ -1,0 +1,627 @@
+//! A remote's tag is trusted for an interval: past it, a pull by tag is answered from what the
+//! remote holds, and a worker asks the upstream, once, where the tag points now.
+
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use serde_json::json;
+use vauban_outbox::Handler;
+use vauban_policy_contract::{
+    DenialReference, Enforcement, HeldArtefact, PullDecision, PulledArtefact, Refusal, RefusalKind,
+    VerdictState, VerdictStates, VerdictStatesUnavailable,
+};
+use vauban_registry::application::UpstreamTagRefresh;
+use vauban_registry::application::port::{Manifests, TagUpstream, TagUpstreamError};
+use vauban_registry::contract::UPSTREAM_TAG_STALE;
+use vauban_registry::domain::{TagName, Upstream};
+use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::upstream::HttpUpstream;
+use vauban_registry::infrastructure::upstream_tag_events::UpstreamTagStaleHandler;
+use vauban_storage::contract::Digest;
+
+use crate::oci::{Accounted, Registry, Served};
+
+const INTERVAL: Duration = Duration::from_secs(600);
+
+/// An upstream holding `v1`, and a remote of it that pulled `v1` once; the digest it holds.
+async fn mirrored() -> (Registry, Registry, Served, String) {
+    let upstream = Registry::start().await;
+    let (_, held) = upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name))
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest("v1").await;
+    (upstream, mirror, served, held)
+}
+
+/// What `mirror` knows of where `v1` points upstream, an hour old.
+async fn aged(mirror: &Registry) {
+    for aging in [
+        "UPDATE tag SET updated_at = updated_at - interval '1 hour'
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+        "UPDATE upstream_tag SET checked_at = checked_at - interval '1 hour',
+                refresh_asked_at = refresh_asked_at - interval '1 hour',
+                retry_after = retry_after - interval '1 hour'
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    ] {
+        sqlx::query(aging)
+            .bind(&mirror.name)
+            .execute(&mirror.pool())
+            .await
+            .expect("what the remote knows is an hour older");
+    }
+}
+
+async fn refreshes_asked(mirror: &Registry) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'repository' = $2",
+    )
+    .bind(UPSTREAM_TAG_STALE)
+    .bind(&mirror.name)
+    .fetch_one(&mirror.pool())
+    .await
+    .expect("the outbox is readable")
+}
+
+/// Where `mirror` last learnt that its upstream's `v1` points.
+async fn learnt(mirror: &Registry) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT upstream_digest FROM upstream_tag
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1) AND tag = 'v1'",
+    )
+    .bind(&mirror.name)
+    .fetch_optional(&mirror.pool())
+    .await
+    .expect("the upstream tags are readable")
+    .flatten()
+}
+
+/// Has a worker handle the ask about `v1` of `mirror`, asking `upstream`.
+async fn delivered_to<U: TagUpstream>(mirror: &Registry, upstream: U) {
+    delivered_every(mirror, upstream, Some(INTERVAL)).await;
+}
+
+async fn delivered_every<U: TagUpstream>(
+    mirror: &Registry,
+    upstream: U,
+    interval: Option<Duration>,
+) {
+    delivered_judging(mirror, upstream, interval, VerdictState::Pending).await;
+}
+
+/// Has a worker handle the ask about `v1` of `mirror`, asking `upstream` every `interval`, the
+/// image it names judged `judged`.
+async fn delivered_judging<U: TagUpstream>(
+    mirror: &Registry,
+    upstream: U,
+    interval: Option<Duration>,
+    judged: VerdictState,
+) {
+    let pool = mirror.pool();
+    let handler = UpstreamTagStaleHandler::new(
+        PostgresRepositories::new(pool.clone()),
+        PostgresManifests::new(pool),
+        mirror.trail(),
+        UpstreamTagRefresh {
+            upstream,
+            interval,
+            fetches: mirror.remote_fetches(),
+            verdicts: Judged(judged),
+        },
+    );
+    let stale = json!({ "repository": mirror.name, "tag": "v1" });
+    handler.handle(&stale).await.expect("the ask is handled");
+}
+
+/// Has a worker handle the ask about `v1` of `mirror`, the image its upstream names judged
+/// `judged`.
+async fn delivered_judged(mirror: &Registry, judged: VerdictState) {
+    delivered_judging(mirror, HttpUpstream::new(), Some(INTERVAL), judged).await;
+}
+
+/// Refuses the pull of `digest`, as policy would a non-compliant image, and serves every other.
+struct RefusingOnly {
+    digest: String,
+}
+
+impl Enforcement for RefusingOnly {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        digest: &Digest,
+        _: &impl PulledArtefact,
+    ) -> PullDecision {
+        if digest.to_string() != self.digest {
+            return PullDecision::Serve;
+        }
+        PullDecision::Refuse(Refusal {
+            kind: RefusalKind::NonCompliant,
+            reference: DenialReference::new("dn_0000".to_owned()),
+            rule: "no-critical".to_owned(),
+            rule_author: "alice".to_owned(),
+            rule_author_name: None,
+            rule_modified_at: time::macros::datetime!(2026-12-01 09:00 UTC),
+            advisory: Some("CVE-2026-1234".to_owned()),
+            component: None,
+            path: None,
+            explanation: None,
+        })
+    }
+}
+
+/// Every image judged as one.
+struct Judged(VerdictState);
+
+impl VerdictStates for Judged {
+    async fn of(
+        &self,
+        held: &[HeldArtefact],
+    ) -> Result<Vec<VerdictState>, VerdictStatesUnavailable> {
+        Ok(held.iter().map(|_| self.0).collect())
+    }
+}
+
+async fn delivered(mirror: &Registry) {
+    delivered_to(mirror, HttpUpstream::new()).await;
+}
+
+/// An upstream that limits requests, asking for a wait of `retry_after`.
+struct Limiting {
+    retry_after: Duration,
+}
+
+impl TagUpstream for Limiting {
+    async fn points_to(
+        &self,
+        _: &Upstream,
+        _: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        Err(TagUpstreamError::Limited {
+            retry_after: Some(self.retry_after),
+        })
+    }
+}
+
+/// An upstream that fails every ask, counting them.
+#[derive(Clone, Default)]
+struct Failing {
+    asked: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl TagUpstream for Failing {
+    async fn points_to(
+        &self,
+        _: &Upstream,
+        _: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(TagUpstreamError::Failed("the upstream is down".into()))
+    }
+}
+
+/// An upstream naming `moved` once another worker has answered first.
+struct AnsweredMeanwhile {
+    pool: sqlx::PgPool,
+    repository: String,
+    moved: Digest,
+}
+
+impl TagUpstream for AnsweredMeanwhile {
+    async fn points_to(
+        &self,
+        _: &Upstream,
+        _: &TagName,
+    ) -> Result<Option<Digest>, TagUpstreamError> {
+        sqlx::query(
+            "UPDATE upstream_tag SET checked_at = now()
+              WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+        )
+        .bind(&self.repository)
+        .execute(&self.pool)
+        .await
+        .expect("another worker answered");
+        Ok(Some(self.moved.clone()))
+    }
+}
+
+async fn divergences(mirror: &Registry) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM upstream_divergence
+          WHERE repository_id = (SELECT id FROM repository WHERE name = $1)",
+    )
+    .bind(&mirror.name)
+    .fetch_one(&mirror.pool())
+    .await
+    .expect("the divergences are readable")
+}
+
+#[tokio::test]
+async fn answers_a_tag_pulled_past_the_interval_from_what_it_holds_and_asks_a_worker_once() {
+    let (upstream, mirror, served, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    let asked_upstream = served.requests();
+
+    let first = mirror.manifest("v1").await;
+    let second = mirror.manifest("v1").await;
+
+    assert_eq!(
+        [
+            first.header("docker-content-digest"),
+            second.header("docker-content-digest")
+        ],
+        [Some(held.as_str()); 2]
+    );
+    assert_eq!(served.requests(), asked_upstream);
+    assert_eq!(refreshes_asked(&mirror).await, 1);
+}
+
+#[tokio::test]
+async fn asks_for_a_tag_resolved_by_head() {
+    let (_, mirror, _, _) = mirrored().await;
+    aged(&mirror).await;
+
+    let uri = format!("/v2/{}/manifests/v1", mirror.name);
+    let headed = mirror.send(Method::HEAD, &uri, &[], Vec::new()).await;
+
+    assert_eq!(headed.status, StatusCode::OK);
+    assert_eq!(refreshes_asked(&mirror).await, 1);
+}
+
+#[tokio::test]
+async fn asks_nothing_for_a_pull_by_digest() {
+    let (_, mirror, _, held) = mirrored().await;
+    aged(&mirror).await;
+
+    mirror.manifest(&held).await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn asks_nothing_for_a_tag_within_the_interval() {
+    let (_, mirror, _, _) = mirrored().await;
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn asks_nothing_for_a_remote_declared_immutable() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let name = format!("remote/{}", uuid::Uuid::now_v7().simple());
+    let declaration = format!("{name}={};immutable", served.repository_url(&upstream.name));
+    let mirror = Registry::declaring_all(&[declaration])
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest("v1").await;
+    aged(&mirror).await;
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn asks_nothing_when_tags_are_never_refreshed() {
+    let (_, mirror, _, _) = mirrored().await;
+    let mirror = mirror.refreshing_tags_after(None);
+    aged(&mirror).await;
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn asks_the_upstream_nothing_on_a_worker_that_never_refreshes_tags() {
+    let (_, mirror, served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let asked_upstream = served.requests();
+
+    delivered_every(&mirror, HttpUpstream::new(), None).await;
+
+    assert_eq!(served.requests(), asked_upstream);
+}
+
+#[tokio::test]
+async fn records_where_the_upstream_moved_a_tag_and_keeps_serving_the_image_held() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered(&mirror).await;
+
+    assert_eq!(learnt(&mirror).await, Some(moved.clone()));
+    assert_eq!(
+        mirror.divergences_eventually("v1").await,
+        [(held.clone(), moved)]
+    );
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn asks_the_upstream_once_however_often_the_ask_is_delivered() {
+    let (_, mirror, served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let asked_upstream = served.requests();
+
+    delivered(&mirror).await;
+    delivered(&mirror).await;
+
+    assert_eq!(served.requests(), asked_upstream + 1);
+}
+
+#[tokio::test]
+async fn serves_the_image_held_and_asks_again_after_the_interval_when_the_upstream_is_down() {
+    let (_, mirror, served, held) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    served.stop();
+
+    delivered(&mirror).await;
+    let pulled = mirror.manifest("v1").await;
+    let asked_within = refreshes_asked(&mirror).await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+    assert_eq!([asked_within, refreshes_asked(&mirror).await], [1, 2]);
+}
+
+#[tokio::test]
+async fn asks_a_limiting_upstream_again_no_sooner_than_it_says() {
+    let (_, mirror, _, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let limiting = Limiting {
+        retry_after: Duration::from_secs(2 * 3600),
+    };
+
+    delivered_to(&mirror, limiting).await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 1);
+}
+
+#[tokio::test]
+async fn learns_where_a_tag_points_from_the_manifest_when_the_upstream_names_no_digest() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve_naming_no_digest_on_head().await;
+    let mirror = Registry::mirroring(&served.repository_url(&upstream.name))
+        .await
+        .refreshing_tags_after(Some(INTERVAL));
+    mirror.manifest("v1").await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered(&mirror).await;
+
+    assert_eq!(learnt(&mirror).await, Some(moved));
+}
+
+#[tokio::test]
+async fn asks_nothing_for_a_tag_of_a_retired_remote() {
+    let (_, mirror, _, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.retire().await;
+
+    mirror.manifest("v1").await;
+
+    assert_eq!(refreshes_asked(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn asks_the_upstream_nothing_for_a_remote_retired_after_the_ask() {
+    let (_, mirror, served, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    mirror.retire().await;
+    let asked_upstream = served.requests();
+
+    delivered(&mirror).await;
+
+    assert_eq!(served.requests(), asked_upstream);
+}
+
+#[tokio::test]
+async fn asks_a_failing_upstream_once_however_often_the_ask_is_delivered() {
+    let (_, mirror, _, _) = mirrored().await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let failing = Failing::default();
+
+    delivered_to(&mirror, failing.clone()).await;
+    delivered_to(&mirror, failing.clone()).await;
+
+    assert_eq!(failing.asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn records_no_move_from_an_answer_that_came_after_another() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    let late = AnsweredMeanwhile {
+        pool: mirror.pool(),
+        repository: mirror.name.clone(),
+        moved: moved.parse().expect("a digest"),
+    };
+
+    delivered_to(&mirror, late).await;
+
+    assert_eq!(learnt(&mirror).await, None);
+    assert_eq!(divergences(&mirror).await, 0);
+}
+
+#[tokio::test]
+async fn forgets_what_it_learnt_of_a_tag_once_the_image_under_it_is_deleted() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered(&mirror).await;
+
+    let uri = format!("/v2/{}/manifests/{held}", mirror.name);
+    let deleted = mirror.send(Method::DELETE, &uri, &[], Vec::new()).await;
+
+    assert_eq!(deleted.status, StatusCode::ACCEPTED);
+    assert_eq!(learnt(&mirror).await, None);
+}
+
+#[tokio::test]
+async fn moves_a_tag_its_upstream_moved_once_the_new_image_is_judged() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_the_image_before_pullable_by_its_digest_once_the_tag_moved() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    assert_eq!(mirror.manifest(&held).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn moves_a_tag_onto_a_new_image_policy_refuses() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::NonCompliant).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_the_tag_where_it_is_while_the_new_image_is_not_judged() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Pending).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn keeps_the_tag_where_it_is_while_the_new_image_cannot_be_evaluated() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Unevaluable).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
+}
+
+#[tokio::test]
+async fn moves_the_tag_after_the_interval_once_the_new_image_is_judged_by_then() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered_judged(&mirror, VerdictState::Pending).await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
+}
+
+#[tokio::test]
+async fn accounts_for_a_tag_that_followed_its_upstream() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let followed = Accounted::TagFollowedUpstream {
+        repository: mirror.name.clone(),
+        tag: "v1".to_owned(),
+        digest: moved,
+    };
+    assert!(mirror.accounted().contains(&followed));
+}
+
+#[tokio::test]
+async fn refuses_a_pull_of_the_tag_once_it_moved_onto_an_image_policy_refuses() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered_judged(&mirror, VerdictState::NonCompliant).await;
+    let refusing = RefusingOnly {
+        digest: moved.clone(),
+    };
+    let mirror = mirror.enforced_by(refusing).await;
+
+    let pulled = mirror.manifest("v1").await;
+
+    assert_eq!(pulled.status, StatusCode::FORBIDDEN);
+    let refused = Accounted::PullRefused {
+        repository: mirror.name.clone(),
+        digest: moved,
+        refusal: "dn_0000".to_owned(),
+    };
+    assert!(mirror.accounted().contains(&refused));
+}
+
+#[tokio::test]
+async fn moves_a_tag_once_however_often_the_ask_is_delivered() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+    delivered_judged(&mirror, VerdictState::Compliant).await;
+
+    let followed = mirror
+        .accounted()
+        .into_iter()
+        .filter(|accounted| matches!(accounted, Accounted::TagFollowedUpstream { .. }))
+        .count();
+    let moves = mirror
+        .manifests()
+        .tag_history(&mirror.repository(), &"v1".parse().expect("a tag"))
+        .await
+        .expect("the tag history is readable")
+        .len();
+    assert_eq!([followed, moves], [1, 2]);
+}

@@ -15,7 +15,7 @@ use super::{Oci, Use, Who, in_service};
 use crate::application::port::{
     AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
 };
-use crate::application::want_attachments;
+use crate::application::{ask_tag_refresh, want_attachments};
 use crate::contract::{ImageManifest, OCI_INDEX_TYPES, OCI_MANIFEST_TYPES};
 use crate::domain::{
     LARGEST_MANIFEST, PushedManifest, Referrer, Repository, RepositoryKind, RepositoryName, TagName,
@@ -125,6 +125,7 @@ where
 {
     let repository = oci.readable(name, who).await?;
     let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
+    ask_tag_refresh(&oci.manifests, &holder, reference, oci.tag_refresh).await;
     judged_where_enforced(oci, who, &repository, &holder, &digest).await?;
     oci.pulled.record(holder.name().clone(), digest.clone());
     let mut bytes = Vec::new();
@@ -186,7 +187,8 @@ where
     E: Enforcement,
 {
     let repository = oci.readable(name, who).await?;
-    let (digest, media_type, blob, _) = locate(oci, who, &repository, reference).await?;
+    let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
+    ask_tag_refresh(&oci.manifests, &holder, reference, oci.tag_refresh).await;
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
@@ -405,7 +407,7 @@ where
     E: Enforcement,
 {
     let held = recorded(oci, repository.name(), reference).await?;
-    let (digest, media_type) = match (held, repository.upstream()) {
+    let (digest, media_type) = match (held, repository.fetches_from()) {
         (Some(held), _) => held,
         (None, Some(upstream)) => {
             if let Err(error) = oci.remote.pull(repository, upstream, reference).await {

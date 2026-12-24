@@ -342,6 +342,14 @@ if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2
   else
     echo "FAIL the example lets nobody enforce policy on: $unsettable"; failures=$((failures + 1))
   fi
+  settings=$(yq -r 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].env[]
+    | select(.name == "VAUBAN_ADVISORY_FEEDS" or .name == "VAUBAN_ADVISORY_SOURCE") | .value' <<<"$example_rendered" |
+    { grep -vxF -- '---' || true; } | sort | paste -sd' ' -)
+  if [[ $settings == "Debian,Alpine,npm,Maven https://osv-vulnerabilities.storage.googleapis.com" ]]; then
+    echo "ok   the example downloads every advisory feed Vauban compares"
+  else
+    echo "FAIL the example downloads '$settings', not every advisory feed Vauban compares"; failures=$((failures + 1))
+  fi
 else
   echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
 fi
@@ -391,6 +399,9 @@ expect "the file is the ConfigMap's, mounted read-only" \
 expect "serve never carries the access file" "$(env "$serve" VAUBAN_ACCESS_FILE) | .name" "" "${granted[@]}"
 expect "no access ConfigMap is kept while no access is declared" "$access_list | .metadata.name" ""
 expect "the Job names no access file while no access is declared" "$(env "$declare" VAUBAN_ACCESS_FILE) | .name" ""
+expect "the groups are kept in the same file" \
+  "$access_list | .data[\"access.json\"]" '{"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}' \
+  --set-json 'registry.access={"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}'
 refuses "access is refused while no repository is declared" \
   "registry.access gives rights on repositories, but registry.repositories declares none" \
   "${granted[@]}" --set-json 'registry.repositories=[]'
@@ -488,6 +499,10 @@ expect "serve answers a kept npm package document until the interval the chart s
   "$(env "$serve" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
 expect "work reads a kept npm package document again after that interval" \
   "$(env "$work" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
+expect "serve trusts where a remote's tag points until the interval the chart sets" \
+  "$(env "$serve" VAUBAN_OCI_TAG_REFRESH_SECONDS) | .value" 600
+expect "work asks a remote's upstream where a tag points after that interval" \
+  "$(env "$work" VAUBAN_OCI_TAG_REFRESH_SECONDS) | .value" 600
 expect "serve sends no npm upstream a token unless a Secret is named" \
   "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .name" "" --set registry.npmUpstreamCredentialsSecret.name=
 for checking in work maintain; do

@@ -83,6 +83,7 @@ pub async fn work(settings: Settings) -> Result<(), Box<dyn std::error::Error>> 
         worker,
         &pool,
         custody,
+        audit.clone(),
         &settings.oci_upstream,
         &settings.npm_upstream,
     )?;

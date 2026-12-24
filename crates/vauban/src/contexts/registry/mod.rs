@@ -6,19 +6,32 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use vauban_composition::infrastructure::PostgresCompositionRecords;
+use vauban_identity::infrastructure::audit::PostgresAudit;
+use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_outbox::Worker;
 use vauban_policy::application::PULLS_WAITING_AT_ONCE;
-use vauban_registry::application::PackagePullThrough;
-use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE};
+use vauban_policy::application::{PageVerdicts, PendingAskedFor};
+use vauban_policy::infrastructure::postgres::{
+    PostgresPolicies, PostgresVerdictCache, PostgresVerdictRequests, PostgresWaivers,
+};
+use vauban_policy_contract::VerdictStates;
+use vauban_provenance::infrastructure::PostgresProvenance;
+use vauban_registry::application::{PackagePullThrough, UpstreamTagRefresh};
+use vauban_registry::contract::{ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE, UPSTREAM_TAG_STALE};
 use vauban_registry::infrastructure::attachments_wanted_events::AttachmentsWantedHandler;
+use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http::{RemoteFetches, UpstreamDownloads};
 use vauban_registry::infrastructure::npm_upstream::HttpPackageUpstream;
 use vauban_registry::infrastructure::postgres::{
-    PostgresManifests, PostgresPackageVersions, PostgresRepositories, PostgresUpstreamPackuments,
+    PostgresManifests, PostgresPackageVersions, PostgresPlacements, PostgresRepositories,
+    PostgresUpstreamPackuments,
 };
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_registry::infrastructure::upstream_packument_events::UpstreamPackumentStaleHandler;
+use vauban_registry::infrastructure::upstream_tag_events::UpstreamTagStaleHandler;
 
+use crate::contexts::authorising;
 use crate::contexts::storage::{DurableSettings, DurableStore};
 
 pub mod declaration;
@@ -35,6 +48,10 @@ pub struct OciUpstreamSettings {
     /// A Docker `config.json` with the credentials remote repositories sign in to upstreams with.
     #[arg(long, env = "VAUBAN_UPSTREAM_CREDENTIALS")]
     upstream_credentials: Option<PathBuf>,
+    /// Seconds a remote OCI repository trusts where a tag points before a worker asks its upstream
+    /// again; `0` never asks.
+    #[arg(long, env = "VAUBAN_OCI_TAG_REFRESH_SECONDS", default_value_t = 600)]
+    oci_tag_refresh_seconds: u64,
 }
 
 impl OciUpstreamSettings {
@@ -43,6 +60,14 @@ impl OciUpstreamSettings {
             Some(path) => HttpUpstream::with_docker_config(&std::fs::read_to_string(path)?)?,
             None => HttpUpstream::new(),
         })
+    }
+
+    /// How long a remote's tag is trusted before its upstream is asked again; never when none.
+    pub fn tag_refresh(&self) -> Option<Duration> {
+        match self.oci_tag_refresh_seconds {
+            0 => None,
+            seconds => Some(Duration::from_secs(seconds)),
+        }
     }
 }
 
@@ -100,9 +125,10 @@ pub struct RegistrySettings {
     /// principals joined by `+`.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     pub repositories: Vec<String>,
-    /// A JSON file of who may do what on the repositories declared, by repository name:
-    /// `{"repositories": {"name": {"read": [...], "write": [...], "promote": [...], "waive": [...],
-    /// "set-policy": [...]}}}`. A repository whose line grants rights is given none here.
+    /// A JSON file of who may do what on the repositories declared, by repository name, and on the
+    /// install: `{"install": {"administer": [...], "set-policy": [...]}, "repositories": {"name":
+    /// {"read": [...], "write": [...], "promote": [...], "waive": [...], "set-policy": [...]}}}`. A
+    /// repository whose line grants rights is given none here.
     #[arg(long, env = "VAUBAN_ACCESS_FILE")]
     pub access_file: Option<std::path::PathBuf>,
     /// The keys bearer tokens are signed with, as `id=base64`, comma-separated: the first signs,
@@ -151,27 +177,37 @@ pub fn required(value: Option<String>, name: &str) -> Result<String, String> {
     value.ok_or_else(|| format!("{name} must be set when VAUBAN_OCI_ENABLED is"))
 }
 
-pub const SUBSCRIPTION: (&str, &[&str]) =
-    (REGISTRY, &[ATTACHMENTS_WANTED, UPSTREAM_PACKUMENT_STALE]);
+pub const SUBSCRIPTION: (&str, &[&str]) = (
+    REGISTRY,
+    &[
+        ATTACHMENTS_WANTED,
+        UPSTREAM_PACKUMENT_STALE,
+        UPSTREAM_TAG_STALE,
+    ],
+);
 
 /// How many signatures, attestations and SBOMs `work` downloads at once.
 const ATTACHMENTS_DOWNLOADED_AT_ONCE: usize = 2;
+
+/// How many layers `work` downloads at once for the images remote tags move onto.
+const TAGGED_DOWNLOADED_AT_ONCE: usize = 2;
 
 pub fn subscribed(
     worker: Worker,
     pool: &PgPool,
     custody: Arc<DurableStore>,
+    audit: PostgresAudit,
     oci_upstream: &OciUpstreamSettings,
     npm_upstream: &NpmUpstreamSettings,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
-    Ok(worker
+    let worker = worker
         .subscribe(
             ATTACHMENTS_WANTED,
             REGISTRY,
             AttachmentsWantedHandler(RemoteFetches::new(
                 PostgresRepositories::new(pool.clone()),
                 PostgresManifests::new(pool.clone()),
-                custody,
+                custody.clone(),
                 UpstreamDownloads::new(oci_upstream.upstream()?, ATTACHMENTS_DOWNLOADED_AT_ONCE),
             )),
         )
@@ -183,5 +219,42 @@ pub fn subscribed(
                 PostgresPackageVersions::new(pool.clone()),
                 npm_upstream.pull_through(pool)?,
             ),
-        ))
+        );
+    Ok(worker.subscribe(
+        UPSTREAM_TAG_STALE,
+        REGISTRY,
+        UpstreamTagStaleHandler::new(
+            PostgresRepositories::new(pool.clone()),
+            PostgresManifests::new(pool.clone()),
+            AuditedTrail::new(authorising(pool), audit),
+            UpstreamTagRefresh {
+                upstream: oci_upstream.upstream()?,
+                interval: oci_upstream.tag_refresh(),
+                fetches: RemoteFetches::new(
+                    PostgresRepositories::new(pool.clone()),
+                    PostgresManifests::new(pool.clone()),
+                    custody,
+                    UpstreamDownloads::new(oci_upstream.upstream()?, TAGGED_DOWNLOADED_AT_ONCE),
+                ),
+                verdicts: kept_verdicts(pool),
+            },
+        ),
+    ))
+}
+
+/// The verdicts kept for what a remote holds, a judgement asked for where none is yet.
+fn kept_verdicts(pool: &PgPool) -> impl VerdictStates + use<> {
+    PendingAskedFor {
+        states: PageVerdicts::new(
+            PostgresCompositionRecords::new(pool.clone()),
+            PostgresFindings::new(pool.clone()),
+            PostgresProvenance::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
+            PostgresAdvisorySets::new(pool.clone()),
+            PostgresPolicies::new(pool.clone()),
+            PostgresWaivers::new(pool.clone()),
+            PostgresVerdictCache::new(pool.clone()),
+        ),
+        requests: PostgresVerdictRequests::new(pool.clone()),
+    }
 }

@@ -22,6 +22,13 @@ pub struct OwnDatabase {
 
 impl OwnDatabase {
     pub async fn migrated() -> Self {
+        let database = Self::just_installed().await;
+        execute(&database.name, FORGET_WHAT_MIGRATING_ASKED_FOR.to_owned()).await;
+        database
+    }
+
+    /// The same, still holding what migrating asks `work` for.
+    pub async fn just_installed() -> Self {
         let name = format!("spec_{}", Uuid::now_v7().simple());
         execute("postgres", format!("CREATE DATABASE {name}")).await;
         let database = Self { name };
@@ -31,7 +38,6 @@ impl OwnDatabase {
             .output()
             .expect("vauban migrate runs");
         assert!(migrated.status.success(), "{migrated:?}");
-        execute(&database.name, FORGET_WHAT_MIGRATING_ASKED_FOR.to_owned()).await;
         database
     }
 

@@ -3,6 +3,7 @@
 
 use url::Url;
 use vauban_registry::application::port::Repositories;
+use vauban_registry::domain::Repository;
 use vauban_storage::application::port::{OutboundSetting, OutboundSettings, OutboundUnavailable};
 
 /// Settings naming a destination Vauban connects to.
@@ -60,16 +61,19 @@ impl<R: Repositories> OutboundSettings for InstallDestinations<R> {
             .listed()
             .await
             .map_err(|error| OutboundUnavailable(Box::new(error)))?;
-        let upstreams: Vec<String> = kept
-            .iter()
-            .filter_map(|repository| repository.upstream())
-            .map(|upstream| upstream.registry().to_owned())
-            .collect();
         Ok(destinations(
             |setting| std::env::var(setting).ok(),
-            &upstreams,
+            &registries_asked(&kept),
         ))
     }
+}
+
+/// The registry each remote among `kept` fetches from.
+fn registries_asked(kept: &[Repository]) -> Vec<String> {
+    kept.iter()
+        .filter_map(Repository::fetches_from)
+        .map(|upstream| upstream.registry().to_owned())
+        .collect()
 }
 
 /// A URL's `host:port`, or its host alone when it names no port; never its credentials, path or
@@ -109,6 +113,7 @@ const LOCAL: &[&str] = &[
     "VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS",
     "VAUBAN_NPM_UPSTREAM_CREDENTIALS",
     "VAUBAN_OCI_ENABLED",
+    "VAUBAN_OCI_TAG_REFRESH_SECONDS",
     "VAUBAN_OIDC_CLIENT_ID",
     "VAUBAN_OIDC_CLIENT_SECRET",
     "VAUBAN_OIDC_NAME_CLAIM",
@@ -138,6 +143,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use clap::CommandFactory;
+    use vauban_ecosystem::contract::Ecosystem;
 
     use super::*;
     use crate::Cmd;
@@ -167,6 +173,23 @@ mod tests {
             .collect();
 
         assert_eq!(read_settings(), classified);
+    }
+
+    #[test]
+    fn a_retired_remote_names_no_destination() {
+        let remote = |name: &str, upstream: &str| {
+            Repository::remote(
+                name.parse().expect("a repository name"),
+                Ecosystem::Oci,
+                upstream.parse().expect("an upstream"),
+            )
+        };
+        let kept = [
+            remote("dockerhub", "registry-1.docker.io"),
+            remote("quay", "quay.io").with_retirement(true),
+        ];
+
+        assert_eq!(registries_asked(&kept), ["https://registry-1.docker.io"]);
     }
 
     /// What the environment holds, as `pairs` say.

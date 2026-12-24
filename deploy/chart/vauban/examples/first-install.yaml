@@ -29,6 +29,13 @@ migrate:
   databaseSecret:
     name: vauban-db-migration
 
+# Without advisories, Vauban finds no vulnerability. Each run downloads these from the internet; where the
+# cluster has no access to it, name a mirror's claim in mirrorClaim in place of source.
+maintain:
+  advisories:
+    feeds: [Debian, Alpine, npm, Maven]
+    source: https://osv-vulnerabilities.storage.googleapis.com
+
 gateway:
   enabled: true
   className: eg

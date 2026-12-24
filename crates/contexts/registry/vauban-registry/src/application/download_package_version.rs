@@ -118,7 +118,7 @@ where
             .kept(name, package, version)
             .await
             .map_err(unavailable)?;
-        if held.is_some() || repository.upstream().is_none() {
+        if held.is_some() || repository.fetches_from().is_none() {
             return Ok(held);
         }
         let pulled = self

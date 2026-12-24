@@ -1,5 +1,16 @@
 import { Clipboard } from '@angular/cdk/clipboard';
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { Refusal } from '@shared/refusal';
@@ -82,7 +93,7 @@ import { PolicyDraft } from './policy-draft';
             }
             <div class="flex flex-wrap items-center gap-3">
               @if (policy.canSave()) {
-                <button hlmBtn type="button" (click)="policy.preview()" i18n>Save…</button>
+                <button #saving hlmBtn type="button" (click)="policy.preview()" i18n>Save…</button>
               }
               <button hlmBtn variant="outline" type="button" (click)="copy()" i18n>
                 Copy the policy
@@ -99,7 +110,7 @@ import { PolicyDraft } from './policy-draft';
           [impact]="policy.impact()"
           [refusal]="policy.saveRefusal()"
           [stoppedBy]="policy.stoppedBy()"
-          (confirmed)="policy.save()"
+          (confirmed)="save()"
           (cancelled)="policy.dismiss()"
         />
       }
@@ -112,7 +123,7 @@ export class Policies {
   protected readonly policy = inject(PolicyDraft);
   /** That the policy was saved, with the version it put in force where known; nothing before a save. */
   protected readonly savedSaid = computed(() => {
-    const saved = this.policy.saved();
+    const saved = this.isSaidAfterFocus() ? this.policy.saved() : undefined;
     if (!saved) {
       return '';
     }
@@ -120,6 +131,25 @@ export class Policies {
       ? $localize`:@@policy.saved-unread:Policy saved.`
       : $localize`:@@policy.saved:Policy saved: version ${saved.version}:version: in force.`;
   });
+  /** Whether focus is back on Save…, so that saying the save is not cut off by moving it. */
+  private readonly isSaidAfterFocus = signal(false);
+  private readonly saving = viewChild<ElementRef<HTMLButtonElement>>('saving');
+  private readonly injector = inject(Injector);
+
+  /** Saves the draft, puts focus back on Save…, and only then says the save. */
+  protected async save(): Promise<void> {
+    this.isSaidAfterFocus.set(false);
+    await this.policy.save();
+    if (this.policy.saved()) {
+      afterNextRender(
+        () => {
+          this.saving()?.nativeElement.focus();
+          this.isSaidAfterFocus.set(true);
+        },
+        { injector: this.injector },
+      );
+    }
+  }
   protected readonly hasCopied = signal(false);
 
   /** The repository whose enforcement preview the person came from to adjust the policy. */

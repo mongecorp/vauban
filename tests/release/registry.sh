@@ -63,7 +63,7 @@ export HELM_FAILURE="denied: permission_denied"
 expect "a chart refused for another reason is not pushed" refused_after 1 chart
 expect "nor tried again" called 1 '^helm push '
 
-release_images() { VAUBAN_REGISTRY=registry.test just release-images v1; }
+release_images() { VAUBAN_REGISTRY=registry.test just release-images v1 1.0.0; }
 expect "both released images are waited for" after 1 release_images
 expect "each under its tag" called 1 'imagetools inspect .*registry\.test/vauban-web:v1$'
 
