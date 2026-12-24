@@ -257,7 +257,7 @@ where
         })
     }
 
-    /// `facts` judged on the signed SBOM standing in for a composition Vauban could not read, where
+    /// `facts` judged on the signed SBOM standing in for a composition Vauban does not know, where
     /// `inherited` accepts one, with the advisory set its claims were read in; where `inherited`
     /// judges licences, which an SBOM states none of, the SBOM is named and stands in for nothing.
     pub(super) async fn on_signed_supply(
@@ -268,7 +268,7 @@ where
         authority: Uuid,
     ) -> Result<(ArtefactFacts, Option<i64>), JudgingError> {
         let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
-        if !is_unknown || !facts.is_composed || !inherited.accepts_signed_supply() {
+        if !is_unknown || !inherited.accepts_signed_supply() {
             return Ok((facts, None));
         }
         let stand_in = self.supply.stand_in(digest, authority).await;

@@ -42,7 +42,8 @@ The signature, provenance and age rules judge every type of artefact: a Helm cha
 OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
 composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
 whose composition is unknown is, and the composition, severity and licence rules judge nothing of
-it.
+it; where its repository's policy accepts a signed SBOM in its place, the severity rules judge it on
+that SBOM.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -852,6 +853,10 @@ composition was supplied, names that SBOM's signer or key, and leads to the SBOM
 repository's verdict it says whether that repository judged on it, and a denial names it too. A
 component it claims that Vauban compares with no advisory counts as read only in part, which
 `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+The same setting covers what Vauban reads no components of, a Helm chart or any other OCI artefact
+that is no image: where a signed SBOM stands in for it, the severity, score and fix rules judge it on
+what that SBOM claims, before anybody pulls it. It is judged again once the SBOM is signed or deleted,
+and once its repository trusts other signers.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
 advisories are filed under. Where some packages of that kind in the SBOM name theirs, as syft names
 those whose source differs, one that names none is its own source; where none of them does, one is

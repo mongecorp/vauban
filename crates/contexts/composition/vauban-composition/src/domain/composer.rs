@@ -155,7 +155,7 @@ where
                 Ok(None) => {
                     return Ok(self
                         .records
-                        .learn(digest, &ingested.media_type, false)
+                        .record_never_composed(&ingested.repository, media_type, digest)
                         .await?);
                 }
                 Err(ManifestError::Unreadable { detail, .. }) => {
