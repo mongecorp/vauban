@@ -157,12 +157,36 @@ describe('Findings', () => {
     ]);
   });
 
+  it('heads the column of severity and score as holding both', async () => {
+    await opened();
+
+    expect(
+      Array.from(document.querySelectorAll('thead th'), (header) => header.textContent?.trim()),
+    ).toContain('Severity and score');
+  });
+
   it('says a severity the feed does not state is not stated, and a fix none published', async () => {
     await opened(
       page({ advisories: [advisory('GHSA-4xq2', { severity: null, isFixAvailable: false })] }),
     );
 
-    expect([rows()[0][1], rows()[0][4]]).toEqual(['Not stated', 'None published']);
+    expect([rows()[0][1], rows()[0][4]]).toEqual(['No severity stated', 'None published']);
+  });
+
+  it('says the CVSS base score an advisory states beside its severity', async () => {
+    await opened(
+      page({ advisories: [advisory('CVE-2026-1234', { score: 7.5, isScoreStated: true })] }),
+    );
+
+    expect(rows()[0][1]).toBe('High CVSS base score 7.5');
+  });
+
+  it('says an advisory that states no CVSS base score states none', async () => {
+    await opened(
+      page({ advisories: [advisory('GHSA-4xq2', { score: null, isScoreStated: false })] }),
+    );
+
+    expect(rows()[0][1]).toBe('High No CVSS base score stated');
   });
 
   it('says in UTC since when every feed was refreshed, whatever offset the instant is sent at', async () => {

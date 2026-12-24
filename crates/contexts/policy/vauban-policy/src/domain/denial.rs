@@ -324,14 +324,16 @@ fn licence_explanation(
     component: &str,
     refusing: &str,
 ) -> String {
+    let component = printable(component);
     let not_allowed_clears = format!(
         "{NOT_A_VULNERABILITY} Replacing {component} with one under a licence {refusing} allows \
          clears it, as does {refusing}'s policy allowing this licence."
     );
     match shortfall {
         Some(LicenceShortfall::NotAllowed { expression }) => format!(
-            "{component} is licensed under {expression}, which {refusing}'s policy does not allow. \
-             {not_allowed_clears}"
+            "{component} is licensed under {}, which {refusing}'s policy does not allow. \
+             {not_allowed_clears}",
+            printable(expression)
         ),
         Some(LicenceShortfall::Undetermined) => format!(
             "Vauban could not determine the licence of {component}, and {refusing}'s policy \
@@ -1055,6 +1057,65 @@ mod tests {
                 datetime!(2026-12-01 09:00 UTC),
             )
         }
+    }
+
+    /// A component named beyond printable text, as an advisory's identifier may be.
+    const BEYOND_PRINTABLE: &str = "pkg:npm/left\u{1f}pad\u{202e}@1.3.0";
+
+    fn refused_for_licence_of(component: &str, licence: Option<LicenceShortfall>) -> Denial {
+        Denial {
+            component: Some(component.to_owned()),
+            ..refused_for_licence(licence)
+        }
+    }
+
+    fn is_written_as_an_advisory_is(explanation: Option<String>) -> bool {
+        let explanation = explanation.expect("a refusal for a licence is explained");
+        explanation.contains("pkg:npm/left\\u{1f}pad\\u{202e}@1.3.0")
+            && !explanation.contains(['\u{1f}', '\u{202e}'])
+    }
+
+    #[test]
+    fn writes_a_component_whose_licence_is_not_allowed_as_an_advisory_is_written() {
+        let shortfall = LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only".to_owned(),
+        };
+
+        let explanation = refused_for_licence_of(BEYOND_PRINTABLE, Some(shortfall)).explanation();
+
+        assert!(is_written_as_an_advisory_is(explanation));
+    }
+
+    #[test]
+    fn writes_a_component_whose_licence_is_undetermined_as_an_advisory_is_written() {
+        let shortfall = LicenceShortfall::Undetermined;
+
+        let explanation = refused_for_licence_of(BEYOND_PRINTABLE, Some(shortfall)).explanation();
+
+        assert!(is_written_as_an_advisory_is(explanation));
+    }
+
+    #[test]
+    fn writes_a_component_refused_on_licences_for_no_kept_shortfall_as_an_advisory_is() {
+        let explanation = refused_for_licence_of(BEYOND_PRINTABLE, None).explanation();
+
+        assert!(is_written_as_an_advisory_is(explanation));
+    }
+
+    #[test]
+    fn writes_a_licence_expression_not_allowed_as_an_advisory_is_written() {
+        let shortfall = LicenceShortfall::NotAllowed {
+            expression: "GPL\u{1f}3.0\u{202e}-only".to_owned(),
+        };
+
+        let explanation = refused_for_licence(Some(shortfall)).explanation();
+
+        let explanation = explanation.expect("a refusal for a licence is explained");
+        assert!(
+            explanation.contains("GPL\\u{1f}3.0\\u{202e}-only")
+                && !explanation.contains(['\u{1f}', '\u{202e}']),
+            "{explanation}"
+        );
     }
 
     #[test]

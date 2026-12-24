@@ -114,6 +114,29 @@ const GRADLE_REPOSITORY = `dependencyResolutionManagement {
   }
 }`;
 
+const MAVEN_DISTRIBUTION = `<distributionManagement>
+  <repository>
+    <id>vauban</id>
+    <url>https://vauban.example/maven/maven-team</url>
+  </repository>
+  <snapshotRepository>
+    <id>vauban</id>
+    <url>https://vauban.example/maven/maven-team</url>
+  </snapshotRepository>
+</distributionManagement>`;
+
+const GRADLE_PUBLISHING = `publishing {
+  repositories {
+    maven {
+      url = uri("https://vauban.example/maven/maven-team")
+      credentials {
+        username = "jordan"
+        password = System.getenv("VAUBAN_TOKEN")
+      }
+    }
+  }
+}`;
+
 const OK = { status: 200, statusText: 'OK' };
 const CREATED = { status: 201, statusText: 'Created' };
 const NO_CONTENT = { status: 204, statusText: 'No Content' };
@@ -444,6 +467,15 @@ describe('GetSetUp', () => {
     expect(snippet('the Gradle repository')).toBe(GRADLE_REPOSITORY);
   });
 
+  it('lets Gradle read over http only on an install reached that way', async () => {
+    const clientUrl = 'http://localhost:8080/maven/maven';
+    await opened(tokens({ reachable: [reached('maven', 'maven', 'virtual', { clientUrl })] }));
+
+    expect(snippet('the Gradle repository')).toContain(
+      `url = uri("${clientUrl}")\n      isAllowInsecureProtocol = true\n      credentials {`,
+    );
+  });
+
   it.each([
     [
       'no package repository is reached',
@@ -565,6 +597,58 @@ describe('GetSetUp', () => {
     );
 
     expect(control('Copy the .npmrc line to publish')).toBeUndefined();
+  });
+
+  function publishable(repository: string, overrides: object = {}) {
+    const actions = ['read', 'write'];
+    return reached(repository, 'maven', 'local', { actions, canPublish: true, ...overrides });
+  }
+
+  it('gives what Maven and Gradle publish with where the token may publish to a local Maven repository', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reached('maven', 'maven', 'virtual'), publishable('maven-team')] }),
+    );
+
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'Publish to maven-team, the local Maven repository this token may write to. The settings above are for downloading; these name where mvn deploy and gradle publish send what you build.',
+    );
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'The build also needs Gradle’s maven-publish plugin, in its plugins block.',
+    );
+    expect([
+      snippet('the distributionManagement for pom.xml'),
+      snippet('the publishing block for build.gradle.kts'),
+    ]).toEqual([MAVEN_DISTRIBUTION, GRADLE_PUBLISHING]);
+  });
+
+  it('lets Gradle publish over http only on an install reached that way', async () => {
+    const clientUrl = 'http://localhost:8080/maven/maven-team';
+    await opened(tokens({ reachable: [publishable('maven-team', { clientUrl })] }));
+
+    expect(snippet('the publishing block for build.gradle.kts')).toContain(
+      `url = uri("${clientUrl}")\n      isAllowInsecureProtocol = true\n      credentials {`,
+    );
+  });
+
+  it('offers each local Maven repository the token may publish to, for Maven and Gradle to publish to the one chosen', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [publishable('maven-a'), publishable('maven-b')] }),
+    );
+    expect(options('Maven repository to publish to')).toEqual(['maven-a', 'maven-b']);
+
+    choose('Maven repository to publish to', 'maven-b');
+    await settled(fixture);
+
+    const url = 'https://vauban.example/maven/maven-b';
+    expect(snippet('the distributionManagement for pom.xml')).toContain(`<url>${url}</url>`);
+    expect(snippet('the publishing block for build.gradle.kts')).toContain(`uri("${url}")`);
+  });
+
+  it('gives Maven and Gradle nothing to publish with where the server says the token may publish nowhere', async () => {
+    const actions = ['read', 'write'];
+    await opened(tokens({ reachable: [reached('maven-team', 'maven', 'local', { actions })] }));
+
+    expect(control('Copy the distributionManagement for pom.xml')).toBeUndefined();
   });
 
   it('points clients at what a token narrowed as ticked would reach', async () => {
