@@ -296,7 +296,7 @@ gradle-clients:
 maven-clients: gradle-clients
     ./tests/maven-clients/run.sh
 
-# podman and Helm push to Vauban and pull from it, unmodified; podman is refused an unsigned image.
+# podman and Helm push to Vauban and pull from it, unmodified; each is refused what is unsigned.
 oci-clients: empty-outbox
     ./tests/oci-clients/run.sh
 
