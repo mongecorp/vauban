@@ -72,6 +72,10 @@ screen-reader *args:
 scenarios web_image backend_image *args:
     ./tests/scenarios/run.sh "{{ web_image }}" "{{ backend_image }}" {{ args }}
 
+# deploy/try/compose.yaml from the images given: it starts, is signed in to, and takes a push and a pull.
+try-check web_image backend_image:
+    ./tests/try/run.sh "{{ web_image }}" "{{ backend_image }}"
+
 check-sql:
     cargo sqlx prepare --workspace --check -- --all-targets
 
@@ -429,6 +433,7 @@ candidates:
     web="{{ REGISTRY }}/vauban-web-ci@${digest[vauban-web]}"
     {{ just_executable() }} web-check "$web"
     {{ just_executable() }} scenarios "$web" "{{ REGISTRY }}/vauban-ci@${digest[vauban]}"
+    {{ just_executable() }} try-check "$web" "{{ REGISTRY }}/vauban-ci@${digest[vauban]}"
 
 # Deletes candidate images nobody has pushed to for `days`; released images live in other packages.
 prune-candidates days="14":
