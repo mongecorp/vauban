@@ -34,17 +34,21 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
         </div>
         <a hlmBtn routerLink="/login" i18n>Sign in</a>
       } @else {
-        <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold" i18n>Choose a new password</h1>
-          <p class="text-muted-foreground text-sm text-balance" i18n>
-            An install administrator issued this link. It works once.
-          </p>
-        </div>
-        @if (!secret) {
-          <p role="alert" class="text-sm" i18n>This link holds no password reset.</p>
-        } @else if (isNoLongerWorking()) {
-          <p role="alert" class="text-sm">{{ refusal()?.detail }}</p>
+        @if (!secret || isNoLongerWorking()) {
+          <h1 class="text-center text-2xl font-bold" i18n>Reset a password</h1>
+          @if (!secret) {
+            <p role="alert" class="text-sm" i18n>This link holds no password reset.</p>
+          } @else {
+            <p role="alert" class="text-sm">{{ refusal()?.detail }}</p>
+          }
+          <a hlmBtn routerLink="/login" i18n>Sign in</a>
         } @else {
+          <div class="flex flex-col items-center gap-1 text-center">
+            <h1 class="text-2xl font-bold" i18n>Choose a new password</h1>
+            <p class="text-muted-foreground text-sm text-balance" i18n>
+              An install administrator issued this link. It works once.
+            </p>
+          </div>
           <form [formRoot]="resetForm">
             <hlm-field-group>
               @if (name(); as name) {
@@ -136,6 +140,7 @@ export class ResetForm implements OnInit {
           const refusal = await this.passwordReset.reset(this.secret, field().value().password);
           this.refusal.set(refusal);
           this.isSet.set(!refusal);
+          this.isNoLongerWorking.set(!!refusal?.isSpent);
         },
       },
     },

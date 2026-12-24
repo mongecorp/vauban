@@ -194,4 +194,47 @@ describe('JoinForm', () => {
 
     expect(text(harness)).toContain('This link holds no invitation.');
   });
+
+  function signIn() {
+    return document.querySelector<HTMLAnchorElement>('a[href="/login"]')?.textContent?.trim();
+  }
+
+  function asksForAPassword(harness: RouterTestingHarness) {
+    return (
+      !!document.querySelector('input[autocomplete="new-password"]') ||
+      text(harness).includes('Choose the password')
+    );
+  }
+
+  it('offers to sign in from a link without a secret, and asks for no password', async () => {
+    const harness = await openedAt('/join');
+
+    expect([signIn(), asksForAPassword(harness)]).toEqual(['Sign in', false]);
+  });
+
+  it('offers to sign in once the invitation no longer opens, and asks for no password', async () => {
+    const harness = await openedAt('/join#Xk2q-secret');
+    type('Choose a password (required)', PASSWORD);
+    join();
+    await settled(harness);
+    server.expectOne({ method: 'POST', url: ACCEPT.href }).flush(
+      {
+        type: 'urn:vauban:problem:invitation-invalid',
+        detail: 'This invitation cannot be accepted: it was used, withdrawn or has expired.',
+        status: 404,
+      },
+      NOT_FOUND,
+    );
+    await settled(harness);
+
+    expect([
+      document.querySelector('[role="alert"]')?.textContent?.trim(),
+      signIn(),
+      asksForAPassword(harness),
+    ]).toEqual([
+      'This invitation cannot be accepted: it was used, withdrawn or has expired.',
+      'Sign in',
+      false,
+    ]);
+  });
 });

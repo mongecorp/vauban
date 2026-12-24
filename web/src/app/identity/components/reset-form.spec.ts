@@ -145,6 +145,40 @@ describe('ResetForm', () => {
     expect(text(harness)).toContain('This link holds no password reset.');
   });
 
+  function signIn() {
+    return document.querySelector<HTMLAnchorElement>('a[href="/login"]')?.textContent?.trim();
+  }
+
+  function asksForAPassword(harness: RouterTestingHarness) {
+    return (
+      !!document.querySelector('input[autocomplete="new-password"]') ||
+      text(harness).includes('Choose a new password')
+    );
+  }
+
+  it('offers to sign in from a link without a secret, and asks for no password', async () => {
+    const harness = await openedAt('/reset');
+
+    expect([signIn(), asksForAPassword(harness)]).toEqual(['Sign in', false]);
+  });
+
+  it('offers to sign in once the link no longer works, and asks for no password', async () => {
+    const harness = await openedAt('/reset#Xk2q-secret');
+
+    (await sent(harness)).flush(
+      {
+        type: 'urn:vauban:problem:password-reset-invalid',
+        detail:
+          'This reset link no longer works: it was used, withdrawn or it expired. Ask an install administrator for a new one.',
+        status: 404,
+      },
+      NOT_FOUND,
+    );
+    await settled(harness);
+
+    expect([signIn(), asksForAPassword(harness)]).toEqual(['Sign in', false]);
+  });
+
   describe('where the link can be looked up', () => {
     beforeEach(async () => {
       const loading = TestBed.inject(ApiHome).load();
@@ -183,6 +217,22 @@ describe('ResetForm', () => {
         'This reset link no longer works',
       );
       expect(document.querySelector('#reset-password')).toBeNull();
+    });
+
+    it('offers to sign in at once from a link that no longer works', async () => {
+      const harness = await openedAt('/reset#Xk2q-secret');
+      server.expectOne({ method: 'POST', url: LOOKUP.href }).flush(
+        {
+          type: 'urn:vauban:problem:password-reset-invalid',
+          detail:
+            'This reset link no longer works: it was used, withdrawn or it expired. Ask an install administrator for a new one.',
+          status: 404,
+        },
+        NOT_FOUND,
+      );
+      await settled(harness);
+
+      expect([signIn(), asksForAPassword(harness)]).toEqual(['Sign in', false]);
     });
   });
 });

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -19,6 +19,7 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
     HlmInputImports,
     HlmInputGroupImports,
     PasswordReveal,
+    RouterLink,
   ],
   providers: [InvitationAcceptance],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -26,11 +27,19 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
     <div class="flex flex-col gap-6">
       <div class="flex flex-col items-center gap-1 text-center">
         <h1 class="text-2xl font-bold" i18n>Join Vauban</h1>
-        <p class="text-muted-foreground text-sm text-balance" i18n>
-          Choose the password you will sign in with.
-        </p>
+        @if (secret && !refusal()?.isSpent) {
+          <p class="text-muted-foreground text-sm text-balance" i18n>
+            Choose the password you will sign in with.
+          </p>
+        }
       </div>
-      @if (secret) {
+      @if (!secret) {
+        <p role="alert" class="text-sm" i18n>This link holds no invitation.</p>
+        <a hlmBtn routerLink="/login" i18n>Sign in</a>
+      } @else if (refusal()?.isSpent) {
+        <p role="alert" class="text-sm">{{ refusal()?.detail }}</p>
+        <a hlmBtn routerLink="/login" i18n>Sign in</a>
+      } @else {
         <form [formRoot]="joinForm">
           <hlm-field-group>
             <hlm-field>
@@ -62,8 +71,6 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
             <button hlmBtn type="submit" [disabled]="joinForm().submitting()" i18n>Join</button>
           </hlm-field-group>
         </form>
-      } @else {
-        <p role="alert" class="text-sm" i18n>This link holds no invitation.</p>
       }
     </div>
   `,
