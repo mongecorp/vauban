@@ -106,6 +106,17 @@ export class ArtefactPage {
     })),
   );
 
+  /** Each SBOM a repository was judged on, or would have been, in place of what Vauban could not
+   * read, once each. */
+  readonly suppliedCompositions = computed(() => {
+    const supplied = (this.verdicts() ?? []).flatMap((verdict) =>
+      verdict.supplied ? [verdict.supplied] : [],
+    );
+    return supplied.filter(
+      (composition, at) => supplied.findIndex((each) => each.sbom === composition.sbom) === at,
+    );
+  });
+
   /** Reads the artefact at the address the home's template gives for `digest`, in place of the one
    * read before. */
   async load(digest: string): Promise<void> {

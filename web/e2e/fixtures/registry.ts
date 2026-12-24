@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const OCI_MANIFEST = 'application/vnd.oci.image.manifest.v1+json';
+const CYCLONEDX = 'application/vnd.cyclonedx+json';
 const OCI_INDEX = 'application/vnd.oci.image.index.v1+json';
 
 /** Where serve answers the registry API: tests/e2e/run.sh's serve, which the dev server does not proxy. */
@@ -206,6 +207,55 @@ async function pushedManifest(
   });
   expect(put.status(), await put.text()).toBe(201);
   return manifest;
+}
+
+/**
+ * Pushes to `repository`, as the principal `app` is signed in as, a CycloneDX SBOM claiming the
+ * components of `purls`, as a referrer of the image `subject`; answers the SBOM manifest's digest.
+ */
+export async function pushedSbomAbout(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  subject: string,
+  purls: readonly string[],
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const document = Buffer.from(
+    JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.6',
+      components: purls.map((purl) => ({ type: 'library', name: purl, purl })),
+    }),
+  );
+  const empty = Buffer.from('{}');
+  const [documentDigest, emptyDigest] = [
+    await pushedBlob(request, bearer, repository, document),
+    await pushedBlob(request, bearer, repository, empty),
+  ];
+  const manifest = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_MANIFEST,
+      artifactType: CYCLONEDX,
+      config: {
+        mediaType: 'application/vnd.oci.empty.v1+json',
+        digest: emptyDigest,
+        size: empty.length,
+      },
+      layers: [{ mediaType: CYCLONEDX, digest: documentDigest, size: document.length }],
+      subject: { mediaType: OCI_MANIFEST, digest: subject, size: 1 },
+    }),
+  );
+  const digest = digestOf(manifest);
+  const put = await request.put(`/v2/${repository}/manifests/${digest}`, {
+    headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_MANIFEST },
+    data: manifest,
+  });
+  expect(put.status(), await put.text()).toBe(201);
+  await request.dispose();
+  return digest;
 }
 
 /**

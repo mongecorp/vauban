@@ -497,6 +497,57 @@ describe('Artefact', () => {
     );
   });
 
+  const SBOM = 'sha256:5b0e3c1d2a4f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9';
+  const SIGNED_BY_A_SIGNER = {
+    identity: 'release@acme.example',
+    issuer: 'https://token.actions.githubusercontent.com',
+  };
+
+  function supplied(overrides: object = {}) {
+    return {
+      isJudgedOn: true,
+      sbom: SBOM,
+      signedBy: SIGNED_BY_A_SIGNER,
+      components: 214,
+      uncompared: 3,
+      ...overrides,
+    };
+  }
+
+  async function besideSupplied(composition: object | undefined) {
+    const fixture = await judged([
+      { repository: 'team/app', verdict: 'compliant', asOf: AS_OF, supplied: composition },
+    ]);
+    return heldIn(fixture, 'team/app');
+  }
+
+  it('says beside a verdict that it was judged on the supplied SBOM, whose signer the repository trusts', async () => {
+    expect(await besideSupplied(supplied())).toContain(
+      'Judged on the supplied SBOM, whose signer team/app trusts.',
+    );
+  });
+
+  it('says beside a verdict that it was judged on the supplied SBOM, signed with a key the repository trusts', async () => {
+    expect(
+      await besideSupplied(supplied({ signedBy: { fingerprint: 'sha256:921f1ae0' } })),
+    ).toContain('Judged on the supplied SBOM, signed with a key team/app trusts.');
+  });
+
+  it('says beside a verdict that the repository did not judge it on the supplied SBOM, and why', async () => {
+    const beside = await besideSupplied(supplied({ isJudgedOn: false }));
+
+    expect([
+      beside.includes(
+        'team/app did not judge it on the supplied SBOM: its licence rules need a composition Vauban read itself.',
+      ),
+      beside.includes('Judged on the supplied SBOM'),
+    ]).toEqual([true, false]);
+  });
+
+  it('says nothing of a supplied SBOM beside a verdict that was not judged on one', async () => {
+    expect(await besideSupplied(undefined)).not.toContain('supplied SBOM');
+  });
+
   it('leads from each verdict to the advisory set it was judged against', async () => {
     const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
 
@@ -774,6 +825,57 @@ describe('Artefact', () => {
   function composition(fixture: ComponentFixture<Artefact>): string {
     return panel(fixture, 'Composition');
   }
+
+  async function suppliedIn(repositories: string[], composition: object | undefined) {
+    return judged(
+      repositories.map((repository) => ({
+        repository,
+        verdict: 'compliant',
+        asOf: AS_OF,
+        supplied: composition,
+      })),
+    );
+  }
+
+  it('says above its components that its composition was supplied as an SBOM, and by whom', async () => {
+    const fixture = await suppliedIn(['team/app'], supplied());
+
+    expect(composition(fixture)).toContain(
+      'Vauban could not read its composition; it was supplied as an SBOM, signed by release@acme.example, identity issued by https://token.actions.githubusercontent.com. See the SBOM',
+    );
+  });
+
+  it('says its composition was supplied as an SBOM signed with a key, naming the key', async () => {
+    const fixture = await suppliedIn(
+      ['team/app'],
+      supplied({ signedBy: { fingerprint: 'sha256:921f1ae0' } }),
+    );
+
+    expect(composition(fixture)).toContain(
+      'Vauban could not read its composition; it was supplied as an SBOM, signed with a key, sha256:921f1ae0.',
+    );
+  });
+
+  it('leads from a supplied composition to the SBOM it was supplied as', async () => {
+    const fixture = await suppliedIn(['team/app'], supplied());
+
+    const link = (fixture.nativeElement as HTMLElement).querySelector(
+      `a[href="/supply/artefacts/${SBOM}"]`,
+    );
+    expect(link?.textContent?.trim()).toBe('See the SBOM');
+  });
+
+  it('says once that its composition was supplied, whichever repositories were judged on it', async () => {
+    const fixture = await suppliedIn(['team/app', 'team/web'], supplied());
+
+    expect(composition(fixture).split('supplied as an SBOM').length - 1).toBe(1);
+  });
+
+  it('says nothing of a supplied composition where none stands in', async () => {
+    const fixture = await suppliedIn(['team/app'], undefined);
+
+    expect(composition(fixture)).not.toContain('supplied as an SBOM');
+  });
 
   it('states a complete composition with how many components it holds', async () => {
     const fixture = await composed({ quality: 'complete', components: [OPENSSL, OPENSSL] });

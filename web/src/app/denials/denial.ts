@@ -437,6 +437,22 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               <dt class="text-muted-foreground" i18n>Repository</dt>
               <dd class="break-all">{{ denial.repository }}</dd>
             }
+            @if (denial.supplied?.isJudgedOn && denial.supplied; as supplied) {
+              <dt class="text-muted-foreground" i18n>Composition</dt>
+              <dd class="wrap-anywhere">
+                @if (supplied.signedBy.fingerprint) {
+                  <ng-container i18n
+                    >Supplied as an SBOM, signed with a key,
+                    {{ supplied.signedBy.fingerprint }}</ng-container
+                  >
+                } @else {
+                  <ng-container i18n
+                    >Supplied as an SBOM, signed by <bdi>{{ supplied.signedBy.identity }}</bdi>,
+                    identity issued by <bdi>{{ supplied.signedBy.issuer }}</bdi></ng-container
+                  >
+                }
+              </dd>
+            }
             @if (denial.trustDeclaredBy && denial.trustDeclaredBy !== denial.repository) {
               <dt class="text-muted-foreground" i18n>Trust declared by</dt>
               <dd class="break-all">{{ denial.trustDeclaredBy }}</dd>

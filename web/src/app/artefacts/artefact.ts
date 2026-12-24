@@ -7,6 +7,7 @@ import { FrameState } from '../shell/frame-state';
 import { TrailName } from '../shell/trail-name';
 import { ArtefactPage } from './artefact-page';
 import { ArtefactComposition } from './components/artefact-composition';
+import { SuppliedComposition } from './components/supplied-composition';
 import { ArtefactFindings } from './components/artefact-findings';
 import { ArtefactImages } from './components/artefact-images';
 import { ArtefactProvenance } from './components/artefact-provenance';
@@ -23,6 +24,7 @@ import { mediaTypeSaid } from '@shared/named';
   selector: 'vb-artefact',
   imports: [
     ArtefactComposition,
+    SuppliedComposition,
     ArtefactFindings,
     ArtefactImages,
     ArtefactPromotion,
@@ -100,7 +102,10 @@ import { mediaTypeSaid } from '@shared/named';
               </button>
               <button [hlmTabsTrigger]="'waivers'" i18n>Waivers</button>
             </hlm-tabs-list>
-            <div [hlmTabsContent]="'composition'">
+            <div [hlmTabsContent]="'composition'" class="flex flex-col gap-4">
+              @for (supplied of page.suppliedCompositions(); track supplied.sbom) {
+                <vb-supplied-composition [supplied]="supplied" />
+              }
               @if (page.composition(); as composition) {
                 <vb-artefact-composition
                   [composition]="composition"
