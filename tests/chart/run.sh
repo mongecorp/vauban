@@ -342,6 +342,14 @@ if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2
   else
     echo "FAIL the example lets nobody enforce policy on: $unsettable"; failures=$((failures + 1))
   fi
+  settings=$(yq -r 'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec.containers[0].env[]
+    | select(.name == "VAUBAN_ADVISORY_FEEDS" or .name == "VAUBAN_ADVISORY_SOURCE") | .value' <<<"$example_rendered" |
+    { grep -vxF -- '---' || true; } | sort | paste -sd' ' -)
+  if [[ $settings == "Debian,Alpine,npm,Maven https://osv-vulnerabilities.storage.googleapis.com" ]]; then
+    echo "ok   the example downloads every advisory feed Vauban compares"
+  else
+    echo "FAIL the example downloads '$settings', not every advisory feed Vauban compares"; failures=$((failures + 1))
+  fi
 else
   echo "FAIL the first-install example did not render: $example_rendered"; failures=$((failures + 1))
 fi
