@@ -64,3 +64,13 @@ pub trait SuppliedSboms: Send + Sync {
         digest: &str,
     ) -> impl Future<Output = Result<Option<CompositionSource>, ReadModelError>> + Send;
 }
+
+/// How far composition is in reading what was pushed, the SBOMs supplied for an artefact among it.
+pub trait SupplyReading: Send + Sync {
+    /// Whether composition is yet to read one of `manifests`; one whose reading was given up on is
+    /// read.
+    fn is_any_unread(
+        &self,
+        manifests: &[Digest],
+    ) -> impl Future<Output = Result<bool, ReadModelError>> + Send;
+}

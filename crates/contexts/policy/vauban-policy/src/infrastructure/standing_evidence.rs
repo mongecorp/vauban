@@ -1,4 +1,5 @@
 use uuid::Uuid;
+use vauban_composition::contract::SupplyReading;
 use vauban_provenance::contract::{
     AttachmentsReading, HeldUnder, ProvenanceRead, ProvenanceStandings, SignatureShortfall,
     SignatureStanding, SignatureStandings,
@@ -13,21 +14,23 @@ use crate::domain::IndexProvenances;
 /// artefact, and how far reading what is attached to it is; an artefact not signed by whom it
 /// trusts stands as signed by an index that repository holds listing it, signed by whom it trusts,
 /// and the provenances of each such index are read beside its own.
-pub struct StandingEvidence<S, P, L, A, R> {
+pub struct StandingEvidence<S, P, L, A, R, C> {
     pub signatures: S,
     pub provenances: P,
     pub indexes: L,
     pub attachments: A,
     pub reading: R,
+    pub supply: C,
 }
 
-impl<S, P, L, A, R> ProvenanceEvidence for StandingEvidence<S, P, L, A, R>
+impl<S, P, L, A, R, C> ProvenanceEvidence for StandingEvidence<S, P, L, A, R, C>
 where
     S: SignatureStandings,
     P: ProvenanceStandings,
     L: ListingIndexes,
     A: ArtefactAttachments,
     R: AttachmentsReading,
+    C: SupplyReading,
 {
     async fn of(
         &self,
@@ -65,9 +68,31 @@ where
             .await
             .map_err(unavailable)
     }
+
+    async fn has_unread_referrers(
+        &self,
+        digest: &Digest,
+        repository: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
+        let referring = self
+            .attachments
+            .referring_to(digest)
+            .await
+            .map_err(unavailable)?;
+        let is_supply_unread = self.supply.is_any_unread(&referring).await;
+        if is_supply_unread.map_err(unavailable)? {
+            return Ok(true);
+        }
+        for referrer in &referring {
+            if self.has_unread_attachments(referrer, repository).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
-impl<S, P, L, A, R> StandingEvidence<S, P, L, A, R>
+impl<S, P, L, A, R, C> StandingEvidence<S, P, L, A, R, C>
 where
     S: SignatureStandings,
     P: ProvenanceStandings,
@@ -132,7 +157,7 @@ where
     }
 }
 
-impl<S, P, L, A: ArtefactAttachments, R> StandingEvidence<S, P, L, A, R> {
+impl<S, P, L, A: ArtefactAttachments, R, C> StandingEvidence<S, P, L, A, R, C> {
     /// Whether an upstream could not be asked what is attached to the artefact, or to an index
     /// listing it.
     async fn is_any_to_ask(
@@ -151,7 +176,7 @@ impl<S, P, L, A: ArtefactAttachments, R> StandingEvidence<S, P, L, A, R> {
     }
 }
 
-impl<S, P: ProvenanceStandings, L, A, R> StandingEvidence<S, P, L, A, R> {
+impl<S, P: ProvenanceStandings, L, A, R, C> StandingEvidence<S, P, L, A, R, C> {
     /// The provenances of each index listing the artefact, under the trust judging the artefact.
     async fn index_provenances(
         &self,
@@ -174,7 +199,7 @@ impl<S, P: ProvenanceStandings, L, A, R> StandingEvidence<S, P, L, A, R> {
     }
 }
 
-impl<S: SignatureStandings, P, L, A, R> StandingEvidence<S, P, L, A, R> {
+impl<S: SignatureStandings, P, L, A, R, C> StandingEvidence<S, P, L, A, R, C> {
     /// The first index `listing` the artefact whose signer is trusted, and how its signatures
     /// stand; else whether one awaits the reading of its signature's algorithm; else
     /// the first signed by whom it trusts with an algorithm it does not accept.

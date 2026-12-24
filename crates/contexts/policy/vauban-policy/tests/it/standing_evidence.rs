@@ -3,6 +3,8 @@ use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::StandingEvidence;
 
 use crate::no_indexes::NoIndexes;
+use crate::supply_read::SupplyRead;
+use vauban_composition::contract::{ReadModelError as UnreadSupply, SupplyReading};
 use vauban_provenance::contract::{
     AttachedProvenance, AttachmentsReading, AttestationStanding, HeldUnder, ProvenanceRead,
     ProvenanceStandings, ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings,
@@ -69,6 +71,10 @@ impl ArtefactAttachments for Attached {
         Ok(vec![signature()])
     }
 
+    async fn referring_to(&self, _: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(Vec::new())
+    }
+
     async fn are_to_ask(&self, _: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
         Ok(self.is_to_ask)
     }
@@ -99,6 +105,7 @@ async fn evidence_of_nothing_held(is_to_ask: bool) -> Evidence {
         indexes: NoIndexes,
         attachments: Attached { is_to_ask },
         reading: Unread,
+        supply: SupplyRead,
     };
     evidence
         .of(&digest(), "team/app", TRUSTING)
@@ -121,13 +128,15 @@ fn signature() -> Digest {
         .expect("a well-formed digest")
 }
 
-fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes, Attached, Unread> {
+fn evidence()
+-> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes, Attached, Unread, SupplyRead> {
     StandingEvidence {
         signatures: TrustedUnderOne,
         provenances: VouchedUnderOne,
         indexes: NoIndexes,
         attachments: Attached { is_to_ask: true },
         reading: Unread,
+        supply: SupplyRead,
     }
 }
 
@@ -230,4 +239,114 @@ async fn an_artefact_nothing_is_attached_to_is_unsigned_once_its_upstream_was_as
         evidence.signature,
         SignatureStanding::Untrusted(SignatureShortfall::Unsigned)
     );
+}
+
+fn sbom() -> Digest {
+    format!("sha256:{}", "5b".repeat(32))
+        .parse()
+        .expect("a well-formed digest")
+}
+
+/// An SBOM refers to the artefact, and the one signature held is the SBOM's.
+struct ReferredToByAnSbom;
+
+impl ArtefactAttachments for ReferredToByAnSbom {
+    async fn attached_to(&self, asked: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(if *asked == sbom() {
+            vec![signature()]
+        } else {
+            Vec::new()
+        })
+    }
+
+    async fn referring_to(&self, asked: &Digest) -> Result<Vec<Digest>, PlacementsError> {
+        Ok(if *asked == digest() {
+            vec![sbom()]
+        } else {
+            Vec::new()
+        })
+    }
+
+    async fn are_to_ask(&self, _: &Digest, _: Uuid) -> Result<bool, PlacementsError> {
+        Ok(false)
+    }
+}
+
+/// Composition is still to read the SBOM.
+struct SbomUnread;
+
+impl SupplyReading for SbomUnread {
+    async fn is_any_unread(&self, manifests: &[Digest]) -> Result<bool, UnreadSupply> {
+        Ok(manifests.contains(&sbom()))
+    }
+}
+
+/// Nothing attached is still to be read.
+struct AllRead;
+
+impl AttachmentsReading for AllRead {
+    async fn is_any_unread(&self, _: &[Digest]) -> Result<bool, ReadModelError> {
+        Ok(false)
+    }
+}
+
+async fn has_unread_referrers(
+    evidence: StandingEvidence<
+        Nothing,
+        Nothing,
+        NoIndexes,
+        ReferredToByAnSbom,
+        impl AttachmentsReading,
+        impl SupplyReading,
+    >,
+) -> bool {
+    evidence
+        .has_unread_referrers(&digest(), "team/app")
+        .await
+        .expect("what refers to it is readable")
+}
+
+#[tokio::test]
+async fn an_artefact_has_unread_referrers_while_composition_is_still_to_read_an_sbom_referring_to_it()
+ {
+    let evidence = StandingEvidence {
+        signatures: Nothing,
+        provenances: Nothing,
+        indexes: NoIndexes,
+        attachments: ReferredToByAnSbom,
+        reading: AllRead,
+        supply: SbomUnread,
+    };
+
+    assert!(has_unread_referrers(evidence).await);
+}
+
+#[tokio::test]
+async fn an_artefact_has_unread_referrers_while_the_signature_of_an_sbom_referring_to_it_is_unread()
+{
+    let evidence = StandingEvidence {
+        signatures: Nothing,
+        provenances: Nothing,
+        indexes: NoIndexes,
+        attachments: ReferredToByAnSbom,
+        reading: Unread,
+        supply: SupplyRead,
+    };
+
+    assert!(has_unread_referrers(evidence).await);
+}
+
+#[tokio::test]
+async fn an_artefact_has_no_unread_referrers_once_an_sbom_referring_to_it_and_its_signature_are_read()
+ {
+    let evidence = StandingEvidence {
+        signatures: Nothing,
+        provenances: Nothing,
+        indexes: NoIndexes,
+        attachments: ReferredToByAnSbom,
+        reading: AllRead,
+        supply: SupplyRead,
+    };
+
+    assert!(!has_unread_referrers(evidence).await);
 }

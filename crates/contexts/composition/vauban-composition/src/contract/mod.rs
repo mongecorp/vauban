@@ -22,5 +22,5 @@ pub use read_model::{
     Uncomposed, UndeterminedCompositions,
 };
 pub use supplied_sbom::{
-    CompositionSource, Divergence, SuppliedSbom, SuppliedSbomSubjects, SuppliedSboms,
+    CompositionSource, Divergence, SuppliedSbom, SuppliedSbomSubjects, SuppliedSboms, SupplyReading,
 };
