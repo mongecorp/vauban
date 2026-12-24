@@ -167,9 +167,12 @@ old pods keep serving meanwhile.
 psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
 ```
 
-The operator `bootstrapSecret` names must be a person. A `serve` naming a service account there stops
-at startup, saying so, and the rollout waits on it while the old pods keep serving: name a person
-there, one who holds a password or has signed in through the identity provider, then upgrade again.
+The install's administrator is a person. Before upgrading, have `bootstrapSecret` name one, who holds
+a password or has signed in through the identity provider: a `serve` naming a service account there
+stops at startup, saying so, while the old pods keep serving. A service account named there before
+no longer administers the install nor sets its policy. If it is used for nothing else, revoke its
+tokens: `GET /api/service-accounts/<name>/tokens` lists them, each live one offers its `revoke`
+address, and a registry client using one is refused two seconds later at most.
 
 A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
 `vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every

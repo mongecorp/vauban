@@ -1326,9 +1326,11 @@ curl -sS --fail-with-body --cookie session -H "Origin: $VAUBAN" \
 rm session
 ```
 
-The account may do nothing until a repository's declaration grants it something, such as
-`released;read=ci-releases;write=ci-releases`. Apply that declaration between the last two steps: a
-grant to a name nobody holds yet is skipped, and a token's scope names declared repositories only.
+The install's administrator is a person: a service account never administers the install nor sets
+its policy, whatever it is granted. The account may do nothing until a repository's declaration
+grants it something, such as `released;read=ci-releases;write=ci-releases`. Apply that declaration
+between the last two steps: a grant to a name nobody holds yet is skipped, and a token's scope names
+declared repositories only.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.

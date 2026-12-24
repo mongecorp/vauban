@@ -43,10 +43,11 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
             .iter()
             .map(|resource| is_permitted_by_rule(actor, action, *resource))
             .collect();
+        let is_denied_by_rule = self.denied_by_rule(actor, action, resources).await?;
         let asked: Vec<(usize, Grant)> = resources
             .iter()
             .enumerate()
-            .filter(|(at, _)| !is_permitted[*at])
+            .filter(|(at, _)| !is_permitted[*at] && !is_denied_by_rule[*at])
             .flat_map(|(at, resource)| {
                 [actor, PrincipalId::ANONYMOUS]
                     .into_iter()
@@ -75,6 +76,32 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
                     Decision::denied(actor, action, *resource)
                 }
             })
+            .collect())
+    }
+}
+
+impl<G: Grants> LocalAuthorisation<G> {
+    /// Whether each resource is denied whatever is held: the install's administration and its
+    /// policy are a person's, never a service account's.
+    async fn denied_by_rule(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resources: &[Resource],
+    ) -> Result<Vec<bool>, AuthorisationError> {
+        let is_a_person_s = |resource: &Resource| {
+            matches!(action, Action::Administer | Action::SetPolicy)
+                && *resource == Resource::install()
+        };
+        let is_service_account = resources.iter().any(is_a_person_s)
+            && self
+                .grants
+                .is_service_account(actor)
+                .await
+                .map_err(|error| AuthorisationError::Unavailable(Box::new(error)))?;
+        Ok(resources
+            .iter()
+            .map(|resource| is_service_account && is_a_person_s(resource))
             .collect())
     }
 }
