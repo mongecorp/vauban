@@ -1,5 +1,4 @@
-//! A purl an SBOM claims is kept as Vauban writes one it read itself: every byte outside printable
-//! ASCII percent-encoded, the claim kept.
+//! A claimed component is written as one Vauban read itself.
 
 use serde_json::{Value, json};
 use vauban_composition::domain::SuppliedClaims;
@@ -36,7 +35,7 @@ fn spdx_claiming(purl: &str) -> Value {
 }
 
 #[test]
-fn a_claimed_purl_holding_a_control_or_bidirectional_character_is_kept_percent_encoded() {
+fn a_claimed_component_is_written_as_one_vauban_read_itself() {
     assert_eq!(
         claimed(&cyclonedx_claiming("pkg:npm/left\u{202e}pad\u{7}@1.3.0")),
         vec!["pkg:npm/left%E2%80%AEpad%07@1.3.0"]
@@ -44,7 +43,7 @@ fn a_claimed_purl_holding_a_control_or_bidirectional_character_is_kept_percent_e
 }
 
 #[test]
-fn a_purl_an_spdx_document_claims_is_kept_percent_encoded_too() {
+fn a_component_an_spdx_document_claims_is_too() {
     assert_eq!(
         claimed(&spdx_claiming("pkg:npm/caf\u{e9} au lait@1.0.0")),
         vec!["pkg:npm/caf%C3%A9%20au%20lait@1.0.0"]
@@ -52,7 +51,7 @@ fn a_purl_an_spdx_document_claims_is_kept_percent_encoded_too() {
 }
 
 #[test]
-fn a_claimed_purl_already_written_as_vauban_writes_one_is_kept_as_it_is() {
+fn one_already_written_so_is_kept_as_it_is() {
     assert_eq!(
         claimed(&cyclonedx_claiming(
             "pkg:npm/%40angular/core@17.0.0?arch=x86_64"
