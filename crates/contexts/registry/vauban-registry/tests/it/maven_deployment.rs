@@ -245,6 +245,69 @@ async fn refuses_a_caller_who_may_only_read_the_repository_the_bytes_it_holds() 
     );
 }
 
+/// A virtual Maven repository over a local one, both guarded, and its name.
+async fn a_guarded_virtual_repository() -> (Registry, String) {
+    let (name, member) = (maven_repository(), maven_repository());
+    let declared = [
+        format!("{name}=[{member}];ecosystem=maven"),
+        format!("{member};ecosystem=maven"),
+    ];
+    (Registry::guarded(&declared, &[]).await, name)
+}
+
+/// A remote Maven repository, guarded, and its name.
+async fn a_guarded_remote_repository() -> (Registry, String) {
+    let name = maven_repository();
+    let declared = [format!("{name}=http://127.0.0.1:9/maven2;ecosystem=maven")];
+    (Registry::guarded(&declared, &[]).await, name)
+}
+
+#[tokio::test]
+async fn tells_a_reader_that_a_virtual_repository_takes_no_deploy() {
+    let (registry, name) = a_guarded_virtual_repository().await;
+    let reader = registry.holder(&[Action::Read], &[&name]).await;
+
+    let refused = registry.deployed(Some(&reader), jar(), &jar_bytes()).await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::Virtual(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn tells_a_reader_that_a_remote_repository_takes_no_deploy() {
+    let (registry, name) = a_guarded_remote_repository().await;
+    let reader = registry.holder(&[Action::Read], &[&name]).await;
+
+    let refused = registry.deployed(Some(&reader), jar(), &jar_bytes()).await;
+
+    assert!(
+        matches!(refused, Err(DeployRefused::Remote(_))),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn tells_a_caller_who_may_not_read_a_virtual_or_remote_repository_only_that_it_may_not_deploy()
+ {
+    for (registry, name) in [
+        a_guarded_virtual_repository().await,
+        a_guarded_remote_repository().await,
+    ] {
+        let stranger = registry.holder(&[Action::Promote], &[&name]).await;
+
+        let refused = registry
+            .deployed(Some(&stranger), jar(), &jar_bytes())
+            .await;
+
+        assert!(
+            matches!(refused, Err(DeployRefused::NotPermitted(_))),
+            "{refused:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn refuses_a_file_deployed_into_a_retired_repository() {
     let jar_bytes = jar_bytes();

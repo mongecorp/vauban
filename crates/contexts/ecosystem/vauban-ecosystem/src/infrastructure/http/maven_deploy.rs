@@ -73,7 +73,7 @@ fn refusal(caller: &Caller, refused: MavenDeployRefused) -> Response {
         MavenDeployRefused::NotPermitted if caller.principal() == PrincipalId::ANONYMOUS => {
             unauthorized()
         }
-        MavenDeployRefused::NotLocal => {
+        MavenDeployRefused::Virtual(_) | MavenDeployRefused::Remote(_) => {
             let mut response = plain(StatusCode::METHOD_NOT_ALLOWED, &refused.to_string());
             response
                 .headers_mut()

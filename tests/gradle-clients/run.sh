@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Gradle publishes a library with two variants to Vauban, Gradle module metadata included, and a
-# second build resolves the variant only that metadata names: read by its POM alone, Gradle finds
-# no variant offering it. Gradle is pinned to its content, and runs on the JDK the host provides.
+# Gradle publishes a library with two variants to Vauban with the lines Get set up gives, Gradle
+# module metadata included, and a second build resolves the variant only that metadata names: read
+# by its POM alone, Gradle finds no variant offering it. Gradle is pinned to its content, and runs
+# on the JDK the host provides.
 
 set -euo pipefail
 
@@ -14,6 +15,7 @@ GRADLE_VERSION="8.14.3"
 GRADLE_SHA256="bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531"
 GRADLE_HOME_DIRECTORY="${GRADLE_CACHE:-${HOME}/.cache/gradle-distributions}/gradle-${GRADLE_VERSION}"
 source tests/support/serve.sh
+source tests/support/get_set_up.sh
 
 WORK="$(mktemp -d)"
 trap 'stop_vauban; rm -rf "${WORK}"' EXIT
@@ -66,24 +68,22 @@ GRADLE
 echo "→ Gradle ${GRADLE_VERSION} publishes com.acme:lib:1.0, its main jar and its fast variant"
 library="${WORK}/library"
 mkdir -p "${library}/src/main/java/com/acme" "${library}/src/fast/java/com/acme/fast"
-echo 'rootProject.name = "lib"' >"${library}/settings.gradle"
-cat >"${library}/build.gradle" <<GRADLE
+echo 'rootProject.name = "lib"' >"${library}/settings.gradle.kts"
+cat >"${library}/build.gradle.kts" <<GRADLE
 plugins {
-    id "java-library"
-    id "maven-publish"
+    \`java-library\`
+    \`maven-publish\`
 }
 group = "com.acme"
 version = "1.0"
-sourceSets { fast }
+val fast by sourceSets.creating
 java {
-    registerFeature("fast") { usingSourceSet(sourceSets.fast) }
+    registerFeature("fast") { usingSourceSet(fast) }
 }
 publishing {
-    publications { library(MavenPublication) { from components.java } }
-    repositories {
-$(maven_repository "${VAUBAN_MAVEN}")
-    }
+    publications { create<MavenPublication>("library") { from(components["java"]) } }
 }
+$(get_set_up gradlePublishing "${VAUBAN_MAVEN}" "${PRINCIPAL}")
 GRADLE
 echo 'package com.acme; public class Lib {}' >"${library}/src/main/java/com/acme/Lib.java"
 echo 'package com.acme.fast; public class Fast {}' >"${library}/src/fast/java/com/acme/fast/Fast.java"
