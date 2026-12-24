@@ -69,11 +69,16 @@ serve_pods() {
 # An evicted pod stays listed until it is deleted, where its event expires within the hour. One that
 # stopped cleanly when evicted is listed as succeeded, with no reason.
 stopped_pods() {
-  serve_pods | jq -c '[.items[] | select(.status.phase == ("Failed", "Succeeded")) | .metadata.name]'
+  serve_pods | jq -c '[.items[] | select(.metadata.deletionTimestamp == null)
+    | select(.status.phase == ("Failed", "Succeeded")) | .metadata.name]'
+}
+
+restarts_by_pod() {
+  serve_pods | jq -c '[.items[] | {(.metadata.uid): (.status.containerStatuses[0].restartCount // 0)}] | add // {}'
 }
 
 if [[ -n $namespace ]]; then
-  restarts_before=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
+  restarts_before=$(restarts_by_pod)
   stopped_before=$(stopped_pods)
 fi
 
@@ -91,11 +96,10 @@ echo "     $rounds rounds of $blob_size-byte layers, every pull checked by diges
 
 if [[ -n $namespace ]]; then
   stopped=$(stopped_pods | jq --argjson before "$stopped_before" '. - $before | length')
-  restarts_after=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
+  restarts=$(restarts_by_pod | jq --argjson before "$restarts_before" \
+    '[to_entries[] | .value - ($before[.key] // 0) | select(. > 0)] | add // 0')
   if ((stopped > 0)); then echo "FAIL $stopped serve pods stopped for good"; failures=$((failures + 1)); fi
-  if ((restarts_after > restarts_before)); then
-    echo "FAIL serve restarted $((restarts_after - restarts_before)) times"; failures=$((failures + 1))
-  fi
+  if ((restarts > 0)); then echo "FAIL serve restarted $restarts times"; failures=$((failures + 1)); fi
 fi
 
 ((failures == 0)) && echo "soak: pass"

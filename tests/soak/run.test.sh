@@ -34,18 +34,23 @@ mkdir "$WORK/bin"
 cat > "$WORK/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/asked"
-ended() { echo ", {\"metadata\":{\"name\":\"serve-$1\"},\"spec\":{\"containers\":[{}]},\"status\":$2}"; }
+pod() { echo "{\"metadata\":{\"name\":\"serve-$1\",\"uid\":\"$1\"$3},\"spec\":{\"containers\":[{}]},\"status\":$2}"; }
+running() { echo "{\"phase\":\"Running\",\"containerStatuses\":[{\"restartCount\":$1}]}"; }
 evicted='{"phase":"Failed","reason":"Evicted"}'
 exited='{"phase":"Succeeded","containerStatuses":[{"restartCount":0}]}'
+during() { [[ $HAPPENS == "$1" && -e $WORK/pushed ]]; }
 case "$*" in
   "config view"*) echo "https://cluster.test:6443" ;;
   *"get events"*) echo '{"items":[]}' ;;
   *"get pods"*)
-    echo '{"items":[{"metadata":{"name":"serve-a"},"spec":{"nodeName":"a-node","containers":[{"resources":{"limits":{"ephemeral-storage":"1207959552"}}}]},"status":{"phase":"Running","containerStatuses":[{"restartCount":0}]}}'
-    [[ $EVICTED != before ]] || ended old "$evicted"
-    [[ $EVICTED != during || ! -e $WORK/pushed ]] || ended new "$evicted"
-    [[ $EVICTED != cleanly || ! -e $WORK/pushed ]] || ended new "$exited"
-    echo ']}' ;;
+    {
+      if during restarted; then pod a "$(running 1)"; else pod a "$(running 0)"; fi
+      if [[ $HAPPENS == restarted ]] && ! during restarted; then pod old "$(running 3)"; fi
+      if [[ $HAPPENS == before ]]; then pod old "$evicted"; fi
+      if during evicted; then pod new "$evicted"; fi
+      if during cleanly; then pod new "$exited"; fi
+      if during rollout; then pod old "$exited" ',"deletionTimestamp":"2026-01-01T00:00:00Z"'; fi
+    } | jq -s '{items: .}' ;;
 esac
 STUB
 chmod +x "$WORK/bin/kubectl"
@@ -61,9 +66,9 @@ expect() {
 }
 soaked() {
   rm -f "$WORK/pushed"
-  EVICTED=$1 PATH="$WORK/bin:$PATH" just soak "http://127.0.0.1:$(<"$WORK/port")" 1 an-install >"$WORK/out" 2>&1
+  HAPPENS=$1 PATH="$WORK/bin:$PATH" just soak "http://127.0.0.1:$(<"$WORK/port")" 1 an-install >"$WORK/out" 2>&1
 }
-refused() { ! soaked "$1" && grep -q 'FAIL 1 serve pods stopped for good' "$WORK/out"; }
+refused() { ! soaked "$1" && grep -q "FAIL $2" "$WORK/out"; }
 asks_only_for_its_pods() { ! grep -vE '^-n an-install get pods ' "$WORK/asked"; }
 names_no_install() { ! grep -E '127\.0\.0\.1|an-install' "$WORK/out"; }
 masked() {
@@ -71,9 +76,11 @@ masked() {
     grep -qxF "::add-mask::$1"
 }
 
-expect "a serve pod evicted during the soak fails it" refused during
-expect "one evicted that stopped cleanly, which the cluster lists as completed, fails it" refused cleanly
+expect "a serve pod evicted during the soak fails it" refused evicted "1 serve pods stopped for good"
+expect "one evicted that stopped cleanly, which the cluster lists as completed, fails it" refused cleanly "1 serve pods stopped for good"
 expect "one evicted before it does not" soaked before
+expect "one a rollout is deleting does not" soaked rollout
+expect "a restart fails it, though a pod that had restarted more is gone" refused restarted "serve restarted 1 times"
 expect "a soak without an eviction passes" soaked never
 expect "it asks the cluster for nothing but the pods of its namespace" asks_only_for_its_pods
 expect "what it prints names neither the install nor its namespace" names_no_install
