@@ -82,19 +82,46 @@ fn image_verdicts_now(registry: &ServedRegistry, tag: &str) -> (Value, Vec<Value
     (verdict["verdict"].clone(), states)
 }
 
-/// The same, once `work` has judged the index and each image it lists.
+/// The same, once `work` has decided the index and each image it lists; past 20 s, a failure
+/// that says what each image's own verdict answers.
 fn image_verdicts(registry: &ServedRegistry, tag: &str) -> Vec<Value> {
     let asked = Instant::now();
     loop {
         let (verdict, images) = image_verdicts_now(registry, tag);
-        let is_settled = verdict == json!("judged-by-image")
-            && images.iter().all(|image| *image != json!("pending"));
-        if is_settled || asked.elapsed() > Duration::from_secs(20) {
-            assert_eq!(verdict, json!("judged-by-image"));
+        let is_decided = verdict == json!("judged-by-image")
+            && images
+                .iter()
+                .all(|image| *image == json!("compliant") || *image == json!("non-compliant"));
+        if is_decided {
             return images;
         }
+        assert!(
+            asked.elapsed() < Duration::from_secs(20),
+            "undecided after 20 s: {verdict}, {images:?}; each image's own verdict: {}",
+            own_verdicts(registry, tag)
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// What each image the index under `tag` lists answers when its own verdict is read.
+fn own_verdicts(registry: &ServedRegistry, tag: &str) -> String {
+    let answer = registry.asks(
+        "GET",
+        &format!("/api/verdict?repository={APP}&reference={tag}"),
+        "application/json",
+        b"",
+    );
+    let images = answer.json()["images"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let read = images
+        .iter()
+        .filter_map(|image| image["affordances"]["read"]["href"].as_str());
+    read.map(|href| registry.asks("GET", href, "application/json", b"").body)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Forgets every verdict kept of `image`, as before it is first judged.

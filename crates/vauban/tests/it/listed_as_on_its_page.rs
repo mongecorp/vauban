@@ -104,7 +104,9 @@ async fn the_list_gives_the_verdict_the_page_gives_in_a_repository_that_does_not
         on_its_page(&registry, &digest)
     });
 
-    let listed = once_not(&["pending"], || in_the_list(&registry, &digest));
+    let listed = once_not(&["pending", "unevaluable"], || {
+        in_the_list(&registry, &digest)
+    });
 
     assert_eq!((&page, &listed), (&json!("compliant"), &json!("compliant")));
 }
