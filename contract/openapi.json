@@ -12881,6 +12881,36 @@
         ],
         "description": "The verdict a pull of a reference would meet; for an index, with the verdict of each image it\nlists."
       },
+      "ReferredSubjectView": {
+        "type": "object",
+        "description": "What a listed referrer is about: its digest, its tags in the referrer's repository, and, where\nthat repository holds it, the way to its page.",
+        "required": [
+          "digest",
+          "tags"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          },
+          "links": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListedArtefactLinks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ReferredView": {
         "type": "object",
         "description": "The image a listed referrer is about, and the type of artefact it says it is.",
@@ -12897,8 +12927,7 @@
             "example": "application/vnd.example.release-notes"
           },
           "subject": {
-            "type": "string",
-            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+            "$ref": "#/components/schemas/ReferredSubjectView"
           }
         }
       },

@@ -44,12 +44,16 @@ fn held_package(name: Option<String>, version: Option<String>) -> Option<HeldPac
 /// The subject a listed referrer is about, none for anything else.
 fn referred(
     subject: Option<String>,
+    subject_tags: Vec<String>,
+    is_subject_held: bool,
     artifact_type: Option<String>,
 ) -> Result<Option<Referred>, PlacementsError> {
     subject
         .map(|subject| {
             Ok(Referred {
                 subject: subject.parse().map_err(unavailable)?,
+                subject_tags,
+                is_subject_held,
                 artifact_type,
             })
         })
@@ -455,7 +459,13 @@ impl Placements for PostgresPlacements {
                             WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                             ORDER BY t.name) AS "tags!",
                      NULL::text AS "package?", NULL::text AS "version?",
-                     f.subject_digest AS "subject?", f.artifact_type AS "artifact_type?"
+                     f.subject_digest AS "subject?", f.artifact_type AS "artifact_type?",
+                     array(SELECT t.name FROM tag t JOIN artefact s ON s.id = t.artefact_id
+                            WHERE t.repository_id = m.repository_id AND s.digest = f.subject_digest
+                            ORDER BY t.name) AS "subject_tags!",
+                     EXISTS (SELECT 1 FROM manifest h JOIN artefact s ON s.id = h.artefact_id
+                              WHERE h.repository_id = m.repository_id
+                                AND s.digest = f.subject_digest) AS "is_subject_held!"
                 FROM manifest m
                 JOIN artefact a ON a.id = m.artefact_id
                 JOIN repository r ON r.id = m.repository_id
@@ -484,7 +494,7 @@ impl Placements for PostgresPlacements {
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
                             ORDER BY t.tag),
-                     v.package, v.version, NULL::text, NULL::text
+                     v.package, v.version, NULL::text, NULL::text, '{}'::text[], false
                 FROM package_version v
                 JOIN artefact a ON a.id = v.artefact_id
                 JOIN repository r ON r.id = v.repository_id
@@ -511,7 +521,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $10,
                      r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
-                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text
+                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text, '{}'::text[], false
                 FROM maven_file f
                 JOIN artefact a ON a.id = f.held_artefact_id
                 JOIN repository r ON r.id = f.repository_id
@@ -536,7 +546,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $11,
                      r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
-                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text
+                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text, '{}'::text[], false
                 FROM pom_only_release f
                 JOIN artefact a ON a.id = f.artefact_id
                 JOIN repository r ON r.id = f.repository_id
@@ -593,7 +603,12 @@ impl Placements for PostgresPlacements {
                         aged_from: row.aged_from,
                         package: held_package(row.package, row.version),
                     },
-                    referred: referred(row.subject, row.artifact_type)?,
+                    referred: referred(
+                        row.subject,
+                        row.subject_tags,
+                        row.is_subject_held,
+                        row.artifact_type,
+                    )?,
                 })
             })
             .collect()

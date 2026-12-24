@@ -165,10 +165,14 @@ pub struct ListedPlacement {
     pub referred: Option<Referred>,
 }
 
-/// The subject a referrer is about, and the type of artefact it says it is.
+/// The subject a referrer is about, how its repository tags it, and the type of artefact the
+/// referrer says it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Referred {
     pub subject: Digest,
+    pub subject_tags: Vec<String>,
+    /// Whether the referrer's repository holds its subject, whose page can then be opened.
+    pub is_subject_held: bool,
     pub artifact_type: Option<String>,
 }
 

@@ -207,6 +207,8 @@ impl Placements for Held {
                     placement: placement.clone(),
                     referred: (placement.media_type == REFERRER).then(|| Referred {
                         subject: DIGEST.parse().expect("a digest"),
+                        subject_tags: vec!["1.0".to_owned()],
+                        is_subject_held: !placement.tags.contains(&SUBJECT_GONE.to_owned()),
                         artifact_type: Some(RELEASE_NOTES.to_owned()),
                     }),
                 })
@@ -1250,6 +1252,8 @@ async fn refuses_an_ecosystem_it_does_not_know() {
 
 /// A media type the fake list reads as a referrer's, as the database lists one held as a referrer.
 const REFERRER: &str = "application/vnd.example.held-as-a-referrer";
+/// A tag the fake list reads as its referrer's subject being no longer held.
+const SUBJECT_GONE: &str = "subject-gone";
 /// The artifact type the fake list's referrers state.
 const RELEASE_NOTES: &str = "application/vnd.example.release-notes";
 
@@ -1668,8 +1672,30 @@ async fn says_what_a_listed_referrer_is_about_and_the_type_it_states() {
             &listed["artefacts"][1].get("referred"),
         ),
         (
-            &json!({ "subject": DIGEST, "artifactType": RELEASE_NOTES }),
+            &json!({
+                "subject": {
+                    "digest": DIGEST,
+                    "tags": ["1.0"],
+                    "links": { "self": { "method": "GET", "href": format!("/api/artefacts/{DIGEST}") } },
+                },
+                "artifactType": RELEASE_NOTES,
+            }),
             &None
         )
+    );
+}
+
+#[tokio::test]
+async fn offers_no_way_to_a_referrer_s_subject_its_repository_no_longer_holds() {
+    let mut held = referrers_pushed_after(0, 1);
+    for placement in held.get_mut(&digest_pushed(0)).expect("pushed") {
+        placement.tags = vec![SUBJECT_GONE.to_owned()];
+    }
+
+    let listed = list_judged(held, Judging::default(), ARTEFACTS_ADDRESS).await;
+
+    assert_eq!(
+        listed["artefacts"][0]["referred"]["subject"].get("links"),
+        None
     );
 }

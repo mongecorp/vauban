@@ -28,7 +28,7 @@ use time::OffsetDateTime;
 use vauban_composition_contract::UndeterminedCompositions;
 use vauban_ecosystem::contract::Ecosystem;
 
-use crate::application::port::{ArtefactQuery, ListCursor};
+use crate::application::port::{ArtefactQuery, ListCursor, Referred};
 use crate::application::port::{Placements, Repositories, RepositoryReading, SignedArtefacts};
 use crate::application::{
     ArtefactsPage, JudgedPlacement, ListFacts, Narrowing, ReadablePlacements,
@@ -299,12 +299,22 @@ pub struct ListedArtefactView {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReferredView {
-    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
-    subject: String,
+    subject: ReferredSubjectView,
     /// Its `artifactType`; absent where it states none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "application/vnd.example.release-notes")]
     artifact_type: Option<String>,
+}
+
+/// What a listed referrer is about: its digest, its tags in the referrer's repository, and, where
+/// that repository holds it, the way to its page.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReferredSubjectView {
+    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
+    digest: String,
+    tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    links: Option<ListedArtefactLinks>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -328,6 +338,26 @@ pub struct ArtefactsView {
     pending_left_out: Option<usize>,
 }
 
+impl ReferredView {
+    fn of(referred: Referred) -> Self {
+        let digest = referred.subject.to_string();
+        let links = referred.is_subject_held.then(|| ListedArtefactLinks {
+            own: Affordance {
+                method: "GET",
+                href: format!("{ARTEFACTS}/{digest}"),
+            },
+        });
+        Self {
+            subject: ReferredSubjectView {
+                digest,
+                tags: referred.subject_tags,
+                links,
+            },
+            artifact_type: referred.artifact_type,
+        }
+    }
+}
+
 impl ListedArtefactView {
     fn of(judged: JudgedPlacement) -> Self {
         let listed = judged.listed;
@@ -348,10 +378,7 @@ impl ListedArtefactView {
             is_released: listed.placement.is_released,
             verdict: verdict_text(judged.verdict),
             uncompared: (judged.uncompared > 0).then_some(judged.uncompared),
-            referred: listed.referred.map(|referred| ReferredView {
-                subject: referred.subject.to_string(),
-                artifact_type: referred.artifact_type,
-            }),
+            referred: listed.referred.map(ReferredView::of),
             pushed_at: listed
                 .placement
                 .pushed_at
