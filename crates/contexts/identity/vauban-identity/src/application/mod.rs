@@ -25,7 +25,10 @@ mod sign_up;
 mod tokens;
 mod totp_enrolment;
 
-pub use access::{AccessError, RestoredAccess, end_access, restore_access};
+pub use access::{
+    AccessAtStake, AccessError, HeldAccess, RestoredAccess, access_at_stake, end_access,
+    restore_access,
+};
 pub use audit_reading::{
     AUDIT_PAGE, AuditPage, AuditQuery, AuditReading, AuditReadingError, NamedRecord,
 };

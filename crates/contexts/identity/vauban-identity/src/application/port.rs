@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::{Action, AuditError, PrincipalId, Resource};
 
-use super::{AccessError, HeldFactorKinds, RestoredAccess, SignedInPrincipal};
+use super::{AccessError, HeldAccess, HeldFactorKinds, RestoredAccess, SignedInPrincipal};
 use crate::domain::{
     ClientEcosystem, ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password,
     PasswordHash, PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash,
@@ -62,10 +62,12 @@ pub struct ListedPrincipal {
 
 /// The install's principals who joined it, their access ended or not, read in name order.
 pub trait PrincipalDirectory: Send + Sync {
-    /// At most `limit` principals named after `after`, or from the first when it is `None`.
+    /// At most `limit` principals named after `after`, or from the first when it is `None`; those
+    /// whose access has ended alone when `is_ended_only`.
     fn listed_after(
         &self,
         after: Option<&str>,
+        is_ended_only: bool,
         limit: usize,
     ) -> impl Future<Output = Result<Vec<ListedPrincipal>, IdentityStoreError>> + Send;
 }
@@ -410,6 +412,13 @@ pub trait PersonAccess: Send + Sync {
         password: &PasswordHash,
         reset: &ResetHash,
     ) -> impl Future<Output = Result<RestoredAccess, AccessError>> + Send;
+
+    /// The live sessions and tokens the person's access holds; none when no person has that name.
+    fn held_by(
+        &self,
+        name: &PrincipalName,
+        lifetime: SessionLifetime,
+    ) -> impl Future<Output = Result<Option<HeldAccess>, IdentityStoreError>> + Send;
 
     fn has_ended(
         &self,
