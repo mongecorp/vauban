@@ -58,6 +58,8 @@ struct SourceFile {
     tables: Vec<(usize, String)>,
     /// The lines that compile in a file from under a `tests/` directory.
     test_inclusions: Vec<usize>,
+    /// The numbers it names PostgreSQL advisory locks by, by line.
+    advisory_locks: Vec<(usize, i64)>,
 }
 
 fn workspace_root() -> PathBuf {
@@ -227,6 +229,7 @@ fn sources() -> Vec<SourceFile> {
         let document_merges = document_merges(&parsed);
         let tables = tables_named(&text);
         let test_inclusions = test_inclusions(&text);
+        let advisory_locks = advisory_locks(&text, &parsed);
 
         files.push(SourceFile {
             layer: layer_of(&path, &crate_dir, &krate),
@@ -240,6 +243,7 @@ fn sources() -> Vec<SourceFile> {
             document_merges,
             tables,
             test_inclusions,
+            advisory_locks,
         });
     }
 
@@ -1088,4 +1092,54 @@ fn no_context_queries_a_table_another_context_keeps() {
         }
     }
     report(violations);
+}
+
+/// The constants of `parsed` that name an advisory lock: every `i64` of a file that takes one.
+fn advisory_locks(text: &str, parsed: &syn::File) -> Vec<(usize, i64)> {
+    if !text.contains("advisory_lock") && !text.contains("advisory_xact_lock") {
+        return Vec::new();
+    }
+    parsed
+        .items
+        .iter()
+        .filter_map(|item| {
+            let syn::Item::Const(constant) = item else {
+                return None;
+            };
+            let syn::Expr::Lit(value) = &*constant.expr else {
+                return None;
+            };
+            let syn::Lit::Int(number) = &value.lit else {
+                return None;
+            };
+            let is_i64 = constant.ty.to_token_stream().to_string() == "i64";
+            let line = constant.ident.span().start().line;
+            is_i64.then(|| Some((line, number.base10_parse().ok()?)))?
+        })
+        .collect()
+}
+
+#[test]
+fn no_two_advisory_locks_share_a_number() {
+    let mut taken: HashMap<i64, String> = HashMap::new();
+    let mut violations = Vec::new();
+    for file in sources().iter().filter(|f| !f.is_a_test) {
+        for (line, number) in &file.advisory_locks {
+            let here = format!("{}:{line}", file.path.display());
+            if let Some(first) = taken.insert(*number, here.clone()) {
+                violations.push(format!(
+                    "{here} and {first} name two advisory locks {number:#x} — whoever takes one waits for the other"
+                ));
+            }
+        }
+    }
+    report(violations);
+}
+
+#[test]
+fn a_number_named_beside_an_advisory_lock_is_that_lock_s() {
+    let source = "const TURN: i64 = 0x00_2a;\nconst TAKEN: &str = \"SELECT pg_advisory_lock($1)\";";
+    let parsed = syn::parse_file(source).expect("parsable source");
+
+    assert_eq!(advisory_locks(source, &parsed), vec![(1, 42)]);
 }
