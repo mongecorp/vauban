@@ -12,7 +12,7 @@ use super::port::{
     DecideUnderDraft, HeldAttachments, JudgePreviewPage, Policies, PolicyPreviews, RepositoryNames,
 };
 use super::{PreviewCount, PreviewProgress};
-use crate::domain::Decision;
+use crate::domain::{Decision, InheritedPolicy};
 
 /// How many holdings a page of a preview judges, each input read once for them all.
 pub const PREVIEW_PAGE: usize = 500;
@@ -111,6 +111,7 @@ where
             .filter(|(holding, is_attached)| !is_attached && names.contains_key(&holding.authority))
             .map(|(holding, _)| holding.clone())
             .collect();
+        let draft = InheritedPolicy::new(draft, names.clone());
         let decisions = self
             .judging
             .decide_among(&draft, &declared, now)

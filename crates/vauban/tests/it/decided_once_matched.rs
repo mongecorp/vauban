@@ -25,7 +25,7 @@ use vauban_intel::infrastructure::postgres::{
 use vauban_outbox::{Announcements, Worker};
 use vauban_policy::application::port::Policies;
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
+    ArtefactJudging, CurrentVerdictKeys, PoliciesUnderNames, PullEnforcement, PullLimits,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::{
@@ -36,6 +36,7 @@ use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision};
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
+use crate::draft_preview::Declared;
 use crate::own_database::OwnDatabase;
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
@@ -66,7 +67,7 @@ type Judging = ArtefactJudging<
     NoneAwaited,
     PostgresFindings,
     PostgresAdvisorySets,
-    PostgresPolicies,
+    PoliciesUnderNames<PostgresPolicies, Declared>,
     PostgresWaivers,
     NothingVerified,
 >;
@@ -92,7 +93,10 @@ fn gate(pool: &PgPool, announcements: &Arc<Announcements>) -> Gate {
         awaited: NoneAwaited,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
-        policies: PostgresPolicies::new(pool.clone()),
+        policies: PoliciesUnderNames {
+            policies: PostgresPolicies::new(pool.clone()),
+            names: Declared(Vec::new()),
+        },
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
     };

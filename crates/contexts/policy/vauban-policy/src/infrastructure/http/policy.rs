@@ -18,7 +18,7 @@ use vauban_identity_contract::{
 
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy_previews::{DRAFT_LIMIT, POLICY_PREVIEWS};
-use crate::application::port::Policies;
+use crate::application::port::{InheritedPolicies, Policies, ReachedRepositories};
 use crate::application::{
     AuthorNames, PolicyChangeError, PolicyInForce, author_names, authors_of, change_policy,
     policy_in_force, rules_inherited_by,
@@ -35,6 +35,14 @@ pub struct PolicyApi<P, Z, A, S, N> {
     audit: A,
     sessions: S,
     names: N,
+}
+
+/// What the route on the rules a repository inherits answers from.
+pub struct InheritedRulesApi<P, R, S, N> {
+    pub policies: P,
+    pub repositories: R,
+    pub sessions: S,
+    pub names: N,
 }
 
 impl<P, Z, A, S, N> PolicyApi<P, Z, A, S, N> {
@@ -369,22 +377,21 @@ pub struct InheritedRulesView {
         (status = 503, description = "The policy cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn inherited<P, Z, A, S, N>(
-    State(api): Shared<P, Z, A, S, N>,
+pub async fn inherited<P, R, S, N>(
+    State(api): State<Arc<InheritedRulesApi<P, R, S, N>>>,
     Path(name): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
-    P: Policies,
-    Z: Authorisation,
-    A: Audit,
+    P: InheritedPolicies,
+    R: ReachedRepositories,
     S: Sessions,
     N: PrincipalNames,
 {
     if let Err(refused) = signed_in(&api.sessions, &headers).await {
         return refused.into_response();
     }
-    let rules = match rules_inherited_by(&api.policies, &name).await {
+    let rules = match rules_inherited_by(&api.policies, &api.repositories, &name).await {
         Ok(rules) => rules,
         Err(error) => return refusal(error),
     };
@@ -395,6 +402,18 @@ where
         .into_response(),
         Err(error) => refusal(error.into()),
     }
+}
+
+pub fn inherited_rules_router<P, R, S, N>(api: InheritedRulesApi<P, R, S, N>) -> Router
+where
+    P: InheritedPolicies + 'static,
+    R: ReachedRepositories + 'static,
+    S: Sessions + 'static,
+    N: PrincipalNames + 'static,
+{
+    Router::new()
+        .route(INHERITED_BY, get(inherited::<P, R, S, N>))
+        .with_state(Arc::new(api))
 }
 
 pub fn policy_router<P, Z, A, S, N>(api: PolicyApi<P, Z, A, S, N>) -> Router
@@ -410,7 +429,6 @@ where
             POLICY,
             get(read::<P, Z, A, S, N>).put(change::<P, Z, A, S, N>),
         )
-        .route(INHERITED_BY, get(inherited::<P, Z, A, S, N>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }

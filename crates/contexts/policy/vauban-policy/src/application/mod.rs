@@ -18,6 +18,7 @@ mod newly_enforced_judging;
 mod page_judging;
 mod page_verdicts;
 mod pending_asked_for;
+mod policies_under_names;
 mod policy_change;
 mod policy_text;
 pub mod port;
@@ -66,6 +67,7 @@ pub use newly_enforced_judging::NewlyEnforcedJudging;
 pub use page_judging::JUDGED_AT_ONCE;
 pub use page_verdicts::PageVerdicts;
 pub use pending_asked_for::{PendingAskedFor, VERDICTS_WANTED_AT_ONCE};
+pub use policies_under_names::PoliciesUnderNames;
 pub use policy_change::{
     PolicyChangeError, PolicyInForce, change_policy, policy_in_force, rules_inherited_by,
 };

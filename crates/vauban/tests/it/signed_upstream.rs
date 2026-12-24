@@ -27,9 +27,9 @@ use vauban_provenance::infrastructure::PostgresTrustPolicies;
 use crate::own_sigstore::{CERTIFIED_FROM, OwnSigstore, slsa_provenance};
 use crate::served_registry::ServedRegistry;
 
-const MIRROR: &str = "team/mirror";
+pub const MIRROR: &str = "team/mirror";
 const LOCAL: &str = "team/local";
-const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+pub const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const INDEX: &str = "application/vnd.oci.image.index.v1+json";
 const BUNDLE: &str = "application/vnd.dev.sigstore.bundle.v0.3+json";
 const LAYER: &str = "application/vnd.oci.image.layer.v1.tar";
@@ -49,7 +49,7 @@ fn digest_of(content: &[u8]) -> String {
 
 /// Another vendor's registry holding one image, and what is attached to it.
 #[derive(Clone, Default)]
-struct Upstream {
+pub struct Upstream {
     held: HashMap<String, (&'static str, Vec<u8>)>,
     cannot_list_referrers: bool,
     /// The one manifest whose referrers it cannot list, by digest.
@@ -58,7 +58,7 @@ struct Upstream {
 
 impl Upstream {
     /// Holds an image tagged `1.0`, and answers its manifest.
-    fn holding_an_image() -> (Self, Vec<u8>) {
+    pub fn holding_an_image() -> (Self, Vec<u8>) {
         let mut upstream = Self::default();
         let config = json!({
             "architecture": "amd64", "os": "linux", "author": Uuid::now_v7(),
@@ -209,14 +209,14 @@ fn signature_tag(image: &[u8]) -> String {
 
 /// The registry, where [`MIRROR`] is a remote of an upstream and requires a signature by the specs'
 /// own signer.
-struct Mirroring {
-    registry: ServedRegistry,
+pub struct Mirroring {
+    pub registry: ServedRegistry,
     upstream: Arc<Mutex<Upstream>>,
     _trusted_root: NamedTempFile,
 }
 
 impl Mirroring {
-    async fn of(upstream: Upstream, sigstore: &OwnSigstore) -> Self {
+    pub async fn of(upstream: Upstream, sigstore: &OwnSigstore) -> Self {
         Self::requiring(Rule::SignatureRequired, upstream, sigstore).await
     }
 
@@ -375,8 +375,10 @@ async fn an_image_signed_upstream_after_it_was_refused_is_served_without_anyone_
     assert_eq!((refused, pulled), (403, 200));
 }
 
-/// Lets the upstream list every referrer, once the time before it is asked again went by.
+/// Lets the upstream list every referrer once it was asked in vain, and the time before it is asked
+/// again goes by.
 async fn upstream_answers_again(mirroring: &Mirroring) {
+    mirroring.registry.database.all_delivered().await;
     let upstream = || {
         mirroring
             .upstream

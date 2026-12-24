@@ -17,6 +17,7 @@ mod declaration;
 mod denial_access;
 mod denial_after_a_waiver;
 mod draft_preview;
+mod exempted_repositories;
 mod expired_verdicts;
 mod failed_answers;
 mod failed_claim;
