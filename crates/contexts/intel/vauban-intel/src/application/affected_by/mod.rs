@@ -10,9 +10,10 @@ use std::future::Future;
 
 use vauban_composition::contract::{CompleteCompositions, IncompleteComposition, ReadModelError};
 use vauban_identity_contract::Caller;
+use vauban_policy_contract::{ArtefactsJudgedOnClaims, JudgedOnClaims, JudgedOnClaimsUnavailable};
 use vauban_registry::contract::{
-    HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
-    ReadableAuthorities, ReadableAuthoritiesUnavailable,
+    ArtefactHoldings, HeldArtefactsUnavailable, HeldUnder, HoldingsError, Placement,
+    PlacementsAmong, PlacementsError, ReadableAuthorities, ReadableAuthoritiesUnavailable,
 };
 use vauban_storage::contract::Digest;
 
@@ -42,6 +43,10 @@ pub enum AffectedByError {
     Held(#[from] HeldArtefactsUnavailable),
     #[error(transparent)]
     Placements(#[from] PlacementsError),
+    #[error(transparent)]
+    JudgedOnClaims(#[from] JudgedOnClaimsUnavailable),
+    #[error(transparent)]
+    Holdings(#[from] HoldingsError),
 }
 
 /// What an advisory affects, asked by its id.
@@ -55,7 +60,7 @@ pub trait FindAffected: Send + Sync {
     ) -> impl Future<Output = Result<Option<AffectedAnswer>, AffectedByError>> + Send;
 }
 
-pub struct AffectedBy<A, R, V, F, C, H, P> {
+pub struct AffectedBy<A, R, V, F, C, H, P, J> {
     access: A,
     readable: R,
     resolution: V,
@@ -63,9 +68,11 @@ pub struct AffectedBy<A, R, V, F, C, H, P> {
     compositions: C,
     held: H,
     placements: P,
+    judged: J,
 }
 
-impl<A, R, V, F, C, H, P> AffectedBy<A, R, V, F, C, H, P> {
+impl<A, R, V, F, C, H, P, J> AffectedBy<A, R, V, F, C, H, P, J> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         access: A,
         readable: R,
@@ -74,6 +81,7 @@ impl<A, R, V, F, C, H, P> AffectedBy<A, R, V, F, C, H, P> {
         compositions: C,
         held: H,
         placements: P,
+        judged: J,
     ) -> Self {
         Self {
             access,
@@ -83,6 +91,7 @@ impl<A, R, V, F, C, H, P> AffectedBy<A, R, V, F, C, H, P> {
             compositions,
             held,
             placements,
+            judged,
         }
     }
 }
@@ -103,14 +112,15 @@ impl Counted {
     }
 }
 
-impl<A, R, V, F, C, H, P> AffectedBy<A, R, V, F, C, H, P>
+impl<A, R, V, F, C, H, P, J> AffectedBy<A, R, V, F, C, H, P, J>
 where
     A: AffectedAccess,
     R: ReadableAuthorities,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldUnder,
+    H: HeldUnder + ArtefactHoldings,
     P: PlacementsAmong,
+    J: ArtefactsJudgedOnClaims,
 {
     async fn counted_for(&self, caller: &Caller) -> Result<Counted, AffectedByError> {
         let authorities = if self.access.may_ask(caller).await? {
@@ -197,17 +207,60 @@ where
             })
             .collect())
     }
+
+    /// How many of the `undetermined` were `judged` on a supplied SBOM where the caller may read.
+    async fn judged_on_supplied(
+        &self,
+        judged: Vec<JudgedOnClaims>,
+        undetermined: &[UndeterminedArtefact],
+        counted: &Counted,
+    ) -> Result<u64, HoldingsError> {
+        let undetermined: HashSet<&str> = undetermined.iter().map(|a| a.digest.as_str()).collect();
+        let judged: Vec<JudgedOnClaims> = judged
+            .into_iter()
+            .filter(|judged| undetermined.contains(judged.digest.as_str()))
+            .collect();
+        if counted.authorities.is_none() {
+            let judged: HashSet<&str> = judged.iter().map(|j| j.digest.as_str()).collect();
+            return Ok(judged.len() as u64);
+        }
+        if judged.is_empty() {
+            return Ok(0);
+        }
+        let digests: HashSet<Digest> = judged
+            .iter()
+            .filter_map(|j| j.digest.parse().ok())
+            .collect();
+        let digests: Vec<Digest> = digests.into_iter().collect();
+        let readable_holdings: HashSet<(String, String)> = self
+            .held
+            .held(&digests)
+            .await?
+            .into_iter()
+            .filter(|holding| counted.admits(holding.authority))
+            .map(|holding| (holding.repository, holding.digest.to_string()))
+            .collect();
+        let readable: HashSet<&str> = judged
+            .iter()
+            .filter(|judged| {
+                readable_holdings.contains(&(judged.repository.clone(), judged.digest.clone()))
+            })
+            .map(|judged| judged.digest.as_str())
+            .collect();
+        Ok(readable.len() as u64)
+    }
 }
 
-impl<A, R, V, F, C, H, P> FindAffected for AffectedBy<A, R, V, F, C, H, P>
+impl<A, R, V, F, C, H, P, J> FindAffected for AffectedBy<A, R, V, F, C, H, P, J>
 where
     A: AffectedAccess,
     R: ReadableAuthorities,
     V: AdvisoryResolution,
     F: AffectedArtefacts,
     C: CompleteCompositions,
-    H: HeldUnder,
+    H: HeldUnder + ArtefactHoldings,
     P: PlacementsAmong,
+    J: ArtefactsJudgedOnClaims,
 {
     async fn answer(
         &self,
@@ -231,7 +284,15 @@ where
         let affected = Self::affected(found, &counted);
         let are_affected: HashSet<&str> = affected.iter().map(|a| a.digest.as_str()).collect();
         let incomplete = Self::incomplete(incomplete, &are_affected, &counted);
-        let unaffected = self.unaffected(&are_affected, &counted).await?;
+        let (unaffected, judged_on_supplied) = tokio::try_join!(
+            async { Ok::<_, AffectedByError>(self.unaffected(&are_affected, &counted).await?) },
+            async {
+                let judged = self.judged.judged_on_claims().await?;
+                Ok(self
+                    .judged_on_supplied(judged, &incomplete, &counted)
+                    .await?)
+            },
+        )?;
         let held = counted.held.len() as u64;
         let undetermined = held.saturating_sub(affected.len() as u64 + unaffected);
         let not_analysed = undetermined.saturating_sub(incomplete.len() as u64);
@@ -257,6 +318,7 @@ where
                 next: undetermined_next,
             },
             unaffected,
+            judged_on_supplied,
             placements,
         }))
     }

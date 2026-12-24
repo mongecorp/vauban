@@ -49,8 +49,7 @@ test('an administrator creates a service account, issues it a narrowed token sho
   await expectAccessible(page, 'Service accounts, issuing a token');
   await account.getByRole('button', { name: 'Issue token' }).click();
 
-  await expect(account).toContainText(`${name} / pipeline — shown once, here, now`);
-  await expect(account.getByRole('button', { name: 'Copy the token pipeline' })).toBeFocused();
+  await expect(account.getByText(`${name} / pipeline — shown once, here, now`)).toBeFocused();
   await expect(account.getByRole('listitem')).toContainText(`read on ${REPOSITORY}`);
   await expectAccessible(page, 'Service accounts, a token shown once');
 

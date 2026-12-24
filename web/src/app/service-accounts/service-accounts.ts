@@ -98,7 +98,7 @@ type TokenView = components['schemas']['TokenView'];
                     class="flex flex-col gap-2 rounded-md border p-4"
                     [vbKeepsSecret]="leavingQuestion()"
                   >
-                    <p class="font-medium break-all" i18n>
+                    <p #issuedStatement tabindex="-1" class="font-medium break-all" i18n>
                       {{ account.name }} / {{ issued.minted.token.name }} — shown once, here, now
                     </p>
                     <vb-snippet
@@ -152,7 +152,7 @@ type TokenView = components['schemas']['TokenView'];
       <vb-fresh-proof-dialog
         [asked]="install.proof.asked()"
         [refusal]="install.proof.refusal()"
-        [isProving]="install.proof.isProving()"
+        [proving]="install.proof.proving()"
         (code)="install.proof.proveWithCode($event)"
         (password)="install.proof.proveWithPassword($event)"
         (passkey)="install.proof.proveWithPasskey()"
@@ -163,7 +163,7 @@ type TokenView = components['schemas']['TokenView'];
 })
 export class ServiceAccounts implements OnInit, ShowsASecret {
   private readonly injector = inject(Injector);
-  private readonly issuedSecret = viewChild(Snippet);
+  private readonly issuedStatement = viewChild<ElementRef<HTMLElement>>('issuedStatement');
   private readonly issueButtons = viewChildren<ElementRef<HTMLButtonElement>>('issueButton');
 
   protected readonly install = inject(InstallServiceAccounts);
@@ -192,7 +192,9 @@ export class ServiceAccounts implements OnInit, ShowsASecret {
   /** Closes the form on the token it issued, which is copied now or never. */
   protected showIssued() {
     this.issuingTo.set(undefined);
-    afterNextRender(() => this.issuedSecret()?.focusCopy(), { injector: this.injector });
+    afterNextRender(() => this.issuedStatement()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   protected cancelIssuing(account: string) {

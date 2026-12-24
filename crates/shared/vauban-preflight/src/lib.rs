@@ -7,6 +7,9 @@ use sqlx::PgConnection;
 /// The roles the migrations grant to, created by whoever administers the database.
 pub const REQUIRED_ROLES: &[&str] = &["vauban_app", "vauban_audit_writer"];
 
+/// The schema the README creates for Vauban.
+const SCHEMA: &str = "vauban";
+
 /// One unmet prerequisite, and what the operator does about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gap {
@@ -40,7 +43,7 @@ pub async fn database_gaps(
             .fetch_one(&mut *connection)
             .await?;
     gaps.extend(floor_gap(version));
-    gaps.extend(schema_gap(connection).await?);
+    gaps.extend(schema_gaps(connection).await?);
     gaps.extend(missing_roles(&mut *connection, roles).await?);
     if let Some(capacity) = storage_capacity {
         gaps.extend(headroom_gap(capacity, rebuild_sizes(connection).await?));
@@ -48,30 +51,52 @@ pub async fn database_gaps(
     Ok(gaps)
 }
 
-async fn schema_gap(connection: &mut PgConnection) -> Result<Option<Gap>, sqlx::Error> {
-    let schema = sqlx::query_scalar!(r#"SELECT current_schema() AS "schema""#)
-        .fetch_one(&mut *connection)
-        .await?;
-    let Some(schema) = schema else {
-        return Ok(Some(Gap {
-            prerequisite: "a schema on the migration role's search_path".to_owned(),
-            remedy: "ALTER ROLE vauban_migration SET search_path = vauban".to_owned(),
-        }));
-    };
-    let may_create = sqlx::query_scalar!(
-        r#"SELECT has_schema_privilege(current_schema(), 'CREATE') AS "may_create!""#
+async fn schema_gaps(connection: &mut PgConnection) -> Result<Vec<Gap>, sqlx::Error> {
+    let role = sqlx::query!(
+        r#"SELECT current_setting('search_path') AS "search_path!",
+                  COALESCE(has_schema_privilege(current_schema(), 'CREATE'), false)
+                      AS "may_create!""#
     )
     .fetch_one(&mut *connection)
     .await?;
-    if may_create {
-        return Ok(None);
+    if role.may_create {
+        return Ok(Vec::new());
     }
-    Ok(Some(Gap {
+    let given = first_schema(&role.search_path);
+    let schema = given.unwrap_or(SCHEMA);
+    let exists = sqlx::query_scalar!(
+        r#"SELECT to_regnamespace($1) IS NOT NULL AS "exists!""#,
+        schema
+    )
+    .fetch_one(connection)
+    .await?;
+    let missing = (!exists).then(|| Gap {
+        prerequisite: format!("the schema {schema}"),
+        remedy: format!(
+            "whoever administers the database runs CREATE SCHEMA {schema} AUTHORIZATION vauban_migration (README, Installing)"
+        ),
+    });
+    let not_given = given.is_none().then(|| Gap {
+        prerequisite: "a schema on the migration role's search_path".to_owned(),
+        remedy: format!("ALTER ROLE vauban_migration SET search_path = {SCHEMA}"),
+    });
+    let not_owned = (exists && given.is_some()).then(|| Gap {
         prerequisite: "the right to create in the schema".to_owned(),
         remedy: format!(
             "connect as the schema's owner: ALTER SCHEMA {schema} OWNER TO vauban_migration"
         ),
-    }))
+    });
+    Ok([missing, not_given, not_owned]
+        .into_iter()
+        .flatten()
+        .collect())
+}
+
+/// The first schema a search path names, none when it starts with the role's own name as a role's
+/// does until it is given one.
+fn first_schema(search_path: &str) -> Option<&str> {
+    let first = search_path.split(',').next()?.trim();
+    (!["", r#""""#, r#""$user""#].contains(&first)).then_some(first)
 }
 
 /// What the database holds, and what a full rebuild of the findings writes beside it at its peak, in

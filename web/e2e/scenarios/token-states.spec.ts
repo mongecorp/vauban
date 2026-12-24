@@ -10,6 +10,7 @@ import {
 } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
+const PASSWORD = process.env['VAUBAN_BOOTSTRAP_PASSWORD'] ?? '';
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 
@@ -40,17 +41,24 @@ test('tokens that cannot be read are said to be unavailable for now', async ({ p
   });
 });
 
-test('minting a token more than five minutes after signing in asks to prove it is them', async ({
+test('minting a token more than five minutes after signing in asks to prove it is them, then leads to its secret', async ({
   page,
 }) => {
   await signedIn(page);
   await page.goto('/supply/settings/tokens');
   letFiveMinutesPass(OPERATOR);
-  await page.getByLabel('Name (required)').fill(`build-agent-${Date.now()}`);
+  const name = `build-agent-${Date.now()}`;
+  await page.getByLabel('Name (required)').fill(name);
   await page.getByRole('button', { name: 'Create token' }).click();
 
-  await expect(page.getByRole('dialog', { name: 'Prove it is you' })).toBeVisible();
+  const asking = page.getByRole('dialog', { name: 'Prove it is you' });
+  await expect(asking).toBeVisible();
   await expectAccessible(page, 'Get set up, proof asked');
+  await asking.getByLabel('Your password (required)').fill(PASSWORD);
+  await asking.getByRole('button', { name: 'Confirm' }).click();
+
+  await expect(asking).toBeHidden();
+  await expect(page.getByText(`${name} — shown once, here, now`)).toBeFocused();
 });
 
 test('an install that names no public address says where registry clients log in is unnamed', async ({
