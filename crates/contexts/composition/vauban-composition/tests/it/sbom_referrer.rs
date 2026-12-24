@@ -177,6 +177,7 @@ async fn attaches_the_canonical_sbom_to_the_artefact_in_its_repository() {
             artifact_type: Sbom::MEDIA_TYPE.to_owned(),
             media_type: Sbom::MEDIA_TYPE.to_owned(),
             content: canonical_sbom_of(&pool, &digest).await,
+            file_name: Sbom::FILE_NAME.to_owned(),
         }]
     );
 }

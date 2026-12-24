@@ -14,6 +14,7 @@ pub struct Sbom {
 
 impl Sbom {
     pub const MEDIA_TYPE: &str = "application/vnd.cyclonedx+json";
+    pub const FILE_NAME: &str = "sbom.cdx.json";
 
     pub fn canonical(
         subject: &Digest,
