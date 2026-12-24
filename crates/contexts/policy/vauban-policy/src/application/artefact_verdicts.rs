@@ -3,7 +3,7 @@
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
-use vauban_policy_contract::PullDecision;
+use vauban_policy_contract::{PullDecision, VerdictStatesUnavailable};
 use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError, PromotionTargets};
 use vauban_storage::contract::Digest;
@@ -27,6 +27,8 @@ pub enum ArtefactVerdictsError {
     Attachments(#[from] AttachmentsUnavailable),
     #[error(transparent)]
     Comparison(#[from] FindingsUnavailable),
+    #[error(transparent)]
+    States(#[from] VerdictStatesUnavailable),
 }
 
 /// What reading a verdict asks: judging, what is an attachment, who may waive, where the

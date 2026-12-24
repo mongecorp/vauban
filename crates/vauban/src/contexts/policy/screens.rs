@@ -1,9 +1,12 @@
 //! The policy context's screens.
 
 use axum::Router;
+use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::infrastructure::postgres::PostgresAuditNames;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
-use vauban_policy::application::{DraftPreview, KeptOrForeseen, PoliciesUnderNames};
+use vauban_policy::application::{
+    DraftPreview, KeptOrForeseen, PageVerdicts, PendingAskedFor, PoliciesUnderNames,
+};
 use vauban_policy::infrastructure::http::{
     AdvisorySetChangesApi, DenialsApi, InheritedRulesApi, PolicyApi, PolicyPreviewsApi, WaiversApi,
     advisory_set_changes_router, denials_router, inherited_rules_router, policy_previews_router,
@@ -11,13 +14,14 @@ use vauban_policy::infrastructure::http::{
 };
 use vauban_policy::infrastructure::postgres::{
     PostgresDenials, PostgresPolicies, PostgresPolicyPreviews, PostgresReevaluations,
-    PostgresVerdictCache, PostgresWaivers,
+    PostgresVerdictCache, PostgresVerdictRequests, PostgresWaivers,
 };
 use vauban_policy::infrastructure::{
     AuthorisedDenialAccess, AuthorisedWaiverAccess, http as policy_http,
 };
-use vauban_registry::application::PromotionPreviews;
-use vauban_registry::infrastructure::postgres::PostgresRepositories;
+use vauban_provenance::infrastructure::PostgresProvenance;
+use vauban_registry::application::{IndexedImages, PromotionPreviews};
+use vauban_registry::infrastructure::postgres::{PostgresPlacements, PostgresRepositories};
 
 use crate::contexts::Screens;
 use crate::contexts::identity::Bearers;
@@ -72,6 +76,24 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
             AuthorisedWaiverAccess::new(screens.authorisation()),
             promotions(),
             component_comparison(pool),
+            IndexedImages {
+                placements: screens.placements(),
+                holders: PostgresPlacements::new(pool.clone()),
+                documents: screens.manifests.clone(),
+            },
+            PendingAskedFor {
+                states: PageVerdicts::new(
+                    PostgresCompositionRecords::new(pool.clone()),
+                    PostgresFindings::new(pool.clone()),
+                    PostgresProvenance::new(pool.clone()),
+                    PostgresPlacements::new(pool.clone()),
+                    PostgresAdvisorySets::new(pool.clone()),
+                    PostgresPolicies::new(pool.clone()),
+                    PostgresWaivers::new(pool.clone()),
+                    PostgresVerdictCache::new(pool.clone()),
+                ),
+                requests: PostgresVerdictRequests::new(pool.clone()),
+            },
             screens.caller(),
             bearers,
         ),
