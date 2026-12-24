@@ -14,7 +14,8 @@ path. This chart installs one release of it:
 The chart ships no database and no object store. It needs:
 
 - Kubernetes serving `apps/v1`, `batch/v1`, `autoscaling/v2`, `policy/v1` and `networking.k8s.io/v1`
-  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) with `gateway.enabled`; the
+  (1.23 or later); with `gateway.enabled`, the Gateway API (`gateway.networking.k8s.io/v1`), on 1.25 or
+  later, or on what its release and your controller ask for if that is more recent; the
   Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
 - An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
