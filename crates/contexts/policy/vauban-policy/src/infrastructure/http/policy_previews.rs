@@ -12,13 +12,14 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use uuid::Uuid;
-use vauban_identity_contract::{PrincipalNames, Sessions};
+use vauban_identity_contract::{Caller, PrincipalNames, Sessions};
 
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy::{PolicyRuleView, rules_of, unreadable};
-use crate::application::port::{PreviewDraft, ReachedRepositories};
+use crate::application::port::{PreviewDraft, ReachedRepositories, WaiverAccess};
 use crate::application::{
-    AuthorNames, DraftImpact, DraftPreviewError, author_names, authors_of, undeclared_among,
+    AuthorNames, DraftImpact, DraftPreviewError, ReadableRefusals, author_names, authors_of,
+    readable_refusals, undeclared_among,
 };
 
 pub const POLICY_PREVIEWS: &str = "/api/policy-previews";
@@ -28,25 +29,27 @@ pub const POLICY_PREVIEW: &str = "/api/policy-previews/{preview}";
 pub(super) const DRAFT_LIMIT: usize = 64 * 1024;
 
 /// What the policy-preview routes answer from.
-pub struct PolicyPreviewsApi<P, S, N, R> {
+pub struct PolicyPreviewsApi<P, S, N, R, A> {
     preview: P,
     sessions: S,
     names: N,
     repositories: R,
+    access: A,
 }
 
-impl<P, S, N, R> PolicyPreviewsApi<P, S, N, R> {
-    pub fn new(preview: P, sessions: S, names: N, repositories: R) -> Self {
+impl<P, S, N, R, A> PolicyPreviewsApi<P, S, N, R, A> {
+    pub fn new(preview: P, sessions: S, names: N, repositories: R, access: A) -> Self {
         Self {
             preview,
             sessions,
             names,
             repositories,
+            access,
         }
     }
 }
 
-type Shared<P, S, N, R> = State<Arc<PolicyPreviewsApi<P, S, N, R>>>;
+type Shared<P, S, N, R, A> = State<Arc<PolicyPreviewsApi<P, S, N, R, A>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RuleRefusalsView {
@@ -59,6 +62,13 @@ pub struct RuleRefusalsView {
 pub struct RepositoryRefusalsView {
     #[schema(example = "remote/hub")]
     repository: String,
+    artefacts: u64,
+}
+
+/// What the draft refuses in the repositories its reader may not read, counted together.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RefusedElsewhereView {
+    repositories: u64,
     artefacts: u64,
 }
 
@@ -77,8 +87,12 @@ pub struct PolicyPreviewView {
     pulled_recently: Option<u64>,
     released: u64,
     neither: u64,
-    /// Each declared repository the draft refuses an artefact from.
+    /// Each declared repository the draft refuses an artefact from that its reader may read.
     refused_by_repository: Vec<RepositoryRefusalsView>,
+    /// Present when the draft refuses artefacts from repositories its reader may not read: a
+    /// preview names the repositories its reader may read, and counts the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refused_elsewhere: Option<RefusedElsewhereView>,
     /// The draft's rules, as they would be put in force.
     rules: Vec<PolicyRuleView>,
     /// The names the draft's rules are disabled for that match no declared repository, so change
@@ -107,6 +121,7 @@ impl PolicyPreviewView {
         now: OffsetDateTime,
         names: &AuthorNames,
         undeclared_repositories: Vec<String>,
+        refusals: ReadableRefusals,
     ) -> Self {
         let preview = draft.preview;
         let is_stalled = preview.is_stalled(now);
@@ -124,14 +139,20 @@ impl PolicyPreviewView {
             pulled_recently: counted.pulled_recently,
             released: counted.released,
             neither: counted.neither,
-            refused_by_repository: counted
-                .refused_by_repository
+            refused_by_repository: refusals
+                .named
                 .into_iter()
                 .map(|(repository, artefacts)| RepositoryRefusalsView {
                     repository,
                     artefacts,
                 })
                 .collect(),
+            refused_elsewhere: refusals.elsewhere.map(|(repositories, artefacts)| {
+                RefusedElsewhereView {
+                    repositories,
+                    artefacts,
+                }
+            }),
             rules: rules_of(&draft.rules, names),
             undeclared_repositories,
             is_complete: preview.is_complete,
@@ -182,19 +203,23 @@ fn refusal(error: DraftPreviewError) -> Response {
     }
 }
 
-/// The preview as it stands `now`; none while what it names cannot be looked up.
-async fn said_of<P, S, N: PrincipalNames, R: ReachedRepositories>(
-    api: &PolicyPreviewsApi<P, S, N, R>,
+/// The preview as `caller` may be told it `now`; none while what it names cannot be looked up.
+async fn said_of<P, S, N: PrincipalNames, R: ReachedRepositories, A: WaiverAccess>(
+    api: &PolicyPreviewsApi<P, S, N, R, A>,
+    caller: &Caller,
     impact: DraftImpact,
     now: OffsetDateTime,
 ) -> Option<PolicyPreviewView> {
     let names = author_names(&api.names, authors_of(&impact.rules)).await;
     let undeclared = undeclared_among(&api.repositories, &impact.rules).await;
+    let refused = impact.preview.counted.refused_by_repository.clone();
+    let refusals = readable_refusals(&api.repositories, &api.access, caller, refused).await;
     Some(PolicyPreviewView::at(
         impact,
         now,
         &names.ok()?,
         undeclared.ok()?,
+        refusals.ok()?,
     ))
 }
 
@@ -214,8 +239,8 @@ async fn said_of<P, S, N: PrincipalNames, R: ReachedRepositories>(
         (status = 503, description = "The preview cannot be started for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn start<P, S, N, R>(
-    State(api): Shared<P, S, N, R>,
+pub async fn start<P, S, N, R, A>(
+    State(api): Shared<P, S, N, R, A>,
     headers: HeaderMap,
     draft: String,
 ) -> Response
@@ -224,6 +249,7 @@ where
     S: Sessions,
     N: PrincipalNames,
     R: ReachedRepositories,
+    A: WaiverAccess,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
@@ -231,7 +257,7 @@ where
     let now = OffsetDateTime::now_utc();
     match api.preview.start(&caller, &draft, now).await {
         Ok(impact) => {
-            let Some(view) = said_of(&api, impact, now).await else {
+            let Some(view) = said_of(&api, &caller, impact, now).await else {
                 return unavailable();
             };
             let location = view.links.own.href.clone();
@@ -260,8 +286,8 @@ where
         (status = 503, description = "The preview cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, S, N, R>(
-    State(api): Shared<P, S, N, R>,
+pub async fn read<P, S, N, R, A>(
+    State(api): Shared<P, S, N, R, A>,
     Path(preview): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -270,6 +296,7 @@ where
     S: Sessions,
     N: PrincipalNames,
     R: ReachedRepositories,
+    A: WaiverAccess,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
         return unavailable();
@@ -278,7 +305,7 @@ where
         return unknown();
     };
     match api.preview.read(&caller, preview).await {
-        Ok(Some(impact)) => match said_of(&api, impact, OffsetDateTime::now_utc()).await {
+        Ok(Some(impact)) => match said_of(&api, &caller, impact, OffsetDateTime::now_utc()).await {
             Some(view) => Json(view).into_response(),
             None => unavailable(),
         },
@@ -287,16 +314,17 @@ where
     }
 }
 
-pub fn policy_previews_router<P, S, N, R>(api: PolicyPreviewsApi<P, S, N, R>) -> Router
+pub fn policy_previews_router<P, S, N, R, A>(api: PolicyPreviewsApi<P, S, N, R, A>) -> Router
 where
     P: PreviewDraft + 'static,
     S: Sessions + 'static,
     N: PrincipalNames + 'static,
     R: ReachedRepositories + 'static,
+    A: WaiverAccess + 'static,
 {
     Router::new()
-        .route(POLICY_PREVIEWS, post(start::<P, S, N, R>))
-        .route(POLICY_PREVIEW, get(read::<P, S, N, R>))
+        .route(POLICY_PREVIEWS, post(start::<P, S, N, R, A>))
+        .route(POLICY_PREVIEW, get(read::<P, S, N, R, A>))
         .layer(DefaultBodyLimit::max(DRAFT_LIMIT))
         .with_state(Arc::new(api))
 }
