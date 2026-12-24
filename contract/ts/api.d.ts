@@ -2220,6 +2220,8 @@ export interface components {
              * @example 7.8.2
              */
             fixedVersion?: string | null;
+            /** @description Whether its advisory states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
             /**
              * @description False where the component's version or the advisory's bounds could not be ordered: the
              *     advisory may affect it.
@@ -2227,6 +2229,12 @@ export interface components {
             isVersionCompared: boolean;
             /** @example app/node_modules/rxjs/package.json */
             path: string;
+            /**
+             * Format: double
+             * @description The highest CVSS base score its advisory states, as policy judges by; absent when none is.
+             * @example 7.5
+             */
+            score?: number | null;
             /**
              * @description As the feed states it; absent when it states none.
              * @example HIGH
@@ -3141,6 +3149,8 @@ export interface components {
             firstFoundIn?: number | null;
             /** @description A version that fixes it is published for a component the caller may read of. */
             isFixAvailable: boolean;
+            /** @description Whether it states a score; absent until the score is read. */
+            isScoreStated?: boolean | null;
             links: components["schemas"]["RegisteredAdvisoryLinks"];
             /**
              * Format: int64
@@ -3148,6 +3158,12 @@ export interface components {
              * @example 3
              */
             released: number;
+            /**
+             * Format: double
+             * @description The highest CVSS base score it states; absent when it states none, or until it is scored.
+             * @example 7.5
+             */
+            score?: number | null;
             /**
              * @description As the feed states it; absent when it states none.
              * @example HIGH
