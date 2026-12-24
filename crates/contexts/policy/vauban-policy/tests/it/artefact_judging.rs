@@ -331,6 +331,7 @@ fn critical_finding() -> PublishedFinding {
         severity: Some("CRITICAL".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 
@@ -385,6 +386,24 @@ fn refusing_rule(verdict: &Verdict) -> Option<&str> {
 async fn judges_the_artefact_by_its_findings_against_the_repository_s_policy() {
     let cache = Cache::default();
     let verdict = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+    assert_eq!(refusing_rule(&verdict), Some("the-rule"));
+}
+
+#[tokio::test]
+async fn a_fix_rule_refuses_a_finding_whose_version_was_not_compared_when_its_advisory_names_a_fix()
+{
+    let cache = Cache::default();
+    let uncompared = PublishedFinding {
+        fixed_version: Some("3.0.11-1~deb12u1".to_owned()),
+        is_version_compared: false,
+        ..critical_finding()
+    };
+    let fix_available = only(Rule::FixAvailable {
+        minimum: Severity::Medium,
+    });
+
+    let verdict = judged(&judging(&cache, fix_available, vec![uncompared])).await;
+
     assert_eq!(refusing_rule(&verdict), Some("the-rule"));
 }
 
@@ -607,6 +626,31 @@ async fn a_finding_whose_feed_states_no_severity_counts_as_critical() {
     };
     let verdict = judged(&judging(&cache, above_high(), vec![unstated])).await;
     assert_eq!(refusing_rule(&verdict), Some("the-rule"));
+}
+
+fn is_severity_stated(verdict: &Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_no_severity_says_it_is_not_stated() {
+    let cache = Cache::default();
+    let unstated = PublishedFinding {
+        severity: None,
+        ..critical_finding()
+    };
+    let verdict = judged(&judging(&cache, above_high(), vec![unstated])).await;
+    assert_eq!(is_severity_stated(&verdict), Some(false));
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_its_severity_says_it_is_stated() {
+    let cache = Cache::default();
+    let verdict = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+    assert_eq!(is_severity_stated(&verdict), Some(true));
 }
 
 #[tokio::test]
@@ -914,6 +958,7 @@ fn judged_critical_finding() -> Finding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
+        is_severity_stated: true,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }

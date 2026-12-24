@@ -25,12 +25,14 @@ use vauban_policy::application::{
 use vauban_policy::infrastructure::AnnouncedProgress;
 use vauban_policy::infrastructure::postgres::PostgresVerdictCache;
 use vauban_public_origin::PublicOrigin;
-use vauban_registry::application::{FetchedImages, ListedImages, PulledManifests};
+use vauban_registry::application::{FetchedImages, ListedImages, OncePerReader, PulledManifests};
 use vauban_registry::domain::declarations;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::http as oci;
 use vauban_registry::infrastructure::http::{Oci, Promotions, RemoteFetches, UpstreamDownloads};
-use vauban_registry::infrastructure::postgres::{PostgresManifests, PostgresRepositories};
+use vauban_registry::infrastructure::postgres::{
+    PostgresManifests, PostgresRefusalsMet, PostgresRepositories,
+};
 use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
 use vauban_registry::infrastructure::upstream::HttpUpstream;
 use vauban_storage::application::CacheSignals;
@@ -68,8 +70,13 @@ pub struct Protocols {
 }
 
 impl Protocols {
-    pub fn trail(&self) -> AuditedTrail<Authorising, PostgresAudit> {
-        AuditedTrail::new(authorising(&self.pool), self.audit.clone())
+    pub fn trail(
+        &self,
+    ) -> OncePerReader<AuditedTrail<Authorising, PostgresAudit>, PostgresRefusalsMet> {
+        OncePerReader::new(
+            AuditedTrail::new(authorising(&self.pool), self.audit.clone()),
+            PostgresRefusalsMet::new(self.pool.clone()),
+        )
     }
 
     pub fn tokens(&self) -> TokenIdentity<PostgresTokens> {

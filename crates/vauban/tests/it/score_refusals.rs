@@ -18,11 +18,11 @@ use vauban_policy::infrastructure::postgres::PostgresPolicies;
 
 use crate::served_registry::{Answer, ServedRegistry};
 
-const REPOSITORY: &str = "team/app";
+pub(crate) const REPOSITORY: &str = "team/app";
 const JUDGED_WITHIN: Duration = Duration::from_secs(60);
-const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+pub(crate) const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
 const JSON: &str = "application/json";
-const LEFT_PAD: &str = r#"{ "id": "GHSA-1", "modified": "2026-11-30T10:00:00Z",
+pub(crate) const LEFT_PAD: &str = r#"{ "id": "GHSA-1", "modified": "2026-11-30T10:00:00Z",
     "severity": [{ "type": "CVSS_V3", "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" }],
     "affected": [{ "package": { "ecosystem": "npm", "name": "left-pad" },
                    "ranges": [{ "type": "SEMVER",
@@ -39,7 +39,11 @@ const ACME_APP: &str = r#"{ "id": "GHSA-2", "modified": "2026-11-30T10:00:00Z",
 
 /// A repository of `ecosystem` enforcing a policy that refuses a score of 9.0 or above, on an
 /// install that knows one advisory of `feed`.
-async fn scored_from_nine(ecosystem: &str, feed: &str, advisory: &str) -> ServedRegistry {
+pub(crate) async fn scored_from_nine(
+    ecosystem: &str,
+    feed: &str,
+    advisory: &str,
+) -> ServedRegistry {
     let registry = ServedRegistry::holding(&[REPOSITORY]).await;
     let pool = registry.database.pool().await;
     sqlx::query("UPDATE repository SET ecosystem = $1, is_enforcement_enabled = true")
@@ -86,7 +90,7 @@ fn imported(registry: &ServedRegistry, feed: &str, advisory: &str) {
 }
 
 /// The answer to a GET of `path` once policy has judged it, asked again while it is evaluated.
-fn judged(registry: &ServedRegistry, path: &str, media_type: &str) -> Answer {
+pub(crate) fn judged(registry: &ServedRegistry, path: &str, media_type: &str) -> Answer {
     let asked = Instant::now();
     loop {
         let answer = registry.asks("GET", path, media_type, b"");
@@ -120,7 +124,7 @@ fn layer(files: &[(&str, &str)]) -> Vec<u8> {
 }
 
 /// Pushes an image holding `left-pad@1.0.0` under `tag`.
-fn pushed_holding_left_pad(registry: &ServedRegistry, tag: &str) {
+pub(crate) fn pushed_holding_left_pad(registry: &ServedRegistry, tag: &str) {
     let package = json!({ "name": "left-pad", "version": "1.0.0" }).to_string();
     let layer = layer(&[
         ("etc/os-release", "ID=debian\nVERSION_ID=\"12\"\n"),

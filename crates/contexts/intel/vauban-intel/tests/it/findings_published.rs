@@ -35,6 +35,7 @@ fn finding(digest: &str, advisory_id: &str) -> Finding {
         severity: Some("HIGH".to_owned()),
         scoring: Scoring::NotScoredYet,
         fixed_version: Some("1.0.1".to_owned()),
+        is_version_compared: true,
     }
 }
 

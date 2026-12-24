@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { Session } from '@core/session/session';
 import { ApiHome } from '@core/api-home/api-home';
 import { Artefacts } from './artefacts';
 import { AvailableArtefacts, NO_FILTERS } from './available-artefacts';
@@ -719,6 +720,24 @@ describe('Artefacts', () => {
     expect(listening?.textContent).toContain('3 artefacts not judged yet');
   });
 
+  it('says under a row’s verdict how many of its components were not compared', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, uncompared: 61 }] }));
+
+    expect(rows()[0]).toContain('Compliant61 not compared');
+  });
+
+  it('says under a row’s verdict that one of its components was not compared', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, uncompared: 1 }] }));
+
+    expect(rows()[0]).toContain('Compliant1 not compared');
+  });
+
+  it('says nothing more under a row’s verdict when every component was compared', async () => {
+    await opened(page({ artefacts: [RELEASED] }));
+
+    expect(rows()[0]).not.toContain('not compared');
+  });
+
   it('offers the verdicts in the words the rows use', async () => {
     await opened();
 
@@ -764,10 +783,42 @@ describe('Artefacts', () => {
     expect(text(fixture)).toContain('docker push vauban.example/<repository>:<tag>');
   });
 
-  it('names a placeholder registry when Get started is not offered', async () => {
+  async function signedIn(affordances: object) {
+    const loading = TestBed.inject(Session).load();
+    server
+      .expectOne('/api/session')
+      .flush(
+        { principal: { id: '0190c8f0-0000-7000-8000-000000000001', name: 'alex' }, affordances },
+        OK,
+      );
+    await loading;
+  }
+
+  it('points to Get set up when nothing is pushed and the session offers tokens', async () => {
+    await signedIn({ tokens: { method: 'GET', href: '/api/tokens' } });
     const fixture = await opened(page({ artefacts: [] }));
 
-    expect(text(fixture)).toContain('docker login <registry>');
+    const pointer = Array.from(document.querySelectorAll('main a, a')).find((link) =>
+      link.textContent?.includes('Get set up'),
+    );
+    expect(text(fixture)).toContain(
+      'Get set up shows how to point Docker, npm and Maven at Vauban.',
+    );
+    expect(pointer?.getAttribute('href')).toBe('/supply/settings/tokens');
+  });
+
+  it('points nowhere when nothing is pushed and the session offers no tokens', async () => {
+    await signedIn({});
+    const fixture = await opened(page({ artefacts: [] }));
+
+    expect(text(fixture)).not.toContain('Get set up');
+  });
+
+  it('invites no push when Get started is not offered', async () => {
+    const fixture = await opened(page({ artefacts: [] }));
+
+    expect(text(fixture)).toContain('Nothing you may read has been pushed yet.');
+    expect(text(fixture)).not.toContain('docker');
   });
 
   it('shows the server’s refusal in place', async () => {

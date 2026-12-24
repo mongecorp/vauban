@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 
-use super::{HeldFactorKinds, SignedInPrincipal};
+use super::{AccessError, HeldFactorKinds, RestoredAccess, SignedInPrincipal};
 use crate::domain::{
     ClientEcosystem, ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password,
     PasswordHash, PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash,
@@ -54,11 +54,13 @@ pub trait Principals: Send + Sync {
 pub struct ListedPrincipal {
     pub name: PrincipalName,
     pub is_service_account: bool,
+    /// A person whose access an administrator ended, and has not restored.
+    pub has_access_ended: bool,
     /// A person who signs in here with a password, not through a provider.
     pub signs_in_with_a_password: bool,
 }
 
-/// The install's active principals, read in name order.
+/// The install's principals who joined it, their access ended or not, read in name order.
 pub trait PrincipalDirectory: Send + Sync {
     /// At most `limit` principals named after `after`, or from the first when it is `None`.
     fn listed_after(
@@ -70,7 +72,8 @@ pub trait PrincipalDirectory: Send + Sync {
 
 /// Where tokens are kept, by owner; a revoked token keeps its row and its name.
 pub trait Tokens: Send + Sync {
-    /// Keeps a token, or answers `None` when its owner already holds one by that name.
+    /// Keeps a token, or answers `None` when its owner already holds one by that name; fails for
+    /// an owner whose access has ended.
     fn mint(
         &self,
         terms: &TokenTerms,
@@ -161,7 +164,8 @@ pub struct HeldToken {
     pub revoked_at: Option<SystemTime>,
 }
 
-/// Where sessions are kept, found by the hash of their secret.
+/// Where sessions are kept, found by the hash of their secret; none opens or is found for a
+/// principal whose access has ended.
 pub trait Sessions: Send + Sync {
     /// Opens a session that starts proven: its sign-in was its proof.
     fn open(
@@ -385,6 +389,32 @@ pub trait SecondFactorReset: Send + Sync {
         &self,
         principal: PrincipalId,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
+}
+
+/// Where a person's access to the install is ended and restored.
+pub trait PersonAccess: Send + Sync {
+    /// Ends the active person's access, their sessions, tokens and reset link with it, at once;
+    /// refused unless `by` still has theirs. No session or token opens for them afterwards.
+    fn end(
+        &self,
+        name: &PrincipalName,
+        by: PrincipalId,
+    ) -> impl Future<Output = Result<PrincipalId, AccessError>> + Send;
+
+    /// Gives the person access again, their password replaced by `password`, and keeps a reset
+    /// link for one who signs in with a password; refused unless `by` still has theirs.
+    fn restore(
+        &self,
+        name: &PrincipalName,
+        by: PrincipalId,
+        password: &PasswordHash,
+        reset: &ResetHash,
+    ) -> impl Future<Output = Result<RestoredAccess, AccessError>> + Send;
+
+    fn has_ended(
+        &self,
+        name: &PrincipalName,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 }
 
 /// Whether the install requires a second factor of every local principal, or leaves it to each.

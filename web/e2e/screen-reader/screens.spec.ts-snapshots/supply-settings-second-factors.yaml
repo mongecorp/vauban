@@ -66,4 +66,4 @@
     - heading "Recovery codes" [level=2]
     - paragraph: <n> of <n> left
     - paragraph: "Issuing new codes replaces all ten: the ones you hold stop working at once."
-    - button "Issue new recovery codes"
+    - button "Issue new recovery codes…"

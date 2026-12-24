@@ -65,14 +65,16 @@ And across them:
   trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
-  outage never reads as a refusal.
+  outage never reads as a refusal. A download policy refuses is audited as denied, naming its
+  refusal, the first time each reader meets that refusal.
 - **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
   justification and an end date; waivers lapse on their own and every grant and revocation is
   audited.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
-  feed withdraws or no longer lists stops producing findings. Find affected answers which
-  artefacts an advisory reaches; the findings register lists every advisory found.
+  feed withdraws or no longer lists stops producing findings. A version that cannot be compared
+  with an advisory's range is never spared by it. Find affected answers which artefacts an
+  advisory reaches; the findings register lists every advisory found.
 - **Sign-in.** Passwords, an OIDC provider, TOTP, passkeys and recovery codes; invitations, sign-up
   requests an administrator approves, and reset links. Access is granted per repository, and
   clients sign in with tokens that expire.
@@ -905,7 +907,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
-| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
+| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped, and the refusals readers met with them; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `work` · `maintain` · `migrate` | The durable store |
 | `VAUBAN_LISTEN` | `serve` · `work` | The address to serve on, `0.0.0.0:8080` by default; `work` serves only its metrics there |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
@@ -1000,6 +1002,21 @@ first `maintain` run after the upgrade, on `maintain.schedule`, scores it from t
 run then rebuilds the findings so they carry their scores, which needs the room
 [above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
 rule refuses where it refused nothing before.
+
+An advisory affects a component when the component's version falls in the advisory's range, as the
+ecosystem orders versions. A version its ecosystem's rules do not define cannot be ordered: one that
+is not SemVer 2.0.0 for npm, does not follow Debian Policy for Debian, fails apk's own validation for
+Alpine, holds a character RPM packaging refuses for Red Hat, or holds an expression or a character
+Maven's model validator refuses. Neither can a version longer than 256 characters. An npm advisory
+bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
+`1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
+a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
+finding names the fix the advisory names and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
+per advisory: where several of its ranges hold the version, the finding is read from one that
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade
+rebuilds the findings, which needs the room [above](#how-much-disk-postgresql-needs), so that a
+component no comparison spared before is found.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull

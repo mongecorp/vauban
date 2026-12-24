@@ -1,6 +1,7 @@
 //! `/api/advisories/{id}/affected`: what an advisory affects across the install, in three groups,
 //! the affected listed a page at a time.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -15,6 +16,7 @@ use vauban_intel::application::{
     PageCursor, Pages, UndeterminedArtefact, UndeterminedCause, UndeterminedGroup,
 };
 use vauban_intel::infrastructure::http::{AffectedApi, affected_router};
+use vauban_registry::contract::{HeldPackage, NPM_TARBALL, Placement};
 
 const SESSION: &str = "vauban_session=a-live-session";
 const ADDRESS: &str = "/api/advisories/CVE-2026-1234/affected";
@@ -38,10 +40,24 @@ fn ghsa() -> AdvisoryReference {
     }
 }
 
-fn affected(digest: &str, repository: &str, is_released: bool) -> AffectedArtefact {
+const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+
+fn tagged(repository: &str, media_type: &str, tag: &str) -> Placement {
+    Placement {
+        repository: repository.to_owned(),
+        authority: Uuid::from_u128(1),
+        media_type: media_type.to_owned(),
+        tags: vec![tag.to_owned()],
+        is_released: false,
+        pushed_at: time::OffsetDateTime::UNIX_EPOCH,
+        aged_from: time::OffsetDateTime::UNIX_EPOCH,
+        package: None,
+    }
+}
+
+fn affected(digest: &str, is_released: bool) -> AffectedArtefact {
     AffectedArtefact {
         digest: digest.to_owned(),
-        repositories: vec![repository.to_owned()],
         is_released,
         advisories: vec![ghsa()],
     }
@@ -58,7 +74,7 @@ fn one_of_each() -> Option<AffectedAnswer> {
         }],
         affected: AffectedGroup {
             count: 2,
-            artefacts: vec![affected(RELEASED, "released/app", true)],
+            artefacts: vec![affected(RELEASED, true)],
             next: Some(PageCursor {
                 is_released: true,
                 digest: RELEASED.to_owned(),
@@ -78,7 +94,6 @@ fn one_of_each() -> Option<AffectedAnswer> {
             ],
             artefacts: vec![UndeterminedArtefact {
                 digest: HELD.to_owned(),
-                repositories: vec!["team/app".to_owned()],
                 is_released: false,
                 cause: UndeterminedCause::PartialComposition,
             }],
@@ -88,6 +103,22 @@ fn one_of_each() -> Option<AffectedAnswer> {
             }),
         },
         unaffected: 1,
+        placements: HashMap::from([
+            (
+                RELEASED.to_owned(),
+                vec![tagged("released/app", IMAGE, "1.0")],
+            ),
+            (
+                HELD.to_owned(),
+                vec![Placement {
+                    package: Some(HeldPackage {
+                        name: "left-pad".to_owned(),
+                        version: "1.0.0".to_owned(),
+                    }),
+                    ..tagged("npm/team", NPM_TARBALL, "latest")
+                }],
+            ),
+        ]),
     })
 }
 
@@ -182,14 +213,16 @@ async fn says_which_record_its_feed_no_longer_lists() {
 }
 
 #[tokio::test]
-async fn lists_each_affected_artefact_with_its_repositories_and_the_records_found_in_it() {
+async fn lists_each_affected_artefact_with_where_it_is_held_and_the_records_found_in_it() {
     let (_, body) = get(Answering::with(one_of_each())).await;
 
     assert_eq!(
         body["affected"]["artefacts"],
         json!([{
             "digest": RELEASED,
-            "repositories": ["released/app"],
+            "placements": [
+                { "repository": "released/app", "mediaType": IMAGE, "tags": ["1.0"] },
+            ],
             "isReleased": true,
             "advisories": [{ "feed": "GHSA", "id": "GHSA-7fh5-64p2-3v2j" }],
         }])
@@ -230,14 +263,19 @@ async fn reads_the_page_after_the_artefact_the_link_names() {
 }
 
 #[tokio::test]
-async fn lists_each_undetermined_artefact_with_its_repositories_and_why() {
+async fn lists_each_undetermined_artefact_with_where_it_is_held_and_why() {
     let (_, body) = get(Answering::with(one_of_each())).await;
 
     assert_eq!(
         body["undetermined"]["artefacts"],
         json!([{
             "digest": HELD,
-            "repositories": ["team/app"],
+            "placements": [{
+                "repository": "npm/team",
+                "mediaType": NPM_TARBALL,
+                "package": { "name": "left-pad", "version": "1.0.0" },
+                "tags": ["latest"],
+            }],
             "isReleased": false,
             "cause": "partial-composition",
         }])

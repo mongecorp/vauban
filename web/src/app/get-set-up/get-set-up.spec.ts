@@ -722,13 +722,38 @@ describe('GetSetUp', () => {
     expect(text(fixture)).toContain('expires 2027-03-01');
     expect(text(fixture)).toContain('old-ci-token');
     expect(text(fixture)).toContain('revoked 2026-06-01 · kept for audit');
-    expect(control('Revoke old-ci-token')).toBeUndefined();
+    expect(control('Revoke old-ci-token…')).toBeUndefined();
+  });
+
+  it('asks before revoking a token, naming it', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Revoke the token jordan-laptop?',
+    );
+  });
+
+  it('keeps a token when asking to revoke it is cancelled', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+    control('Cancel')!.click();
+    await settled(fixture);
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(text(fixture)).toContain('expires 2027-03-01');
   });
 
   it('revokes a token as offered', async () => {
     const fixture = await opened();
 
-    control('Revoke jordan-laptop')!.click();
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+    control('Revoke')!.click();
     await settled(fixture);
     server
       .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
@@ -743,6 +768,31 @@ describe('GetSetUp', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('revoked 2026-12-06 · kept for audit');
+  });
+
+  it('keeps focus with the token once it is revoked, on what its row now says', async () => {
+    const fixture = await opened();
+
+    control('Revoke jordan-laptop…')!.click();
+    await settled(fixture);
+    control('Revoke')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'DELETE', url: LAPTOP.affordances.revoke.href })
+      .flush(null, NO_CONTENT);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: TOKENS.href }).flush(
+      tokens({
+        tokens: [{ ...LAPTOP, revokedAt: '2026-12-06T13:00:00Z', affordances: { revoke: null } }],
+      }),
+      OK,
+    );
+    await settled(fixture);
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent?.replace(/\s+/g, ' ').trim()).toMatch(
+      /^revoked 2026-12-06 · kept for audit/,
+    );
   });
 
   it('asks for a fresh proof when the server holds a mint for one, then mints', async () => {
