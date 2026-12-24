@@ -581,6 +581,9 @@ location / {
 }
 ```
 
+nginx looks these names up once, when it starts: reload it (`nginx -s reload`) after an upgrade,
+which starts the containers again at addresses that may change.
+
 ### Outbound connections
 
 Vauban reaches nothing its settings do not name. Every destination, and what names it:
