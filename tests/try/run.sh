@@ -12,7 +12,7 @@ export COMPOSE_PROJECT_NAME=vauban-try-check
 export VAUBAN_PORT=${VAUBAN_PORT:-8180}
 compose=(docker compose -f deploy/try/compose.yaml)
 client=$(mktemp -d)
-trap 'docker rm -f "${COMPOSE_PROJECT_NAME}-holder" >/dev/null 2>&1; "${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "${client}"' EXIT
+trap 'docker rm -f "${COMPOSE_PROJECT_NAME}-holder" >/dev/null 2>&1 || true; "${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "${client}"' EXIT
 
 fail() { echo "try: $*" >&2; "${compose[@]}" logs --tail 40 >&2 || true; exit 1; }
 
@@ -46,11 +46,14 @@ docker image rm -f "${image}" >/dev/null
 docker pull -q "${image}" >/dev/null || fail "docker could not pull ${image} back"
 echo "→ pushed and pulled ${image}"
 
+address_of_serve() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$("${compose[@]}" ps -q serve)"; }
+held=$(address_of_serve)
 "${compose[@]}" stop serve >/dev/null 2>&1
 docker run -d --rm --name "${COMPOSE_PROJECT_NAME}-holder" --network "${COMPOSE_PROJECT_NAME}_default" \
   --entrypoint sleep "${VAUBAN_IMAGE}" 600 >/dev/null || fail "the address serve had could not be held"
 "${compose[@]}" up -d --wait --no-build --force-recreate serve >/dev/null 2>&1 ||
   fail "serve did not start again"
+[[ $(address_of_serve) != "${held}" ]] || fail "serve came back at the address it had, ${held}"
 curl -fsS -o /dev/null --retry 10 --retry-all-errors --retry-delay 1 "${address}/api" ||
   fail "the interface does not answer once serve is recreated"
 docker image rm -f "${image}" >/dev/null
