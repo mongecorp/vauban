@@ -34,6 +34,7 @@ function answer(overrides: object = {}) {
       { ...GHSA, isWithdrawn: false, isNoLongerListed: false },
       { feed: 'Debian', id: 'DSA-5000-1', isWithdrawn: true, isNoLongerListed: false },
     ],
+    moreAdvisories: 0,
     affected: {
       count: 2,
       artefacts: [artefact(RELEASED, 'released/app', true)],
@@ -186,6 +187,15 @@ describe('Affected', () => {
       'GHSA-7fh5-64p2-3v2j GHSA',
       'DSA-5000-1 Debian withdrawn by its feed',
     ]);
+  });
+
+  it.each([
+    [1, 'and 1 more advisory, none found in an artefact you read'],
+    [3729, 'and 3,729 more advisories, none found in an artefact you read'],
+  ])('counts the records it does not list: %i', async (moreAdvisories, said) => {
+    const fixture = await opened(answer({ moreAdvisories }));
+
+    expect(records(fixture).at(-1)).toBe(said);
   });
 
   it('says in words which record its feed no longer lists, beside one another feed still lists', async () => {

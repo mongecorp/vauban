@@ -67,7 +67,9 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                     >{{ shown(artefact) }}</a
                   >
                   @for (tag of artefact.tags; track tag) {
-                    <span class="rounded border px-1.5 font-mono text-xs">{{ tag }}</span>
+                    <span class="rounded border px-1.5 font-mono text-xs wrap-anywhere">{{
+                      tag
+                    }}</span>
                   }
                   @if (artefact.isReleased) {
                     <span class="rounded border px-1.5 text-xs" i18n>Released</span>
