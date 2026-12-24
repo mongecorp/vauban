@@ -235,6 +235,12 @@ when the two do not match. Rights moved from the lines into `registry.access` ar
 older chart's Job or an older image applying the list, which reads the lines alone: roll back by
 putting them back on the lines first, or roll forward.
 
+`registry.access.service-accounts.<name>: {}` makes a service account, before the rights it is given.
+Taken off the list, an account goes out of use and its tokens are refused for good: listed again, it
+needs new ones. The Job's log names each. Without the key, every account is left as it is; an account
+created by hand belongs to the list once you list it. An image that predates the key refuses the file
+and applies nothing: take the key out before rolling back, which leaves the accounts in use.
+
 A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
 the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
 reads them there: `helm upgrade` runs the Job every time, and Argo CD sees either ConfigMap change,
@@ -334,15 +340,18 @@ the registry that publishes them, then point `image.registry` at it:
 registry:
   repositories:
     - "vauban-images=ghcr.io/mongecorp;read=cluster"
+  access:
+    service-accounts:
+      cluster: {}
 image:
   registry: vauban.example/vauban-images
 imagePullSecrets:
   - name: vauban-pull
 ```
 
-The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
-before or after the upgrade that declares the repository; then an install administrator mints its
-token at `/api/service-accounts/cluster/tokens`:
+The kubelet signs in as a service account granted `read` there, `cluster` here, which the same
+upgrade makes. An install administrator then mints its token at
+`/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \

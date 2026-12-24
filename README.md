@@ -1362,6 +1362,20 @@ yet receives what the group is granted once somebody does, as any name the list 
 member named as no principal could be, or a group named but not declared, refuses the whole
 declaration.
 
+The file can list the install's service accounts too, each by its name:
+
+```json
+{"service-accounts": {"ci": {}, "cluster": {}},
+ "repositories": {"web": {"read": ["ci", "cluster"], "write": ["ci"]}}}
+```
+
+One listed exists once the file is applied, before the rights it is given. One taken off the list is
+out of use: its tokens are refused and its rights gone. Listed again, it needs new tokens. Leaving
+`service-accounts` out of the file leaves every account as it is, while an empty `{}` takes all those
+listed before out of use. An account created by hand is left alone until it is listed: it then keeps
+its tokens, and belongs to the list from there on, so taking it off puts it out of use too. A name a
+person holds refuses the whole declaration.
+
 The list and the file are read whole before anything is written, and nothing is applied when
 either is wrong: a key the file does not know or names twice, rights on a repository the list does
 not declare, or a repository given rights both on its line and in the file, each refused by name.
@@ -1379,10 +1393,12 @@ read without naming them.
 
 ### Service accounts and their tokens
 
-A pipeline signs in as a service account, which has no password, only tokens. An install
-administrator, such as the operator's principal, creates both through the API, from a session: a
-token does not open these addresses. `Origin` is the install's own address; a request that changes
-something is refused without it. These steps are for an administrator with no second factor:
+A pipeline signs in as a service account, which has no password, only tokens. The account is best
+listed in the file `VAUBAN_ACCESS_FILE` names, beside the rights it is given. An install
+administrator, such as the operator's principal, can also create it through the API, and creates its
+tokens there, from a session: a token does not open these addresses. `Origin` is the install's own
+address; a request that changes something is refused without it. These steps are for an administrator
+with no second factor:
 
 ```sh
 umask 077

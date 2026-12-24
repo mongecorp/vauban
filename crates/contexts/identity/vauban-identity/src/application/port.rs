@@ -35,6 +35,7 @@ pub trait Principals: Send + Sync {
         name: &PrincipalName,
     ) -> impl Future<Output = Result<Option<Arrival>, IdentityStoreError>> + Send;
 
+    /// The service account of that name in use.
     fn service_named(
         &self,
         name: &PrincipalName,
@@ -46,6 +47,7 @@ pub trait Principals: Send + Sync {
         name: &PrincipalName,
     ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
 
+    /// The service accounts in use, by name.
     fn services(
         &self,
     ) -> impl Future<Output = Result<Vec<PrincipalName>, IdentityStoreError>> + Send;
