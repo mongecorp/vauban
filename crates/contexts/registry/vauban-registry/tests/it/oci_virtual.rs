@@ -6,7 +6,7 @@ use axum::http::{Method, StatusCode};
 use oci::{Registry, Served};
 use time::macros::datetime;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind,
 };
 use vauban_storage::contract::Digest;
 
@@ -68,7 +68,7 @@ impl Enforcement for RefusingIn {
         repository: &str,
         _: uuid::Uuid,
         _: &Digest,
-        _: &impl PushTime,
+        _: &impl PulledArtefact,
     ) -> PullDecision {
         if repository != self.0 {
             return PullDecision::Serve;

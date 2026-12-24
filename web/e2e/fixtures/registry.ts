@@ -42,13 +42,28 @@ function tarEntry(path: string, content: Buffer): Buffer {
   return Buffer.concat([header, content, padding]);
 }
 
-/** A Debian 12 layer whose dpkg database holds `packages`, marked with `tag` so each is new. */
-function debianLayer(tag: string, packages: readonly DebianPackage[]): Buffer {
+/** A distribution that keeps its packages in a dpkg database, as its os-release names it. */
+export interface DpkgDistribution {
+  readonly id: string;
+  readonly versionId: string;
+}
+
+const DEBIAN_12: DpkgDistribution = { id: 'debian', versionId: '12' };
+
+/** A layer of `distribution` whose dpkg database holds `packages`, marked with `tag` so each is new. */
+function debianLayer(
+  tag: string,
+  packages: readonly DebianPackage[],
+  distribution: DpkgDistribution = DEBIAN_12,
+): Buffer {
   const status = packages
     .map((p) => `Package: ${p.name}\nStatus: install ok installed\nVersion: ${p.version}\n`)
     .join('\n');
   return Buffer.concat([
-    tarEntry('etc/os-release', Buffer.from('ID=debian\nVERSION_ID="12"\n')),
+    tarEntry(
+      'etc/os-release',
+      Buffer.from(`ID=${distribution.id}\nVERSION_ID="${distribution.versionId}"\n`),
+    ),
     tarEntry('etc/vauban-journeys', Buffer.from(tag)),
     tarEntry('var/lib/dpkg/status', Buffer.from(status)),
     Buffer.alloc(1024),
@@ -105,8 +120,9 @@ async function pushedBlob(
 }
 
 /**
- * Pushes, as the principal `app` is signed in as, a Debian 12 image holding `packages` to
- * `repository` under `tag`, through the registry's own API; answers its manifest digest.
+ * Pushes, as the principal `app` is signed in as, a Debian 12 image (or one of `distribution`)
+ * holding `packages` to `repository` under `tag`, through the registry's own API; answers its
+ * manifest digest.
  */
 export async function pushedImage(
   app: APIRequestContext,
@@ -114,8 +130,9 @@ export async function pushedImage(
   repository: string,
   tag: string,
   packages: readonly DebianPackage[],
+  distribution?: DpkgDistribution,
 ): Promise<string> {
-  return pushedLayer(app, principal, repository, tag, debianLayer(tag, packages));
+  return pushedLayer(app, principal, repository, tag, debianLayer(tag, packages, distribution));
 }
 
 /**
@@ -140,8 +157,26 @@ async function pushedLayer(
 ): Promise<string> {
   const request = await requests.newContext({ baseURL: REGISTRY });
   const bearer = await bearerFor(app, request, principal, repository);
+  const manifest = await pushedManifest(request, bearer, repository, tag, layer, 'amd64');
+  await request.dispose();
+  return digestOf(manifest);
+}
+
+/** Pushes an image of `layer` for `architecture` under `reference`; answers its manifest. */
+async function pushedManifest(
+  request: APIRequestContext,
+  bearer: string,
+  repository: string,
+  reference: string,
+  layer: Buffer,
+  architecture: string,
+): Promise<Buffer> {
   const config = Buffer.from(
-    JSON.stringify({ architecture: 'amd64', os: 'linux', rootfs: { type: 'layers' } }),
+    JSON.stringify({
+      architecture,
+      os: 'linux',
+      rootfs: { type: 'layers', diff_ids: [digestOf(layer)] },
+    }),
   );
   const [layerDigest, configDigest] = [
     await pushedBlob(request, bearer, repository, layer),
@@ -165,13 +200,12 @@ async function pushedLayer(
       ],
     }),
   );
-  const put = await request.put(`/v2/${repository}/manifests/${tag}`, {
+  const put = await request.put(`/v2/${repository}/manifests/${reference}`, {
     headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_MANIFEST },
     data: manifest,
   });
   expect(put.status(), await put.text()).toBe(201);
-  await request.dispose();
-  return digestOf(manifest);
+  return manifest;
 }
 
 /**
@@ -206,6 +240,64 @@ export async function pushedIndex(
   expect(put.status(), await put.text()).toBe(201);
   await request.dispose();
   return digestOf(index);
+}
+
+/** A multi-platform image: its index, and the image it lists for each architecture. */
+export interface MultiPlatformImage {
+  readonly index: string;
+  readonly images: Readonly<Record<string, string>>;
+}
+
+/**
+ * Pushes, as `pushedImage` does, a Debian 12 image for each of `architectures`, and the index
+ * listing them under `tag`, as a multi-platform build pushes them.
+ */
+export async function pushedMultiPlatformImage(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  tag: string,
+  architectures: readonly string[],
+): Promise<MultiPlatformImage> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const listed = [];
+  for (const architecture of architectures) {
+    const layer = debianLayer(`${tag}-${architecture}`, []);
+    const manifest = await pushedManifest(
+      request,
+      bearer,
+      repository,
+      `${tag}-${architecture}`,
+      layer,
+      architecture,
+    );
+    listed.push({ architecture, manifest });
+  }
+  const index = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_INDEX,
+      manifests: listed.map(({ architecture, manifest }) => ({
+        mediaType: OCI_MANIFEST,
+        digest: digestOf(manifest),
+        size: manifest.length,
+        platform: { os: 'linux', architecture },
+      })),
+    }),
+  );
+  const put = await request.put(`/v2/${repository}/manifests/${tag}`, {
+    headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_INDEX },
+    data: index,
+  });
+  expect(put.status(), await put.text()).toBe(201);
+  await request.dispose();
+  return {
+    index: digestOf(index),
+    images: Object.fromEntries(
+      listed.map(({ architecture, manifest }) => [architecture, digestOf(manifest)]),
+    ),
+  };
 }
 
 /**

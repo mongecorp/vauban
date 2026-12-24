@@ -151,6 +151,19 @@ impl Decision {
         }
     }
 
+    /// The same decision, refused by policy under `refusal` where the grants permitted it; one they
+    /// denied stays as they denied it.
+    pub fn refused_by(self, refusal: DecisionReference) -> Self {
+        if self.outcome == Outcome::Denied {
+            return self;
+        }
+        Self {
+            outcome: Outcome::Denied,
+            reference: Some(refusal),
+            ..self
+        }
+    }
+
     pub fn actor(&self) -> PrincipalId {
         self.actor
     }
@@ -201,6 +214,54 @@ mod tests {
     fn a_principal_is_never_mistaken_for_the_install() {
         let principal = PrincipalId::from_uuid(uuid::Uuid::nil());
         assert_ne!(Resource::install(), Resource::principal(principal));
+    }
+
+    fn read_permitted() -> Decision {
+        let reader = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        Decision::permitted(
+            reader,
+            Action::Read,
+            Resource::repository(uuid::Uuid::now_v7()),
+        )
+    }
+
+    #[test]
+    fn a_decision_refused_by_policy_is_denied_under_the_refusal() {
+        let refused = read_permitted().refused_by(DecisionReference::new("dn_1".to_owned()));
+        assert_eq!(
+            (
+                refused.outcome(),
+                refused.reference().map(DecisionReference::as_str)
+            ),
+            (Outcome::Denied, Some("dn_1"))
+        );
+    }
+
+    #[test]
+    fn a_decision_refused_by_policy_keeps_who_asked_what_of_which_resource() {
+        let permitted = read_permitted();
+        let refused = permitted
+            .clone()
+            .refused_by(DecisionReference::new("dn_1".to_owned()));
+        assert_eq!(
+            (refused.actor(), refused.action(), refused.resource()),
+            (permitted.actor(), permitted.action(), permitted.resource())
+        );
+    }
+
+    #[test]
+    fn a_decision_the_grants_denied_keeps_its_own_outcome_and_reference_when_refused_by_policy() {
+        let reader = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+        let denied = Decision::denied(
+            reader,
+            Action::Read,
+            Resource::repository(uuid::Uuid::now_v7()),
+        )
+        .referenced(DecisionReference::new("core-1".to_owned()));
+        let refused = denied
+            .clone()
+            .refused_by(DecisionReference::new("dn_1".to_owned()));
+        assert_eq!(refused, denied);
     }
 
     #[test]

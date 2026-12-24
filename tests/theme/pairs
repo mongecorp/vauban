@@ -9,6 +9,7 @@ primary-foreground            primary-hover      4.5
 secondary-foreground          secondary          4.5
 muted-foreground              background         4.5
 muted-foreground              muted              4.5
+muted-foreground              popover            4.5
 foreground                    muted              4.5
 accent-foreground             accent             4.5
 sidebar-foreground            sidebar            4.5
@@ -23,3 +24,4 @@ primary                       background         3
 ring                          background         3
 input                         background         3
 sidebar-ring                  sidebar            3
+ring                          popover            3

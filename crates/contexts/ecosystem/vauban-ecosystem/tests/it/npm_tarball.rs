@@ -8,6 +8,7 @@ use vauban_ecosystem::domain::Publication;
 use vauban_ecosystem::infrastructure::http::npm::{Npm, router};
 use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
+use crate::logged::Logged;
 use crate::support::{Advisories, Answering, Declared, Packages, TOKEN, Tokens, declared};
 
 const HELLO_INTEGRITY: &str = "sha512-m3HSJL1i83hdltRq0+o9czGb+8KJDKra4t/3JRlnPKcjI8PZm6XBHXx6zG4UuMXaDEZjR1wuXDre9G9zvN7AQw==";
@@ -313,6 +314,42 @@ async fn is_unavailable_while_the_packages_are() {
     .await;
 
     assert_eq!(download.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn logs_a_download_its_upstream_limits_as_a_warning_not_an_error() {
+    let logged = Logged::listening();
+
+    download(
+        npm(Packages::answering(Answering::UpstreamLimiting(Some(42)))),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    let log = logged.text();
+    assert!(log.contains("WARN") && !log.contains("ERROR"), "{log}");
+}
+
+#[tokio::test]
+async fn is_unavailable_with_the_upstream_s_wait_while_it_limits_requests() {
+    let download = download(
+        npm(Packages::answering(Answering::UpstreamLimiting(Some(42)))),
+        TARBALL,
+        Some(TOKEN),
+    )
+    .await;
+
+    assert_eq!(
+        (
+            download.status,
+            download
+                .headers
+                .get("retry-after")
+                .and_then(|value| value.to_str().ok())
+        ),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
 }
 
 #[tokio::test]

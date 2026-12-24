@@ -11,38 +11,70 @@ use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Caller, Sessions};
+use vauban_long_reads::stopped;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::artefact_findings;
-use crate::contract::{ArtefactFindings, PublishedFinding};
+use crate::contract::{
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, PublishedFinding,
+};
 
 pub const ARTEFACT_FINDINGS: &str = "/api/artefacts/{digest}/findings";
 
 /// What the findings route answers from: where the caller may read the artefact, its findings,
-/// and who is calling.
-pub struct ArtefactFindingsApi<P, F, S> {
+/// how many of its components they answer for, and who is calling.
+pub struct ArtefactFindingsApi<P, F, C, S> {
     placements: P,
     findings: F,
+    compared: C,
     sessions: S,
 }
 
-impl<P, F, S> ArtefactFindingsApi<P, F, S> {
-    pub fn new(placements: P, findings: F, sessions: S) -> Self {
+impl<P, F, C, S> ArtefactFindingsApi<P, F, C, S> {
+    pub fn new(placements: P, findings: F, compared: C, sessions: S) -> Self {
         Self {
             placements,
             findings,
+            compared,
             sessions,
         }
     }
 }
 
-type Shared<P, F, S> = State<Arc<ArtefactFindingsApi<P, F, S>>>;
+type Shared<P, F, C, S> = State<Arc<ArtefactFindingsApi<P, F, C, S>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ArtefactFindingsView {
+    /// Absent where no component is recorded of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<ComparisonView>,
     findings: Vec<FindingView>,
+}
+
+/// How many components the artefact holds, each at each path, and how many of them were not compared
+/// with any advisory: the install holds none for their ecosystem, or for their distribution's release.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonView {
+    #[schema(example = 101)]
+    components: u64,
+    #[schema(example = 101)]
+    uncompared: u64,
+    /// What those come from, as people name it, where Vauban knows a name for it.
+    #[schema(example = json!(["Ubuntu"]))]
+    uncompared_systems: Vec<String>,
+}
+
+impl From<Comparison> for ComparisonView {
+    fn from(comparison: Comparison) -> Self {
+        Self {
+            components: comparison.components,
+            uncompared: comparison.uncompared,
+            uncompared_systems: comparison.uncompared_systems,
+        }
+    }
 }
 
 /// An advisory that affects a component at one path of the artefact.
@@ -61,10 +93,20 @@ pub struct FindingView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
+    /// The highest CVSS base score its advisory states, as policy judges by; absent when none is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 7.5)]
+    score: Option<f64>,
+    /// Whether its advisory states a score; absent until the score is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_score_stated: Option<bool>,
     /// The first version that fixes it; absent when none is published.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "7.8.2")]
     fixed_version: Option<String>,
+    /// False where the component's version or the advisory's bounds could not be ordered: the
+    /// advisory may affect it.
+    is_version_compared: bool,
 }
 
 impl From<PublishedFinding> for FindingView {
@@ -75,7 +117,10 @@ impl From<PublishedFinding> for FindingView {
             component: finding.component,
             path: finding.path,
             severity: finding.severity,
+            score: finding.scoring.stated().map(BaseScore::value),
+            is_score_stated: finding.scoring.is_stated(),
             fixed_version: finding.fixed_version,
+            is_version_compared: finding.is_version_compared,
         }
     }
 }
@@ -109,14 +154,15 @@ fn unavailable() -> Response {
         (status = 503, description = "The findings cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, F, S>(
-    State(api): Shared<P, F, S>,
+pub async fn read<P, F, C, S>(
+    State(api): Shared<P, F, C, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
 where
     P: ArtefactPlacements,
     F: ArtefactFindings,
+    C: ComparedComponents,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -126,23 +172,33 @@ where
     let Ok(digest) = digest.parse::<Digest>() else {
         return unknown();
     };
-    match artefact_findings(&api.placements, &api.findings, &caller, &digest).await {
-        Ok(Some(findings)) => Json(ArtefactFindingsView {
-            findings: findings.into_iter().map(FindingView::from).collect(),
+    match artefact_findings(
+        &api.placements,
+        &api.findings,
+        &api.compared,
+        &caller,
+        &digest,
+    )
+    .await
+    {
+        Ok(Some(read)) => Json(ArtefactFindingsView {
+            comparison: read.comparison.map(ComparisonView::from),
+            findings: read.findings.into_iter().map(FindingView::from).collect(),
         })
         .into_response(),
         Ok(None) => unknown(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 
-pub fn artefact_findings_router<P, F, S>(api: ArtefactFindingsApi<P, F, S>) -> Router
+pub fn artefact_findings_router<P, F, C, S>(api: ArtefactFindingsApi<P, F, C, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
     F: ArtefactFindings + 'static,
+    C: ComparedComponents + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_FINDINGS, get(read::<P, F, S>))
+        .route(ARTEFACT_FINDINGS, get(read::<P, F, C, S>))
         .with_state(Arc::new(api))
 }

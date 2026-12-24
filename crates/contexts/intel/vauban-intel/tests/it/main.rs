@@ -8,6 +8,9 @@ mod affected_artefacts;
 mod affected_by;
 mod artefact_findings_api;
 mod artefact_matching;
+mod claimed_candidates;
+mod claimed_findings;
+mod component_comparison;
 mod components_extracted;
 mod exposure_events;
 mod exposure_page_queue;
@@ -32,6 +35,7 @@ mod rematching;
 mod unlisted_advisories;
 mod unlisting_limit;
 mod version_ordering;
+mod version_validity;
 
 /// The advisory set is one for the whole install, so every test that opens one takes its turn.
 static THE_ADVISORY_SET: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

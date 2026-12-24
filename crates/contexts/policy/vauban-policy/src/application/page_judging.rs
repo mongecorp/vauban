@@ -12,7 +12,8 @@ use vauban_registry::contract::Holding;
 
 use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
 use super::port::{
-    Evidence, KeptVerdict, Policies, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
+    Evidence, InheritedPolicies, KeptVerdict, ProvenanceEvidence, VerdictCache, VerdictKeys,
+    Waivers,
 };
 use crate::domain::{ArtefactFacts, Policy, UnevaluableReason, Verdict, VerdictKey, Waiver};
 
@@ -45,7 +46,9 @@ impl PageFacts {
             occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
             signature: evidence.signature,
             trusted_by: evidence.trusted_by,
+            signed_index: evidence.signed_index,
             provenance: evidence.provenance,
+            index_provenances: evidence.index_provenances,
             aged_from: holding.aged_from,
             advisories_refreshed_at: self.advisories_refreshed_at,
             artefact,
@@ -70,12 +73,12 @@ where
     N: AwaitedCompositions,
     F: ArtefactFindings,
     A: CurrentAdvisorySet,
-    P: Policies,
+    P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
 {
     /// The verdict of each holding, in their order: the one cached under its current key, or the
-    /// one judged now and kept there.
+    /// one judged now and kept there unless the indexes listing it moved meanwhile.
     pub(super) async fn judged_among(
         &self,
         holdings: &[Holding],
@@ -94,15 +97,29 @@ where
             return Ok(cached.into_iter().flatten().collect());
         }
         let reached = self.reached_among(&unjudged, unjudged_keys, now).await?;
+        let listed_now = self
+            .keys
+            .signing_indexes_among(&unjudged)
+            .await
+            .map_err(failed)?;
+        let is_kept: Vec<bool> = reached
+            .iter()
+            .zip(&listed_now)
+            .map(|(reached, listed_now)| {
+                !reached.verdict.is_provisional()
+                    && reached.verdict.key().signing_indexes == *listed_now
+            })
+            .collect();
         let kept: Vec<KeptVerdict> = reached
             .iter()
-            .filter(|reached| !reached.verdict.is_provisional())
-            .cloned()
+            .zip(&is_kept)
+            .filter(|(_, is_kept)| **is_kept)
+            .map(|(reached, _)| reached.clone())
             .collect();
         let kept = self.cache.keep_among(&kept).await.map_err(failed)?;
         let mut kept = kept.into_iter();
-        let mut judged = reached.into_iter().map(|reached| {
-            if reached.verdict.is_provisional() {
+        let mut judged = reached.into_iter().zip(is_kept).map(|(reached, is_kept)| {
+            if !is_kept {
                 return reached.verdict;
             }
             kept.next().expect("each verdict kept is answered")
@@ -129,11 +146,11 @@ where
         let (policy_version, policy) = self.policies.current().await.map_err(failed)?;
         let (waiver_set_version, waivers) = self.waivers.current(now).await.map_err(failed)?;
         let read = self
-            .page_facts(&policy, waivers, &digests_of(holdings))
+            .page_facts(policy.policy(), waivers, &digests_of(holdings))
             .await?;
         let inherited: Vec<Policy> = holdings
             .iter()
-            .map(|holding| policy.for_repository(&holding.repository))
+            .map(|holding| policy.by_reached(&holding.repository, holding.authority))
             .collect();
         let evaluated = self
             .once_attachments_are_read(&inherited, holdings, &keys, evaluated)
@@ -154,7 +171,7 @@ where
             };
             let evidence = self
                 .provenance
-                .of(&holding.digest, holding.authority)
+                .of(&holding.digest, &holding.repository, holding.authority)
                 .await
                 .map_err(failed)?;
             let facts = read.of(holding, composition, evidence);

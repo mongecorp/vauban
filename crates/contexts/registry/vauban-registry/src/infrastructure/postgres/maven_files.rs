@@ -110,6 +110,21 @@ impl MavenFiles for PostgresMavenFiles {
         .execute(&mut *transaction)
         .await
         .map_err(unavailable)?;
+        sqlx::query!(
+            "UPDATE maven_file SET may_stand_for_release = true
+             FROM repository
+             WHERE repository.id = maven_file.repository_id AND repository.name = $1
+               AND group_id = $2 AND artifact_id = $3 AND version = $4
+               AND classifier = '' AND extension = 'pom'",
+            repository.to_string(),
+            coordinates.group,
+            coordinates.artifact,
+            coordinates.version,
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        withhold_pom(&mut transaction, &repository.to_string(), coordinates).await?;
         if withdrawn.rows_affected() > 0 && coordinates.is_main_archive() {
             publish_holdings_changed(&mut transaction, &digest)
                 .await
@@ -325,6 +340,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
     if inserted.rows_affected() == 0 {
         return Err(MavenFilesError::Taken);
     }
+    withhold_pom(transaction, &repository, &file.coordinates).await?;
     let referenced = sqlx::query!(
         "UPDATE blob SET reference_count = reference_count + 1, unreferenced_since = NULL
          WHERE digest = $1 AND NOT is_deleting",
@@ -366,6 +382,35 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
             .await
             .map_err(unavailable)?;
     }
+    Ok(())
+}
+
+/// Keeps the pom of the release `coordinates` belongs to from standing for it in the artefacts list,
+/// once the release holds more than its pom.
+async fn withhold_pom(
+    transaction: &mut PgConnection,
+    repository: &str,
+    coordinates: &MavenCoordinates,
+) -> Result<(), MavenFilesError> {
+    sqlx::query!(
+        "UPDATE maven_file pom SET may_stand_for_release = false
+         FROM repository
+         WHERE repository.id = pom.repository_id AND repository.name = $1
+           AND pom.group_id = $2 AND pom.artifact_id = $3 AND pom.version = $4
+           AND pom.classifier = '' AND pom.extension = 'pom' AND pom.may_stand_for_release
+           AND NOT EXISTS (SELECT FROM pom_only_release alone
+                            WHERE alone.repository_id = pom.repository_id
+                              AND alone.group_id = pom.group_id
+                              AND alone.artifact_id = pom.artifact_id
+                              AND alone.version = pom.version)",
+        repository,
+        coordinates.group,
+        coordinates.artifact,
+        coordinates.version,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(unavailable)?;
     Ok(())
 }
 

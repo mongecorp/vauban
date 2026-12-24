@@ -234,7 +234,7 @@ impl Enforcement for Unenforced {
         _: &str,
         _: uuid::Uuid,
         _: &Digest,
-        _: &impl vauban_policy_contract::PushTime,
+        _: &impl vauban_policy_contract::PulledArtefact,
     ) -> PullDecision {
         PullDecision::Serve
     }

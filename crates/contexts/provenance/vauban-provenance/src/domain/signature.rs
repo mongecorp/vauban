@@ -22,6 +22,25 @@ pub struct VerifiedSignature {
     pub log_id: String,
     pub integrated_time: i64,
     pub assurance: Assurance,
+    /// Named as a declared key's is.
+    pub key_algorithm: &'static str,
+    pub log_algorithm: &'static str,
+}
+
+/// A keyless signature kept as verified: who made it, what vouched that it was logged, and the
+/// algorithms it rests on, none while they are not read yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptSigner {
+    pub signer: Signer,
+    pub assurance: Assurance,
+    pub algorithms: Option<SignatureAlgorithms>,
+}
+
+/// The algorithms of a keyless signature's key and of the log that vouched for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureAlgorithms {
+    pub key: String,
+    pub log: String,
 }
 
 /// What vouched that the signature's log entry was logged.

@@ -15,7 +15,9 @@ use vauban_policy_contract::Enforcement;
 use super::error::OciError;
 use super::room::within;
 use super::{Oci, Use, Who, content, manifests};
-use crate::application::port::{Manifests, ManifestsError, Repositories, RepositoryAccess};
+use crate::application::port::{
+    AuditTrail, Manifests, ManifestsError, Repositories, RepositoryAccess,
+};
 use crate::domain::{Repository, RepositoryKind};
 
 type Answer = Result<Response, OciError>;
@@ -193,7 +195,7 @@ pub(super) async fn exists<
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
-    T,
+    T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
 >(
@@ -224,7 +226,7 @@ pub(super) async fn fetch<
     R: Repositories,
     M: Manifests,
     S: BlobStore + BlobUploads,
-    T,
+    T: AuditTrail,
     G: RepositoryAccess,
     E: Enforcement,
 >(
@@ -236,7 +238,7 @@ pub(super) async fn fetch<
     let repository = oci.readable(name, who).await?;
     let digest = parse_digest(digest)?;
     let holder = held(oci, who, &repository, &digest).await?;
-    judged_as_a_manifest(oci, &repository, &holder, &digest).await?;
+    judged_as_a_manifest(oci, who, &repository, &holder, &digest).await?;
     let blob = oci.store.get(&digest).await.map_err(unavailable)?;
     let blob = blob.ok_or(OciError::BlobUnknown)?;
     Ok((
@@ -348,12 +350,15 @@ where
 /// for the repository requested and the one holding it.
 async fn judged_as_a_manifest<R, M, S, T, G, E>(
     oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
     requested: &Repository,
     holder: &Repository,
     digest: &Digest,
 ) -> Result<(), OciError>
 where
     M: Manifests,
+    S: BlobStore,
+    T: AuditTrail,
     E: Enforcement,
 {
     let is_a_manifest = oci
@@ -365,7 +370,7 @@ where
     if !is_a_manifest {
         return Ok(());
     }
-    manifests::judged_where_enforced(oci, requested, holder, digest).await
+    manifests::judged_where_enforced(oci, who, requested, holder, digest).await
 }
 
 async fn holds<R, M: Manifests, S, T, G, E>(

@@ -27,7 +27,7 @@ use vauban_policy::application::port::{
     ArtefactEvaluation, ForeseeJudgement, JudgeArtefact, Policies,
 };
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, PullEnforcement, PullLimits,
+    ArtefactJudging, CurrentVerdictKeys, PoliciesUnderNames, PullEnforcement, PullLimits,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule, Severity};
 use vauban_policy::infrastructure::postgres::{
@@ -38,7 +38,9 @@ use vauban_policy_contract::{Enforcement, PullDecision};
 use vauban_provenance::infrastructure::PostgresProvenance;
 use vauban_storage::contract::Digest;
 
+use crate::draft_preview::Declared;
 use crate::own_database::OwnDatabase;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
 pub const REPOSITORY: &str = "team/app";
 pub const AUTHORITY: Uuid = Uuid::from_u128(7);
@@ -60,6 +62,7 @@ pub fn keys(
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 > {
@@ -67,6 +70,7 @@ pub fn keys(
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )
@@ -83,7 +87,10 @@ pub fn judging(
         awaited: NoneAwaited,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
-        policies: PostgresPolicies::new(pool.clone()),
+        policies: PoliciesUnderNames {
+            policies: PostgresPolicies::new(pool.clone()),
+            names: Declared(Vec::new()),
+        },
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
     }

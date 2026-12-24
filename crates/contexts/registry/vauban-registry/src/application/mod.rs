@@ -1,3 +1,4 @@
+mod account_for_refused_pull;
 mod apply_retention;
 mod attach_referrer;
 mod declare_repositories;
@@ -29,6 +30,7 @@ mod retire_undeclared_repositories;
 mod tag_package_versions;
 mod want_attachments;
 
+pub use account_for_refused_pull::OncePerReader;
 pub use apply_retention::{RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::{DeclarationError, declare_repositories};
@@ -70,6 +72,6 @@ pub use readable_placements::{
     ARTEFACTS_PAGE, ArtefactsPage, JudgedPlacement, ListError, ListFacts, Narrowing,
     ReadablePlacements, VERDICT_SCAN_PAGES,
 };
-pub use retire_undeclared_repositories::retire_undeclared_repositories;
+pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
 pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};

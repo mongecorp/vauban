@@ -5,6 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::application::port::{AdvisoryReference, FindingsByAdvisory};
+use vauban_intel::contract::Scoring;
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::{PostgresAdvisorySets, PostgresFindings};
 use vauban_policy::application::CurrentVerdictKeys;
@@ -12,6 +13,7 @@ use vauban_policy::application::port::{VerdictCache, VerdictKeys};
 use vauban_policy::domain::Verdict;
 use vauban_policy::infrastructure::postgres::{PostgresVerdictCache, PostgresVersionsInForce};
 use vauban_provenance::infrastructure::PostgresProvenance;
+use vauban_registry::infrastructure::postgres::PostgresPlacements;
 use vauban_storage::contract::Digest;
 
 /// The authority these specs judge under: none of them declares a trust policy.
@@ -31,6 +33,7 @@ type Keys = CurrentVerdictKeys<
     PostgresCompositionRecords,
     PostgresFindings,
     PostgresProvenance,
+    PostgresPlacements,
     PostgresAdvisorySets,
     PostgresVersionsInForce,
 >;
@@ -40,6 +43,7 @@ fn keys(pool: &PgPool) -> Keys {
         PostgresCompositionRecords::new(pool.clone()),
         PostgresFindings::new(pool.clone()),
         PostgresProvenance::new(pool.clone()),
+        PostgresPlacements::new(pool.clone()),
         PostgresAdvisorySets::new(pool.clone()),
         PostgresVersionsInForce::new(pool.clone()),
     )
@@ -66,7 +70,9 @@ fn finding(digest: &Digest, advisory_id: &str) -> Finding {
         feed: "npm".to_owned(),
         advisory_id: advisory_id.to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: Some("1.0.1".to_owned()),
+        is_version_compared: true,
     }
 }
 

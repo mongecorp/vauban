@@ -73,7 +73,10 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
                  feed          text   NOT NULL,
                  advisory_id   text   NOT NULL,
                  severity      text,
-                 fixed_version text
+                 is_scored     boolean NOT NULL,
+                 score         double precision,
+                 fixed_version text,
+                 is_version_compared boolean NOT NULL
              ) ON COMMIT DROP",
         )
         .execute(&mut *transaction)
@@ -81,7 +84,8 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         .map_err(unavailable)?;
         let mut copy = transaction
             .copy_in_raw(
-                "COPY affected_version (component, feed, advisory_id, severity, fixed_version)
+                "COPY affected_version (component, feed, advisory_id, severity, is_scored, score,
+                                        fixed_version, is_version_compared)
                  FROM STDIN (FORMAT csv)",
             )
             .await
@@ -92,9 +96,11 @@ impl FindingsRebuilds for PostgresFindingsRebuilds {
         copy.finish().await.map_err(unavailable)?;
         let fanned_out = sqlx::query(
             "INSERT INTO finding_next (artefact_digest, component_purl, path, feed, advisory_id,
-                                       severity, fixed_version)
+                                       severity, is_scored, score, fixed_version,
+                                       is_version_compared)
              SELECT occurrence.artefact_digest, occurrence.purl, occurrence.path, affected.feed,
-                    affected.advisory_id, affected.severity, affected.fixed_version
+                    affected.advisory_id, affected.severity, affected.is_scored, affected.score,
+                    affected.fixed_version, affected.is_version_compared
                FROM affected_version AS affected
                JOIN artefact_occurrence AS occurrence
                  ON occurrence.component_id = affected.component",
@@ -255,12 +261,19 @@ pub(super) fn csv(affected: &[AffectedVersion]) -> String {
     affected
         .iter()
         .map(|version| {
+            let score = version
+                .scoring
+                .stated()
+                .map(|score| score.value().to_string());
             [
                 version.component.to_string(),
                 field(Some(&version.feed)),
                 field(Some(&version.advisory_id)),
                 field(version.severity.as_deref()),
+                super::is_scored(version.scoring).to_string(),
+                field(score.as_deref()),
                 field(version.fixed_version.as_deref()),
+                version.is_version_compared.to_string(),
             ]
             .join(",")
                 + "\n"

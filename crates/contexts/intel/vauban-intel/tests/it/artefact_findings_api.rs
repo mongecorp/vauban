@@ -8,7 +8,10 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable, PublishedFinding};
+use vauban_intel::contract::{
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, FindingsUnavailable,
+    PublishedFinding, Scoring,
+};
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
@@ -37,7 +40,9 @@ fn finding(severity: Option<&str>, fixed_version: Option<&str>) -> PublishedFind
         component: "pkg:npm/rxjs@7.8.1".to_owned(),
         path: "app/node_modules/rxjs/package.json".to_owned(),
         severity: severity.map(str::to_owned),
+        scoring: Scoring::NotScoredYet,
         fixed_version: fixed_version.map(str::to_owned),
+        is_version_compared: true,
     }
 }
 
@@ -90,6 +95,15 @@ impl ArtefactFindings for Kept {
     }
 }
 
+/// How many components were not compared with any advisory, as the test says.
+struct Compared(Option<Comparison>);
+
+impl ComparedComponents for Compared {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        Ok(self.0.clone())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -104,9 +118,19 @@ async fn get(
     kept: Vec<PublishedFinding>,
     digest: &str,
 ) -> (StatusCode, Value) {
+    get_compared(readable, kept, None, digest).await
+}
+
+async fn get_compared(
+    readable: Vec<Placement>,
+    kept: Vec<PublishedFinding>,
+    comparison: Option<Comparison>,
+    digest: &str,
+) -> (StatusCode, Value) {
     let router = artefact_findings_router(ArtefactFindingsApi::new(
         Readable(readable),
         Kept(kept),
+        Compared(comparison),
         Session,
     ));
     let request = Request::get(format!("/api/artefacts/{digest}/findings"))
@@ -142,6 +166,7 @@ async fn answers_each_advisory_affecting_a_component_at_its_path_with_what_fixes
                     "path": "app/node_modules/rxjs/package.json",
                     "severity": "HIGH",
                     "fixedVersion": "7.8.2",
+                    "isVersionCompared": true,
                 }],
             })
         )
@@ -167,6 +192,71 @@ async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_publishe
 }
 
 #[tokio::test]
+async fn gives_the_score_its_advisory_states_beside_the_severity() {
+    let scored = PublishedFinding {
+        scoring: Scoring::Stated(BaseScore::new(9.8).expect("a base score")),
+        ..finding(Some("CRITICAL"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![scored], DIGEST).await;
+
+    assert_eq!(
+        (
+            findings["findings"][0]["score"].clone(),
+            findings["findings"][0]["isScoreStated"].clone()
+        ),
+        (json!(9.8), json!(true))
+    );
+}
+
+#[tokio::test]
+async fn says_its_advisory_states_no_score() {
+    let unscored = PublishedFinding {
+        scoring: Scoring::NoneStated,
+        ..finding(Some("HIGH"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![unscored], DIGEST).await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
+        ),
+        (None, Some(&json!(false)))
+    );
+}
+
+#[tokio::test]
+async fn claims_nothing_of_a_score_not_read_yet() {
+    let (_, findings) = get(
+        vec![placement("released/app")],
+        vec![finding(Some("HIGH"), None)],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
+        ),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn says_a_finding_was_found_without_comparing_its_version() {
+    let uncompared = PublishedFinding {
+        is_version_compared: false,
+        ..finding(Some("HIGH"), Some("7.8.2"))
+    };
+    let (_, findings) = get(vec![placement("released/app")], vec![uncompared], DIGEST).await;
+
+    assert_eq!(findings["findings"][0]["isVersionCompared"], json!(false));
+}
+
+#[tokio::test]
 async fn answers_an_artefact_no_advisory_affects_with_no_findings() {
     let answer = get(vec![placement("released/app")], Vec::new(), DIGEST).await;
 
@@ -185,4 +275,29 @@ async fn answers_an_artefact_the_caller_may_read_nowhere_as_it_answers_an_unknow
 
     assert_eq!(unreadable, unknown);
     assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn says_how_many_components_were_not_compared_beside_the_findings() {
+    let comparison = Comparison {
+        components: 101,
+        uncompared: 40,
+        uncompared_systems: vec!["Go".to_owned()],
+    };
+
+    let answer = get_compared(
+        vec![placement("released/app")],
+        Vec::new(),
+        Some(comparison),
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        answer,
+        (
+            StatusCode::OK,
+            json!({ "comparison": { "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] }, "findings": [] })
+        )
+    );
 }

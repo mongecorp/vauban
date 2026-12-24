@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use vauban_identity_contract::{
-    Action, Authorisation, AuthorisationError, Outcome, PrincipalId, Resource,
+    Action, AuditError, Authorisation, AuthorisationError, Outcome, PrincipalId, Resource,
 };
 
 use super::port::{
@@ -15,10 +15,13 @@ use super::port::{
 /// How many records a page holds.
 pub const AUDIT_PAGE: i64 = 50;
 
+/// Who acted, when Vauban acted by itself.
+const VAUBAN: &str = "Vauban (system)";
+
 /// What a reader asks of the record, naming principals and repositories as a person does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuditQuery {
-    /// A principal's exact name.
+    /// A principal's exact name, or `Vauban (system)`.
     pub actor: Option<String>,
     pub action: Option<String>,
     pub outcome: Option<String>,
@@ -51,6 +54,8 @@ pub struct AuditPage {
 pub enum AuditReadingError {
     #[error("only an install administrator may read the audit record")]
     NotAdministrator,
+    #[error(transparent)]
+    Records(#[from] AuditError),
     #[error(transparent)]
     Store(#[from] IdentityStoreError),
     #[error(transparent)]
@@ -111,6 +116,7 @@ where
     /// The query by reference; none when a name it gives names nothing, so nothing can match.
     async fn filter(&self, query: &AuditQuery) -> Result<Option<RecordFilter>, IdentityStoreError> {
         let actor = match &query.actor {
+            Some(name) if name == VAUBAN => Some(PrincipalId::SYSTEM.as_uuid()),
             Some(name) => match self.names.principal_named(name).await? {
                 Some(id) => Some(id),
                 None => return Ok(None),
@@ -161,7 +167,12 @@ where
             )
             .await?;
         let repositories = self.repository_names(&kept).await?;
-        let name = |id: &uuid::Uuid| principals.get(id).cloned();
+        let name = |id: &uuid::Uuid| {
+            if *id == PrincipalId::SYSTEM.as_uuid() {
+                return Some(VAUBAN.to_owned());
+            }
+            principals.get(id).cloned()
+        };
         Ok(kept
             .into_iter()
             .map(|kept| NamedRecord {

@@ -14,6 +14,7 @@ use uuid::Uuid;
 use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
+use vauban_intel_contract::{UncomparedComponents, UncomparedUnavailable};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_registry::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, Placements, ReadingError, Repositories,
@@ -21,7 +22,7 @@ use vauban_registry::application::port::{
 };
 use vauban_registry::application::{ListFacts, ReadablePlacements};
 use vauban_registry::contract::{
-    HeldPackage, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
+    HeldPackage, MAVEN_POM, NPM_TARBALL, Placement, PlacementsError, Pulled, PulledPlacements,
 };
 use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
@@ -60,6 +61,18 @@ fn left_pad(n: u128, repository: &str) -> Placement {
             version: "1.0.0".to_owned(),
         }),
         ..placement(n, repository, &["latest"])
+    }
+}
+
+/// A Maven release that holds only its pom.
+fn billing_parent(n: u128, repository: &str) -> Placement {
+    Placement {
+        media_type: MAVEN_POM.to_owned(),
+        package: Some(HeldPackage {
+            name: "com.acme:billing-parent".to_owned(),
+            version: "3".to_owned(),
+        }),
+        ..placement(n, repository, &[])
     }
 }
 
@@ -136,9 +149,22 @@ impl VerdictStates for Judging {
 /// Where each digest is held, whoever asks.
 struct Held(HashMap<String, Vec<Placement>>);
 
+impl Held {
+    fn held_as_pom(&self, digest: &Digest, is_pom: bool) -> Vec<Placement> {
+        let held = self.0.get(&digest.to_string()).cloned().unwrap_or_default();
+        held.into_iter()
+            .filter(|placement| (placement.media_type == MAVEN_POM) == is_pom)
+            .collect()
+    }
+}
+
 impl Placements for Held {
     async fn of(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
-        Ok(self.0.get(&digest.to_string()).cloned().unwrap_or_default())
+        Ok(self.held_as_pom(digest, false))
+    }
+
+    async fn placed_by_pom(&self, digest: &Digest) -> Result<Vec<Placement>, PlacementsError> {
+        Ok(self.held_as_pom(digest, true))
     }
 
     async fn tagged(
@@ -340,6 +366,27 @@ impl RepositoryReading for Readable {
     }
 }
 
+/// How many components of each digest were not compared with any advisory, and the pages asked of
+/// it.
+#[derive(Clone, Default)]
+struct Uncompared(HashMap<String, u64>, Arc<Mutex<Vec<usize>>>);
+
+impl UncomparedComponents for Uncompared {
+    async fn uncompared_among(
+        &self,
+        digests: &[String],
+    ) -> Result<Vec<u64>, UncomparedUnavailable> {
+        self.1
+            .lock()
+            .expect("an unpoisoned record")
+            .push(digests.len());
+        Ok(digests
+            .iter()
+            .map(|digest| self.0.get(digest).copied().unwrap_or_default())
+            .collect())
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -405,6 +452,7 @@ async fn list_composed(composed: Composed, uri: &str) -> Value {
             verdicts: Judging::default(),
             compositions: composed,
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -435,6 +483,38 @@ async fn list_signed(signed: Signed, uri: &str) -> Value {
             verdicts: Judging::default(),
             compositions: Composed::default(),
             signatures: signed,
+            comparisons: Uncompared::default(),
+        },
+        composition_of,
+        findings_of,
+        provenance_of,
+        signatures_of,
+        Session,
+    ));
+    let request = Request::get(uri)
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+    let response = router.oneshot(request).await.expect("a response");
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+/// As [`list_composed`], with the verdicts and the counts of components not compared as given.
+async fn list_compared(judging: Judging, uncompared: Uncompared, uri: &str) -> Value {
+    let router = artefacts_router(ArtefactsApi::new(
+        ReadablePlacements::new(
+            Held(pushed_one_a_minute(250)),
+            Declared(Vec::new()),
+            Readable::of(vec![authority(1)]),
+        ),
+        ListFacts {
+            verdicts: judging,
+            compositions: Composed::default(),
+            signatures: Signed::default(),
+            comparisons: uncompared,
         },
         composition_of,
         findings_of,
@@ -467,6 +547,7 @@ async fn get_judged(
             verdicts: judging,
             compositions: Composed::default(),
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -575,6 +656,30 @@ async fn reads_an_npm_tarball_as_the_package_version_it_is_held_as_offering_no_p
             "links": {},
         }])
     );
+}
+
+#[tokio::test]
+async fn reads_a_release_that_holds_only_a_pom_offering_nothing_but_itself() {
+    let held = vec![billing_parent(1, "maven/releases")];
+
+    let (_, _, artefact) = get(held, &[1], &artefact_address()).await;
+
+    assert_eq!(
+        (&artefact["mediaType"], &artefact["links"]),
+        (
+            &json!(MAVEN_POM),
+            &json!({ "self": { "method": "GET", "href": artefact_address() } })
+        )
+    );
+}
+
+#[tokio::test]
+async fn answers_a_pom_the_caller_may_not_read_as_an_unknown_digest() {
+    let held = vec![billing_parent(2, "maven/releases")];
+
+    let (status, _, _) = get(held, &[1], &artefact_address()).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -717,6 +822,7 @@ async fn resolves_a_tag_under_a_virtual_repository_through_its_members_locals_fi
             verdicts: Judging::default(),
             compositions: Composed::default(),
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -761,6 +867,7 @@ async fn resolved_through_members_for(readable: Vec<uuid::Uuid>) -> (StatusCode,
             verdicts: Judging::default(),
             compositions: Composed::default(),
             signatures: Signed::default(),
+            comparisons: Uncompared::default(),
         },
         composition_of,
         findings_of,
@@ -1137,6 +1244,52 @@ async fn list_judged(held: HashMap<String, Vec<Placement>>, judging: Judging, ur
 }
 
 #[tokio::test]
+async fn lists_a_release_that_holds_only_a_pom_as_nothing_to_judge_and_asks_no_verdict_of_it() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")])]);
+    let judging = Judging::default();
+
+    let listed = list_judged(held, judging.clone(), ARTEFACTS_ADDRESS).await;
+
+    assert_eq!(
+        (
+            &listed["artefacts"][0]["verdict"],
+            judging.asked.lock().expect("a record").iter().sum()
+        ),
+        (&json!("nothing-to-judge"), 0)
+    );
+}
+
+#[tokio::test]
+async fn gives_each_artefact_its_own_verdict_beside_a_release_that_holds_only_a_pom() {
+    let mut held = pushed_one_a_minute(3);
+    held.insert(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")]);
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(2)],
+        ..Judging::default()
+    };
+
+    let listed = list_judged(held, judging, ARTEFACTS_ADDRESS).await;
+
+    let refused: Vec<&Value> = listed["artefacts"]
+        .as_array()
+        .expect("artefacts")
+        .iter()
+        .filter(|artefact| artefact["verdict"] == "non-compliant")
+        .map(|artefact| &artefact["digest"])
+        .collect();
+    assert_eq!(refused, [&json!(digest_pushed(2))]);
+}
+
+#[tokio::test]
+async fn lists_no_release_that_holds_only_a_pom_among_the_pending() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")])]);
+
+    let listed = list(held, &[1], "/api/artefacts?verdict=pending").await;
+
+    assert_eq!(listed["artefacts"], json!([]));
+}
+
+#[tokio::test]
 async fn lists_only_the_artefacts_whose_verdict_is_the_one_asked() {
     let judging = Judging {
         non_compliant: vec![digest_pushed(1)],
@@ -1301,6 +1454,18 @@ async fn passes_over_nothing_as_not_judged_yet_when_pending_is_the_verdict_asked
 }
 
 #[tokio::test]
+async fn passes_over_no_release_that_holds_only_a_pom_as_not_judged_yet() {
+    let held = HashMap::from([(DIGEST.to_owned(), vec![billing_parent(1, "maven/releases")])]);
+
+    let listed = list(held, &[1], "/api/artefacts?verdict=compliant").await;
+
+    assert_eq!(
+        (&listed["artefacts"], listed.get("pendingLeftOut")),
+        (&json!([]), None)
+    );
+}
+
+#[tokio::test]
 async fn passes_over_nothing_as_not_judged_yet_on_a_page_not_narrowed() {
     let listed = list_judged(pushed_one_a_minute(3), Judging::default(), "/api/artefacts").await;
 
@@ -1353,6 +1518,33 @@ async fn asks_no_signature_of_a_list_not_narrowed_by_it() {
 }
 
 #[tokio::test]
+async fn names_the_filter_it_refuses_beside_one_it_knows() {
+    let listed = list_signed(
+        Signed::default(),
+        "/api/artefacts?ecosystem=oci&verdict=foo",
+    )
+    .await;
+
+    assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
+    assert_eq!(listed["filters"], json!(["verdict"]));
+}
+
+#[tokio::test]
+async fn names_every_filter_it_refuses() {
+    let listed = list_signed(Signed::default(), "/api/artefacts?verdict=foo&signed=yes").await;
+
+    assert_eq!(listed["filters"], json!(["verdict", "signed"]));
+}
+
+#[tokio::test]
+async fn names_no_filter_when_refusing_a_page_it_did_not_offer() {
+    let listed = list_signed(Signed::default(), "/api/artefacts?after=nowhere").await;
+
+    assert_eq!(listed["type"], "urn:vauban:problem:artefacts-query-invalid");
+    assert!(listed.get("filters").is_none());
+}
+
+#[tokio::test]
 async fn refuses_a_signed_narrowing_other_than_true() {
     let listed = list_signed(Signed::default(), "/api/artefacts?signed=yes").await;
 
@@ -1368,4 +1560,37 @@ async fn passes_over_no_unsigned_artefact_as_not_judged_yet() {
     .await;
 
     assert_eq!(listed.get("pendingLeftOut"), None);
+}
+
+#[tokio::test]
+async fn a_listed_artefact_says_how_many_of_its_components_were_not_compared_and_nothing_of_none() {
+    let uncompared = Uncompared(HashMap::from([(digest_pushed(249), 19)]), Arc::default());
+
+    let page = list_compared(Judging::default(), uncompared, "/api/artefacts").await;
+
+    assert_eq!(
+        (
+            page["artefacts"][0].get("uncompared"),
+            page["artefacts"][1].get("uncompared")
+        ),
+        (Some(&json!(19)), None)
+    );
+}
+
+#[tokio::test]
+async fn a_narrowed_list_counts_only_the_artefacts_it_shows_and_once() {
+    let judging = Judging {
+        non_compliant: vec![digest_pushed(249), digest_pushed(120)],
+        ..Judging::default()
+    };
+    let uncompared = Uncompared::default();
+
+    list_compared(
+        judging,
+        uncompared.clone(),
+        "/api/artefacts?verdict=non-compliant",
+    )
+    .await;
+
+    assert_eq!(*uncompared.1.lock().expect("an unpoisoned record"), [2]);
 }

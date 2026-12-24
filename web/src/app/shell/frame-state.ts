@@ -1,5 +1,4 @@
 import { DOCUMENT, inject, Injectable, signal } from '@angular/core';
-import { Router } from '@angular/router';
 import { components } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
@@ -9,8 +8,6 @@ type FrameView = components['schemas']['FrameView'];
 type GettingStarted = components['schemas']['GettingStarted'];
 
 const POLL_INTERVAL_MS = 30_000;
-const OVERVIEW = '/supply';
-const GET_STARTED = '/supply/start';
 
 /** What the frame shows around every screen, kept fresh while the page is visible. */
 @Injectable()
@@ -18,7 +15,6 @@ export class FrameState {
   private readonly server = inject(FrameStateService);
   private readonly home = inject(ApiHome);
   private readonly document = inject(DOCUMENT);
-  private readonly router = inject(Router);
   private readonly read = signal<FrameView | undefined>(undefined);
   private poll: ReturnType<typeof setInterval> | undefined;
 
@@ -62,21 +58,9 @@ export class FrameState {
       return;
     }
     try {
-      const isLanding = this.read() === undefined;
-      const view = await firstValueFrom(this.server.read(offered));
-      this.read.set(view);
-      if (isLanding) {
-        await this.leadToGetStarted(view);
-      }
+      this.read.set(await firstValueFrom(this.server.read(offered)));
     } catch {
       return;
-    }
-  }
-
-  /** A landing on the overview goes to Get started while it is incomplete. */
-  private async leadToGetStarted(view: FrameView): Promise<void> {
-    if (view.gettingStarted && this.router.url === OVERVIEW) {
-      await this.router.navigateByUrl(GET_STARTED);
     }
   }
 }

@@ -6,13 +6,14 @@ import { expanded } from '@core/api-home/uri-template';
 import { EmptyError, firstValueFrom, Observable, Subject, takeUntil } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
 import { PromotionRefusal } from './components/promotion-dialog';
-import { packageVersion } from './named';
+import { packageVersion } from '@shared/named';
 
 type Affordance = components['schemas']['Affordance'];
 type ArtefactCompositionView = components['schemas']['ArtefactCompositionView'];
 type ArtefactSignaturesView = components['schemas']['ArtefactSignaturesView'];
 type ArtefactProvenanceView = components['schemas']['ArtefactProvenanceView'];
 type ArtefactView = components['schemas']['ArtefactView'];
+type ComparisonView = components['schemas']['ComparisonView'];
 type FindingView = components['schemas']['FindingView'];
 type IndexedImagesView = components['schemas']['IndexedImagesView'];
 type PromotionPreviewView = components['schemas']['PromotionPreviewView'];
@@ -43,6 +44,8 @@ export class ArtefactPage {
   readonly signatures = signal<ArtefactSignaturesView | undefined>(undefined);
   readonly provenance = signal<ArtefactProvenanceView | undefined>(undefined);
   readonly findings = signal<FindingView[] | undefined>(undefined);
+  /** How many of its components were compared with an advisory, as the findings say. */
+  readonly comparison = signal<ComparisonView | undefined>(undefined);
   /** The images it lists, once read; undefined for what lists nothing. */
   readonly images = signal<IndexedImagesView | undefined>(undefined);
   readonly isShowingAllComponents = signal(false);
@@ -88,11 +91,18 @@ export class ArtefactPage {
     () => this.artefact()?.placements.some((held) => !!held.links.promotionTargets) ?? false,
   );
 
+  /** The server offers no verdict, composition or findings of it. */
+  readonly isNothingToJudge = computed(() => {
+    const links = this.artefact()?.links;
+    return !!links && !links.verdicts && !links.composition && !links.findings;
+  });
+
   /** Each repository holding it, with the verdict a pull from it would meet once read. */
   readonly holdings = computed(() =>
     (this.artefact()?.placements ?? []).map((placement) => ({
       placement,
       verdict: this.verdicts()?.find((verdict) => verdict.repository === placement.repository),
+      isNothingToJudge: this.isNothingToJudge(),
     })),
   );
 
@@ -141,6 +151,7 @@ export class ArtefactPage {
     this.signatures.set(undefined);
     this.provenance.set(undefined);
     this.findings.set(undefined);
+    this.comparison.set(undefined);
     this.images.set(undefined);
     this.isShowingAllComponents.set(false);
     this.waivers.set(undefined);
@@ -237,7 +248,9 @@ export class ArtefactPage {
 
   private async find(offered: Affordance | null | undefined): Promise<void> {
     if (offered) {
-      this.findings.set((await this.answer(this.server.findings(offered))).findings);
+      const found = await this.answer(this.server.findings(offered));
+      this.findings.set(found.findings);
+      this.comparison.set(found.comparison ?? undefined);
     }
   }
 

@@ -2,10 +2,11 @@
 # An unmodified mvn deploys a release and a SNAPSHOT build to a local Maven repository, and a
 # second build resolves both through a virtual repository over it and a remote, its plugins pulled
 # through the remote and one called by its prefix; Gradle resolves the release through the same
-# virtual repository. Both read Vauban with the settings the README gives. The remote's upstream
-# serves the Central files central.sha256 lists, fetched once and checked against their digests,
-# so the run never meets Central itself. Maven is pinned to its content, and both run on the JDK
-# the host provides.
+# virtual repository. Both read Vauban with the settings the README gives, and mvn deploys with the
+# lines Get set up gives. The remote's upstream serves the Central files central.sha256 lists,
+# fetched once and checked against their digests, so the run never meets Central itself, and limits
+# the first plugin a build needs once. Maven is pinned to its content, and both run on the JDK the
+# host provides.
 
 set -euo pipefail
 
@@ -25,6 +26,7 @@ MAVEN_HOME_DIRECTORY="${CACHE}/apache-maven-${MAVEN_VERSION}"
 GRADLE_VERSION="8.14.3"
 GRADLE_HOME_DIRECTORY="${GRADLE_CACHE:-${HOME}/.cache/gradle-distributions}/gradle-${GRADLE_VERSION}"
 source tests/support/serve.sh
+source tests/support/get_set_up.sh
 
 WORK="$(mktemp -d)"
 trap 'kill "${UPSTREAM_PID:-}" 2>/dev/null || true; stop_vauban; rm -rf "${WORK}"' EXIT
@@ -96,8 +98,12 @@ cp -r tests/maven-clients/metadata/. "${upstream}/"
 find "${upstream}" -type f | while read -r file; do
   sha1sum "${file}" | cut -d' ' -f1 >"${file}.sha1"
 done
-python3 -m http.server --bind 127.0.0.1 --directory "${upstream}" "${UPSTREAM_PORT}" \
-  >/dev/null 2>&1 &
+# The first plugin a build needs is limited once, as Central limits an address that asks too often:
+# mvn waits as Vauban tells it and asks again.
+RESOURCES_PLUGIN="/org/apache/maven/plugins/maven-resources-plugin/3.3.1/maven-resources-plugin-3.3.1"
+LIMITED_ONCE="${RESOURCES_PLUGIN}.pom,${RESOURCES_PLUGIN}.jar" \
+  python3 tests/support/limiting_upstream.py "${UPSTREAM_PORT}" "${upstream}" \
+  2>"${WORK}/upstream.log" &
 UPSTREAM_PID=$!
 
 DECLARED=(
@@ -173,10 +179,7 @@ library_pom() {
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
-  <distributionManagement>
-    <repository><id>vauban</id><url>${BASE}/maven/${LOCAL}</url></repository>
-    <snapshotRepository><id>vauban</id><url>${BASE}/maven/${LOCAL}</url></snapshotRepository>
-  </distributionManagement>
+$(get_set_up mavenDistribution "${BASE}/maven/${LOCAL}")
 </project>
 XML
 }
@@ -265,4 +268,8 @@ if [ "${resolved}" != "resolved lib-1.0.jar" ]; then
   exit 1
 fi
 
-echo "✓ mvn and Gradle deploy and resolve through Vauban, unmodified"
+if [ "$(grep -c '^limited ' "${WORK}/upstream.log")" -ne 2 ]; then
+  echo "the upstream did not limit the resources plugin's pom and jar once each" >&2
+  exit 1
+fi
+echo "✓ mvn and Gradle deploy and resolve through Vauban, unmodified, waiting where its upstream limits requests"

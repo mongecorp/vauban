@@ -38,28 +38,39 @@ function row(page: Page, tag: string) {
   return page.getByRole('row').filter({ hasText: tag });
 }
 
-test('a list asked for by an address it cannot answer is refused in the server’s words', async ({
+test('an address asking for a filter the list does not have says so, and clears it alone, focus on what is shown', async ({
   page,
 }) => {
   await signedIn(page);
-  await page.goto('/supply/artefacts?verdict=retired');
+  await page.goto('/supply/artefacts?ecosystem=npm&verdict=retired');
 
-  await expect(page.getByRole('alert')).toContainText(
-    'Name a known ecosystem, verdict and composition',
-  );
-  await expectAccessible(page, 'Artefacts, a list refused');
+  await expect(
+    page.getByText('This address asks for a filter the list doesn’t have: verdict “retired”.'),
+  ).toBeVisible();
+  await expect(page.getByText(/^Showing/)).toBeHidden();
+  await expectAccessible(page, 'Artefacts, a filter the list does not have');
+  await page.getByRole('button', { name: 'Clear verdict' }).focus();
+  await page.keyboard.press('Enter');
+
+  const shown = page.getByText('Showing artefacts from npm, newest push first.');
+  await expect(shown).toBeVisible();
+  await expect(shown).toBeFocused();
+  await expect(page).not.toHaveURL(/verdict=/);
 });
 
-test('a person who may read nothing is told nothing they may read was pushed, and how to', async ({
+test('a person who may read nothing is told nothing they may read was pushed, and where to get set up', async ({
   page,
   browser,
 }) => {
   await joined(browser, page);
   await page.goto('/supply/artefacts');
 
-  await expect(
-    page.getByText('Nothing you may read has been pushed yet. Log in, then push an image:'),
-  ).toBeVisible();
+  await expect(page.getByText('Nothing you may read has been pushed yet.')).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText('docker');
+  await expect(page.getByRole('main').getByRole('link', { name: 'Get set up' })).toHaveAttribute(
+    'href',
+    '/supply/settings/tokens',
+  );
   await expectAccessible(page, 'Artefacts, nothing pushed yet');
 });
 

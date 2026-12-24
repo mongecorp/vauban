@@ -11,7 +11,9 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::application::{HourlyPulls, JudgingError, PullEnforcement, PullLimits};
 use vauban_policy::domain::{Denial, UnevaluableReason, Verdict, VerdictKey};
-use vauban_policy_contract::{Enforcement, EvaluationStep, PullDecision, PushTime, RefusalKind};
+use vauban_policy_contract::{
+    Enforcement, EvaluationStep, PullDecision, PulledArtefact, RefusalKind,
+};
 use vauban_provenance::contract::SignatureShortfall;
 use vauban_storage::contract::Digest;
 
@@ -36,6 +38,7 @@ fn key() -> VerdictKey {
         policy_version: 1,
         advisory_set_version: 1,
         waiver_set_version: 1,
+        signing_indexes: String::new(),
     }
 }
 
@@ -226,7 +229,7 @@ struct PushedAt {
     asked: AtomicUsize,
 }
 
-impl PushTime for PushedAt {
+impl PulledArtefact for PushedAt {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         self.asked.fetch_add(1, Ordering::Relaxed);
         Some(PUSHED_AT)
@@ -449,6 +452,64 @@ async fn every_pull_refused_as_unavailable_is_counted() {
     );
 }
 
+/// An index, as the registry read it to be.
+struct AnIndex;
+
+impl PulledArtefact for AnIndex {
+    async fn pushed_at(&self) -> Option<OffsetDateTime> {
+        Some(PUSHED_AT)
+    }
+
+    async fn is_an_index(&self) -> bool {
+        true
+    }
+}
+
+/// What a pull of an index is answered under a verdict unevaluable for `reason`, and how many pulls
+/// are then counted as served without a verdict, in all and by the hour.
+async fn index_pulled(reason: UnevaluableReason) -> (PullDecision, Option<f64>, usize) {
+    let cache = Cache::holding(Verdict::Unevaluable { key: key(), reason });
+    let judge = Judge::unused();
+    let enforcement = gate(Keys::Resolved, &cache, Arc::clone(&judge));
+    let decision = enforcement
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &AnIndex)
+        .await;
+    (
+        decision,
+        counted(&enforcement, "vauban_pulls_unevaluated_total"),
+        enforcement.unevaluated_by_hour().held().len(),
+    )
+}
+
+#[tokio::test]
+async fn an_index_which_nothing_composes_is_served_and_not_counted_as_unevaluated() {
+    assert_eq!(
+        index_pulled(UnevaluableReason::CompositionUnknown).await,
+        (PullDecision::Serve, Some(0.0), 0)
+    );
+}
+
+#[tokio::test]
+async fn an_index_policy_s_inputs_could_not_judge_is_counted_as_unevaluated() {
+    assert_eq!(
+        index_pulled(UnevaluableReason::PolicyInputsUnavailable).await,
+        (PullDecision::ServeUnevaluated, Some(1.0), 1)
+    );
+}
+
+#[tokio::test]
+async fn an_index_a_rule_refuses_is_refused() {
+    let cache = Cache::holding(Verdict::NonCompliant {
+        key: key(),
+        denial: Box::new(denial()),
+    });
+    let judge = Judge::unused();
+    let decision = gate(Keys::Resolved, &cache, Arc::clone(&judge))
+        .on_pull(REPOSITORY, AUTHORITY, &digest(), &AnIndex)
+        .await;
+    assert!(matches!(decision, PullDecision::Refuse(_)));
+}
+
 #[tokio::test]
 async fn every_unevaluated_pull_is_counted_in_the_hour_it_was_served() {
     let cache = Cache::holding(Verdict::Unevaluable {
@@ -623,7 +684,7 @@ async fn refuses_a_pull_without_a_verdict_as_unavailable_when_its_push_time_cann
 /// A push time that cannot be read.
 struct Unreadable;
 
-impl PushTime for Unreadable {
+impl PulledArtefact for Unreadable {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         None
     }

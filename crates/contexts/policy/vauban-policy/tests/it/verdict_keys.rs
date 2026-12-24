@@ -1,3 +1,4 @@
+use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
 use vauban_composition::contract::{FactsVersions, ReadModelError};
 use vauban_intel::contract::{
@@ -7,10 +8,12 @@ use vauban_policy::application::CurrentVerdictKeys;
 use vauban_policy::application::port::{
     InForce, VerdictKeys, VersionsInForce, VersionsInForceError,
 };
-use vauban_policy::domain::VerdictKey;
+use vauban_policy::domain::{VerdictKey, signing_indexes};
 use vauban_provenance::contract::ProvenanceRevisions;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
+
+use crate::no_indexes::NoIndexes;
 
 const NEVER: &str = "the verdict key reads versions only";
 
@@ -89,6 +92,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
         Compositions,
         Matched,
         Provenance,
+        NoIndexes,
         AdvisorySet { is_available: true },
         Versions,
     );
@@ -105,6 +109,7 @@ async fn the_key_names_the_repository_the_artefact_and_every_input_as_it_stands(
             policy_version: 7,
             advisory_set_version: 5,
             waiver_set_version: 11,
+            signing_indexes: String::new(),
         }
     );
 }
@@ -115,6 +120,7 @@ async fn the_key_cannot_be_read_while_an_input_is_unavailable() {
         Compositions,
         Matched,
         Provenance,
+        NoIndexes,
         AdvisorySet {
             is_available: false,
         },
@@ -133,6 +139,7 @@ async fn a_page_of_holdings_has_the_key_of_each_in_its_order() {
         Compositions,
         Matched,
         Provenance,
+        NoIndexes,
         AdvisorySet { is_available: true },
         Versions,
     );
@@ -151,4 +158,16 @@ async fn a_page_of_holdings_has_the_key_of_each_in_its_order() {
         .map(|key| (key.repository.as_str(), key.artefact_facts_version))
         .collect();
     assert_eq!(named, vec![("team/app", 3), ("others/app", 4)]);
+}
+
+#[test]
+fn a_verdict_kept_when_only_an_index_s_signatures_counted_is_not_found_again() {
+    let judged_on_signatures = Sha256::digest("sha256:aa@3")
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+
+    let judged_now = signing_indexes(&[("sha256:aa".to_owned(), 3)]);
+
+    assert_ne!(judged_now, judged_on_signatures);
 }

@@ -8,6 +8,7 @@ mod attached_manifests;
 mod held_artefacts;
 mod image_manifest;
 mod ingest_activity;
+mod listing_indexes;
 mod promotion_targets;
 mod readable_authorities;
 mod referenced_blobs;
@@ -24,15 +25,16 @@ pub use artefact_holdings::{
     HoldingsError, ReleasedHoldings, RepositoryHoldings,
 };
 pub use artefact_placements::{
-    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsError, Pulled,
-    PulledPlacements,
+    ArtefactPlacements, HeldMediaTypes, HeldPackage, Placement, PlacementsAmong, PlacementsError,
+    Pulled, PulledPlacements,
 };
 pub use artefact_tags::{ArtefactTags, ManifestTags};
 pub use attach_referrer::{AttachError, AttachReferrer, ReferrerDocument};
 pub use attached_manifests::{AttachedManifest, AttachedManifests, AttachedPage, ManifestCursor};
-pub use held_artefacts::{HeldArtefacts, HeldArtefactsUnavailable};
+pub use held_artefacts::{HeldArtefact, HeldArtefactsUnavailable, HeldUnder};
 pub use image_manifest::{Descriptor, ImageManifest, UnreadableManifest};
 pub use ingest_activity::{IngestActivity, IngestActivityUnavailable};
+pub use listing_indexes::ListingIndexes;
 pub use promotion_targets::{PROMOTION_TARGETS, PromotionTargets, PromotionTargetsError};
 pub use readable_authorities::{ReadableAuthorities, ReadableAuthoritiesUnavailable};
 pub use referenced_blobs::{ReferencedBlobs, ReferencedBlobsError};
@@ -66,6 +68,9 @@ pub const NPM_TARBALL: &str = "application/vnd.vauban.npm.tarball+gzip";
 
 /// The media type a Maven release's main jar is ingested as.
 pub const MAVEN_JAR: &str = "application/java-archive";
+
+/// The media type a Maven release that holds only its pom is listed as; never ingested nor judged.
+pub const MAVEN_POM: &str = "application/vnd.vauban.maven.pom+xml";
 
 /// The outbox topic of [`ArtefactIngested`].
 pub const ARTEFACT_INGESTED: &str = "artefact.ingested";

@@ -5,7 +5,9 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use tower::ServiceExt;
 use vauban_ecosystem::domain::{ChecksumAlgorithm, artifact_metadata, version_metadata};
 use vauban_ecosystem::infrastructure::http::maven::{Maven, router};
+use vauban_public_origin::{PublicOrigin, TrustedProxies};
 
+use crate::logged::Logged;
 use crate::maven::Declared;
 use crate::support::{
     Deployments, Downloads, FILE_BYTES, FILE_SHA1, HELD_VERSIONS, Holding, LAST_UPDATED, TOKEN,
@@ -37,6 +39,15 @@ async fn send(holding: Holding, method: Method, file: &str) -> Download {
 }
 
 async fn send_to(holding: Holding, method: Method, uri: &str) -> Download {
+    send_through(PublicOrigin::default(), holding, method, uri).await
+}
+
+async fn send_through(
+    origin: PublicOrigin,
+    holding: Holding,
+    method: Method,
+    uri: &str,
+) -> Download {
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -49,7 +60,8 @@ async fn send_to(holding: Holding, method: Method, uri: &str) -> Download {
         Declared,
         Deployments::default(),
         Downloads::holding(holding),
-    );
+    )
+    .reached_through(origin);
     let response = router(maven)
         .oneshot(request)
         .await
@@ -144,6 +156,29 @@ async fn refuses_a_file_policy_refuses_naming_the_rule_and_the_denial() {
 }
 
 #[tokio::test]
+async fn addresses_the_denial_under_the_install_s_public_address() {
+    let origin = PublicOrigin::new(
+        Some("https://vauban.example.org"),
+        TrustedProxies::default(),
+    );
+
+    let download = send_through(
+        origin,
+        Holding::Refused,
+        Method::GET,
+        &format!("{ARTIFACT}/1.0/app-1.0.jar"),
+    )
+    .await;
+
+    assert_eq!(
+        download.text(),
+        "The download is refused by policy: rule `no-critical`, denial \
+         https://vauban.example.org/supply/denials/dn_0000\n"
+            .to_owned()
+    );
+}
+
+#[tokio::test]
 async fn refuses_a_file_of_a_release_without_a_main_archive_saying_why() {
     let download = get(Holding::WithoutMainArchive, "app-1.0-sources.jar").await;
 
@@ -215,6 +250,66 @@ async fn answers_bad_gateway_when_a_remote_s_upstream_fails_it() {
     let download = get(Holding::UpstreamFailing, "app-1.0.jar").await;
 
     assert_eq!(download.status, StatusCode::BAD_GATEWAY);
+}
+
+#[tokio::test]
+async fn answers_unavailable_with_the_upstream_s_wait_when_it_limits_requests() {
+    let download = get(Holding::UpstreamLimiting(Some(42)), "app-1.0.jar").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
+}
+
+#[tokio::test]
+async fn answers_unavailable_with_no_wait_when_a_limiting_upstream_asks_for_none() {
+    let download = get(Holding::UpstreamLimiting(None), "app-1.0.jar").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::SERVICE_UNAVAILABLE, None)
+    );
+}
+
+#[tokio::test]
+async fn says_the_upstream_limits_requests() {
+    let download = get(Holding::UpstreamLimiting(Some(42)), "app-1.0.jar").await;
+
+    assert!(
+        download.text().contains("upstream limits requests"),
+        "{}",
+        download.text()
+    );
+}
+
+#[tokio::test]
+async fn logs_a_download_its_upstream_limits_as_a_warning_not_an_error() {
+    let logged = Logged::listening();
+
+    get(Holding::UpstreamLimiting(Some(42)), "app-1.0.jar").await;
+
+    let log = logged.text();
+    assert!(log.contains("WARN") && !log.contains("ERROR"), "{log}");
+}
+
+#[tokio::test]
+async fn logs_a_download_its_upstream_fails_as_an_error() {
+    let logged = Logged::listening();
+
+    get(Holding::UpstreamFailing, "app-1.0.jar").await;
+
+    assert!(logged.text().contains("ERROR"), "{}", logged.text());
+}
+
+#[tokio::test]
+async fn answers_unavailable_with_the_upstream_s_wait_when_it_limits_reading_versions() {
+    let download = get_metadata(Holding::UpstreamLimiting(Some(42)), "maven-metadata.xml").await;
+
+    assert_eq!(
+        (download.status, download.header(header::RETRY_AFTER)),
+        (StatusCode::SERVICE_UNAVAILABLE, Some("42"))
+    );
 }
 
 #[tokio::test]

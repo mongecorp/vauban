@@ -1,0 +1,268 @@
+//! The registry protocols, OCI's, npm's and Maven's, over one store, one cache and one pull gate.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use vauban_ecosystem::infrastructure::http::{maven, npm};
+use vauban_identity::domain::SessionLifetime;
+use vauban_identity::infrastructure::audit::PostgresAudit;
+use vauban_identity::infrastructure::decision_cache::DEFAULT_LIFETIME;
+use vauban_identity::infrastructure::http as session;
+use vauban_identity::infrastructure::http::{RegistryTokenApi, SessionCaller, TrustedProxies};
+use vauban_identity::infrastructure::postgres::{
+    PostgresAuditNames, PostgresSessions, PostgresSignInThrottle, PostgresTokens,
+};
+use vauban_identity::infrastructure::registry_token::{
+    SecretBearerIdentity, SigningKeys, TokenIdentity,
+};
+use vauban_outbox::Announcements;
+use vauban_policy::application::{
+    AttachmentsBeside, HourlyPulls, NamedRefusals, PullEnforcement, PullLimits,
+};
+use vauban_policy::infrastructure::AnnouncedProgress;
+use vauban_policy::infrastructure::postgres::PostgresVerdictCache;
+use vauban_public_origin::PublicOrigin;
+use vauban_registry::application::{FetchedImages, ListedImages, OncePerReader, PulledManifests};
+use vauban_registry::domain::declarations;
+use vauban_registry::infrastructure::audit_trail::AuditedTrail;
+use vauban_registry::infrastructure::http as oci;
+use vauban_registry::infrastructure::http::{Oci, Promotions, RemoteFetches, UpstreamDownloads};
+use vauban_registry::infrastructure::postgres::{
+    PostgresManifests, PostgresRefusalsMet, PostgresRepositories,
+};
+use vauban_registry::infrastructure::repository_access::AuthorisedAccess;
+use vauban_registry::infrastructure::upstream::HttpUpstream;
+use vauban_storage::application::CacheSignals;
+use vauban_storage::infrastructure::custody::Custody;
+use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
+
+use crate::contexts::ecosystem;
+use crate::contexts::policy::{
+    Judging, VerdictKeys, artefact_judging, read_attachments, verdict_keys,
+};
+use crate::contexts::registry::declaration::apply_repository_declaration;
+use crate::contexts::registry::{RegistrySettings, required};
+use crate::contexts::storage::{DurableStore, InstalledManifests};
+use crate::contexts::{Authorising, authorising};
+
+/// How long a promotion waits for the images its source does not hold: less than any client or
+/// proxy waits for an answer.
+const PROMOTION_PATIENCE: Duration = Duration::from_secs(20);
+
+/// The read cache in front of the durable store.
+type CachedStore = Arc<ReadCache<DurableStore>>;
+
+/// The gate every pull passes, whichever protocol asks.
+type PullGate =
+    Arc<PullEnforcement<VerdictKeys, PostgresVerdictCache, Arc<Judging>, AnnouncedProgress>>;
+
+/// What the protocols share: who asks, what they may do, and where the bytes are.
+pub struct Protocols {
+    pub pool: PgPool,
+    pub audit: PostgresAudit,
+    pub keys: SigningKeys,
+    pub cache: CachedStore,
+    pub enforcement: PullGate,
+    pub upstream: HttpUpstream,
+}
+
+impl Protocols {
+    pub fn trail(
+        &self,
+    ) -> OncePerReader<AuditedTrail<Authorising, PostgresAudit>, PostgresRefusalsMet> {
+        OncePerReader::new(
+            AuditedTrail::new(authorising(&self.pool), self.audit.clone()),
+            PostgresRefusalsMet::new(self.pool.clone()),
+        )
+    }
+
+    pub fn tokens(&self) -> TokenIdentity<PostgresTokens> {
+        TokenIdentity::new(
+            PostgresTokens::new(self.pool.clone()),
+            self.keys.clone(),
+            DEFAULT_LIFETIME,
+        )
+    }
+
+    pub fn access(&self) -> AuthorisedAccess<TokenIdentity<PostgresTokens>, Authorising> {
+        AuthorisedAccess::new(self.tokens(), authorising(&self.pool))
+    }
+
+    /// Who asks, by a bearer token or by a personal token sent as one.
+    pub fn bearers(&self) -> SecretBearerIdentity<TokenIdentity<PostgresTokens>, PostgresTokens> {
+        SecretBearerIdentity::new(
+            self.tokens(),
+            PostgresTokens::new(self.pool.clone()),
+            DEFAULT_LIFETIME,
+        )
+    }
+}
+
+/// What `serve` counts of the pulls it answers, written to the database now and then.
+#[derive(Clone, Default)]
+pub struct CountedPulls {
+    pub held: Arc<PulledManifests>,
+    pub unevaluated: Arc<HourlyPulls>,
+    pub unavailable: Arc<HourlyPulls>,
+}
+
+pub async fn protocols(
+    settings: RegistrySettings,
+    proxies: TrustedProxies,
+    public_url: Option<String>,
+    counted: CountedPulls,
+    announcements: Arc<Announcements>,
+    lifetime: SessionLifetime,
+    answers: Arc<vauban_api::Answers>,
+) -> Result<(Router, ObservedCache), Box<dyn std::error::Error>> {
+    let pool = settings.durable.pool().await?;
+    let manifests = settings.durable.manifests();
+    let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
+    let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
+    let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
+    apply_repository_declaration(&pool, &audit, &names).await?;
+    let keys: SigningKeys =
+        required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
+    let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
+    let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
+        PostgresTokens::new(pool.clone()),
+        PostgresSignInThrottle::new(pool.clone()),
+        keys.clone(),
+        proxies.clone(),
+    ));
+    let store = settings.durable.store()?;
+    let cache = Arc::new(
+        ReadCache::open(
+            Custody::new(store, pool.clone()),
+            ReadCacheSettings {
+                directory: settings.cache_directory,
+                memory_size: settings.cache_memory_size,
+                disk_size: settings.cache_disk_size,
+            },
+        )
+        .await?,
+    );
+    let upstream = settings.oci_upstream.upstream()?;
+    let downloads = UpstreamDownloads::new(upstream.clone(), settings.upstream_downloads.get());
+    let enforcement = Arc::new(
+        PullEnforcement::new(
+            verdict_keys(&pool),
+            PostgresVerdictCache::new(pool.clone()),
+            Arc::new(artefact_judging(pool.clone(), manifests.clone())),
+            AnnouncedProgress(announcements),
+            PullLimits {
+                judging: Duration::from_millis(settings.pull_judging_timeout_ms),
+                evaluation: Duration::from_secs(settings.pull_evaluation_timeout_seconds),
+            },
+        )
+        .waiting_at_most(settings.pulls_waiting_at_once)
+        .counting_hours_in(counted.unevaluated, counted.unavailable),
+    );
+    let shared = Protocols {
+        pool,
+        audit,
+        keys,
+        cache,
+        enforcement,
+        upstream,
+    };
+    let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
+    let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
+    let promotions = promotions(&shared, manifests, downloads.clone(), lifetime);
+    let oci = Oci::new(
+        PostgresRepositories::new(shared.pool.clone()),
+        PostgresManifests::new(shared.pool.clone()),
+        shared.cache.clone(),
+        downloads,
+        shared.trail(),
+        shared.access(),
+    )
+    .recording_pulls_in(counted.held)
+    .reached_through(origin);
+    let oci = match public_url {
+        Some(public_url) => oci.addressing_denials_at(&public_url),
+        None => oci,
+    };
+    let (observed, judged) = (shared.cache.clone(), shared.enforcement.clone());
+    let unavailable = shared.enforcement.unavailable();
+    let attachments = read_attachments(&shared.pool);
+    let enforcement = AttachmentsBeside::new(attachments, shared.enforcement, unavailable);
+    let router = vauban_api::protocols(vec![
+        vauban_api::ProtocolRoutes {
+            prefix: oci::PREFIX,
+            router: oci::router(oci.enforcing(enforcement)),
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: npm::PREFIX,
+            router: npm,
+        },
+        vauban_api::ProtocolRoutes {
+            prefix: maven::PREFIX,
+            router: maven,
+        },
+    ])?
+    .merge(token_endpoint)
+    .merge(promotions)
+    .merge(vauban_api::metrics(move || {
+        [
+            observed.statistics().samples(),
+            judged.samples(),
+            answers.samples(),
+        ]
+        .concat()
+    }));
+    Ok((router, signals_of(shared.cache)))
+}
+
+fn promotions(
+    shared: &Protocols,
+    documents: InstalledManifests,
+    downloads: UpstreamDownloads,
+    lifetime: SessionLifetime,
+) -> Router {
+    let pool = &shared.pool;
+    oci::promotions_router(
+        Promotions {
+            repositories: PostgresRepositories::new(pool.clone()),
+            manifests: PostgresManifests::new(pool.clone()),
+            documents: documents.clone(),
+            images: FetchedImages {
+                listed: ListedImages {
+                    manifests: PostgresManifests::new(pool.clone()),
+                    documents: documents.clone(),
+                },
+                missing: RemoteFetches::new(
+                    PostgresRepositories::new(pool.clone()),
+                    PostgresManifests::new(pool.clone()),
+                    shared.cache.clone(),
+                    downloads,
+                ),
+                patience: PROMOTION_PATIENCE,
+            },
+            trail: shared.trail(),
+            access: shared.access(),
+            gate: NamedRefusals::new(
+                artefact_judging(pool.clone(), documents),
+                PostgresAuditNames::new(pool.clone()),
+            ),
+        },
+        SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
+    )
+}
+
+/// The read cache's running signals, as it reports them now.
+pub type ObservedCache = Arc<dyn Fn() -> CacheSignals + Send + Sync>;
+
+fn signals_of(cache: CachedStore) -> ObservedCache {
+    Arc::new(move || {
+        let statistics = cache.statistics();
+        CacheSignals {
+            hits: statistics.hits,
+            evictions: statistics.evictions,
+            bypasses: statistics.bypasses,
+        }
+    })
+}

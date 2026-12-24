@@ -7,6 +7,7 @@ use vauban_intel::application::ExposureRefresh;
 use vauban_intel::application::port::{
     Findings, FindingsRegister, RefreshExposure, RegisterFilter, RegisterScope,
 };
+use vauban_intel::contract::Scoring;
 use vauban_intel::domain::Finding;
 use vauban_intel::infrastructure::postgres::{PostgresExposures, PostgresFindings};
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
@@ -56,7 +57,9 @@ async fn an_advisory_found_in_a_published_npm_version_reaches_the_repository_hol
         feed: feed.clone(),
         advisory_id: "GHSA-LEFT-PAD".to_owned(),
         severity: Some("HIGH".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     };
     let findings = PostgresFindings::new(pool.clone());
     findings

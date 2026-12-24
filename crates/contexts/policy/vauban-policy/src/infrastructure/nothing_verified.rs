@@ -8,15 +8,21 @@ use crate::application::port::{Evidence, ProvenanceEvidence, ProvenanceEvidenceE
 pub struct NothingVerified;
 
 impl ProvenanceEvidence for NothingVerified {
-    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
+            signed_index: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            index_provenances: Vec::new(),
         })
     }
 
-    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
         Ok(false)
     }
 }

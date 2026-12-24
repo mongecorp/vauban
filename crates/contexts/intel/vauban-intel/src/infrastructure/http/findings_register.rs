@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 use vauban_policy_contract::WaiversInForce;
 use vauban_registry::contract::{ArtefactHoldings, ReadableAuthorities};
 
@@ -24,7 +25,7 @@ use crate::application::port::{
     FindingsAccess, FindingsRegister, RegisterCursor, RegisterFilter, RegisterTotal,
 };
 use crate::application::{RegisterPage, findings_register, register_total};
-use crate::contract::CurrentAdvisorySet;
+use crate::contract::{BaseScore, CurrentAdvisorySet};
 
 pub const FINDINGS_REGISTER: &str = "/api/findings";
 pub const FINDINGS_TOTAL: &str = "/api/findings/total";
@@ -138,6 +139,13 @@ pub struct RegisteredAdvisoryView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "HIGH")]
     severity: Option<String>,
+    /// The highest CVSS base score it states; absent when it states none, or until it is scored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 7.5)]
+    score: Option<f64>,
+    /// Whether it states a score; absent until the score is read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    is_score_stated: Option<bool>,
     /// A version that fixes it is published for a component the caller may read of.
     is_fix_available: bool,
     /// The holdings of an artefact it is found in.
@@ -159,10 +167,8 @@ pub struct RegisteredAdvisoryView {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RegisteredAdvisoryLinks {
-    /// What the advisory affects across the install, artefact by artefact: offered to whoever
-    /// administers it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    affected: Option<Affordance>,
+    /// What the advisory affects, artefact by artefact, among what the caller may read.
+    affected: Affordance,
 }
 
 /// A transition the server offers: the request that takes it.
@@ -229,7 +235,7 @@ where
     .await;
     match page {
         Ok(page) => Json(view_of(page, &filter)).into_response(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 
@@ -278,7 +284,7 @@ where
             holdings,
         })
         .into_response(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 
@@ -286,7 +292,6 @@ where
 const PAGE: usize = 50;
 
 fn view_of(page: RegisterPage, filter: &RegisterFilter) -> FindingsRegisterView {
-    let is_install_wide = page.is_install_wide;
     FindingsRegisterView {
         advisory_set: page.advisory_set,
         refreshed_at: page.refreshed_at.map(instant),
@@ -295,14 +300,16 @@ fn view_of(page: RegisterPage, filter: &RegisterFilter) -> FindingsRegisterView 
             .into_iter()
             .map(|registered| RegisteredAdvisoryView {
                 links: RegisteredAdvisoryLinks {
-                    affected: is_install_wide.then(|| Affordance {
+                    affected: Affordance {
                         method: "GET",
                         href: AFFECTED.replace("{id}", &registered.found.advisory),
-                    }),
+                    },
                 },
                 advisory: registered.found.advisory,
                 feed: registered.found.feed,
                 severity: registered.found.severity,
+                score: registered.found.scoring.stated().map(BaseScore::value),
+                is_score_stated: registered.found.scoring.is_stated(),
                 is_fix_available: registered.found.is_fix_available,
                 affected_holdings: registered.found.affected,
                 released: registered.found.released,

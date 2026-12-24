@@ -319,6 +319,52 @@ describe('Artefact', () => {
     ]).toEqual([true, false]);
   });
 
+  /** A Maven release that holds only its pom: there is nothing else to read of it. */
+  function pomAlone() {
+    return artefact({
+      mediaType: 'application/vnd.vauban.maven.pom+xml',
+      placements: [
+        placement('maven-releases', {
+          tags: [],
+          package: { name: 'com.acme:billing-parent', version: '3' },
+          links: {},
+        }),
+      ],
+    });
+  }
+
+  it('titles a Maven release that holds only a pom by its coordinates, and says it is a Maven pom', async () => {
+    const fixture = await opened(pomAlone());
+
+    expect([heading(fixture), page(fixture).includes('Maven pom')]).toEqual([
+      'com.acme:billing-parent:3',
+      true,
+    ]);
+  });
+
+  it('says there is nothing to judge in a release that holds only a pom, never that it is compliant', async () => {
+    const fixture = await opened(pomAlone());
+
+    expect(page(fixture)).toContain(
+      'It holds only a pom, so there is nothing to judge: no composition, no findings and no verdict.',
+    );
+    expect(page(fixture)).toContain('Nothing to judge — it holds only a pom');
+    expect(page(fixture)).not.toMatch(/Compliant|As of|Pending/);
+  });
+
+  it('says there is nothing to judge, and offers no facet, where the server offers no verdict, composition or findings', async () => {
+    const fixture = await opened(artefact({ links: { self: { method: 'GET', href: READ } } }));
+
+    expect(page(fixture)).toContain('there is nothing to judge');
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[role=tab]')).toHaveLength(0);
+  });
+
+  it('offers no facet of a release that holds only a pom', async () => {
+    const fixture = await opened(pomAlone());
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('[role=tab]')).toHaveLength(0);
+  });
+
   it('says nothing of promotion for what no promotion moves', async () => {
     const fixture = await opened(tarball());
 
@@ -417,6 +463,40 @@ describe('Artefact', () => {
     );
   });
 
+  it('says beside a verdict how many of its components were not compared with any advisory', async () => {
+    const fixture = await judged([
+      {
+        repository: 'team/app',
+        verdict: 'compliant',
+        asOf: AS_OF,
+        comparison: { components: 101, uncompared: 61, uncomparedSystems: ['Ubuntu'] },
+      },
+    ]);
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      '61 of its 101 components not compared with any advisory.',
+    );
+  });
+
+  async function besideVerdict(comparison: object) {
+    const fixture = await judged([
+      { repository: 'team/app', verdict: 'compliant', asOf: AS_OF, comparison },
+    ]);
+    return heldIn(fixture, 'team/app');
+  }
+
+  it('says beside a verdict that its one component was not compared', async () => {
+    expect(await besideVerdict({ components: 1, uncompared: 1, uncomparedSystems: [] })).toContain(
+      'Its one component not compared with any advisory.',
+    );
+  });
+
+  it('says beside a verdict that none of its components was compared', async () => {
+    expect(await besideVerdict({ components: 3, uncompared: 3, uncomparedSystems: [] })).toContain(
+      'None of its 3 components compared with an advisory.',
+    );
+  });
+
   it('leads from each verdict to the advisory set it was judged against', async () => {
     const fixture = await judged([{ repository: 'team/app', verdict: 'compliant', asOf: AS_OF }]);
 
@@ -483,6 +563,37 @@ describe('Artefact', () => {
     );
   });
 
+  const INDEX = 'sha256:7d1c2a3b4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9';
+
+  it('names the index whose signer a repository trusts, when it is trusted through the index listing it', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted',
+      identity: 'ci@acme.example',
+      issuer: 'https://token.actions.githubusercontent.com',
+      index: INDEX,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the signer ci@acme.example, identity issued by https://token.actions.githubusercontent.com, that signed the index sha256:7d1c2a3b4e5f listing it.',
+    );
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(`a[href="/supply/artefacts/${INDEX}"]`),
+    ).not.toBeNull();
+  });
+
+  it('names the index whose key a repository trusts, when it is trusted through the index listing it', async () => {
+    const fixture = await signedIn('team/app', {
+      standing: 'trusted-key',
+      keyFingerprint: 'sha256:921f1ae0',
+      index: INDEX,
+    });
+
+    expect(heldIn(fixture, 'team/app')).toContain(
+      'team/app trusts the key sha256:921f1ae0 that signed the index sha256:7d1c2a3b4e5f listing it.',
+    );
+    expect(heldIn(fixture, 'team/app')).not.toContain('trusts the key that signed it');
+  });
+
   it('says a repository trusts the key that signed it, by fingerprint', async () => {
     const fixture = await signedIn('team/app', {
       standing: 'trusted-key',
@@ -529,6 +640,22 @@ describe('Artefact', () => {
     expect(heldIn(fixture, 'team/app')).toContain(
       'team/app is still checking its signatures against a key it has just declared.',
     );
+  });
+
+  it.each([
+    [
+      'algorithm-not-accepted',
+      'team/app does not accept ECDSA P-256, the algorithm it is signed with.',
+    ],
+    [
+      'log-algorithm-not-accepted',
+      'team/app does not accept ECDSA P-256, the algorithm of the log that recorded its signature.',
+    ],
+    ['algorithm-not-known', 'Which algorithm it is signed with is not read yet.'],
+  ])('says what stands against its signature’s algorithm: %s', async (standing, said) => {
+    const fixture = await signedIn('team/app', { standing, algorithm: 'ecdsa-p256' });
+
+    expect(heldIn(fixture, 'team/app')).toContain(said);
   });
 
   it('says of a verdict kept before keys were checked that its signatures were not checked against them', async () => {
@@ -725,8 +852,9 @@ describe('Artefact', () => {
 
   async function read(links: object, answers: [string, object][]) {
     const fixture = await opened(
-      artefact({ links: { self: { method: 'GET', href: READ }, ...links } }),
+      artefact({ links: { self: { method: 'GET', href: READ }, verdicts: VERDICTS, ...links } }),
     );
+    server.expectOne({ method: 'GET', url: VERDICTS.href }).flush({ verdicts: [] }, OK);
     for (const [url, answer] of answers) {
       server.expectOne({ method: 'GET', url }).flush(answer, OK);
     }
@@ -755,12 +883,14 @@ describe('Artefact', () => {
               path: 'var/lib/dpkg/status',
               feed: 'osv',
               fixedVersion: '3.0.13-1',
+              isVersionCompared: true,
             },
             {
               advisory: 'CVE-2026-5678',
               component: 'pkg:deb/debian/zlib@1.2.13',
               path: 'var/lib/dpkg/status',
               feed: 'osv',
+              isVersionCompared: true,
             },
           ],
         },
@@ -772,10 +902,101 @@ describe('Artefact', () => {
     );
   });
 
+  it('says a finding may affect it when its version could not be compared', async () => {
+    const fixture = await read({ findings: FINDINGS }, [
+      [
+        FINDINGS.href,
+        {
+          findings: [
+            {
+              advisory: 'CVE-2026-1234',
+              component: 'pkg:deb/debian/openssl@3.0.9_1',
+              path: 'var/lib/dpkg/status',
+              feed: 'osv',
+              isVersionCompared: false,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    expect(panel(fixture, 'Findings')).toContain(
+      'Its version could not be compared with the advisory, so it may be affected',
+    );
+  });
+
   it('says no known advisory affects it when there is no finding', async () => {
     const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [] }]]);
 
     expect(panel(fixture, 'Findings')).toContain('No known advisory affects it.');
+  });
+
+  const A_FINDING = {
+    advisory: 'CVE-2026-1234',
+    component: 'pkg:deb/debian/openssl@3.0.9-1',
+    path: 'var/lib/dpkg/status',
+    feed: 'osv',
+  };
+
+  async function compared(findings: object[], comparison: object) {
+    const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings, comparison }]]);
+    return panel(fixture, 'Findings');
+  }
+
+  it('says none of its components was compared with an advisory, and what Vauban holds none for', async () => {
+    const said = await compared([], {
+      components: 101,
+      uncompared: 101,
+      uncomparedSystems: ['Ubuntu'],
+    });
+
+    expect(said).toContain(
+      'None of its 101 components was compared with an advisory: Vauban holds none for Ubuntu.',
+    );
+    expect(said).not.toContain('No known advisory affects it');
+  });
+
+  it('says no advisory affects those compared, and how many others were not compared', async () => {
+    const said = await compared([], {
+      components: 101,
+      uncompared: 61,
+      uncomparedSystems: ['Go', 'Ubuntu'],
+    });
+
+    expect(said).toContain('No known advisory affects the 40 components compared.');
+    expect(said).toContain(
+      'The other 61 were not compared with any advisory: Vauban holds none for Go and Ubuntu.',
+    );
+  });
+
+  it('says how many components were not compared beside the findings', async () => {
+    const said = await compared([A_FINDING], {
+      components: 101,
+      uncompared: 61,
+      uncomparedSystems: ['Debian 7', 'Go', 'Ubuntu'],
+    });
+
+    expect(said).toContain('CVE-2026-1234');
+    expect(said).toContain(
+      '61 of its 101 components were not compared with any advisory: Vauban holds none for Debian 7, Go, and Ubuntu.',
+    );
+  });
+
+  it('says how many were not compared without naming what Vauban does not know a name for', async () => {
+    const said = await compared([A_FINDING], {
+      components: 3,
+      uncompared: 1,
+      uncomparedSystems: [],
+    });
+
+    expect(said).toContain('1 of its 3 components was not compared with any advisory.');
+  });
+
+  it('says nothing more when every component was compared', async () => {
+    const said = await compared([], { components: 101, uncompared: 0, uncomparedSystems: [] });
+
+    expect(said).toContain('No known advisory affects it.');
+    expect(said).not.toContain('compared');
   });
 
   const ZLIB = {

@@ -70,7 +70,7 @@ impl<Z: Authorisation + Reach> NpmRepositories for RegistryNpmRepositories<Z> {
 pub struct RegistryNpmPackages<R, G, S, V, E, T, U, K> {
     pub publication: PackagePublication<R, G, S, V, T>,
     pub reading: PackageReading<R, G, V, U, K>,
-    pub download: PackageDownload<R, G, V, S, E, U, K>,
+    pub download: PackageDownload<R, G, V, S, E, U, K, T>,
     pub tagging: PackageTagging<R, G, V, T>,
     pub deprecation: PackageDeprecation<R, G, V, T>,
 }
@@ -260,6 +260,9 @@ fn npm_unavailable(failed: PackageReadingUnavailable) -> NpmPackagesUnavailable 
     match failed {
         PackageReadingUnavailable::UpstreamFailed(upstream) => {
             NpmPackagesUnavailable::UpstreamFailed(upstream)
+        }
+        PackageReadingUnavailable::UpstreamLimited { retry_after } => {
+            NpmPackagesUnavailable::UpstreamLimited { retry_after }
         }
         unavailable => NpmPackagesUnavailable::Unavailable(Box::new(unavailable)),
     }

@@ -14,7 +14,7 @@ use vauban_ecosystem::domain::{
 use vauban_identity_contract::{Authorisation, Caller, Reach};
 use vauban_policy_contract::{Enforcement, EvaluationStep, Undecided};
 use vauban_registry::application::port::{
-    MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories, RepositoryAccess,
+    AuditTrail, MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories, RepositoryAccess,
     RepositoryReading,
 };
 use vauban_registry::application::{
@@ -139,9 +139,11 @@ where
 }
 
 /// Maven files, downloaded as the registry downloads any.
-pub struct RegistryMavenDownloads<R, G, F, S, E, U, K>(pub MavenDownload<R, G, F, S, E, U, K>);
+pub struct RegistryMavenDownloads<R, G, F, S, E, U, K, T>(
+    pub MavenDownload<R, G, F, S, E, U, K, T>,
+);
 
-impl<R, G, F, S, E, U, K> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U, K>
+impl<R, G, F, S, E, U, K, T> MavenDownloads for RegistryMavenDownloads<R, G, F, S, E, U, K, T>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -150,6 +152,7 @@ where
     E: Enforcement,
     U: MavenUpstream,
     K: RemoteMavenVersions,
+    T: AuditTrail,
 {
     async fn file(
         &self,
@@ -300,6 +303,9 @@ fn download_unavailable(failed: PackageReadingUnavailable) -> MavenDownloadsUnav
         PackageReadingUnavailable::UpstreamFailed(upstream) => {
             MavenDownloadsUnavailable::UpstreamFailed(upstream)
         }
+        PackageReadingUnavailable::UpstreamLimited { retry_after } => {
+            MavenDownloadsUnavailable::UpstreamLimited { retry_after }
+        }
         unavailable => MavenDownloadsUnavailable::Unavailable(Box::new(unavailable)),
     }
 }
@@ -346,7 +352,8 @@ fn refused(refusal: DeployRefused) -> MavenDeployRefused {
             MavenDeployRefused::NotPermitted
         }
         DeployRefused::Retired(_) => MavenDeployRefused::Retired,
-        DeployRefused::NotLocal(_) => MavenDeployRefused::NotLocal,
+        DeployRefused::Virtual(name) => MavenDeployRefused::Virtual(name.to_string()),
+        DeployRefused::Remote(name) => MavenDeployRefused::Remote(name.to_string()),
         DeployRefused::Taken => MavenDeployRefused::Taken,
         DeployRefused::QuotaExceeded => MavenDeployRefused::QuotaExceeded,
         DeployRefused::TooLarge => MavenDeployRefused::TooLarge,
@@ -425,7 +432,8 @@ mod tests {
             refused(DeployRefused::UnknownRepository(name.clone())),
             refused(DeployRefused::NotPermitted(name.clone())),
             refused(DeployRefused::Retired(name.clone())),
-            refused(DeployRefused::NotLocal(name)),
+            refused(DeployRefused::Virtual(name.clone())),
+            refused(DeployRefused::Remote(name)),
             refused(DeployRefused::Taken),
             refused(DeployRefused::QuotaExceeded),
             refused(DeployRefused::TooLarge),
@@ -438,7 +446,8 @@ mod tests {
                 "NotPermitted",
                 "NotPermitted",
                 "Retired",
-                "NotLocal",
+                "Virtual(\"java/app\")",
+                "Remote(\"java/app\")",
                 "Taken",
                 "QuotaExceeded",
                 "TooLarge",

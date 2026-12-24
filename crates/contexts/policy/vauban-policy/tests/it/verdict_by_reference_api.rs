@@ -2,6 +2,10 @@
 //! would meet.
 
 use std::collections::HashSet;
+use vauban_intel::contract::Scoring;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
@@ -11,6 +15,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, Identity, IdentityError, PrincipalId, Sessions};
+use vauban_intel::contract::{ComparedComponents, Comparison, FindingsUnavailable};
 use vauban_policy::application::JudgingError;
 use vauban_policy::application::port::{
     ForeseeJudgement, Judgement, WaiverAccess, WaiverAccessError,
@@ -51,6 +56,7 @@ fn key(repository: &str) -> VerdictKey {
         policy_version: 7,
         advisory_set_version: 42,
         waiver_set_version: 3,
+        signing_indexes: String::new(),
     }
 }
 
@@ -102,8 +108,11 @@ const STRICT: &str = "strict/app";
 const STRICT_ALL: &str = "strict/all";
 
 /// Every repository's verdict is compliant, judged on one medium finding, but in [`STRICT`] and
-/// [`STRICT_ALL`].
-struct Foresee;
+/// [`STRICT_ALL`]. Its composition is recorded while it is judged.
+#[derive(Clone, Default)]
+struct Foresee {
+    is_composed: Arc<AtomicBool>,
+}
 
 impl ForeseeJudgement for Foresee {
     async fn foresee_judgement(
@@ -114,6 +123,7 @@ impl ForeseeJudgement for Foresee {
         _: OffsetDateTime,
         _: OffsetDateTime,
     ) -> Result<Judgement, JudgingError> {
+        self.is_composed.store(true, Ordering::Relaxed);
         let verdict = if [STRICT, STRICT_ALL].contains(&repository) {
             Verdict::NonCompliant {
                 key: key(repository),
@@ -134,13 +144,16 @@ impl ForeseeJudgement for Foresee {
                     component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
                     path: "/var/lib/dpkg/status".to_owned(),
                     severity: Severity::Medium,
-                    score: None,
+                    is_severity_stated: true,
+                    scoring: Scoring::NotScoredYet,
                     fixed_version: None,
                 },
                 waived_by: None,
             }],
             is_kept: false,
             signature: None,
+            signed_index: None,
+            provenance_index: None,
         })
     }
 }
@@ -189,6 +202,20 @@ impl PromotionTargets for NoTarget {
         _: &str,
     ) -> Result<bool, PromotionTargetsError> {
         Ok(false)
+    }
+}
+
+/// None of the artefact's nineteen components, compared with an advisory, once it is composed.
+struct AllUncompared(Foresee);
+
+impl ComparedComponents for AllUncompared {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        let is_composed = self.0.is_composed.load(Ordering::Relaxed);
+        Ok(is_composed.then(|| Comparison {
+            components: 19,
+            uncompared: 19,
+            uncompared_systems: vec!["Wolfi".to_owned()],
+        }))
     }
 }
 
@@ -255,12 +282,14 @@ async fn asked(
     reference: &str,
     credential: (header::HeaderName, &str),
 ) -> (StatusCode, Value) {
+    let judging = Foresee::default();
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
         held,
-        Foresee,
+        judging.clone(),
         crate::attached::Attached::default(),
         NoWaiving,
         NoTarget,
+        AllUncompared(judging),
         Session,
         Bearers,
     ));
@@ -295,6 +324,7 @@ async fn answers_the_verdict_a_pull_of_a_tag_from_the_repository_would_meet() {
                     "component": "pkg:deb/debian/openssl@3.0.9-1",
                     "severity": "medium",
                 }],
+                "comparison": { "components": 19, "uncompared": 19, "uncomparedSystems": ["Wolfi"] },
                 "affordances": {},
             })
         )

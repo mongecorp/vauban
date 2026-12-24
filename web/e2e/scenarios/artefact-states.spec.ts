@@ -5,6 +5,7 @@ import {
   applyDeclaration,
   expect,
   expectAccessible,
+  openedUntilShown,
   syncAdvisory,
   test,
   untilVerdictInputChangesAreJudged,
@@ -30,33 +31,24 @@ async function signedIn(page: Page): Promise<void> {
 
 /** Opens the artefact until `seen` is on its page, as work catches up with the push. */
 async function openedWhenShown(page: Page, digest: string, seen: string | RegExp): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        return page.getByRole('main').innerText();
-      },
-      { timeout: 60_000 },
-    )
-    .toMatch(seen);
+  await openedUntilShown(
+    page,
+    `/supply/artefacts/${digest}`,
+    (opened) => opened.getByRole('main'),
+    seen,
+  );
 }
 
 /** Opens the artefact's findings once work has matched them. */
 async function findingsOf(page: Page, digest: string, seen: string): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        await page.goto(`/supply/artefacts/${digest}`);
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-        const findings = page.getByRole('tab', { name: /^Findings/ });
-        await findings.click();
-        await expect(findings).toHaveAttribute('aria-selected', 'true');
-        return page.getByRole('tabpanel').innerText();
-      },
-      { timeout: 60_000 },
-    )
-    .toContain(seen);
+  await expect(async () => {
+    await page.goto(`/supply/artefacts/${digest}`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const findings = page.getByRole('tab', { name: /^Findings/ });
+    await findings.click();
+    await expect(findings).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tabpanel')).toContainText(seen, { timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 /** Runs `act` with the policy in force less its rule asking for a known composition. */

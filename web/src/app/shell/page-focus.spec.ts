@@ -80,6 +80,13 @@ describe('PageFocus', () => {
     ]);
   });
 
+  it('moves focus when another page replaces the address', async () => {
+    await TestBed.inject(Router).navigateByUrl('/artefact', { replaceUrl: true });
+    await harness.fixture.whenStable();
+
+    expect(document.activeElement).toBe(heading());
+  });
+
   it('moves no focus when a link changes only what the page shows', async () => {
     await followed('Findings');
 

@@ -2,10 +2,11 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use time::OffsetDateTime;
 use uuid::Uuid;
+use vauban_intel::contract::BaseScore;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict, VerdictCache};
 use vauban_policy::domain::{
-    Denial, Judged, ProvenanceShortfall, RefusalKind, Severity, UnevaluableReason, Verdict,
-    VerdictKey,
+    Denial, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
+    UnevaluableReason, Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
@@ -38,6 +39,7 @@ async fn key_of_a_new_artefact(pool: &PgPool) -> VerdictKey {
         policy_version: 5,
         advisory_set_version: 7,
         waiver_set_version: 11,
+        signing_indexes: String::new(),
     }
 }
 
@@ -158,6 +160,7 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
             advisory_set: key.advisory_set_version,
         }),
         severity: Some(Severity::Critical),
+        score: BaseScore::new(9.8),
         fixed_version: Some("3.0.2".to_owned()),
         trusted_by: Some("acme/releases".to_owned()),
         age_counted_from: Some(
@@ -355,6 +358,76 @@ async fn a_verdict_judged_before_the_artefact_s_provenance_changed_is_unreachabl
     };
 
     assert_eq!(cache.find(&since).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_verdict_judged_under_other_indexes_listing_the_artefact_is_unreachable() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let key = key_of_a_new_artefact(&pool).await;
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
+        .await
+        .unwrap();
+
+    let since = VerdictKey {
+        signing_indexes: "a3".repeat(32),
+        ..key
+    };
+
+    assert_eq!(cache.find(&since).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_verdict_judged_under_other_indexes_is_replaced_by_one_judged_under_these() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let before = key_of_a_new_artefact(&pool).await;
+    let since = VerdictKey {
+        signing_indexes: "a3".repeat(32),
+        ..before.clone()
+    };
+    cache
+        .keep(
+            &Verdict::Compliant {
+                key: before.clone(),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let judged_since = Verdict::Unevaluable {
+        key: since.clone(),
+        reason: UnevaluableReason::PolicyInputsUnavailable,
+    };
+    cache.keep(&judged_since, None).await.unwrap();
+
+    assert_eq!(
+        (
+            cache.find(&since).await.unwrap(),
+            cache.find(&before).await.unwrap()
+        ),
+        (Some(judged_since), None)
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_state_judged_under_other_indexes_listing_the_artefact_is_not_read() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let before = key_of_a_new_artefact(&pool).await;
+    let since = VerdictKey {
+        signing_indexes: "a3".repeat(32),
+        ..before.clone()
+    };
+    cache
+        .keep(&Verdict::Compliant { key: since.clone() }, None)
+        .await
+        .unwrap();
+
+    let states = cache.states(&[since, before]).await.unwrap();
+
+    assert_eq!(states, [Some(VerdictState::Compliant), None]);
 }
 
 #[tokio::test]
@@ -1009,6 +1082,33 @@ async fn reads_a_refusal_kept_without_its_signer_s_issuer_as_signed_by_that_iden
 }
 
 #[tokio::test]
+async fn a_denial_keeps_the_algorithm_not_accepted_behind_it() {
+    let pool = pool().await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let algorithm = || "ecdsa-p256".to_owned();
+    for shortfall in [
+        SignatureShortfall::AlgorithmNotAccepted {
+            algorithm: algorithm(),
+        },
+        SignatureShortfall::LogAlgorithmNotAccepted {
+            algorithm: algorithm(),
+        },
+        SignatureShortfall::AlgorithmNotKnown,
+    ] {
+        let key = key_of_a_new_artefact(&pool).await;
+        let verdict = Verdict::NonCompliant {
+            key: key.clone(),
+            denial: Box::new(Denial {
+                signature: Some(shortfall),
+                ..denial()
+            }),
+        };
+        cache.keep(&verdict, None).await.unwrap();
+        assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+    }
+}
+
+#[tokio::test]
 async fn a_denial_keeps_the_kind_of_rule_that_refused() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
@@ -1017,6 +1117,64 @@ async fn a_denial_keeps_the_kind_of_rule_that_refused() {
         key: key.clone(),
         denial: Box::new(Denial {
             kind: Some(RefusalKind::AdvisoryData),
+            ..denial()
+        }),
+    };
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_why_a_licence_refused_it_and_the_licence_as_read() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            advisory: None,
+            kind: Some(RefusalKind::Licence),
+            licence: Some(LicenceShortfall::NotAllowed {
+                expression: "GPL-3.0-only".to_owned(),
+            }),
+            ..denial()
+        }),
+    };
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_that_the_source_of_its_finding_states_no_severity() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            is_severity_stated: Some(false),
+            ..denial()
+        }),
+    };
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
+async fn a_denial_keeps_that_the_source_of_its_finding_states_no_score() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            is_score_stated: Some(false),
             ..denial()
         }),
     };

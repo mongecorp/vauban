@@ -7,12 +7,14 @@ use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
+use vauban_intel::contract::BaseScore;
 use vauban_policy::application::port::{
     DenialAccess, DenialAccessError, Denials, DenialsError, StandingVerdict, StandingVerdicts,
     StandingVerdictsError,
 };
 use vauban_policy::domain::{
-    Denial, DenialRef, Judged, ProvenanceShortfall, RefusalKind, Severity, Verdict, VerdictKey,
+    Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
+    Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
 use vauban_provenance::contract::SignatureShortfall;
@@ -118,6 +120,7 @@ impl StandingVerdicts for Current {
             policy_version: 1,
             advisory_set_version: self.advisory_set,
             waiver_set_version: 1,
+            signing_indexes: String::new(),
         };
         Ok(self.verdict.map(|verdict| StandingVerdict {
             verdict: verdict(key),
@@ -294,6 +297,21 @@ async fn names_no_one_for_a_rule_whose_author_was_removed() {
 }
 
 #[tokio::test]
+async fn a_reader_gets_the_advisory_behind_the_denial_and_its_score() {
+    let denial = Denial {
+        advisory: Some("CVE-2026-1234".to_owned()),
+        score: BaseScore::new(9.8),
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    assert_eq!(
+        (&body["advisory"], &body["score"]),
+        (&serde_json::json!("CVE-2026-1234"), &serde_json::json!(9.8))
+    );
+}
+
+#[tokio::test]
 async fn a_reader_gets_what_the_denial_was_judged_on_the_severity_and_the_fix() {
     let denial = judged();
     let reference = denial.reference.as_str().to_owned();
@@ -314,6 +332,60 @@ async fn a_reader_gets_what_the_denial_was_judged_on_the_severity_and_the_fix() 
             &serde_json::json!("3.0.2"),
         )
     );
+}
+
+async fn severity_stated_read(is_severity_stated: Option<bool>) -> Option<serde_json::Value> {
+    let denial = Denial {
+        is_severity_stated,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body.get("isSeverityStated").cloned()
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_source_of_the_finding_states_no_severity() {
+    assert_eq!(
+        severity_stated_read(Some(false)).await,
+        Some(serde_json::json!(false))
+    );
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_source_of_the_finding_states_its_severity() {
+    assert_eq!(
+        severity_stated_read(Some(true)).await,
+        Some(serde_json::json!(true))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_said_whether_severity_was_stated_claims_neither() {
+    assert_eq!(severity_stated_read(None).await, None);
+}
+
+async fn score_stated_read(is_score_stated: Option<bool>) -> Option<serde_json::Value> {
+    let denial = Denial {
+        is_score_stated,
+        ..judged()
+    };
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body.get("isScoreStated").cloned()
+}
+
+#[tokio::test]
+async fn a_reader_gets_that_the_source_of_the_finding_states_no_score() {
+    assert_eq!(
+        score_stated_read(Some(false)).await,
+        Some(serde_json::json!(false))
+    );
+}
+
+#[tokio::test]
+async fn a_denial_kept_before_it_said_whether_a_score_was_stated_claims_neither() {
+    assert_eq!(score_stated_read(None).await, None);
 }
 
 #[tokio::test]
@@ -901,6 +973,7 @@ async fn a_refusal_for_provenance_built_elsewhere_names_what_it_claims_and_what_
 async fn a_refusal_for_provenance_that_does_not_verify_says_why_in_a_sentence() {
     let denial = Denial {
         provenance: Some(ProvenanceShortfall::Unverified {
+            is_yet_to_read: false,
             attestation: ATTESTATION.to_owned(),
             why: "it is about another artefact".to_owned(),
             required_builder: Some("https://ci.example/runner".to_owned()),
@@ -993,3 +1066,58 @@ async fn a_refusal_for_a_provenance_its_upstream_could_not_be_asked_for_says_so(
 }
 
 const ATTESTATION: &str = "sha256:5555555555555555555555555555555555555555555555555555555555555555";
+
+fn refused_for_licence(licence: Option<LicenceShortfall>) -> Denial {
+    Denial {
+        advisory: None,
+        component: Some("pkg:npm/left-pad@1.3.0".to_owned()),
+        path: Some("/app/node_modules/left-pad/package.json".to_owned()),
+        kind: Some(RefusalKind::Licence),
+        licence,
+        ..kept()
+    }
+}
+
+async fn licence_read(licence: Option<LicenceShortfall>) -> serde_json::Value {
+    let denial = refused_for_licence(licence);
+    let reference = denial.reference.as_str().to_owned();
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+    body["licence"].clone()
+}
+
+#[tokio::test]
+async fn a_reader_gets_the_licence_a_policy_does_not_allow_as_read() {
+    let licence = licence_read(Some(LicenceShortfall::NotAllowed {
+        expression: "GPL-3.0-only".to_owned(),
+    }))
+    .await;
+
+    assert_eq!(
+        licence,
+        serde_json::json!({ "shortfall": "not-allowed", "expression": "GPL-3.0-only" })
+    );
+}
+
+#[tokio::test]
+async fn a_reader_gets_a_licence_that_could_not_be_determined() {
+    let licence = licence_read(Some(LicenceShortfall::Undetermined)).await;
+
+    assert_eq!(licence, serde_json::json!({ "shortfall": "undetermined" }));
+}
+
+#[tokio::test]
+async fn a_licence_refusal_kept_before_its_shortfall_carries_no_licence() {
+    let licence = licence_read(None).await;
+
+    assert_eq!(licence, serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_refusal_by_another_rule_carries_no_licence() {
+    let denial = kept();
+    let reference = denial.reference.as_str().to_owned();
+
+    let (_, body) = get(denial, readers(true), &reference, Some(SESSION)).await;
+
+    assert_eq!(body.get("licence"), None);
+}

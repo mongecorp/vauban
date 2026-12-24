@@ -2,7 +2,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { components, operations } from '@contract';
 import { ApiHome } from '@core/api-home/api-home';
+import { Session } from '@core/session/session';
 import { ecosystemSaid } from '@shared/ecosystem';
+import { filtersNotKnown } from '@shared/list-statement';
 import { Clearing } from '@shared/no-match';
 import { firstValueFrom } from 'rxjs';
 import { ArtefactsService } from './artefacts.service';
@@ -39,6 +41,14 @@ function verdictFiltered(verdict: string): string {
   return said[verdict] ?? verdict;
 }
 
+/** Each filter the server may refuse, as the page names it. */
+const FILTER_NAMES: Readonly<Record<string, string>> = {
+  ecosystem: $localize`ecosystem`,
+  verdict: $localize`verdict`,
+  composition: $localize`composition`,
+  signed: $localize`signature`,
+};
+
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
   detail: $localize`Artefacts cannot be read for now. Try again in a moment.`,
@@ -49,15 +59,21 @@ const UNAVAILABLE: Problem = {
 @Injectable()
 export class AvailableArtefacts {
   private readonly home = inject(ApiHome);
+  private readonly session = inject(Session);
   private readonly server = inject(ArtefactsService);
 
   readonly artefacts = signal<ListedArtefactView[] | undefined>(undefined);
   readonly more = signal<Affordance | undefined>(undefined);
+  /** How many artefacts not judged yet the pages shown passed over, under a verdict filter. */
+  readonly pendingLeftOut = signal(0);
   readonly refusal = signal<Problem | undefined>(undefined);
   readonly isServed = signal(true);
   readonly filters = signal<ArtefactFilters>(NO_FILTERS, { equal: isSameFilters });
   private readonly registry = signal(REGISTRY_PLACEHOLDER);
   private timesFiltered = 0;
+
+  /** The filters the address asks for and the list does not have, as the server refused them. */
+  readonly notKnown = computed(() => filtersNotKnown(this.refusal(), FILTER_NAMES, this.filters()));
 
   readonly isNarrowed = computed(() => Object.values(this.filters()).some((value) => value !== ''));
 
@@ -107,6 +123,13 @@ export class AvailableArtefacts {
     return clearings.filter((clearing) => clearing !== false);
   });
 
+  /** Whether the server offers Get started, whose steps include pushing a first image. */
+  readonly isPushOffered = computed(() => Boolean(this.home.affordances().gettingStarted));
+  /** Whether the session offers tokens, which Get set up mints and shows each client's login for. */
+  readonly isGetSetUpOffered = computed(() => {
+    const state = this.session.state();
+    return state.status === 'authenticated' && Boolean(state.view.affordances.tokens);
+  });
   readonly login = computed(() => `docker login ${this.registry()}`);
   readonly push = computed(() => `docker push ${this.registry()}/<repository>:<tag>`);
 
@@ -139,7 +162,13 @@ export class AvailableArtefacts {
     this.timesFiltered += 1;
     this.filters.set(filters);
     this.artefacts.set(undefined);
+    this.pendingLeftOut.set(0);
     await this.read(offered, chosen(filters));
+  }
+
+  /** Narrows to the artefacts not judged yet, keeping the other filters in force. */
+  narrowToPending(): Promise<void> {
+    return this.filter({ ...this.filters(), verdict: 'pending' });
   }
 
   /** Drops one filter, keeping the others in force. */
@@ -164,6 +193,7 @@ export class AvailableArtefacts {
       this.refusal.set(undefined);
       this.artefacts.update((shown) => [...(shown ?? []), ...page.artefacts]);
       this.more.set(page.next ?? undefined);
+      this.pendingLeftOut.update((left) => left + (page.pendingLeftOut ?? 0));
     } catch (refusal) {
       const problem =
         refusal instanceof HttpErrorResponse ? (refusal.error as Problem | null) : null;

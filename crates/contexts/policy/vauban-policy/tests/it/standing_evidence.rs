@@ -1,6 +1,8 @@
 use uuid::Uuid;
 use vauban_policy::application::port::{Evidence, ProvenanceEvidence};
 use vauban_policy::infrastructure::StandingEvidence;
+
+use crate::no_indexes::NoIndexes;
 use vauban_provenance::contract::{
     AttachedProvenance, AttachmentsReading, AttestationStanding, HeldUnder, ProvenanceRead,
     ProvenanceStandings, ReadModelError, SignatureShortfall, SignatureStanding, SignatureStandings,
@@ -94,11 +96,12 @@ async fn evidence_of_nothing_held(is_to_ask: bool) -> Evidence {
     let evidence = StandingEvidence {
         signatures: Nothing,
         provenances: Nothing,
+        indexes: NoIndexes,
         attachments: Attached { is_to_ask },
         reading: Unread,
     };
     evidence
-        .of(&digest(), TRUSTING)
+        .of(&digest(), "team/app", TRUSTING)
         .await
         .expect("the evidence is readable")
 }
@@ -118,10 +121,11 @@ fn signature() -> Digest {
         .expect("a well-formed digest")
 }
 
-fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, Attached, Unread> {
+fn evidence() -> StandingEvidence<TrustedUnderOne, VouchedUnderOne, NoIndexes, Attached, Unread> {
     StandingEvidence {
         signatures: TrustedUnderOne,
         provenances: VouchedUnderOne,
+        indexes: NoIndexes,
         attachments: Attached { is_to_ask: true },
         reading: Unread,
     }
@@ -136,7 +140,7 @@ fn digest() -> Digest {
 #[tokio::test]
 async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_holding_it() {
     let evidence = evidence()
-        .of(&digest(), Uuid::from_u128(2))
+        .of(&digest(), "team/app", Uuid::from_u128(2))
         .await
         .expect("the signatures are readable");
 
@@ -148,6 +152,8 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
                 issuer: Some("https://accounts.google.com".to_owned()),
             }),
             trusted_by: Some("released/app".to_owned()),
+            signed_index: None,
+            index_provenances: vec![],
             provenance: ProvenanceRead::Attached(vec![AttachedProvenance {
                 attestation_digest: format!("sha256:{}", "55".repeat(32)),
                 builder: "https://ci.example/runner".to_owned(),
@@ -163,7 +169,7 @@ async fn an_artefact_s_signature_is_judged_as_it_stands_under_the_authority_hold
 #[tokio::test]
 async fn an_artefact_signed_by_whom_its_holder_trusts_is_judged_signed() {
     let evidence = evidence()
-        .of(&digest(), TRUSTING)
+        .of(&digest(), "team/app", TRUSTING)
         .await
         .expect("the signatures are readable");
 
@@ -176,7 +182,7 @@ async fn an_artefact_signed_by_whom_its_holder_trusts_is_judged_signed() {
 #[tokio::test]
 async fn an_artefact_s_provenance_is_judged_as_it_stands_under_the_authority_holding_it() {
     let evidence = evidence()
-        .of(&digest(), TRUSTING)
+        .of(&digest(), "team/app", TRUSTING)
         .await
         .expect("the provenances are readable");
 
@@ -192,7 +198,7 @@ async fn an_artefact_s_provenance_is_judged_as_it_stands_under_the_authority_hol
 #[tokio::test]
 async fn an_artefact_has_unread_attachments_while_one_held_beside_it_is_still_to_be_read() {
     let has_unread = evidence()
-        .has_unread_attachments(&digest())
+        .has_unread_attachments(&digest(), "team/app")
         .await
         .expect("the attachments are readable");
 

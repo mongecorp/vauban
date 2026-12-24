@@ -116,22 +116,26 @@ impl PrincipalDirectory for PostgresPrincipals {
     async fn listed_after(
         &self,
         after: Option<&str>,
+        is_ended_only: bool,
         limit: usize,
     ) -> Result<Vec<ListedPrincipal>, IdentityStoreError> {
         let rows = sqlx::query!(
             r#"SELECT name, kind = 'service' AS "is_service_account!",
-                    kind = 'person'
+                    state = 'ended' AS "has_access_ended!",
+                    kind = 'person' AND state = 'active'
                       AND EXISTS (SELECT 1 FROM password_credential
                                   WHERE password_credential.principal_id = principal.id)
                       AND NOT EXISTS (SELECT 1 FROM provider_identity
                                       WHERE provider_identity.principal_id = principal.id)
                       AS "signs_in_with_a_password!"
              FROM principal
-             WHERE state = 'active' AND ($1::text IS NULL OR name COLLATE "C" > $1)
+             WHERE state <> 'pre_activated' AND ($1::text IS NULL OR name COLLATE "C" > $1)
+               AND (NOT $3 OR state = 'ended')
              ORDER BY name COLLATE "C"
              LIMIT $2"#,
             after,
-            i64::try_from(limit).unwrap_or(i64::MAX)
+            i64::try_from(limit).unwrap_or(i64::MAX),
+            is_ended_only
         )
         .fetch_all(&self.pool)
         .await
@@ -144,6 +148,7 @@ impl PrincipalDirectory for PostgresPrincipals {
                 Ok(ListedPrincipal {
                     name,
                     is_service_account: row.is_service_account,
+                    has_access_ended: row.has_access_ended,
                     signs_in_with_a_password: row.signs_in_with_a_password,
                 })
             })

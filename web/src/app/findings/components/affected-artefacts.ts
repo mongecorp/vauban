@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
+import { repositoriesOf } from '@shared/named';
 import { Refusal } from '@shared/refusal';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmSkeletonImports } from '@spartan-ng/helm/skeleton';
@@ -30,10 +31,12 @@ type Affordance = components['schemas']['Affordance'];
               <span class="text-muted-foreground text-xs">
                 @if (artefact.isReleased) {
                   <ng-container i18n
-                    >Released, in {{ artefact.repositories.join(', ') }}</ng-container
+                    >Released, in {{ repositoriesOf(artefact.placements) }}</ng-container
                   >
                 } @else {
-                  <ng-container i18n>Held, in {{ artefact.repositories.join(', ') }}</ng-container>
+                  <ng-container i18n
+                    >Held, in {{ repositoriesOf(artefact.placements) }}</ng-container
+                  >
                 }
               </span>
             </li>
@@ -75,6 +78,7 @@ type Affordance = components['schemas']['Affordance'];
 export class AffectedArtefacts implements OnInit {
   public readonly link = input.required<Affordance>();
   protected readonly reading = inject(AffectedArtefactsReading);
+  protected readonly repositoriesOf = repositoriesOf;
 
   ngOnInit(): Promise<void> {
     return this.reading.read(this.link());

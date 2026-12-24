@@ -8,7 +8,7 @@ use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, BlobUploads, Digest};
 
 use time::OffsetDateTime;
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
+use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 
 use super::error::OciError;
 use super::{Oci, Use, Who, in_service};
@@ -125,7 +125,7 @@ where
 {
     let repository = oci.readable(name, who).await?;
     let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
-    judged_where_enforced(oci, &repository, &holder, &digest).await?;
+    judged_where_enforced(oci, who, &repository, &holder, &digest).await?;
     oci.pulled.record(holder.name().clone(), digest.clone());
     let mut bytes = Vec::new();
     let mut content = blob.content;
@@ -190,14 +190,15 @@ where
     Ok((described(&digest, media_type, blob.size), Body::empty()).into_response())
 }
 
-/// When `holder` was pushed the manifest `digest`, read only if policy asks.
-struct KeptPushTime<'a, M> {
+/// The manifest `digest` as `holder` keeps it, each part read only if policy asks.
+struct KeptManifest<'a, M, S> {
     manifests: &'a M,
+    store: &'a S,
     holder: &'a RepositoryName,
     digest: &'a Digest,
 }
 
-impl<M: Manifests> PushTime for KeptPushTime<'_, M> {
+impl<M: Manifests, S: BlobStore> PulledArtefact for KeptManifest<'_, M, S> {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         match self.manifests.kept(self.holder, self.digest).await {
             Ok(kept) => kept.map(|kept| kept.aged_from),
@@ -207,6 +208,51 @@ impl<M: Manifests> PushTime for KeptPushTime<'_, M> {
             }
         }
     }
+
+    async fn is_an_index(&self) -> bool {
+        match whole(self.store, self.digest).await {
+            Ok(document) => is_an_index(&document),
+            Err(error) => {
+                tracing::error!(%error, digest = %self.digest, "a manifest pulled cannot be read");
+                false
+            }
+        }
+    }
+}
+
+/// The bytes kept under `digest`; none where the store no longer has them.
+async fn whole(store: &impl BlobStore, digest: &Digest) -> Result<Vec<u8>, BlobStoreError> {
+    let mut bytes = Vec::new();
+    let Some(blob) = store.get(digest).await? else {
+        return Ok(bytes);
+    };
+    let mut content = blob.content;
+    tokio::io::AsyncReadExt::read_to_end(&mut content, &mut bytes)
+        .await
+        .map_err(BlobStoreError::UnreadableContent)?;
+    Ok(bytes)
+}
+
+/// All an index may say: a document that says more may hold content of its own.
+const SAID_OF_AN_INDEX: [&str; 6] = [
+    "schemaVersion",
+    "mediaType",
+    "artifactType",
+    "manifests",
+    "subject",
+    "annotations",
+];
+
+/// Whether `document` only lists manifests, whatever media type it was pushed as.
+fn is_an_index(document: &[u8]) -> bool {
+    let Ok(serde_json::Value::Object(said)) = serde_json::from_slice(document) else {
+        return false;
+    };
+    said.get("manifests")
+        .is_some_and(serde_json::Value::is_array)
+        && said
+            .keys()
+            .all(|member| SAID_OF_AN_INDEX.contains(&member.as_str()))
 }
 
 /// A manifest found: its digest, media type and bytes, and the repository that holds it.
@@ -234,17 +280,25 @@ where
 
 /// Asks policy whether a manifest may be served, for the repository requested and the one holding
 /// it, each that enforces policy.
-pub(super) async fn judged_where_enforced<R, M: Manifests, S, T, G, E: Enforcement>(
+pub(super) async fn judged_where_enforced<
+    R,
+    M: Manifests,
+    S: BlobStore,
+    T: AuditTrail,
+    G,
+    E: Enforcement,
+>(
     oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
     requested: &Repository,
     holder: &Repository,
     digest: &Digest,
 ) -> Result<(), OciError> {
     if requested.is_enforcement_enabled() {
-        judged(oci, requested, holder.name(), digest).await?;
+        judged(oci, who, requested, holder.name(), digest).await?;
     }
     if holder.name() != requested.name() && holder.is_enforcement_enabled() {
-        judged(oci, holder, holder.name(), digest).await?;
+        judged(oci, who, holder, holder.name(), digest).await?;
     }
     Ok(())
 }
@@ -252,14 +306,16 @@ pub(super) async fn judged_where_enforced<R, M: Manifests, S, T, G, E: Enforceme
 /// Asks policy whether a manifest read from a repository that enforces it may be served, as
 /// pushed into `holder`. A HEAD is never asked: its answer carries no body, so a refusal there
 /// would reach the client without its reason.
-async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
+async fn judged<R, M: Manifests, S: BlobStore, T: AuditTrail, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
     repository: &Repository,
     holder: &RepositoryName,
     digest: &Digest,
 ) -> Result<(), OciError> {
-    let pushed = KeptPushTime {
+    let pulled = KeptManifest {
         manifests: &oci.manifests,
+        store: oci.store.as_ref(),
         holder,
         digest,
     };
@@ -269,13 +325,16 @@ async fn judged<R, M: Manifests, S, T, G, E: Enforcement>(
             &repository.name().to_string(),
             repository.authority().as_uuid(),
             digest,
-            &pushed,
+            &pulled,
         )
         .await;
     match decision {
         PullDecision::Serve => Ok(()),
         PullDecision::Refuse(refusal) => {
             want_attachments(&oci.manifests, holder, digest, &refusal).await;
+            oci.trail
+                .pull_refused(&who.caller(), repository, digest, &refusal.reference)
+                .await;
             Err(OciError::RefusedByPolicy {
                 address: oci.denial_address(refusal.reference.as_str()),
                 refusal: Box::new(refusal),

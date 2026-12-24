@@ -28,6 +28,8 @@ export class DenialPage {
 
   readonly denial = signal<DenialView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** The refusal in force now, where the artefact is refused again for another reason. */
+  readonly nowInForce = signal<DenialView | undefined>(undefined);
   readonly waiverRefusal = signal<Problem | undefined>(undefined);
   readonly isWaived = signal(false);
   /** What the waiver the denial offers would suppress, once the server has counted it. */
@@ -56,6 +58,14 @@ export class DenialPage {
 
   /** Reads the denial at the address the home's template gives for `reference`. */
   async load(reference: string): Promise<void> {
+    this.denial.set(undefined);
+    this.nowInForce.set(undefined);
+    this.refusal.set(undefined);
+    this.waiverRefusal.set(undefined);
+    this.consequence.set(undefined);
+    this.isWaived.set(false);
+    this.isReviewing.set(false);
+    this.isGranting.set(false);
     const template = this.home.affordances().denial;
     if (!template) {
       if (this.home.isUnreadable()) {
@@ -65,28 +75,55 @@ export class DenialPage {
     }
     try {
       const href = expanded(template.href, { reference });
-      this.denial.set(await firstValueFrom(this.server.read(template.method, href)));
+      const read = await firstValueFrom(this.server.read(template.method, href));
+      this.denial.set(read);
+      await this.follow(read);
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
     }
   }
 
+  /** Reads the refusal now in force that `denial` names, if it is still the one shown. */
+  private async follow(denial: DenialView): Promise<void> {
+    const standing = denial.standing;
+    const inForce = standing?.state === 'superseded' ? standing.current.denial : undefined;
+    if (!inForce) {
+      return;
+    }
+    try {
+      const read = await firstValueFrom(this.server.read(inForce.method, inForce.href));
+      if (this.denial() === denial) {
+        this.nowInForce.set(read);
+      }
+    } catch {
+      return;
+    }
+  }
+
   /** Asks what the waiver the denial offers would suppress, before it is granted. */
   async consider(waiver: ConsiderWaiver): Promise<void> {
-    const offered = this.denial()?.links.consequence;
+    const considered = this.denial();
+    const offered = considered?.links.consequence;
     if (!offered) {
       return;
     }
+    const isStillOpen = () => this.denial() === considered;
     this.waiverRefusal.set(undefined);
     this.isReviewing.set(true);
     try {
       const counted = await firstValueFrom(this.server.consider(offered, waiver));
+      if (!isStillOpen()) {
+        return;
+      }
       this.consequence.set({
         waiver,
         covers: counted.covers,
         suppressedFindings: counted.suppressedFindings,
       });
     } catch (refusal) {
+      if (!isStillOpen()) {
+        return;
+      }
       this.waiverRefusal.set(problemOf(refusal));
     }
     this.isReviewing.set(false);
@@ -99,19 +136,48 @@ export class DenialPage {
 
   /** Grants the waiver the denial offers, as considered, justified and dated. */
   async waive(waiver: GrantWaiver): Promise<void> {
-    const offered = this.denial()?.links.waive;
+    const waived = this.denial();
+    const offered = waived?.links.waive;
     if (!offered) {
       return;
     }
+    const isStillOpen = () => this.denial() === waived;
     this.isGranting.set(true);
     try {
       await firstValueFrom(this.server.waive(offered, waiver));
+      if (!isStillOpen()) {
+        return;
+      }
+      const again = await this.readAgain(waived);
+      if (!isStillOpen()) {
+        return;
+      }
       this.waiverRefusal.set(undefined);
       this.isWaived.set(true);
+      if (again) {
+        this.denial.set(again);
+        await this.follow(again);
+      }
     } catch (refusal) {
+      if (!isStillOpen()) {
+        return;
+      }
       this.waiverRefusal.set(problemOf(refusal));
     }
     this.isGranting.set(false);
+  }
+
+  /** `denial` read again where it was read, for its standing after a change; none if unread. */
+  private async readAgain(denial: DenialView): Promise<DenialView | undefined> {
+    const self = denial.links.self;
+    if (!self) {
+      return undefined;
+    }
+    try {
+      return await firstValueFrom(this.server.read(self.method, self.href));
+    } catch {
+      return undefined;
+    }
   }
 }
 

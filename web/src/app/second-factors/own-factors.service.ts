@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { SecondFactorsService } from './second-factors.service';
 
 type Affordance = components['schemas']['Affordance'];
+type ConfirmedTotpView = components['schemas']['ConfirmedTotpView'];
 type EnrolledPasskeyView = components['schemas']['EnrolledPasskeyView'];
 type IssuedRecoveryCodesView = components['schemas']['IssuedRecoveryCodesView'];
 type PasskeyRegistrationView = components['schemas']['PasskeyRegistrationView'];
@@ -18,6 +19,12 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 type TotpFactorView = components['schemas']['TotpFactorView'];
 
 export type Factor = TotpFactorView | PasskeyView;
+
+/** Recovery codes just issued: with a first factor, or anew as asked. */
+export interface ShownRecoveryCodes {
+  readonly codes: string[];
+  readonly isWithFirstFactor: boolean;
+}
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -44,6 +51,9 @@ export class OwnFactors {
   /** Why the server shows no factors, such as a provider keeping them. */
   readonly refusal = signal<Problem | undefined>(undefined);
 
+  /** The recovery codes issued since the page opened, which leaving it loses. */
+  readonly shownCodes = signal<ShownRecoveryCodes | undefined>(undefined);
+
   /** Reads the factors through the affordance the session offers. */
   async load(): Promise<void> {
     const state = this.session.state();
@@ -69,10 +79,11 @@ export class OwnFactors {
     code: string,
     name: string,
   ): Promise<Problem | undefined> {
-    const confirmed = await this.send(enrolment.confirm, { code });
+    const confirmed = await this.send<ConfirmedTotpView | null>(enrolment.confirm, { code });
     if ('problem' in confirmed) {
       return confirmed.problem;
     }
+    this.showWithFirstFactor(confirmed.answer?.recoveryCodes);
     return this.enrolled(enrolment.id, name);
   }
 
@@ -95,6 +106,7 @@ export class OwnFactors {
     if ('problem' in finished) {
       return finished.problem;
     }
+    this.showWithFirstFactor(finished.answer.recoveryCodes);
     return this.enrolled(finished.answer.id, name);
   }
 
@@ -124,9 +136,16 @@ export class OwnFactors {
       $localize`To issue new recovery codes.`,
     );
     if ('answer' in issued) {
+      this.shownCodes.set({ codes: issued.answer.codes, isWithFirstFactor: false });
       await this.load();
     }
     return issued;
+  }
+
+  private showWithFirstFactor(codes: string[] | null | undefined) {
+    if (codes) {
+      this.shownCodes.set({ codes, isWithFirstFactor: true });
+    }
   }
 
   /** Makes a change as offered, held while the server asks for a fresh proof. */

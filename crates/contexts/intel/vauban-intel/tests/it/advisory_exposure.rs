@@ -2,6 +2,7 @@
 //! kept in step with the findings and with what the registry holds.
 
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -44,7 +45,9 @@ fn finding(digest: &str, advisory: &str) -> Finding {
         feed: "osv".to_owned(),
         advisory_id: advisory.to_owned(),
         severity: Some("HIGH".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 

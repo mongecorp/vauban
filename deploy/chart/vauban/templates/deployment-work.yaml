@@ -47,6 +47,7 @@ spec:
             {{- end }}
             {{- include "vauban.trustedRootEnv" $ | nindent 12 }}
             {{- include "vauban.telemetryEnv" $ | nindent 12 }}
+            {{- include "vauban.outboundEnv" $ | nindent 12 }}
           ports:
             - name: metrics
               containerPort: 8080
@@ -58,7 +59,7 @@ spec:
             {{- include "vauban.containerSecurityContext" $ | nindent 12 }}
           resources:
             {{- toYaml $.Values.work.resources | nindent 12 }}
-          {{- if or $.Values.registry.upstreamCredentialsSecret.name $.Values.registry.npmUpstreamCredentialsSecret.name $.Values.registry.trustedRootConfigMap.name }}
+          {{- if or $.Values.registry.upstreamCredentialsSecret.name $.Values.registry.npmUpstreamCredentialsSecret.name $.Values.registry.trustedRootConfigMap.name $.Values.outbound.certificateAuthorityConfigMap.name }}
           volumeMounts:
             {{- if $.Values.registry.upstreamCredentialsSecret.name }}
             - name: upstream-credentials
@@ -71,6 +72,7 @@ spec:
               readOnly: true
             {{- end }}
             {{- include "vauban.trustedRootMount" $ | nindent 12 }}
+            {{- include "vauban.certificateAuthorityMount" $ | nindent 12 }}
       volumes:
         {{- with $.Values.registry.upstreamCredentialsSecret.name }}
         - name: upstream-credentials
@@ -89,6 +91,7 @@ spec:
                 path: .npmrc
         {{- end }}
         {{- include "vauban.trustedRootVolume" $ | nindent 8 }}
+        {{- include "vauban.certificateAuthorityVolume" $ | nindent 8 }}
           {{- end }}
 {{- end }}
 {{- end }}

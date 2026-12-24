@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { accessibilityViolations } from '../a11y/axe';
+import { landed } from '../landing';
 import { signInAsOperator } from '../principal';
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -11,7 +12,7 @@ test('a person gets set up: mints a token shown once, copies the login, and revo
 }) => {
   const name = `laptop-${Date.now()}`;
   await page.goto('/login');
-  await signInAsOperator(page);
+  await landed(page, () => signInAsOperator(page));
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Get set up' }).click();
   await expect(page).toHaveURL(/\/supply\/settings\/tokens$/);
@@ -25,8 +26,9 @@ test('a person gets set up: mints a token shown once, copies the login, and revo
 
   await expect(page.getByText(`${name} — shown once, here, now`)).toBeVisible();
   await expect(page.getByRole('button', { name: `Copy the token ${name}` })).toBeVisible();
-  await page.getByRole('button', { name: `Revoke ${name}` }).click();
-  await expect(page.getByRole('button', { name: `Revoke ${name}` })).toBeHidden();
+  await page.getByRole('button', { name: `Revoke ${name}…` }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByRole('button', { name: `Revoke ${name}…` })).toBeHidden();
   await expect(page.getByText(/kept for audit/).first()).toBeVisible();
 });
 
@@ -35,7 +37,7 @@ test('leaving while a minted secret is on screen asks first, and staying keeps i
 }) => {
   const name = `kept-${Date.now()}`;
   await page.goto('/login');
-  await signInAsOperator(page);
+  await landed(page, () => signInAsOperator(page));
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Get set up' }).click();
   await page.getByLabel('Name (required)').fill(name);
@@ -65,7 +67,7 @@ test('leaving while a minted secret is on screen asks first, and staying keeps i
 
 test('a person narrows a token to a repository they may read', async ({ page }) => {
   await page.goto('/login');
-  await signInAsOperator(page);
+  await landed(page, () => signInAsOperator(page));
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Get set up' }).click();
 
@@ -74,7 +76,7 @@ test('a person narrows a token to a repository they may read', async ({ page }) 
 
 test('a ticked box is drawn in the primary colour, not the browser’s own', async ({ page }) => {
   await page.goto('/login');
-  await signInAsOperator(page);
+  await landed(page, () => signInAsOperator(page));
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Get set up' }).click();
   const box = page.getByLabel('read on journeys/waivers');
@@ -93,7 +95,7 @@ test('a ticked box is drawn in the primary colour, not the browser’s own', asy
 
 test('a box to tick is as large as the text beside it, 16 pixels square', async ({ page }) => {
   await page.goto('/login');
-  await signInAsOperator(page);
+  await landed(page, () => signInAsOperator(page));
   await page.getByRole('button', { name: `Signed in as ${OPERATOR}` }).click();
   await page.getByRole('menuitem', { name: 'Get set up' }).click();
 

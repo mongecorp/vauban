@@ -7,24 +7,29 @@ use vauban_storage_contract::Digest;
 
 /// Policy as the registry asks it, at the points where an artefact may be refused.
 pub trait Enforcement: Send + Sync {
-    /// What to do with a pull of `digest`, pushed when `pushed` says, from a repository that
+    /// What to do with a pull of `digest`, which `pulled` tells more of, from a repository that
     /// enforces policy, governed by `authority`.
     fn on_pull(
         &self,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed: &impl PushTime,
+        pulled: &impl PulledArtefact,
     ) -> impl Future<Output = PullDecision> + Send;
 }
 
-/// When the manifest pulled was pushed into the repository holding it, read only when asked; none
-/// when it cannot be read.
-pub trait PushTime: Send + Sync {
+/// What the registry knows of the artefact pulled, each read only when asked.
+pub trait PulledArtefact: Send + Sync {
+    /// When it was pushed into the repository holding it; none when that cannot be read.
     fn pushed_at(&self) -> impl Future<Output = Option<OffsetDateTime>> + Send;
+
+    /// Whether it only lists images, each judged on its own pull; false when that cannot be read.
+    fn is_an_index(&self) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
+    }
 }
 
-impl PushTime for OffsetDateTime {
+impl PulledArtefact for OffsetDateTime {
     async fn pushed_at(&self) -> Option<OffsetDateTime> {
         Some(*self)
     }
@@ -32,13 +37,16 @@ impl PushTime for OffsetDateTime {
 
 /// Policy as the registry asks it before an artefact enters a repository, failing closed.
 pub trait PromotionGate: Send + Sync {
-    /// Whether `digest`, pushed at `pushed_at`, may enter `repository`, governed by `authority`.
+    /// Whether `digest`, pushed at `pushed_at`, may enter `repository`, governed by `authority`;
+    /// `arriving_with` is the index the promotion brings into `repository` listing it, judged as
+    /// held there.
     fn on_promotion(
         &self,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> impl Future<Output = PromotionDecision> + Send;
 }
 
@@ -50,6 +58,7 @@ pub trait PromotionPreview: Send + Sync {
         authority: Uuid,
         digest: &Digest,
         pushed_at: OffsetDateTime,
+        arriving_with: Option<&Digest>,
     ) -> impl Future<Output = PromotionDecision> + Send;
 }
 
@@ -183,10 +192,10 @@ impl<E: Enforcement> Enforcement for std::sync::Arc<E> {
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed: &impl PushTime,
+        pulled: &impl PulledArtefact,
     ) -> PullDecision {
         (**self)
-            .on_pull(repository, authority, digest, pushed)
+            .on_pull(repository, authority, digest, pulled)
             .await
     }
 }

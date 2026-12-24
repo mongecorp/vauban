@@ -13,8 +13,8 @@ use vauban_storage::contract::{BlobUploads, Digest};
 
 use super::port::{Access, MavenFiles, MavenFilesError, Repositories, RepositoryAccess};
 use crate::domain::{
-    FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates, RepositoryKind,
-    RepositoryName,
+    FileChecksums, HeldMavenFile, KeptMavenFile, MavenChecksum, MavenCoordinates, Repository,
+    RepositoryKind, RepositoryName,
 };
 
 /// The largest Maven file a repository takes, in bytes: distributions and fat jars pass npm's cap.
@@ -53,8 +53,10 @@ pub enum DeployRefused {
     NotPermitted(RepositoryName),
     #[error("`{0}` is retired")]
     Retired(RepositoryName),
-    #[error("`{0}` is not a local repository: it holds only what its upstream or members hold")]
-    NotLocal(RepositoryName),
+    #[error("`{0}` is a virtual repository, which takes no deploy")]
+    Virtual(RepositoryName),
+    #[error("`{0}` is a remote repository, which takes no deploy")]
+    Remote(RepositoryName),
     #[error("the file is already deployed with other bytes; a released file never changes")]
     Taken,
     #[error("the file would take its repository past its quota")]
@@ -229,20 +231,43 @@ where
         };
         match self.access.decide(caller, Action::Write, &kept).await {
             Access::Granted => {}
-            Access::Refused => return Err(DeployRefused::NotPermitted(repository.clone())),
+            Access::Refused => return Err(self.not_writable(caller, &kept).await),
             Access::Undecidable => return Err(unavailable(Undecidable)),
         }
         if kept.is_retired() {
             return Err(DeployRefused::Retired(repository.clone()));
         }
-        if kept.kind() != RepositoryKind::Local {
-            return Err(DeployRefused::NotLocal(repository.clone()));
+        if let Some(refused) = takes_no_deploy(&kept) {
+            return Err(refused);
         }
         let Some(quota) = kept.rules().quota else {
             return Ok(u64::MAX);
         };
         let usage = self.files.usage(repository).await.map_err(unavailable)?;
         Ok(quota.saturating_sub(usage))
+    }
+
+    /// Why a caller who may not write `repository` may not deploy: that it takes no deploy at all,
+    /// told only to one who may read it.
+    async fn not_writable(&self, caller: &Caller, repository: &Repository) -> DeployRefused {
+        let not_permitted = DeployRefused::NotPermitted(repository.name().clone());
+        let Some(refused) = takes_no_deploy(repository) else {
+            return not_permitted;
+        };
+        match self.access.decide(caller, Action::Read, repository).await {
+            Access::Granted => refused,
+            Access::Refused => not_permitted,
+            Access::Undecidable => unavailable(Undecidable),
+        }
+    }
+}
+
+/// Why nobody may deploy to `repository`, whoever asks; none for a local one.
+fn takes_no_deploy(repository: &Repository) -> Option<DeployRefused> {
+    match repository.kind() {
+        RepositoryKind::Local => None,
+        RepositoryKind::Virtual => Some(DeployRefused::Virtual(repository.name().clone())),
+        RepositoryKind::Remote => Some(DeployRefused::Remote(repository.name().clone())),
     }
 }
 

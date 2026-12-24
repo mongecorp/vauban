@@ -34,6 +34,7 @@ function denial(overrides: object = {}) {
     ruleModifiedAt: '2026-12-01T09:00:00Z',
     advisory: 'CVE-2026-1234',
     severity: 'critical',
+    isSeverityStated: true,
     component: OPENSSL,
     path: '/var/lib/dpkg/status',
     fixedVersion: '3.0.13-1',
@@ -123,6 +124,56 @@ describe('Denial', () => {
     expect(fact(fixture, 'Judged against')).toBe('advisory set 42');
   });
 
+  it('says a finding whose source states no severity is counted as critical', async () => {
+    const fixture = await opened(denial({ isSeverityStated: false }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no severity stated; counted as critical)',
+    );
+  });
+
+  it('says the CVSS base score after a severity counted as critical', async () => {
+    const fixture = await opened(denial({ isSeverityStated: false, score: 9.8 }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no severity stated; counted as critical; CVSS base score 9.8)',
+    );
+  });
+
+  it('says a score rule counted a finding whose source states no CVSS base score as 10.0', async () => {
+    const fixture = await opened(denial({ isScoreStated: false }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (Critical, no CVSS base score stated; counted as 10.0)',
+    );
+  });
+
+  it('says a score rule counted as 10.0 a finding that states neither a severity nor a score', async () => {
+    const fixture = await opened(denial({ severity: null, isScoreStated: false }));
+
+    expect(fact(fixture, 'Finding')).toBe(
+      'CVE-2026-1234 (no CVSS base score stated; counted as 10.0)',
+    );
+  });
+
+  it('claims neither for a finding kept before it said whether its severity was stated', async () => {
+    const fixture = await opened(denial({ isSeverityStated: undefined }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical)');
+  });
+
+  it('says the CVSS base score of the advisory beside its severity', async () => {
+    const fixture = await opened(denial({ score: 9.8 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (Critical, CVSS base score 9.8)');
+  });
+
+  it('says the CVSS base score of an advisory that states no severity', async () => {
+    const fixture = await opened(denial({ severity: null, score: 10 }));
+
+    expect(fact(fixture, 'Finding')).toBe('CVE-2026-1234 (CVSS base score 10.0)');
+  });
+
   it('says a removed principal set the rule when no name answers for its author, never their id', async () => {
     const fixture = await opened(denial({ ruleAuthorName: undefined }));
 
@@ -175,6 +226,23 @@ describe('Denial', () => {
 
     expect(copy).toHaveBeenCalledWith('/var/lib/dpkg/status');
     expect(page(fixture)).toContain('Copied the path.');
+  });
+
+  it('names a digest it copies as a digest', async () => {
+    const fixture = await opened(denial({ path: ARTEFACT }));
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+
+    button(fixture, 'Copy the digest')?.click();
+    await settled(fixture);
+
+    expect(copy).toHaveBeenCalledWith(ARTEFACT);
+    expect(page(fixture)).toContain('Copied the digest.');
+  });
+
+  it('names a path inside a file found by its digest as a path', async () => {
+    const fixture = await opened(denial({ path: `${ARTEFACT}!/BOOT-INF/lib/core.jar` }));
+
+    expect(button(fixture, 'Copy the path')).toBeDefined();
   });
 
   it('says no fixed version is known and moves the waiver route up, open, to ask for a waiver', async () => {
@@ -290,14 +358,18 @@ describe('Denial', () => {
     });
   }
 
-  it('explains an unsigned artefact by the trust of the repository that declared it, and how signing clears it', async () => {
+  it('explains an unsigned artefact by the trust of the repository that declared it, and signing it where that is allowed', async () => {
     const fixture = await opened(signatureDenial());
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is unsigned.');
     expect(remedy).toContain(
-      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts, and pushing the signature, clears it.',
+      'released/api serves only what a signer it trusts has signed. That is not a known vulnerability.',
     );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
+    );
+    expect(remedy).not.toContain('pushing the signature');
     expect(remedy).not.toContain('composition');
   });
 
@@ -315,7 +387,10 @@ describe('Denial', () => {
       'It is signed only by https://github.com/acme/api/.github/workflows/release.yml@refs/heads/main, identity issued by https://token.actions.githubusercontent.com, a signer released/api does not trust.',
     );
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this signer.',
+      'That is not a known vulnerability. released/api’s trust policy naming this signer clears it.',
+    );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed again here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
     );
   });
 
@@ -377,6 +452,46 @@ describe('Denial', () => {
     expect(remedy).not.toContain('unsigned');
   });
 
+  it('names the algorithm not accepted, and that signing again with an accepted one clears it', async () => {
+    const fixture = await opened(
+      signatureDenial({ signature: 'algorithm-not-accepted', signatureAlgorithm: 'ecdsa-p256' }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('It is signed with ECDSA P-256, which released/api does not accept.');
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest again with an algorithm released/api accepts clears it. So does released/api’s trust policy accepting ECDSA P-256.',
+    );
+  });
+
+  it('names the log’s algorithm not accepted, and offers a trusted key', async () => {
+    const fixture = await opened(
+      signatureDenial({
+        signature: 'log-algorithm-not-accepted',
+        signatureAlgorithm: 'ecdsa-p256',
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'The log that recorded its signature signs with ECDSA P-256, which released/api does not accept.',
+    );
+    expect(remedy).toContain(
+      'That is not a known vulnerability. Signing this digest with a key released/api trusts clears it, as does released/api’s trust policy accepting ECDSA P-256.',
+    );
+    expect(remedy).not.toContain('Signing this digest again');
+  });
+
+  it('says when an algorithm not read yet is read', async () => {
+    const fixture = await opened(signatureDenial({ signature: 'algorithm-not-known' }));
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('Which algorithm its signature was made with is not read yet.');
+    expect(remedy).toContain(
+      'Vauban reads it within a day of its upgrade; pull it again then. Signing this digest again with an algorithm released/api accepts clears it at once.',
+    );
+  });
+
   it('says a refusal kept when keys were not yet checked would be judged anew by pulling again', async () => {
     const fixture = await opened(signatureDenial({ signature: 'keys-not-verified' }));
 
@@ -393,7 +508,10 @@ describe('Denial', () => {
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('It is signed only with a key released/api does not trust.');
     expect(remedy).toContain(
-      'That is not a known vulnerability. Signing this digest with an identity or a key released/api trusts clears it, as does released/api’s trust policy naming this key.',
+      'That is not a known vulnerability. released/api’s trust policy naming this key clears it.',
+    );
+    expect(remedy).toContain(
+      'Signing reads the image first, so it cannot be signed again here: sign it with an identity or a key released/api trusts in a repository that does not require a signature, then promote it to team-a/api. Its signatures go with it.',
     );
   });
 
@@ -470,16 +588,38 @@ describe('Denial', () => {
     );
   });
 
-  it('names the component whose licence the policy refuses, and what clears it', async () => {
+  it('names the licence the policy does not allow, and what clears it', async () => {
     const fixture = await opened(
-      refused('licence', { component: OPENSSL, path: '/var/lib/dpkg/status' }),
+      refused('licence', {
+        component: OPENSSL,
+        path: '/var/lib/dpkg/status',
+        licence: { shortfall: 'not-allowed', expression: 'GPL-3.0-only' },
+      }),
     );
 
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain(
-      `${OPENSSL} carries a licence team-a/api’s policy refuses. That is not a known vulnerability. Replacing ${OPENSSL} clears it, as does team-a/api’s policy accepting its licence.`,
+      `${OPENSSL} is licensed under GPL-3.0-only, which team-a/api’s policy does not allow. That is not a known vulnerability. Replacing ${OPENSSL} with one under a licence team-a/api allows clears it, as does team-a/api’s policy allowing this licence.`,
     );
     expect(remedy).toContain('Found at /var/lib/dpkg/status');
+  });
+
+  it('says a licence that could not be determined, and that a version declaring it clears it', async () => {
+    const fixture = await opened(
+      refused('licence', { component: OPENSSL, licence: { shortfall: 'undetermined' } }),
+    );
+
+    expect(region(fixture, 'What you can do')).toContain(
+      `Vauban could not determine the licence of ${OPENSSL}, and team-a/api’s policy refuses what it cannot tell. That is not a known vulnerability. A version of ${OPENSSL} that declares its licence clears it, as does team-a/api’s policy accepting an undetermined licence.`,
+    );
+  });
+
+  it('claims neither case for a licence refusal kept before they were told apart', async () => {
+    const fixture = await opened(refused('licence', { component: OPENSSL }));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      `${OPENSSL} was refused by team-a/api’s policy on licences. That is not a known vulnerability. If its licence is not allowed, replacing ${OPENSSL} with one under a licence team-a/api allows clears it, as does team-a/api’s policy allowing that licence. If its licence could not be determined, a version that declares it clears it, as does team-a/api’s policy accepting an undetermined licence.`,
+    );
   });
 
   function provenanceRefused(provenance: object) {
@@ -668,6 +808,59 @@ describe('Denial', () => {
     );
   });
 
+  it('offers no way to clear a refusal that no longer stands', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 57 } },
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('This refusal no longer stands: there is nothing to clear.');
+    expect(remedy).not.toContain('Upgrade');
+  });
+
+  const IN_FORCE = { method: 'GET', href: '/api/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9' };
+
+  it('leads to the refusal now in force when the artefact is still refused for another reason', async () => {
+    const fixture = await opened(
+      denial({
+        standing: {
+          state: 'superseded',
+          current: { verdict: 'non-compliant', advisorySet: 57, denial: IN_FORCE },
+        },
+      }),
+    );
+    server
+      .expectOne({ method: 'GET', url: IN_FORCE.href })
+      .flush(denial({ reference: 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9', rule: 'no-high' }), OK);
+    await settled(fixture);
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain(
+      'This refusal no longer stands, but team-a/api still refuses it, now by rule no-high.',
+    );
+    expect(remedy).not.toContain('nothing to clear');
+    expect(
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('a[href="/supply/denials/dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f9"]')
+        ?.textContent?.trim(),
+    ).toBe('See the refusal now in force');
+  });
+
+  it('claims nothing is left to clear only once the artefact is compliant again', async () => {
+    const fixture = await opened(
+      denial({
+        standing: { state: 'superseded', current: { verdict: 'unevaluable', advisorySet: 57 } },
+      }),
+    );
+
+    const remedy = region(fixture, 'What you can do');
+    expect(remedy).toContain('This refusal no longer stands.');
+    expect(remedy).not.toContain('nothing to clear');
+    expect(remedy).not.toContain('Upgrade');
+  });
+
   it('leads from the verdict that superseded it to the advisory set behind it', async () => {
     const fixture = await opened(
       denial({
@@ -786,6 +979,17 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('It would suppress 1 finding.');
   });
 
+  it('says what the waiver the denial offers would reach before granting it', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+
+    await reviewed(fixture);
+
+    expect(page(fixture)).toContain(
+      `It would waive CVE-2026-1234 for ${OPENSSL} in artefact sha256:4f2a9c0e7b1d, in team-a/api.`,
+    );
+  });
+
   it('names the record the waiver the denial offers would cover, and every id it stands for', async () => {
     const fixture = await opened(waivable());
     justified(fixture);
@@ -805,6 +1009,8 @@ describe('Denial', () => {
     const granted = server.expectOne({ method: 'POST', url: '/api/waivers' });
     granted.flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(waivable(), OK);
+    await settled(fixture);
 
     expect(granted.request.body).toEqual({
       ...WAIVE.prefill,
@@ -814,15 +1020,83 @@ describe('Denial', () => {
     expect(page(fixture)).toContain('Waiver granted.');
   });
 
-  /** Grants the waiver reviewed, the server answering as it creates it. */
-  async function granted(fixture: ComponentFixture<Denial>) {
+  /** The denial as the server answers it once waived: superseded, and no longer offering a waiver. */
+  const WAIVED = {
+    ...waivable(),
+    waivable: false,
+    links: { self: { method: 'GET', href: `/api/denials/${REFERENCE}` } },
+    standing: { state: 'superseded', current: { verdict: 'compliant', advisorySet: 42 } },
+  };
+
+  /** Grants the waiver reviewed, the server answering as it creates it, then reading it again. */
+  async function granted(fixture: ComponentFixture<Denial>, again: object = WAIVED) {
     button(fixture, 'Grant waiver')!.click();
     await settled(fixture);
     server
       .expectOne({ method: 'POST', url: '/api/waivers' })
       .flush({}, { status: 201, statusText: 'Created' });
     await settled(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(again, OK);
+    await settled(fixture);
   }
+
+  it('reads the refusal again once its waiver is granted, and says it no longer stands', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(page(fixture)).toContain(
+      'Superseded: against advisory set 42 the artefact is now compliant.',
+    );
+    expect(page(fixture)).not.toContain('This refusal still stands.');
+  });
+
+  it('says the refusal’s new standing where a screen reader was already listening', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    const listening = (fixture.nativeElement as HTMLElement).querySelector(
+      '[aria-label="Whether this refusal stands"]',
+    );
+    expect(listening?.getAttribute('role')).toBe('status');
+
+    await granted(fixture);
+
+    expect(listening?.isConnected).toBe(true);
+    expect(listening?.textContent).toContain('Superseded');
+  });
+
+  it('says the waiver is granted only once the refusal’s new standing is read', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    server
+      .expectOne({ method: 'POST', url: '/api/waivers' })
+      .flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+    const beforeReadAgain = page(fixture);
+    server.expectOne({ method: 'GET', url: `/api/denials/${REFERENCE}` }).flush(WAIVED, OK);
+    await settled(fixture);
+
+    expect(beforeReadAgain).not.toContain('Waiver granted.');
+    expect(page(fixture)).toContain('Waiver granted.');
+    expect(page(fixture)).toContain('Superseded');
+  });
+
+  it('keeps the waiver granted in view once the refusal it cleared is superseded', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+
+    await granted(fixture);
+
+    expect(waiverRoute(fixture)?.textContent).toContain('Waiver granted.');
+  });
 
   it('says a waiver is granted where a screen reader was already listening', async () => {
     const fixture = await opened(waivable());
@@ -866,6 +1140,149 @@ describe('Denial', () => {
     await settled(fixture);
 
     expect(document.activeElement).not.toBe(waiverRoute(fixture)!.querySelector('summary'));
+  });
+
+  const OTHER = 'dn_0190f3a2b7c84d1e9f00a1b2c3d4e5f7';
+
+  /** Another denial, as opened from the browser's history in the same page. */
+  function another(overrides: object = {}) {
+    return denial({
+      reference: OTHER,
+      links: { self: { method: 'GET', href: `/api/denials/${OTHER}` }, waive: null },
+      ...overrides,
+    });
+  }
+
+  async function openedAnother(fixture: ComponentFixture<Denial>, answer: object) {
+    fixture.componentRef.setInput('reference', OTHER);
+    fixture.detectChanges();
+    server.expectOne({ method: 'GET', url: `/api/denials/${OTHER}` }).flush(answer, OK);
+    await settled(fixture);
+  }
+
+  it('says nothing of a waiver granted on another denial opened before', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await openedAnother(fixture, another({ waivable: false }));
+
+    expect(page(fixture)).toContain('This refusal still stands.');
+    expect(page(fixture)).not.toContain('Waiver granted.');
+  });
+
+  it('offers the waiver of a denial opened after another was waived', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    await granted(fixture);
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+
+    expect(page(fixture)).not.toContain('Waiver granted.');
+    expect(button(fixture, 'Review')).toBeDefined();
+  });
+
+  it('keeps a waiver answered late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    const granting = server.expectOne({ method: 'POST', url: '/api/waivers' });
+
+    await openedAnother(fixture, another({ waivable: false }));
+    granting.flush({}, { status: 201, statusText: 'Created' });
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('Waiver granted.');
+    expect(page(fixture)).toContain('This refusal still stands.');
+  });
+
+  it('keeps a waiver refused late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    await reviewed(fixture);
+    button(fixture, 'Grant waiver')!.click();
+    await settled(fixture);
+    const granting = server.expectOne({ method: 'POST', url: '/api/waivers' });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    granting.flush(
+      { type: 'about:blank', detail: 'It outlasts the longest waiver.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('It outlasts the longest waiver.');
+  });
+
+  it('keeps a review answered late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const counting = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    counting.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
+    await settled(fixture);
+
+    expect(button(fixture, 'Grant waiver')).toBeUndefined();
+  });
+
+  it('keeps a review refused late off the denial opened since', async () => {
+    const fixture = await opened(waivable());
+    justified(fixture);
+    button(fixture, 'Review')!.click();
+    await settled(fixture);
+    const counting = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
+
+    await openedAnother(
+      fixture,
+      another({
+        links: {
+          self: { method: 'GET', href: `/api/denials/${OTHER}` },
+          waive: WAIVE,
+          consequence: CONSEQUENCE,
+        },
+      }),
+    );
+    counting.flush(
+      { type: 'about:blank', detail: 'The waiver cannot be counted.', status: 422 },
+      { status: 422, statusText: 'Unprocessable Entity' },
+    );
+    await settled(fixture);
+
+    expect(page(fixture)).not.toContain('The waiver cannot be counted.');
   });
 
   it('shows the server refusing to resolve the reference, in place', async () => {

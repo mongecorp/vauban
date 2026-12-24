@@ -12,12 +12,14 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
+use vauban_intel::contract::{ComparedComponents, Comparison};
+use vauban_long_reads::stopped;
 use vauban_policy_contract::PullDecision;
 use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
 use vauban_storage::contract::Digest;
 
-use super::denials::{Affordance, Problem, WaiveAffordance, caller, problem};
+use super::denials::{Affordance, LicenceShortfallView, Problem, WaiveAffordance, caller, problem};
 use super::waivers::CONSEQUENCES;
 use crate::application::port::{Attachments, ForeseeJudgement, WaiverAccess};
 use crate::application::{RepositoryVerdict, VerdictReading, artefact_verdicts};
@@ -26,22 +28,24 @@ use crate::domain::{JudgedFinding, UnevaluableReason, Verdict};
 const ARTEFACT_VERDICTS: &str = "/api/artefacts/{digest}/verdicts";
 
 /// What the verdict route answers from.
-pub struct ArtefactVerdictsApi<P, J, B, W, T, S> {
+pub struct ArtefactVerdictsApi<P, J, B, W, T, C, S> {
     placements: P,
     judging: J,
     attachments: B,
     waivers: W,
     targets: T,
+    compared: C,
     sessions: S,
 }
 
-impl<P, J, B, W, T, S> ArtefactVerdictsApi<P, J, B, W, T, S> {
+impl<P, J, B, W, T, C, S> ArtefactVerdictsApi<P, J, B, W, T, C, S> {
     pub fn new(
         placements: P,
         judging: J,
         attachments: B,
         waivers: W,
         targets: T,
+        compared: C,
         sessions: S,
     ) -> Self {
         Self {
@@ -50,12 +54,13 @@ impl<P, J, B, W, T, S> ArtefactVerdictsApi<P, J, B, W, T, S> {
             attachments,
             waivers,
             targets,
+            compared,
             sessions,
         }
     }
 }
 
-type Shared<P, J, B, W, T, S> = State<Arc<ArtefactVerdictsApi<P, J, B, W, T, S>>>;
+type Shared<P, J, B, W, T, C, S> = State<Arc<ArtefactVerdictsApi<P, J, B, W, T, C, S>>>;
 
 /// The versions of every input the verdict was judged on.
 #[derive(Debug, Serialize, ToSchema)]
@@ -108,6 +113,9 @@ pub struct VerdictRefusalView {
     advisory: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     component: Option<String>,
+    /// Why the component's licence refused it, for a licence rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    licence: Option<LicenceShortfallView>,
 }
 
 /// The verdict a pull from one repository would meet. `unevaluable` is a third state: a pull is
@@ -138,17 +146,49 @@ pub(super) struct RepositoryVerdictView {
     unevaluable: Option<&'static str>,
     /// The findings it was judged on, waived ones included.
     findings: Vec<VerdictFindingView>,
+    /// Absent where no component is recorded of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comparison: Option<ComparisonView>,
     /// How its signatures stood under the trust of the repository holding it; absent when nothing
     /// was judged of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     signature: Option<VerdictSignatureView>,
+    /// Present when the provenance judged is that of an index listing the artefact, not its own:
+    /// that index's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance_index: Option<String>,
     affordances: VerdictAffordances,
+}
+
+/// How many components the artefact holds, each at each path, and how many of them were not compared
+/// with any advisory: the install holds none for their ecosystem, or for their distribution's release.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComparisonView {
+    #[schema(example = 101)]
+    components: u64,
+    #[schema(example = 101)]
+    uncompared: u64,
+    /// What those come from, as people name it, where Vauban knows a name for it.
+    #[schema(example = json!(["Ubuntu"]))]
+    uncompared_systems: Vec<String>,
+}
+
+impl From<Comparison> for ComparisonView {
+    fn from(comparison: Comparison) -> Self {
+        Self {
+            components: comparison.components,
+            uncompared: comparison.uncompared,
+            uncompared_systems: comparison.uncompared_systems,
+        }
+    }
 }
 
 /// How an artefact's signatures stood: `trusted`, with the signer and whether the log only
 /// promised to include its signature, `trusted-key` with the key's fingerprint, or why none was:
 /// `unsigned`, `upstream-not-asked`, `signed-by-untrusted`, `signed-with-untrusted-key`,
-/// `check-under-way`, or `keys-not-verified` as an earlier version kept it.
+/// `check-under-way`, `algorithm-not-accepted`, `log-algorithm-not-accepted`, `algorithm-not-known`, or
+/// `keys-not-verified` as an earlier version kept it.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VerdictSignatureView {
@@ -166,6 +206,14 @@ pub struct VerdictSignatureView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "sha256:921f1ae0c5c1d0e9b4e7b1a1f0f8f3c2d9e4a7b6c5d4e3f2a1b0c9d8e7f69577")]
     key_fingerprint: Option<String>,
+    /// Present when the standing is that of an index listing the artefact, not its own: that
+    /// index's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<String>,
+    /// The algorithm the repository does not accept, of the signature's key or of its log.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "ecdsa-p256")]
+    algorithm: Option<String>,
 }
 
 impl From<SignatureStanding> for VerdictSignatureView {
@@ -181,6 +229,8 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 issuer: Some(issuer),
                 is_promised_only: Some(is_promised_only),
                 key_fingerprint: None,
+                index: None,
+                algorithm: None,
             },
             SignatureStanding::TrustedKey { fingerprint } => Self {
                 standing: "trusted-key",
@@ -188,6 +238,8 @@ impl From<SignatureStanding> for VerdictSignatureView {
                 issuer: None,
                 is_promised_only: None,
                 key_fingerprint: Some(fingerprint),
+                index: None,
+                algorithm: None,
             },
             SignatureStanding::Untrusted(shortfall) => Self {
                 standing: shortfall.as_str(),
@@ -197,6 +249,8 @@ impl From<SignatureStanding> for VerdictSignatureView {
                     .and_then(|(_, issuer)| issuer.map(str::to_owned)),
                 is_promised_only: None,
                 key_fingerprint: None,
+                index: None,
+                algorithm: shortfall.algorithm().map(str::to_owned),
             },
         }
     }
@@ -259,6 +313,10 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                     rule: refusal.rule,
                     advisory: refusal.advisory,
                     component: refusal.component,
+                    licence: match &judged.verdict {
+                        Verdict::NonCompliant { denial, .. } => LicenceShortfallView::of(denial),
+                        _ => None,
+                    },
                 }),
                 None,
             ),
@@ -284,7 +342,12 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 .into_iter()
                 .map(VerdictFindingView::from)
                 .collect(),
-            signature: judged.signature.map(VerdictSignatureView::from),
+            comparison: judged.comparison.map(ComparisonView::from),
+            signature: judged.signature.map(|standing| VerdictSignatureView {
+                index: judged.signed_index,
+                ..VerdictSignatureView::from(standing)
+            }),
+            provenance_index: judged.provenance_index,
             affordances: VerdictAffordances {
                 consequence: judged.waivable.is_some().then(|| Affordance {
                     method: "POST",
@@ -345,8 +408,8 @@ fn unavailable() -> Response {
         (status = 503, description = "The verdicts cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, J, B, W, T, S>(
-    State(api): Shared<P, J, B, W, T, S>,
+pub async fn read<P, J, B, W, T, C, S>(
+    State(api): Shared<P, J, B, W, T, C, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -356,6 +419,7 @@ where
     B: Attachments,
     W: WaiverAccess,
     T: PromotionTargets,
+    C: ComparedComponents,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -371,6 +435,7 @@ where
             attachments: &api.attachments,
             access: &api.waivers,
             targets: &api.targets,
+            compared: &api.compared,
         },
         &caller,
         &digest,
@@ -388,13 +453,13 @@ where
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "an artefact's verdicts could not be read");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }
 
-pub fn artefact_verdicts_router<P, J, B, W, T, S>(
-    api: ArtefactVerdictsApi<P, J, B, W, T, S>,
+pub fn artefact_verdicts_router<P, J, B, W, T, C, S>(
+    api: ArtefactVerdictsApi<P, J, B, W, T, C, S>,
 ) -> Router
 where
     P: ArtefactPlacements + 'static,
@@ -402,10 +467,11 @@ where
     B: Attachments + 'static,
     W: WaiverAccess + 'static,
     T: PromotionTargets + 'static,
+    C: ComparedComponents + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_VERDICTS, get(read::<P, J, B, W, T, S>))
+        .route(ARTEFACT_VERDICTS, get(read::<P, J, B, W, T, C, S>))
         .with_state(Arc::new(api))
 }
 

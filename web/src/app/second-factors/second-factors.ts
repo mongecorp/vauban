@@ -1,8 +1,18 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  OnInit,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { components } from '@contract';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleCheck } from '@ng-icons/lucide';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { Confirmation } from '@shared/confirmation';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { RecoveryCodes } from '@shared/recovery-codes';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
@@ -19,6 +29,7 @@ type Problem = components['schemas']['Problem'];
 @Component({
   selector: 'vb-second-factors',
   imports: [
+    Confirmation,
     FactorRow,
     FreshProofDialog,
     HlmButtonImports,
@@ -82,16 +93,29 @@ type Problem = components['schemas']['Problem'];
           >
             Recovery codes
           </h2>
-          @if (issued(); as codes) {
+          @if (own.shownCodes(); as shown) {
             <div class="flex flex-col gap-3 rounded-md border p-4">
-              <p class="flex items-center gap-2 font-medium" i18n>
+              <p #codesStatement tabindex="-1" class="flex items-center gap-2 font-medium">
                 <ng-icon name="lucideCircleCheck" aria-hidden="true" />
-                New recovery codes issued — shown once, here, now
+                @if (shown.isWithFirstFactor) {
+                  <ng-container i18n>Your recovery codes — shown once, here, now</ng-container>
+                } @else {
+                  <ng-container i18n>
+                    New recovery codes issued — shown once, here, now
+                  </ng-container>
+                }
               </p>
-              <vb-recovery-codes [codes]="codes" />
-              <p class="text-muted-foreground text-sm" i18n>
-                Your previous ten no longer work. Leaving this page loses these.
-              </p>
+              <vb-recovery-codes [codes]="shown.codes" />
+              @if (shown.isWithFirstFactor) {
+                <p class="text-muted-foreground text-sm" i18n>
+                  Each signs you in once if you lose your second factor. Any you had before no
+                  longer work. Leaving this page loses these.
+                </p>
+              } @else {
+                <p class="text-muted-foreground text-sm" i18n>
+                  Your previous ten no longer work. Leaving this page loses these.
+                </p>
+              }
             </div>
           }
           <p class="font-medium" i18n>{{ factors.recoveryCodesLeft }} of 10 left</p>
@@ -104,12 +128,23 @@ type Problem = components['schemas']['Problem'];
               variant="outline"
               size="sm"
               type="button"
-              (click)="issue(factors.issueRecoveryCodes)"
+              (click)="isAskingToIssue.set(true)"
               i18n
             >
-              Issue new recovery codes
+              Issue new recovery codes…
             </button>
           </div>
+          <vb-confirmation
+            question="Replace your recovery codes?"
+            i18n-question
+            consequence="The codes you hold now stop working at once."
+            i18n-consequence
+            action="Issue new codes"
+            i18n-action
+            [isAsking]="isAskingToIssue()"
+            (confirmed)="issue(factors.issueRecoveryCodes)"
+            (cancelled)="isAskingToIssue.set(false)"
+          />
           @if (issueRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
@@ -127,20 +162,28 @@ type Problem = components['schemas']['Problem'];
   `,
 })
 export class SecondFactors implements OnInit {
+  private readonly codesStatement = viewChild<ElementRef<HTMLElement>>('codesStatement');
+
   protected readonly own = inject(OwnFactors);
 
-  protected readonly issued = signal<string[] | undefined>(undefined);
   protected readonly issueRefusal = signal<Problem | undefined>(undefined);
+  protected readonly isAskingToIssue = signal(false);
+
+  constructor() {
+    afterRenderEffect(() => {
+      if (this.own.shownCodes()) {
+        this.codesStatement()?.nativeElement.focus();
+      }
+    });
+  }
 
   ngOnInit(): Promise<void> {
     return this.own.load();
   }
 
   protected async issue(offered: Affordance) {
+    this.isAskingToIssue.set(false);
     const issued = await this.own.issueRecoveryCodes(offered);
     this.issueRefusal.set('problem' in issued ? issued.problem : undefined);
-    if ('answer' in issued) {
-      this.issued.set(issued.answer.codes);
-    }
   }
 }

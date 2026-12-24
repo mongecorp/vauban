@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO signature_fact\n                    (artefact_digest, signature_digest, bundle_digest, trusted_root, identity,\n                     issuer, log_id, integrated_at, refusal, detail, assurance, key_algorithm,\n                     log_algorithm)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::bigint), $9, $10, $11, $12, $13)\n             ON CONFLICT (artefact_digest, signature_digest) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd23aafef7bc41b4efcb1fe578b5bfce7e8aa426fe906e0163c0742367eeec39"
+}

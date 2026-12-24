@@ -1,6 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::{CompositionQuality, Occurrence};
+use vauban_intel::contract::{BaseScore, Scoring};
 use vauban_provenance::contract::{ProvenanceRead, SignatureStanding};
 
 use super::{Severity, Waiver};
@@ -21,7 +22,11 @@ pub struct ArtefactFacts {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged its signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// The index whose signature counts for the artefact, where its own does not.
+    pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
+    /// The provenances of each index the repository holds listing the artefact.
+    pub index_provenances: Vec<IndexProvenances>,
     pub aged_from: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
 }
@@ -71,6 +76,13 @@ impl ArtefactFacts {
     }
 }
 
+/// The provenances attached to an index, which count for the artefacts it lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexProvenances {
+    pub index: String,
+    pub provenance: ProvenanceRead,
+}
+
 /// A match between a component of the artefact and an advisory.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
@@ -78,8 +90,22 @@ pub struct Finding {
     pub component: String,
     pub path: String,
     pub severity: Severity,
-    pub score: Option<f64>,
+    /// Whether its source states a severity; one it does not is counted as critical.
+    pub is_severity_stated: bool,
+    pub scoring: Scoring,
     pub fixed_version: Option<String>,
+}
+
+impl Finding {
+    /// The score a rule judges it by: what its advisory states, the highest where it states none,
+    /// and none while it is not scored yet.
+    pub fn score_as_stated(&self) -> Option<BaseScore> {
+        match self.scoring {
+            Scoring::Stated(score) => Some(score),
+            Scoring::NoneStated => Some(BaseScore::HIGHEST),
+            Scoring::NotScoredYet => None,
+        }
+    }
 }
 
 /// A finding as a verdict was judged on it, and the waiver that kept it from refusing, if one did.

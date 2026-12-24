@@ -4,8 +4,8 @@ use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 
 use crate::contract::{
-    ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
-    RepositoryExposurePage,
+    BaseScore, ExposureRebuildRequested, FindingsUnavailable, PackageAdvisoriesUnavailable,
+    RepositoryExposurePage, Scoring,
 };
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
@@ -111,6 +111,7 @@ pub struct FiledRange {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
+    pub scoring: Scoring,
     pub range: AdvisoryRange,
 }
 
@@ -142,6 +143,30 @@ pub trait RangesByKey: Send + Sync {
         ecosystem: &str,
         package: &str,
     ) -> impl Future<Output = Result<Vec<FiledRange>, MatchingError>> + Send;
+}
+
+/// Which ecosystems the install holds advisories for.
+pub trait EcosystemsHeld: Send + Sync {
+    /// Those of `ecosystems`, named as OSV files them, at least one advisory is filed under.
+    fn held_among(
+        &self,
+        ecosystems: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, FindingsUnavailable>> + Send;
+}
+
+/// The ranges filed under advisory keys, read with the version of the set in force in one snapshot.
+pub trait RangesInForce: Send + Sync {
+    fn filed_in_force(
+        &self,
+        keys: &[PackageKey],
+    ) -> impl Future<Output = Result<RangesOfSet, MatchingError>> + Send;
+}
+
+/// The ranges filed under the keys asked, and the advisory set they are those of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangesOfSet {
+    pub advisory_set: i64,
+    pub ranges: Vec<FiledRange>,
 }
 
 /// The committed advisory sets whose delta is still to be matched.
@@ -242,6 +267,36 @@ pub trait FindingsRebuilds: Send + Sync {
     fn swap(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
 }
 
+/// An advisory not scored yet, with the record it was kept from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnscoredAdvisory {
+    pub advisory: AdvisoryReference,
+    pub document: Vec<u8>,
+}
+
+/// The scoring of the advisories kept before they were scored: requested, then answered.
+pub trait AdvisoryScoring: Send + Sync {
+    /// The latest scoring requested and not yet answered.
+    fn requested(&self) -> impl Future<Output = Result<Option<i64>, MatchingError>> + Send;
+
+    /// Those not scored yet after `after`, in key order.
+    fn unscored_following(
+        &self,
+        after: Option<&AdvisoryReference>,
+        advisories: i64,
+    ) -> impl Future<Output = Result<Vec<UnscoredAdvisory>, MatchingError>> + Send;
+
+    /// Keeps what each advisory not scored yet states, if anything, asking for the findings to be
+    /// rebuilt when what any of them carries changes; answers how many are scored.
+    fn keep(
+        &self,
+        scores: &[(AdvisoryReference, Option<BaseScore>)],
+    ) -> impl Future<Output = Result<usize, MatchingError>> + Send;
+
+    /// Answers every request up to `request`.
+    fn answer(&self, request: i64) -> impl Future<Output = Result<(), MatchingError>> + Send;
+}
+
 /// The room a rebuild of the finding projection has beside the one in use.
 pub trait RoomToRebuild: Send + Sync {
     /// Refuses a rebuild that would fill the disk with [`MatchingError::NoRoomToRebuild`].
@@ -256,7 +311,9 @@ pub struct AffectedVersion {
     pub feed: String,
     pub advisory_id: String,
     pub severity: Option<String>,
+    pub scoring: Scoring,
     pub fixed_version: Option<String>,
+    pub is_version_compared: bool,
 }
 
 /// Turns at the finding projection: matching at ingest takes one beside any other, a delta takes
@@ -475,7 +532,7 @@ pub struct ResolvedAdvisory {
     pub is_no_longer_listed: bool,
 }
 
-/// Who may ask what an advisory affects across the install: whoever administers it.
+/// Who is answered what an advisory affects across the whole install: whoever administers it.
 pub trait AffectedAccess: Send + Sync {
     fn may_ask(
         &self,
@@ -562,6 +619,7 @@ pub struct FoundAdvisory {
     /// The advisory set in force when it first reached a holding in scope; none when that was
     /// before it was kept.
     pub first_found_in: Option<i64>,
+    pub scoring: Scoring,
 }
 
 /// Where a reading of the register left off.

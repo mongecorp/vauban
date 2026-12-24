@@ -226,6 +226,8 @@ fn declared_once() -> TrustPolicy {
         signers: vec![serde_json::from_value::<Signer>(releases()).expect("a signer")],
         workflows: Vec::new(),
         keys: vec![KEY.to_owned()],
+
+        algorithms: None,
     }
 }
 
@@ -653,8 +655,85 @@ async fn refuses_keys_sent_as_one_text_without_repeating_what_was_sent() {
         (
             StatusCode::UNPROCESSABLE_ENTITY,
             &json!(
-                "The declaration is not a trust policy Vauban can read: it names `signers`, each an `issuer` with an `identity` or a `workflow`, and `keys`, a list of PEM public keys, and nothing else."
+                "The declaration is not a trust policy Vauban can read: it names `signers`, each an `issuer` with an `identity` or a `workflow`, `keys`, a list of PEM public keys, and `algorithms`, a list of names, and nothing else."
             )
+        )
+    );
+}
+
+const ALL_BUT_P256: [&str; 4] = ["ecdsa-p384", "ecdsa-p521", "ed25519", "rsa"];
+
+#[tokio::test]
+async fn keeps_the_algorithms_a_declaration_accepts_and_answers_them() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    install
+        .declare(
+            HERE,
+            Some("\"0\""),
+            json!({ "signers": [releases()], "algorithms": ALL_BUT_P256 }),
+        )
+        .await;
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+    assert_eq!(trust["algorithms"], json!(ALL_BUT_P256));
+}
+
+#[tokio::test]
+async fn answers_no_algorithms_where_every_one_vauban_verifies_is_accepted() {
+    let install = Install::holding(declared_once(), &[Action::Read]);
+
+    let (_, _, trust) = install.read(HERE, SESSION).await;
+
+    assert_eq!(trust.get("algorithms"), None);
+}
+
+#[tokio::test]
+async fn withdrawing_an_algorithm_is_a_version_of_its_own_and_is_recorded() {
+    let install = Install::holding(declared_once(), &[Action::Read, Action::SetPolicy]);
+
+    let (status, etag, _) = install
+        .declare(
+            HERE,
+            Some("\"1\""),
+            json!({ "signers": [releases()], "keys": [KEY], "algorithms": ALL_BUT_P256 }),
+        )
+        .await;
+
+    assert_eq!(
+        (status, etag.as_deref(), install.recorded.events()),
+        (
+            StatusCode::NO_CONTENT,
+            Some("\"2\""),
+            vec![(
+                AuditCode::TrustPolicyDeclared,
+                Some(acme_app()),
+                Outcome::Permitted
+            )]
+        )
+    );
+}
+
+#[tokio::test]
+async fn refuses_an_algorithm_vauban_does_not_verify_naming_it() {
+    let install = Install::granting(&[Action::Read, Action::SetPolicy]);
+
+    let (status, _, problem) = install
+        .declare(
+            HERE,
+            Some("\"0\""),
+            json!({ "signers": [releases()], "algorithms": ["ml-dsa-65"] }),
+        )
+        .await;
+
+    assert_eq!(
+        (status, &problem["detail"], install.kept.of(acme_app())),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!(
+                "The declaration is not a trust policy Vauban can keep: `ml-dsa-65` is not an algorithm Vauban verifies: it verifies ecdsa-p256, ecdsa-p384, ecdsa-p521, ed25519, rsa."
+            ),
+            None
         )
     );
 }

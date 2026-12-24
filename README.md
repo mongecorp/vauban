@@ -65,14 +65,16 @@ And across them:
   trusted signature, and on the builder and source a trusted SLSA provenance names.
   A draft shows what it would refuse before it is saved. Each repository chooses whether policy is
   enforced on its downloads. A download that cannot be judged yet is refused with a retry, so an
-  outage never reads as a refusal.
+  outage never reads as a refusal. A download policy refuses is audited as denied, naming its
+  refusal, the first time each reader meets that refusal.
 - **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
   justification and an end date; waivers lapse on their own and every grant and revocation is
   audited.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
-  feed withdraws or no longer lists stops producing findings. Find affected answers which
-  artefacts an advisory reaches; the findings register lists every advisory found.
+  feed withdraws or no longer lists stops producing findings. A version that cannot be compared
+  with an advisory's range is never spared by it. Find affected answers which artefacts an
+  advisory reaches; the findings register lists every advisory found.
 - **Sign-in.** Passwords, an OIDC provider, TOTP, passkeys and recovery codes; invitations, sign-up
   requests an administrator approves, and reset links. Access is granted per repository, and
   clients sign in with tokens that expire.
@@ -85,8 +87,10 @@ What it does not do yet:
 - Promotion of npm packages and Maven artefacts.
 - Provenance of npm and Maven packages: Vauban reads provenance for images only, so a rule
   requiring one refuses every package (see [the provenance rule](#provenance-rule)).
-- Advisories for RPM-based distributions, Go modules, Rust crates and Python packages: their
-  packages are read inside images but matched against nothing.
+- Advisories for Go modules, Rust crates, RPM-based distributions, and Debian- or Alpine-like
+  distributions such as Ubuntu and Wolfi: their packages are read inside images but not compared
+  with any advisory. An artefact's findings and its verdict say how many of its components that is.
+- Python and Ruby packages inside an image: they are not read, so its composition leaves them out.
 - Federation between installs.
 
 ## Getting started
@@ -120,7 +124,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
 | `soak-masks <url>` · `soak-test` | what names an install — its hosts, its cluster's API server, their addresses — as the masks GitHub applies to a public log; and what `soak` fails on and never prints, against stubs, run by `ci` |
 | `web-check <image>` | a vauban-web image: its cache rules, no shell for an unknown asset, and nothing it ships fetched from another origin. Run by `candidates` and before every promotion |
-| `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. Run by `candidates` |
+| `scenarios <web-image> <backend-image> [playwright args]` | what a person does, against the images: serve and work from the backend image, and the SPA's web server, behind an edge split as the Ingress splits them, signed in for real, on a fresh install of their own; arguments go to Playwright, `--shard=1/2` included. After the run it prints what serve and work logged during each attempt that failed, a retried one included, with every setting's value masked. Run by `candidates` |
 | `sign <artefact> [source]` · `attest-provenance <artefact>` · `release-verify <artefact>` | sign a published artefact keyless with its CycloneDX SBOM (from `source`, the artefact itself unless named); attest this run's SLSA provenance for it; verify one with egress blocked |
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
@@ -167,13 +171,41 @@ cargo run --bin vauban -- work --listen 127.0.0.1:0 &
 until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
 VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
   cargo run --bin vauban -- maintain --apply-declaration
+VAUBAN_ADVISORY_FEEDS=Alpine VAUBAN_ADVISORY_MIRROR="$(mktemp -d)" \
+  VAUBAN_ADVISORY_SOURCE=https://osv-vulnerabilities.storage.googleapis.com \
+  cargo run --bin vauban -- maintain
 (cd web && pnpm install && pnpm start)
 ```
 
+With nothing cached, that takes about five minutes on four cores and a fast connection, downloads
+about 450 MB beside the Rust toolchain, and fills 5 GB of disk. Alpine's advisories are 10 MB of
+that download and under two of those minutes.
+
 Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
-and `docker push` work as shown. The development server forwards the API, `/v2`, `/npm` and
-`/maven` to `serve`, as the chart's edge does. These values are for your machine only;
-[Installing](#installing) covers an install others use.
+works as shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB, in
+another terminal:
+
+```bash
+docker pull alpine:3.18.0
+docker tag alpine:3.18.0 localhost:4200/released:3.18.0
+docker push localhost:4200/released:3.18.0
+```
+
+Docker may note that not all multi-platform content is present: only your platform's image was
+pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
+have a fix.
+
+To stop it all, press Ctrl+C in the first terminal, which ends the web server. Then, in that same
+terminal, end `serve` and `work`, and remove the database and the store with all they hold:
+
+```bash
+kill %1 %2
+just down
+```
+
+The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
+does. These values are for your machine only; [Installing](#installing) covers an install others
+use.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
@@ -327,7 +359,7 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
 | `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
-| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
+| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, nor is a read its upstream limits, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
@@ -355,6 +387,15 @@ credentials reads them from a Secret named in `telemetry.otlp.headersSecret` (ke
 kubectl -n vauban create secret generic vauban-otlp \
   --from-literal=headers="authorization=Bearer …"
 ```
+
+A read behind a screen that only shows is stopped when PostgreSQL has not answered it after 30
+seconds, and its connection serves the next one. The request is answered 503 as
+`urn:vauban:problem:read-stopped`, and the screen says so; one made of many reads may take longer in
+all. Signing in, tokens, whatever is saved from a screen, the previews, pushes, pulls, `work`,
+`maintain` and `migrate` have no such limit.
+
+Each `serve` opens at most 41 connections to PostgreSQL: 20 for pushes and pulls, 7 for the screens
+that only show, 13 for everything else the screens do, and one for announcements.
 
 ### Routing
 
@@ -502,6 +543,59 @@ name. Under a policy requiring a signature and a provenance from a given builder
 repositories trusting that signer, the signed image is compliant and is promoted, while the one a
 stranger signed and an unsigned one are refused, and the unsigned one's promotion with them.
 
+### Through a proxy
+
+On a network that goes out through a proxy, or that signs TLS again with a company's own certificate
+authority, the chart takes both:
+
+```sh
+kubectl -n vauban create configmap company-ca --from-file=ca.crt=company-ca.pem
+```
+
+```yaml
+outbound:
+  proxy:
+    url: http://proxy.example.com:3128
+    exceptions: [login.example.com, 10.0.0.0/8]
+  certificateAuthorityConfigMap:
+    name: company-ca
+```
+
+Create the ConfigMap before installing or upgrading: the migrate hook mounts it first. The proxy is
+used for everything outside the cluster but the exceptions, each without a port: a host, a domain with
+all below it, or a CIDR block, which matches only an address written as one in a setting. Never through it, whatever
+the exceptions: names in the cluster, `localhost`, the store, the collector and PostgreSQL. The proxy's
+address is kept in clear in the pods, so it holds no password.
+
+A Service in the cluster is reached directly when it is written with its `.svc` name, such as
+`http://nexus.tools.svc:8081`, or named in the exceptions: a short name such as `nexus.tools` goes
+through the proxy.
+
+The proxy itself must refuse loopback, private, link-local and unique-local destinations, and its
+own address.
+
+The authority is trusted beside the public ones, for every TLS connection Vauban opens: PostgreSQL's
+with `sslmode=verify-full` and the store's too. Each command reads it when it starts, so restart `serve` and `work` after
+a change of the ConfigMap:
+
+```sh
+kubectl -n vauban rollout restart deployment/vauban-serve deployment/vauban-work
+```
+
+Without the chart, every command but `vauban-web` reads the same from its environment. Name the
+store's host in `NO_PROXY` when it is not outside:
+
+```sh
+HTTPS_PROXY=http://proxy.example.com:3128
+HTTP_PROXY=http://proxy.example.com:3128
+NO_PROXY=localhost,127.0.0.1,s3.example.com
+SSL_CERT_FILE=/etc/vauban/ca.crt
+SSL_CERT_DIR=/etc/ssl/certs
+```
+
+`SSL_CERT_FILE` is the authority's PEM file, mounted into the container. Set alone, it replaces the
+public authorities; `SSL_CERT_DIR` keeps those of the image.
+
 ### Verifying what you install
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
@@ -560,7 +654,10 @@ renew it, or stop naming it, when a release brings a newer one.
 
 The policy is one TOML text, under **Policy as text** on the Policies screen, or through
 `/api/policy`. Each rule is a `[[rules]]` table: an `id` of your choosing, the `rule` itself, and
-`disabled_for`, the repositories that do not inherit it, if any. Whoever saves a changed rule
+`disabled_for`, the repositories that do not inherit it, if any. Name a repository as it is declared:
+nothing reached under it inherits the rule either, so `hub` covers `hub/library/nginx`, while
+`hub/library/nginx` covers that image alone. What a virtual repository serves is still judged where a
+member enforces policy, unless the rule is disabled for that member too. Whoever saves a changed rule
 becomes its author, then; an `author` or `modified_at` written in the text is ignored.
 Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
 before it is in force.
@@ -577,7 +674,7 @@ rule = { kind = "severity_threshold", minimum = "high" }
 Every other kind of rule, each saying in its comment what it refuses:
 
 ```toml
-# A finding scored 9 or above. Vauban reads no score from advisories yet: it refuses nothing.
+# A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
 [[rules]]
 id = "no-high-scores"
 rule = { kind = "score_threshold", minimum = 9.0 }
@@ -709,6 +806,33 @@ curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
 rm session headers
 ```
 
+Beside `signers` and `keys`, `algorithms` names the only signature algorithms the repository accepts:
+
+```text
+"algorithms": ["ecdsa-p384", "ed25519"]
+```
+
+- **It may only narrow** what Vauban verifies: `ecdsa-p256`, `ecdsa-p384`, `ecdsa-p521`, `ed25519` and
+  `rsa`. Left out, all five are accepted.
+- **It holds for the key that signed and, for a keyless signature, for the transparency log that
+  vouched for it.** Sigstore's public log signs with ECDSA P-256, as `cosign` does by default: a list
+  without `ecdsa-p256` accepts no signature made through it.
+- **An algorithm left out of a new declaration is withdrawn at once.** What the repository holds is
+  judged again, and a rule requiring a signature or a provenance refuses what rests on that algorithm
+  alone, naming it. Signing the artefact again with accepted algorithms clears it; a second trusted
+  signature with one keeps it accepted all along.
+- **A trusted key of an algorithm left out stays declared.** The declaration is taken, so an old key
+  never holds a withdrawal back, and nothing signed with that key is accepted.
+- **After an upgrade from a release that kept no algorithm,** a repository with such a list refuses a
+  signature until `maintain` has read its algorithm: on its first run after the upgrade, or a day
+  later for what an older `work` still kept meanwhile.
+
+Vauban itself stops verifying an algorithm when Sigstore no longer issues or logs with it, when a
+published, practical attack breaks what it gives a signature, or when national guidance deprecates it
+for new signatures. That comes in a release whose notes name it, never silently in a patch. From that
+upgrade a signature made with it no longer counts anywhere, in a repository whose own list still names
+it too; a declared list is never changed otherwise.
+
 A 204 puts it in force, and what the repository holds is judged again under it. The key of a
 `cosign.pub` goes in a string with its line breaks written `\n`: `jq -Rs . cosign.pub` writes it
 so. The answer to a read gives each key's algorithm and fingerprint.
@@ -730,6 +854,12 @@ signed before it gets there, by a signer the repository's trust policy names, or
 - **An image pushed straight to the repository after the rule is on:** push it again to a repository
   that does not require a signature, sign it there, and promote it. A refusal for a missing signature
   cannot be waived: a waiver names a finding, and this refusal has none.
+- **A multi-platform image:** sign its index, as `cosign sign` does by default. In a repository
+  holding the index, a signature on it by a signer the repository trusts counts for each image the
+  index lists, and the verdict names the index. Promoting the index counts its signature the same
+  way for the images it brings, before any of them is served there. An image held or promoted
+  without that index counts only its own signatures: `cosign sign --recursive` signs each image as
+  well.
 
 ### S3 compatibility
 
@@ -768,7 +898,7 @@ lists them. The ones an operator sets:
 | `OTEL_EXPORTER_OTLP_HEADERS` · `OTEL_SERVICE_NAME` | `serve` · `work` · `maintain` · `migrate` | The collector's credentials as `key=value` pairs, from a Secret; and the name spans are exported under, `vauban-<command>` by default |
 | `RUST_LOG` | every command but `dump-openapi` | The level of the events told on stdout, `info` by default |
 | `VAUBAN_AUDIT_DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_audit_writer`, which may only insert and read the audit record. Unset, `serve` offers no invitations, no reset links and no registry |
-| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
+| `VAUBAN_AUDIT_RETENTION_MONTHS` | `maintain` | Months of audit record kept before their partitions are dropped, and the refusals readers met with them; `maintain.auditRetentionMonths` in the chart. Unset keeps everything: no period is decided yet |
 | `VAUBAN_S3_ENDPOINT` · `_REGION` · `_BUCKET` · `_ACCESS_KEY_ID` · `_SECRET_ACCESS_KEY` | `serve` · `work` · `maintain` · `migrate` | The durable store |
 | `VAUBAN_LISTEN` | `serve` · `work` | The address to serve on, `0.0.0.0:8080` by default; `work` serves only its metrics there |
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
@@ -784,7 +914,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
 | `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
-| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is |
+| `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
 
@@ -810,12 +940,18 @@ holds it, whoever asks: a caller who may read none of the members holding it fin
 A virtual Maven repository answers for an artifact the same way, from its local members alone once
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
-upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
-group's plugin prefixes as the first member to list each maps it; a member whose upstream is down
-lists what it kept or holds, and never hides the others'. A file pulled through a virtual repository
-is held in the remote member it came through, so that member's own trust, policy and retention apply
-to it there.
+upstream fails for a file it never pulled, the download answers 502, or 503 where it limits
+requests, rather than reaching a later member. Its `maven-metadata.xml` lists the versions of every
+member that answers, each once, and a group's plugin prefixes as the first member to list each maps
+it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+pulled through a virtual repository is held in the remote member it came through, so that member's
+own trust, policy and retention apply to it there.
+
+A remote npm or Maven repository whose upstream limits requests answers a read it cannot serve from
+what it holds 503, with the upstream's `Retry-After` where it gave one, saying that the upstream
+limits requests. mvn 3.9, Gradle, npm, pnpm and Yarn 4 then wait and ask again; Yarn 1 stops at a
+tarball and Maven 4's default transport at once, and running the build again picks up where it
+stopped.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
@@ -848,6 +984,36 @@ waits up to five minutes between two. An upstream that is down changes nothing o
 A refusal concerns what is pulled from then on. A machine that already holds the image keeps it and
 can still run it, and an older Docker may answer "Image is up to date" for it rather than show the
 refusal.
+
+A policy may refuse a finding by its score (`score_threshold`), at or above its `minimum`. A
+finding's score is the CVSS base score its advisory states, as the feed publishes it. When an
+advisory states several CVSS versions, v2, v3 or v4, the highest base score counts. A finding whose
+advisory states none, or none that can be read, counts as 10.0 once the advisory is scored, so every
+score rule refuses it, as a finding without a severity counts as critical under
+`severity_threshold`. A refusal names the advisory and its score, and an artefact is judged again
+when the score of one of its findings changes.
+
+A score rule acts on an advisory only once it is scored. One imported from now on is scored as it is
+kept. One kept by a release that did not score it counts against no score rule, as before, until the
+first `maintain` run after the upgrade, on `maintain.schedule`, scores it from the record kept. That
+run then rebuilds the findings so they carry their scores, which needs the room
+[above](#how-much-disk-postgresql-needs), and every artefact is judged again: from then on a score
+rule refuses where it refused nothing before.
+
+An advisory affects a component when the component's version falls in the advisory's range, as the
+ecosystem orders versions. A version its ecosystem's rules do not define cannot be ordered: one that
+is not SemVer 2.0.0 for npm, does not follow Debian Policy for Debian, fails apk's own validation for
+Alpine, holds a character RPM packaging refuses for Red Hat, or holds an expression or a character
+Maven's model validator refuses. Neither can a version longer than 256 characters. An npm advisory
+bound that states only its major, or its major and minor, is read with the rest at zero: `1.2` as
+`1.2.0`. A component whose version cannot be ordered is found by every advisory on its package, and
+a range one of whose bounds cannot be ordered spares only what its other bound orders out. Such a
+finding names the fix the advisory names and says its version was not compared
+(`isVersionCompared` is `false`); policy judges it as any other finding. A component is found once
+per advisory: where several of its ranges hold the version, the finding is read from one that
+compares it, then from the one with the latest fix. The first `maintain` run after the upgrade
+rebuilds the findings, which needs the room [above](#how-much-disk-postgresql-needs), so that a
+component no comparison spared before is found.
 
 A policy may limit how old an artefact is (`artefact_staleness`) and how old the advisory data is
 (`advisory_data_staleness`). A verdict is kept until such a limit could change it, then the next pull
@@ -898,6 +1064,11 @@ why it did not count: none attached, its signature not holding, its signer not t
 builder or source than required. Vauban reads provenance for images only, so the rule refuses every
 npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
 
+In a repository holding an index, a provenance attached to the index that names the required builder
+and source counts for every image the index lists, whoever built that image. It counts where none of
+the image's own does, and the verdict then names the index. Promoting the index counts its provenance
+the same way for the images it brings; an image held or promoted without it counts only its own.
+
 A provenance kept by a release that did not check its signature counts as unverified until it is read
 again: the `maintain` runs after the upgrade read again what is attached to images, and check it. To
 not wait for them, push the attestation again.
@@ -944,8 +1115,11 @@ plugin through the remote.
 
 A refused release stays listed in `maven-metadata.xml`, so `LATEST`, `RELEASE` or a version range can
 pick it, and the build then stops at its download. Maven and Gradle print the status, not the reason:
-the reason is on the artefact's page and in the body of a plain GET of the file. Pin another version,
-or ask for a waiver.
+the reason is on the artefact's page and in the body of a plain GET of the file, which names the rule
+and, where the install states its public address, the address of the denial's page, as
+`curl --user jordan https://vauban.example/maven/maven/com/acme/app/1.0/app-1.0.jar` shows, the token
+given as the password.
+Pin another version, or ask for a waiver.
 
 Declaring another upstream for a remote, or other members for a virtual repository, applies it with the
 list, audited. A
@@ -1024,6 +1198,24 @@ The last answer holds the token in `secret`, shown this once, and what is known 
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
 
+### When someone leaves
+
+Under Settings, Principals, an install administrator ends a person's access with "End access…" in
+their row, after proving who they are again. The question says how many sessions and tokens stop and
+which repositories the person administers. Their sessions end and their tokens are revoked at once;
+a registry client is refused from its next request, two seconds later at most. They can no longer
+sign in, by password or through the identity provider, and the reset links and invitations they
+issued do not work until it is restored. Nobody ends their own access.
+
+Their name stays taken, and the audit record keeps what they did under it. "Show: Access ended"
+lists them, and "Restore access…" lets them back in: with a new password, chosen through a link
+shown once to hand over, or through the identity provider. The tokens revoked stay revoked. The
+grants a repository declares for them are kept, and count again once their access is restored; take
+their name out of the declaration when they leave for good.
+
+The tokens of service accounts are not theirs and keep working: revoke any they could have
+copied, and issue new ones. A service account itself has no access to end.
+
 ### Connecting npm, pnpm and Yarn
 
 An npm repository is at `/npm/<repository>/`. With `packages;ecosystem=npm` for what you publish,
@@ -1053,6 +1245,8 @@ npmPublishRegistry: "https://vauban.example/npm/packages"
 npmAuthToken: "${VAUBAN_TOKEN}"
 npmAlwaysAuth: true
 ```
+
+A package npm already holds in its own cache installs without asking Vauban.
 
 ### Connecting Maven and Gradle
 
@@ -1168,8 +1362,8 @@ crates/
 ├─ adapters/             vauban-api (axum + utoipa) · vauban-federation.
 │                        Only the binary may depend on either
 ├─ architecture/         the rules below, as tests
-└─ vauban/src/main.rs    the binary and the composition root: the four subcommands, and the
-                         only file that chooses an adapter
+└─ vauban/src/           the binary and the composition root, the only crate that chooses an
+                         adapter: one file per subcommand, one module per context
 contract/                openapi.json generated from the axum handlers, plus the generated
                          TypeScript client. Committed, diff-checked, never hand-edited
 migrations/              sqlx, forward-only, N-1 compatible. Embedded in the binary

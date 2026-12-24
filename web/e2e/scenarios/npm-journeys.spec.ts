@@ -463,6 +463,68 @@ test('a developer whose .npmrc holds only a Vauban token is named by npm whoami'
   expect(named.printed.trim()).toBe(OPERATOR);
 });
 
+test('npm signs in with the .npmrc lines Get set up gives, the token in VAUBAN_TOKEN', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const token = await vaubanToken(page);
+  await page.goto('/supply/settings/tokens');
+  await expect(
+    page.getByText(
+      `npm, pnpm and Yarn read through ${VIRTUAL}, the one virtual npm repository this token reaches.`,
+    ),
+  ).toBeVisible();
+  await expectAccessible(page, 'Get set up, npm');
+  const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
+  writeFileSync(npmrc, (await page.getByText(/^registry=/).textContent()) ?? '');
+
+  const named = spawnSync('npm', ['whoami'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      npm_config_userconfig: npmrc,
+      npm_config_noproxy: '*',
+      VAUBAN_TOKEN: token,
+    },
+  });
+
+  expect(named.status, named.stderr).toBe(0);
+  expect(named.stdout.trim()).toBe(OPERATOR);
+});
+
+test('npm publishes to a local repository with the lines Get set up gives', async ({ page }) => {
+  await signedIn(page);
+  const token = await vaubanToken(page);
+  await page.goto('/supply/settings/tokens');
+  await page.getByLabel('npm repository to publish to').selectOption(REPOSITORY);
+  const npmrc = join(mkdtempSync(join(tmpdir(), 'scenarios-npmrc-')), '.npmrc');
+  const read = (await page.getByText(/^registry=/).textContent()) ?? '';
+  const publishing =
+    (await page.getByText(new RegExp(`/npm/${REPOSITORY}/:_authToken=`)).textContent()) ?? '';
+  writeFileSync(npmrc, `${read}\n${publishing}\n`);
+  const name = newPackageName();
+  const directory = written(name, '1.0.0');
+  const publishConfig = (await page.getByText(/^"publishConfig"/).textContent()) ?? '';
+  writeFileSync(
+    join(directory, 'package.json'),
+    `{ "name": "${name}", "version": "1.0.0", "main": "index.js", ${publishConfig} }`,
+  );
+
+  const published = spawnSync('npm', ['publish'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      npm_config_userconfig: npmrc,
+      npm_config_cache: mkdtempSync(join(tmpdir(), 'scenarios-npm-cache-')),
+      npm_config_noproxy: '*',
+      VAUBAN_TOKEN: token,
+    },
+  });
+
+  expect(published.status, published.stderr).toBe(0);
+});
+
 test('a token Vauban does not know is refused in npm’s form', async ({ page }) => {
   await signedIn(page);
   const npm = await developersNpm(page, { credential: 'not-a-token-vauban-issued' });

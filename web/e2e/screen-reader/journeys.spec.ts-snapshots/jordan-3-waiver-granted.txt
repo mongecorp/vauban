@@ -3,16 +3,17 @@ heading, Refused by policy, level 1
 paragraph
 dn_…
 end of paragraph
+status, Whether this refusal stands
 paragraph
-This refusal still stands.
+Superseded: against
+link, advisory set <n>
+the artefact is now compliant.
 end of paragraph
+end of status, Whether this refusal stands
 region, What you can do
 heading, What you can do, level 2
 paragraph
-Upgrade pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n> to <n>.<n>.<n>
-end of paragraph
-paragraph
-That version fixes JOURNEYS-ROBIN-<n>, and upgrading clears this refusal.
+This refusal no longer stands: there is nothing to clear.
 end of paragraph
 paragraph
 Found at
@@ -37,7 +38,7 @@ term
 Finding
 end of term
 definition
-JOURNEYS-ROBIN-<n> (Critical)
+JOURNEYS-ROBIN-<n> (no severity stated; counted as critical)
 end of definition
 term
 In

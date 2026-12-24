@@ -14,6 +14,7 @@ use tokio::io::AsyncReadExt;
 
 use crate::npm_remote::Unenforced;
 use crate::oci::Registry;
+use vauban_registry::application::port::{ArtefactQuery, Placements};
 use vauban_registry::application::{MavenDownloaded, PackageReadingUnavailable};
 use vauban_registry::domain::MavenCoordinates;
 
@@ -244,6 +245,32 @@ fn is_upstream_failure(downloaded: &Result<MavenDownloaded, PackageReadingUnavai
     )
 }
 
+/// An answer limiting requests, asking for a wait of `seconds`.
+fn limiting(seconds: &str) -> Response<Vec<u8>> {
+    let mut response = Response::new(Vec::new());
+    *response.status_mut() = StatusCode::TOO_MANY_REQUESTS;
+    response.headers_mut().insert(
+        axum::http::header::RETRY_AFTER,
+        seconds.parse().expect("a header"),
+    );
+    response
+}
+
+#[tokio::test]
+async fn answers_that_its_upstream_limits_requests_with_the_wait_it_asks_for() {
+    let upstream = an_upstream().await;
+    upstream.serve(JAR_PATH, limiting("42"));
+    let registry = mirroring(&upstream).await;
+
+    let downloaded = downloaded(&registry).await;
+
+    assert!(matches!(
+        downloaded,
+        Err(PackageReadingUnavailable::UpstreamLimited { retry_after })
+            if retry_after == Some(std::time::Duration::from_secs(42))
+    ));
+}
+
 #[tokio::test]
 async fn serves_a_file_its_upstream_holds_on_its_first_download() {
     let upstream = an_upstream().await;
@@ -440,4 +467,75 @@ async fn asks_its_upstream_for_a_snapshot_build_in_its_snapshot_s_directory() {
         .await;
 
     assert!(matches!(downloaded, Ok(MavenDownloaded::Served(_))));
+}
+
+#[tokio::test]
+async fn lists_no_release_by_a_pom_pulled_through_alone_whose_jar_its_upstream_may_hold() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    let pom = jar().pom();
+    upstream.serve("/maven2/com/acme/app/1.0/app-1.0.pom", ok(bytes.clone()));
+    upstream.serve(
+        "/maven2/com/acme/app/1.0/app-1.0.pom.sha1",
+        ok(sha1_of(&bytes)),
+    );
+    let registry = mirroring(&upstream).await;
+    registry.maven_downloaded(None, &pom, Unenforced).await;
+    let authority = registry
+        .kept(&registry.name)
+        .await
+        .expect("the registry declares its repository")
+        .authority()
+        .as_uuid();
+
+    let listed = registry
+        .placements()
+        .listed(&[authority], &ArtefactQuery::default(), None, 50)
+        .await
+        .expect("the placements read");
+
+    assert_eq!(
+        (registry.deployed_at(&pom).await.is_some(), listed.len()),
+        (true, 0)
+    );
+}
+
+/// An upstream holding the jar and its pom, each with only a SHA-1 checksum beside it, as many
+/// files on Maven Central have.
+async fn an_upstream_holding_the_release() -> Upstream {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    let pom = "/maven2/com/acme/app/1.0/app-1.0.pom";
+    upstream.serve(pom, ok(b"<project/>".to_vec()));
+    upstream.serve(&format!("{pom}.sha1"), ok(sha1_of(b"<project/>")));
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    upstream
+}
+
+#[tokio::test]
+async fn a_pom_asks_its_upstream_for_itself_once_then_for_its_checksums_strongest_first_until_one_answers()
+ {
+    let upstream = an_upstream_holding_the_release().await;
+    let registry = mirroring(&upstream).await;
+    registry.enforcing_policy().await;
+
+    registry
+        .maven_download(
+            None,
+            &jar().pom(),
+            crate::oci_enforcement::Deciding::always(vauban_policy_contract::PullDecision::Serve),
+        )
+        .await
+        .expect("the download answers");
+
+    let pom = "/maven2/com/acme/app/1.0/app-1.0.pom";
+    assert_eq!(
+        upstream.asked(),
+        [
+            pom.to_owned(),
+            format!("{pom}.sha512"),
+            format!("{pom}.sha256"),
+            format!("{pom}.sha1"),
+        ]
+    );
 }

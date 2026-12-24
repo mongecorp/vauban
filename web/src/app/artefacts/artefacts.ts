@@ -1,5 +1,16 @@
-import { ChangeDetectionStrategy, Component, inject, input, OnInit } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  Injector,
+  input,
+  OnInit,
+  viewChild,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { keepInAddress } from '@shared/filters-in-address';
+import { ListStatement } from '@shared/list-statement';
 import { NoMatch } from '@shared/no-match';
 import { Refusal } from '@shared/refusal';
 import { Snippet } from '@shared/snippet';
@@ -15,9 +26,11 @@ import { ArtefactRows } from './components/artefact-rows';
   imports: [
     ArtefactFilters,
     ArtefactRows,
+    ListStatement,
     HlmButtonImports,
     HlmSkeletonImports,
     NoMatch,
+    RouterLink,
     Refusal,
     Snippet,
   ],
@@ -31,9 +44,47 @@ import { ArtefactRows } from './components/artefact-rows';
       </header>
       @if (available.isServed()) {
         <vb-artefact-filters />
-        <p class="text-sm" aria-live="polite">{{ available.statement() }}</p>
+        <div class="flex flex-col gap-2">
+          <vb-list-statement
+            [statement]="available.statement()"
+            [refused]="available.notKnown()"
+            (clear)="available.clear($event)"
+          />
+          <div class="flex flex-wrap items-center gap-3">
+            <p role="status" aria-label="Artefacts left out" i18n-aria-label class="text-sm">
+              @if (available.pendingLeftOut() > 0) {
+                <ng-container i18n>
+                  {available.pendingLeftOut(), plural,
+                    =1 {
+                      1 artefact not judged yet is left out of this page. Narrow to Pending to see
+                      it.
+                    }
+                    other {
+                      {{ available.pendingLeftOut() }} artefacts not judged yet are left out of this
+                      page. Narrow to Pending to see them.
+                    }
+                  }
+                </ng-container>
+              }
+            </p>
+            @if (available.pendingLeftOut() > 0) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                (click)="narrowToPending()"
+                i18n
+              >
+                Narrow to Pending
+              </button>
+            }
+          </div>
+        </div>
         @if (available.refusal(); as refusal) {
-          <vb-refusal [problem]="refusal" />
+          @if (available.notKnown().length === 0) {
+            <vb-refusal [problem]="refusal" />
+          }
         } @else if (available.artefacts(); as artefacts) {
           @if (artefacts.length > 0) {
             <vb-artefact-rows [artefacts]="artefacts" />
@@ -50,9 +101,19 @@ import { ArtefactRows } from './components/artefact-rows';
             />
           } @else {
             <div class="flex max-w-2xl flex-col gap-3">
-              <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
-              <vb-snippet [text]="available.login()" names="the login command" i18n-names />
-              <vb-snippet [text]="available.push()" names="the push command" i18n-names />
+              @if (available.isPushOffered()) {
+                <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
+                <vb-snippet [text]="available.login()" names="the login command" i18n-names />
+                <vb-snippet [text]="available.push()" names="the push command" i18n-names />
+              } @else {
+                <p i18n>Nothing you may read has been pushed yet.</p>
+                @if (available.isGetSetUpOffered()) {
+                  <p i18n>
+                    <a routerLink="/supply/settings/tokens" class="underline">Get set up</a> shows
+                    how to point Docker, npm and Maven at Vauban.
+                  </p>
+                }
+              }
             </div>
           }
           @if (available.more()) {
@@ -76,6 +137,9 @@ import { ArtefactRows } from './components/artefact-rows';
   `,
 })
 export class Artefacts implements OnInit {
+  private readonly injector = inject(Injector);
+  private readonly statement = viewChild.required(ListStatement);
+
   protected readonly available = inject(AvailableArtefacts);
 
   protected readonly placeholders = [1, 2, 3, 4, 5];
@@ -90,6 +154,11 @@ export class Artefacts implements OnInit {
 
   constructor() {
     keepInAddress(this.available.filters);
+  }
+
+  protected async narrowToPending() {
+    await this.available.narrowToPending();
+    afterNextRender(() => this.statement().focus(), { injector: this.injector });
   }
 
   ngOnInit(): Promise<void> {

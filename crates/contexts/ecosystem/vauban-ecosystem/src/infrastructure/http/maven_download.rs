@@ -8,6 +8,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use tokio_util::io::ReaderStream;
 use vauban_identity_contract::Caller;
+use vauban_public_origin::PublicOrigin;
 use vauban_telemetry::RefusedOnPurpose;
 
 use super::maven::{malformed, not_found, plain};
@@ -25,6 +26,7 @@ pub(super) async fn download(
     repository: &MavenRepository,
     request: &str,
     is_head: bool,
+    origin: &PublicOrigin,
 ) -> Response {
     let Ok(read) = MavenWrite::read(request) else {
         return malformed();
@@ -41,7 +43,7 @@ pub(super) async fn download(
         MavenWrite::File(file) => {
             let downloaded = downloads.file(caller, repository, &file).await;
             match downloaded {
-                Ok(downloaded) => answered(&file, downloaded),
+                Ok(downloaded) => answered(&file, downloaded, origin),
                 Err(failed) => unavailable(&failed),
             }
         }
@@ -124,7 +126,7 @@ fn metadata(document: String, checksum: Option<ChecksumAlgorithm>, is_head: bool
     served(content_type, size, body)
 }
 
-fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
+fn answered(file: &MavenPath, downloaded: MavenFileDownload, origin: &PublicOrigin) -> Response {
     match downloaded {
         MavenFileDownload::Served { size, content } => served(
             content_type(file),
@@ -136,6 +138,10 @@ fn answered(file: &MavenPath, downloaded: MavenFileDownload) -> Response {
             denial,
             explanation,
         } => {
+            let denial = match origin.public_url() {
+                Some(public_url) => format!("{public_url}/supply/denials/{denial}"),
+                None => denial,
+            };
             let refused =
                 format!("The download is refused by policy: rule `{rule}`, denial {denial}");
             let message = match explanation {
@@ -205,12 +211,17 @@ fn undecided(message: &str, retry_after: Option<Duration>) -> Response {
 }
 
 fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
-    tracing::error!(%failed, "the Maven files failed a download");
     match failed {
         MavenDownloadsUnavailable::UpstreamFailed(_) => {
+            tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::BAD_GATEWAY, "Bad gateway")
         }
+        MavenDownloadsUnavailable::UpstreamLimited { retry_after } => {
+            tracing::warn!(%failed, "the Maven files failed a download");
+            undecided("The upstream limits requests; retry later", *retry_after)
+        }
         MavenDownloadsUnavailable::Unavailable(_) => {
+            tracing::error!(%failed, "the Maven files failed a download");
             plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
         }
     }
@@ -225,5 +236,12 @@ mod tests {
         let refused = undecided("The release could not be evaluated", None);
 
         assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
+
+    #[test]
+    fn an_upstream_limiting_requests_is_a_meant_answer_even_with_no_wait() {
+        let limited =
+            unavailable(&MavenDownloadsUnavailable::UpstreamLimited { retry_after: None });
+        assert!(limited.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }

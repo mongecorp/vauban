@@ -3,9 +3,11 @@ heading, Refused by policy, level 1
 paragraph
 dn_…
 end of paragraph
+status, Whether this refusal stands
 paragraph
 This refusal still stands.
 end of paragraph
+end of status, Whether this refusal stands
 region, What you can do
 heading, What you can do, level 2
 paragraph
@@ -37,7 +39,7 @@ term
 Finding
 end of term
 definition
-JOURNEYS-ROBIN-<n> (Critical)
+JOURNEYS-ROBIN-<n> (no severity stated; counted as critical)
 end of definition
 term
 In
@@ -90,6 +92,9 @@ end of group
 status
 paragraph
 It would suppress <n> finding.
+end of paragraph
+paragraph
+It would waive JOURNEYS-ROBIN-<n> for pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n> in artefact sha<n>:…, in journeys/jordan.
 end of paragraph
 paragraph
 Covers JOURNEYS-ROBIN-<n>, also known as CVE-<n>-<n>.

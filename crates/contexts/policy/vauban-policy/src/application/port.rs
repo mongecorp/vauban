@@ -19,8 +19,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, JudgedFinding, Policy, RegisteredWaiver, UnevaluableReason,
-    Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, IndexProvenances, InheritedPolicy, JudgedFinding, Policy,
+    RegisteredWaiver, UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -148,6 +148,22 @@ pub trait Policies: Send + Sync {
     ) -> impl Future<Output = Result<i64, PoliciesError>> + Send;
 }
 
+/// The policy in force, as the declared repositories inherit it.
+pub trait InheritedPolicies: Send + Sync {
+    /// The policy and its version, as [`Policies::current`] answers them.
+    fn current(&self)
+    -> impl Future<Output = Result<(i64, InheritedPolicy), PoliciesError>> + Send;
+}
+
+/// Which declared repository a name is reached under.
+pub trait ReachedRepositories: Send + Sync {
+    /// The declared repository `name` is, or is reached under; none when it names none.
+    fn authority_of(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<Uuid>, RepositoryNamesError>> + Send;
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PoliciesError {
     #[error("the policy changed meanwhile")]
@@ -215,6 +231,31 @@ pub trait VerdictKeys: Send + Sync {
                 keys.push(key.await?);
             }
             Ok(keys)
+        }
+    }
+
+    /// The `signing_indexes` of `current`'s key, read again. An adapter overrides it to read only
+    /// those.
+    fn signing_indexes(
+        &self,
+        repository: &str,
+        authority: uuid::Uuid,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<String, VerdictKeysError>> + Send {
+        async move {
+            let key = self.current(repository, authority, digest).await?;
+            Ok(key.signing_indexes)
+        }
+    }
+
+    /// `signing_indexes` for each of a page of holdings, in the order asked.
+    fn signing_indexes_among(
+        &self,
+        holdings: &[Holding],
+    ) -> impl Future<Output = Result<Vec<String>, VerdictKeysError>> + Send {
+        async move {
+            let keys = self.current_among(holdings).await?;
+            Ok(keys.into_iter().map(|key| key.signing_indexes).collect())
         }
     }
 }
@@ -312,7 +353,11 @@ pub struct Evidence {
     pub signature: SignatureStanding,
     /// The declared repository whose trust judged the signatures, by name, where it is known.
     pub trusted_by: Option<String>,
+    /// The index whose signature the artefact stands by, where its own does not count.
+    pub signed_index: Option<String>,
     pub provenance: ProvenanceRead,
+    /// The provenances of each index the repository holds listing the artefact.
+    pub index_provenances: Vec<IndexProvenances>,
 }
 
 /// Where the signature and provenance verified for an artefact are read.
@@ -320,13 +365,29 @@ pub trait ProvenanceEvidence: Send + Sync {
     fn of(
         &self,
         digest: &Digest,
+        repository: &str,
         authority: Uuid,
     ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send;
 
-    /// Whether something attached to the artefact is held, and is yet to be read.
+    /// `of`, with `arriving_with` counted among the indexes `repository` holds listing `digest`.
+    /// An adapter that reads those indexes overrides it.
+    fn of_arriving(
+        &self,
+        digest: &Digest,
+        repository: &str,
+        authority: Uuid,
+        arriving_with: &Digest,
+    ) -> impl Future<Output = Result<Evidence, ProvenanceEvidenceError>> + Send {
+        let _ = arriving_with;
+        self.of(digest, repository, authority)
+    }
+
+    /// Whether something attached to the artefact, or to an index `repository` holds listing it, is
+    /// held and yet to be read.
     fn has_unread_attachments(
         &self,
         digest: &Digest,
+        repository: &str,
     ) -> impl Future<Output = Result<bool, ProvenanceEvidenceError>> + Send;
 }
 
@@ -605,6 +666,10 @@ pub struct Judgement {
     pub is_kept: bool,
     /// How its signatures stood when judged; none when nothing was judged of it.
     pub signature: Option<SignatureStanding>,
+    /// The index whose signature it stood by, where its own did not count.
+    pub signed_index: Option<String>,
+    /// The index whose provenance it was judged on, where that was not its own.
+    pub provenance_index: Option<String>,
 }
 
 /// A verdict judged now, kept nowhere, with the findings it was judged on: what a read of a
@@ -662,7 +727,7 @@ pub trait ForeseeVerdict: Send + Sync {
 pub trait DecideUnderDraft: Send + Sync {
     fn decide_under(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
@@ -673,7 +738,7 @@ pub trait DecideUnderDraft: Send + Sync {
     /// What `draft` decides of each of `holdings`, in the order given, as `decide_under` would.
     fn decide_among(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         holdings: &[Holding],
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Vec<Decision>, JudgingError>> + Send {

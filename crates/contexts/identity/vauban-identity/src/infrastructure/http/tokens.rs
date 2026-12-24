@@ -12,6 +12,7 @@ use utoipa::ToSchema;
 use vauban_identity_contract::{Action, Audit, Authorisation, PrincipalId, Reach, Resource};
 
 use super::invitations::name_invalid;
+use super::never_stored::never_stored;
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem};
 use super::{TokensApi, cookie};
@@ -159,6 +160,8 @@ pub struct ReachableView {
     /// How many of a virtual repository's members its owner may not read, and so are not named.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub withheld_members: Option<usize>,
+    /// A local repository in service the token may read and write, where its clients publish.
+    pub can_publish: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -453,6 +456,7 @@ impl ReachableView {
     fn of(reachable: application::Reachable, origin: Option<&str>) -> Self {
         let is_virtual = reachable.shape == RepositoryShape::Virtual;
         Self {
+            can_publish: reachable.can_publish(),
             client_url: origin.and_then(|origin| {
                 reachable
                     .ecosystem
@@ -573,14 +577,13 @@ async fn answer_minted<S: Sessions, P, K, Z, A, D: RepositoryDirectory>(
     revoke_href: Option<String>,
 ) -> Response {
     match api.view(minted.token, revoke_href).await {
-        Ok(token) => (
+        Ok(token) => never_stored((
             StatusCode::CREATED,
             Json(MintedTokenView {
                 token,
                 secret: minted.secret.to_text(),
             }),
-        )
-            .into_response(),
+        )),
         Err(problem) => problem.into_response(),
     }
 }

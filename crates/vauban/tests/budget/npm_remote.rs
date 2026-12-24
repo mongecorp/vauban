@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_identity_contract::{Action, Caller};
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
+use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 use vauban_registry::application::port::{Access, Asking, RepositoryAccess};
 use vauban_registry::application::{
     Downloaded, PackageDownload, PackagePullThrough, PackageReading,
@@ -20,6 +20,8 @@ use vauban_registry::infrastructure::postgres::{
     PostgresPackageVersions, PostgresRepositories, PostgresUpstreamPackuments,
 };
 use vauban_storage::contract::{Blob, BlobStore, BlobStoreError, Digest, Stored};
+
+use crate::percentile::p95;
 
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
@@ -134,7 +136,7 @@ impl RepositoryAccess for Anyone {
 struct Unenforced;
 
 impl Enforcement for Unenforced {
-    async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
+    async fn on_pull(&self, _: &str, _: Uuid, _: &Digest, _: &impl PulledArtefact) -> PullDecision {
         unreachable!("a repository that does not enforce policy never asks it")
     }
 }
@@ -177,11 +179,6 @@ fn pull_through(
     }
 }
 
-fn p95(mut took: Vec<Duration>) -> Duration {
-    took.sort();
-    took[took.len() * 95 / 100]
-}
-
 fn name() -> RepositoryName {
     NAME.parse().expect("a repository name")
 }
@@ -222,6 +219,7 @@ async fn a_warm_download_of_a_tarball_a_remote_holds_is_decided_within_its_budge
         store: Arc::new(Instant0),
         enforcement: Unenforced,
         pull_through: pull_through(&pool),
+        trail: crate::unaccounted::Unaccounted,
     };
     let mut took = Vec::new();
     for _ in 0..READS {

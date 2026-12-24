@@ -15,7 +15,8 @@ use vauban_policy::application::port::{
     JudgePreviewPage, Policies, PolicyPreviews, PreviewDraft, RepositoryNames, RepositoryNamesError,
 };
 use vauban_policy::application::{
-    ArtefactJudging, CurrentVerdictKeys, DraftPreview, PreviewPages, PreviewProgress,
+    ArtefactJudging, CurrentVerdictKeys, DraftPreview, PoliciesUnderNames, PreviewPages,
+    PreviewProgress,
 };
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
 use vauban_policy::infrastructure::postgres::{
@@ -41,7 +42,7 @@ async fn pool() -> PgPool {
 }
 
 /// The one repository the registry declares here.
-struct Declared(Vec<(Uuid, String)>);
+pub struct Declared(pub Vec<(Uuid, String)>);
 
 impl RepositoryNames for Declared {
     async fn declared(&self) -> Result<Vec<(Uuid, String)>, RepositoryNamesError> {
@@ -118,6 +119,7 @@ type Judging = ArtefactJudging<
         PostgresCompositionRecords,
         PostgresFindings,
         PostgresProvenance,
+        PostgresPlacements,
         PostgresAdvisorySets,
         PostgresVersionsInForce,
     >,
@@ -126,7 +128,7 @@ type Judging = ArtefactJudging<
     NoneAwaited,
     PostgresFindings,
     PostgresAdvisorySets,
-    PostgresPolicies,
+    PoliciesUnderNames<PostgresPolicies, Declared>,
     PostgresWaivers,
     NothingVerified,
 >;
@@ -137,6 +139,7 @@ fn artefact_judging(pool: &PgPool) -> Judging {
             PostgresCompositionRecords::new(pool.clone()),
             PostgresFindings::new(pool.clone()),
             PostgresProvenance::new(pool.clone()),
+            PostgresPlacements::new(pool.clone()),
             PostgresAdvisorySets::new(pool.clone()),
             PostgresVersionsInForce::new(pool.clone()),
         ),
@@ -145,7 +148,10 @@ fn artefact_judging(pool: &PgPool) -> Judging {
         awaited: NoneAwaited,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
-        policies: PostgresPolicies::new(pool.clone()),
+        policies: PoliciesUnderNames {
+            policies: PostgresPolicies::new(pool.clone()),
+            names: Declared(Vec::new()),
+        },
         waivers: PostgresWaivers::new(pool.clone()),
         provenance: NothingVerified,
     }

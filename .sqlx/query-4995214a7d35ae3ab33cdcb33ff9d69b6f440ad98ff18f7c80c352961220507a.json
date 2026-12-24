@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pull_refusal_met (reader, refusal) VALUES ($1, $2)\n             ON CONFLICT (reader, refusal) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4995214a7d35ae3ab33cdcb33ff9d69b6f440ad98ff18f7c80c352961220507a"
+}

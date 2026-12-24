@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
 
 use time::macros::datetime;
@@ -14,18 +15,18 @@ use vauban_composition::contract::{
 };
 use vauban_identity_contract::PrincipalId;
 use vauban_intel::contract::{
-    AdvisorySetUnavailable, ArtefactFindings, CurrentAdvisorySet, FindingsUnavailable,
+    AdvisorySetUnavailable, ArtefactFindings, BaseScore, CurrentAdvisorySet, FindingsUnavailable,
     PublishedFinding,
 };
 use vauban_policy::application::ArtefactJudging;
 use vauban_policy::application::port::{
-    DecideUnderDraft, Evidence, Policies, PoliciesError, ProvenanceEvidence,
+    DecideUnderDraft, Evidence, InheritedPolicies, PoliciesError, ProvenanceEvidence,
     ProvenanceEvidenceError, VerdictCache, VerdictCacheError, VerdictKeys, VerdictKeysError,
     Waivers, WaiversError,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, DenialRef, Policy, Rule, Severity, Verdict, VerdictKey, Waiver,
-    WaiverRequest, WaiverScope,
+    AuthoredRule, Decision, DenialRef, InheritedPolicy, Policy, Rule, Severity, Verdict,
+    VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
@@ -62,7 +63,9 @@ fn critical() -> PublishedFinding {
         component: OPENSSL.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Some("CRITICAL".to_owned()),
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 
@@ -198,6 +201,7 @@ impl VerdictKeys for &Corpus {
             policy_version: 1,
             advisory_set_version: ADVISORY_SET,
             waiver_set_version: 1,
+            signing_indexes: String::new(),
         })
     }
 }
@@ -221,15 +225,9 @@ impl VerdictCache for Untouched {
     }
 }
 
-impl Policies for Untouched {
-    async fn current(&self) -> Result<(i64, Policy), PoliciesError> {
+impl InheritedPolicies for Untouched {
+    async fn current(&self) -> Result<(i64, InheritedPolicy), PoliciesError> {
         unreachable!("the draft is the policy decided under")
-    }
-    async fn current_version(&self) -> Result<i64, PoliciesError> {
-        unreachable!("the draft is the policy decided under")
-    }
-    async fn supersede(&self, _: i64, _: &Policy) -> Result<i64, PoliciesError> {
-        unreachable!("{NEVER}")
     }
 }
 
@@ -286,15 +284,21 @@ impl Waivers for InForce<'_> {
 struct Unsigned;
 
 impl ProvenanceEvidence for Unsigned {
-    async fn has_unread_attachments(&self, _: &Digest) -> Result<bool, ProvenanceEvidenceError> {
+    async fn has_unread_attachments(
+        &self,
+        _: &Digest,
+        _: &str,
+    ) -> Result<bool, ProvenanceEvidenceError> {
         Ok(false)
     }
 
-    async fn of(&self, _: &Digest, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
+    async fn of(&self, _: &Digest, _: &str, _: Uuid) -> Result<Evidence, ProvenanceEvidenceError> {
         Ok(Evidence {
             signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
             trusted_by: None,
             provenance: ProvenanceRead::Attached(Vec::new()),
+            signed_index: None,
+            index_provenances: vec![],
         })
     }
 }
@@ -334,9 +338,18 @@ fn judging(corpus: &Corpus) -> Judging<'_> {
     }
 }
 
+/// `rules`, as the declared repositories `team` and `others` inherit them.
+fn inherited(rules: Vec<AuthoredRule>) -> InheritedPolicy {
+    let policy = Policy::new(rules).expect("rules of distinct names");
+    InheritedPolicy::new(
+        policy,
+        [(TEAM, "team".to_owned()), (OTHERS, "others".to_owned())],
+    )
+}
+
 /// Refuses anything high or worse.
-fn draft() -> Policy {
-    Policy::new(vec![AuthoredRule {
+fn draft() -> InheritedPolicy {
+    inherited(vec![AuthoredRule {
         id: "no-high".to_owned(),
         author: "alice".to_owned(),
         modified_at: datetime!(2026-12-01 09:00 UTC),
@@ -345,12 +358,22 @@ fn draft() -> Policy {
             minimum: Severity::High,
         },
     }])
-    .expect("one rule")
+}
+
+/// The same, except in the declared repository `others`.
+fn draft_disabled_for_the_others() -> InheritedPolicy {
+    let draft = draft();
+    let rules = draft.policy().rules().iter().cloned();
+    let rules = rules.map(|rule| AuthoredRule {
+        disabled_for: vec!["others".to_owned()],
+        ..rule
+    });
+    inherited(rules.collect())
 }
 
 /// Refuses anything high or worse, and any licence it cannot read.
-fn draft_with_a_licence_rule() -> Policy {
-    Policy::new(vec![
+fn draft_with_a_licence_rule() -> InheritedPolicy {
+    inherited(vec![
         AuthoredRule {
             id: "no-high".to_owned(),
             author: "alice".to_owned(),
@@ -368,7 +391,6 @@ fn draft_with_a_licence_rule() -> Policy {
             rule: Rule::UndeterminedLicence,
         },
     ])
-    .expect("two rules")
 }
 
 /// Complete with a critical finding (`a`), partial (`b`), never composed (`c`), complete with
@@ -527,5 +549,85 @@ async fn a_draft_without_a_licence_rule_reads_no_occurrences() {
             corpus.reads.of("occurrences_among")
         ),
         (0, 0)
+    );
+}
+
+/// Refuses anything scored 9.0 or above.
+fn draft_with_a_score_rule() -> InheritedPolicy {
+    inherited(vec![AuthoredRule {
+        id: "below-nine".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![],
+        rule: Rule::ScoreThreshold { minimum: 9.0 },
+    }])
+}
+
+#[tokio::test]
+async fn a_draft_with_a_score_rule_refuses_a_holding_with_a_finding_at_its_minimum() {
+    let scored = PublishedFinding {
+        scoring: Scoring::read(BaseScore::new(9.8)),
+        ..critical()
+    };
+    let corpus = Corpus {
+        qualities: HashMap::from([(digest('a').to_string(), CompositionQuality::Complete)]),
+        findings: HashMap::from([(digest('a').to_string(), vec![scored])]),
+        reads: Reads::default(),
+    };
+
+    let decided = judging(&corpus)
+        .decide_among(
+            &draft_with_a_score_rule(),
+            &[held('a', "others/app", OTHERS)],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert!(matches!(decided[..], [Decision::NonCompliant(_)]));
+}
+
+#[tokio::test]
+async fn a_draft_with_a_score_rule_serves_a_holding_whose_findings_score_below_its_minimum() {
+    let scored = PublishedFinding {
+        scoring: Scoring::read(BaseScore::new(5.4)),
+        ..critical()
+    };
+    let corpus = Corpus {
+        qualities: HashMap::from([(digest('a').to_string(), CompositionQuality::Complete)]),
+        findings: HashMap::from([(digest('a').to_string(), vec![scored])]),
+        reads: Reads::default(),
+    };
+
+    let decided = judging(&corpus)
+        .decide_among(
+            &draft_with_a_score_rule(),
+            &[held('a', "others/app", OTHERS)],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert!(matches!(decided[..], [Decision::Compliant]));
+}
+
+#[tokio::test]
+async fn a_draft_s_rule_disabled_for_a_declared_repository_refuses_nothing_reached_under_it() {
+    let corpus = a_mixed_corpus();
+    let judging = judging(&corpus);
+    let page = [held('a', "others/app", OTHERS)];
+    let mut decided = Vec::new();
+
+    for draft in [draft(), draft_disabled_for_the_others()] {
+        let decision = judging.decide_among(&draft, &page, NOW).await;
+        decided.extend(decision.expect("every input is readable"));
+    }
+
+    assert!(
+        matches!(
+            decided[..],
+            [Decision::NonCompliant(_), Decision::Compliant]
+        ),
+        "{decided:?}"
     );
 }

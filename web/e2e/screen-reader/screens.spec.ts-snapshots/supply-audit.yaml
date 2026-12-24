@@ -83,25 +83,26 @@
   - paragraph: Showing every record, newest first.
   - link "Export as CSV":
     - /url: /api/audit/export
-  - table "The audit record, newest first":
-    - caption: The audit record, newest first
-    - rowgroup:
-      - row "When Who What On Outcome":
-        - columnheader "When"
-        - columnheader "Who"
-        - columnheader "What"
-        - columnheader "On"
-        - columnheader "Outcome"
-    - rowgroup:
-      - row "<moment> operator set_policy policy_imported Permitted":
-        - cell "<moment>"
-        - cell "operator"
-        - cell "set_policy policy_imported"
-        - cell
-        - cell "Permitted"
-      - row "<moment> no longer named · … set_policy enforcement_enabled journeys/jordan Permitted":
-        - cell "<moment>"
-        - cell "no longer named · …"
-        - cell "set_policy enforcement_enabled"
-        - cell "journeys/jordan"
-        - cell "Permitted"
+  - region "The audit record":
+    - table "The audit record, newest first":
+      - caption: The audit record, newest first
+      - rowgroup:
+        - row "When Who What On Outcome":
+          - columnheader "When"
+          - columnheader "Who"
+          - columnheader "What"
+          - columnheader "On"
+          - columnheader "Outcome"
+      - rowgroup:
+        - row "<moment> operator set_policy policy_imported Permitted":
+          - cell "<moment>"
+          - cell "operator"
+          - cell "set_policy policy_imported"
+          - cell
+          - cell "Permitted"
+        - row "<moment> Vauban (system) set_policy enforcement_enabled journeys/jordan Permitted":
+          - cell "<moment>"
+          - cell "Vauban (system)"
+          - cell "set_policy enforcement_enabled"
+          - cell "journeys/jordan"
+          - cell "Permitted"

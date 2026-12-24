@@ -15,9 +15,10 @@ use vauban_provenance::application::port::{
     KeptProvenance, KeptProvenances, ProvenanceSignature, TrustPolicies,
 };
 use vauban_provenance::contract::{
-    AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceRead, ProvenanceStandings,
+    AttachedProvenance, AttestationStanding, HeldUnder, ProvenanceClaims, ProvenanceRead,
+    ProvenanceStandings,
 };
-use vauban_provenance::domain::{Signer, TrustDeclaration};
+use vauban_provenance::domain::{SignatureAlgorithms, Signer, TrustDeclaration};
 use vauban_provenance::infrastructure::{
     ArtefactIngestedHandler, PostgresProvenance, PostgresTrustPolicies, SigstoreSignatures,
     StoredAttestations, TrustRoot,
@@ -119,6 +120,7 @@ pub(crate) async fn trusting(pool: &PgPool, signers: Vec<Signer>) -> Uuid {
             signers,
             workflows: Vec::new(),
             keys: Vec::new(),
+            algorithms: None,
         })
         .expect("a trustworthy declaration");
     policies
@@ -202,6 +204,62 @@ async fn a_provenance_signed_by_a_signer_the_repository_does_not_trust_names_its
     );
 }
 
+/// Has `repository` accept only `algorithms`, trusting whom it did.
+async fn accepting(pool: &PgPool, repository: Uuid, algorithms: &[&str]) {
+    let policies = PostgresTrustPolicies::new(pool.clone());
+    let current = policies
+        .current(repository)
+        .await
+        .expect("trust is readable");
+    let declared = current
+        .declared(TrustDeclaration {
+            signers: current.signers.clone(),
+            workflows: Vec::new(),
+            keys: Vec::new(),
+            algorithms: Some(algorithms.iter().map(|name| (*name).to_owned()).collect()),
+        })
+        .expect("a trustworthy declaration");
+    policies
+        .keep(&declared, "team/app")
+        .await
+        .expect("the policy is kept");
+}
+
+#[tokio::test]
+async fn a_provenance_resting_on_an_algorithm_the_repository_does_not_accept_says_which() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::logging_on_p384());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+    pushed(&pool, &store, &attestation, &sigstore).await;
+    let repository = trusting(&pool, vec![OwnSigstore::signer()]).await;
+
+    accepting(&pool, repository, &["ecdsa-p256"]).await;
+    let of_its_log = read(&pool, &image, repository, Held::Somewhere).await;
+    accepting(&pool, repository, &["ecdsa-p384"]).await;
+    let of_its_key = read(&pool, &image, repository, Held::Somewhere).await;
+
+    let unaccepted = |why: &str| {
+        provenance(
+            &attestation,
+            AttestationStanding::Unaccepted {
+                why: why.to_owned(),
+                is_yet_to_read: false,
+            },
+        )
+    };
+    assert_eq!(
+        (of_its_log, of_its_key),
+        (
+            unaccepted(
+                "the log that recorded its signature signs with ECDSA P-384, which the repository \
+                 does not accept"
+            ),
+            unaccepted("it is signed with ECDSA P-256, which the repository does not accept")
+        )
+    );
+}
+
 #[tokio::test]
 async fn a_provenance_whose_signature_does_not_hold_stands_unverified_saying_why() {
     let (pool, theirs, ours) = (pool().await, OwnSigstore::new(), OwnSigstore::new());
@@ -254,6 +312,69 @@ async fn a_provenance_kept_before_its_signature_was_checked_is_verified_when_rea
             AttestationStanding::Trusted { identity, issuer }
         )
     );
+}
+
+/// The algorithms the signature of `attestation` over `image` is kept with.
+pub(crate) async fn algorithms(pool: &PgPool, image: &Digest, attestation: &Digest) -> Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('key', key_algorithm, 'log', log_algorithm)
+           FROM provenance_claim WHERE artefact_digest = $1 AND attestation_digest = $2",
+    )
+    .bind(image.to_string())
+    .bind(attestation.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the claims are readable")
+}
+
+#[tokio::test]
+async fn a_provenance_is_kept_with_the_algorithms_of_its_signer_s_key_and_of_its_log() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::logging_on_p384());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+
+    pushed(&pool, &store, &attestation, &sigstore).await;
+
+    assert_eq!(
+        algorithms(&pool, &image, &attestation).await,
+        json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" })
+    );
+}
+
+#[tokio::test]
+async fn a_provenance_kept_before_takes_its_algorithms_when_read_again_and_is_not_judged_anew() {
+    let (pool, sigstore) = (pool().await, OwnSigstore::logging_on_p384());
+    let (store, image) = an_image();
+    let bundle = sigstore.attested(&slsa_provenance(&image, BUILDER, SOURCE), WHILE_CERTIFIED);
+    let attestation = attached(&store, &image, bundle);
+    pushed(&pool, &store, &attestation, &sigstore).await;
+    sqlx::query(
+        "UPDATE provenance_claim SET key_algorithm = NULL, log_algorithm = NULL
+          WHERE artefact_digest = $1",
+    )
+    .bind(image.to_string())
+    .execute(&pool)
+    .await
+    .expect("the claim is as a release before this one kept it");
+    let before = revision(&pool, &image).await;
+
+    pushed(&pool, &store, &attestation, &sigstore).await;
+
+    assert_eq!(
+        (
+            algorithms(&pool, &image, &attestation).await,
+            revision(&pool, &image).await
+        ),
+        (json!({ "key": "ecdsa-p256", "log": "ecdsa-p384" }), before)
+    );
+}
+
+pub(crate) async fn revision(pool: &PgPool, image: &Digest) -> i64 {
+    PostgresProvenance::new(pool.clone())
+        .revision(&image.to_string())
+        .await
+        .expect("the revision is readable")
 }
 
 #[tokio::test]
@@ -318,6 +439,10 @@ async fn a_kept_provenance_names_who_signed_it_whatever_a_repository_trusts() {
     assert_eq!(
         kept,
         vec![KeptProvenance {
+            algorithms: Some(SignatureAlgorithms {
+                key: "ecdsa-p256".to_owned(),
+                log: "ecdsa-p256".to_owned(),
+            }),
             attestation_digest: attestation.to_string(),
             builder: BUILDER.to_owned(),
             source: SOURCE.to_owned(),
@@ -351,6 +476,7 @@ async fn a_provenance_kept_before_signatures_were_checked_is_kept_unchecked() {
     assert_eq!(
         kept,
         vec![KeptProvenance {
+            algorithms: None,
             attestation_digest: attestation,
             builder: BUILDER.to_owned(),
             source: SOURCE.to_owned(),

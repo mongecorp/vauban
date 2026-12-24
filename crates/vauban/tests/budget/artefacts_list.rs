@@ -1,6 +1,7 @@
 //! The artefacts list over the real store: four pages read in a row, what a list narrowed by
 //! verdict reads at most, within the list's budget at 100,000 placements in one repository among
-//! hundreds of small ones, and with as many npm versions and Maven releases beside them.
+//! hundreds of small ones, with a tag for each, and with as many npm versions and Maven releases
+//! beside them.
 
 use std::time::{Duration, Instant};
 
@@ -9,9 +10,13 @@ use uuid::Uuid;
 use vauban_registry::application::port::{ArtefactQuery, ListCursor, Placements};
 use vauban_registry::infrastructure::postgres::PostgresPlacements;
 
+use crate::percentile::p95;
+
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const LIST_BUDGET: Duration = Duration::from_millis(300);
+/// What a request over one ecosystem may take beside others its reader may read nothing of.
+const LIST_BUDGET_BESIDE_UNREAD: Duration = Duration::from_millis(100);
 const PLACEMENTS: i64 = 100_000;
 const PAGE: u32 = 51;
 const PAGES_A_REQUEST_READS: usize = 4;
@@ -132,9 +137,10 @@ async fn a_crowded_maven_repository() {
          SELECT gen_random_uuid(), format('sha256:b1d8%s', lpad(to_hex(n), 60, '0'))
          FROM generate_series(1, $2) AS n",
         "INSERT INTO maven_file (repository_id, group_id, artifact_id, version, extension,
-                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at)
+                                 artefact_id, size, sha1, md5, sha512, deployed_by, deployed_at,
+                                 may_stand_for_release)
          SELECT $1, 'com.acme', 'app', format('1.0.%s', n), extension, id, 1, '', '', '', $1,
-                now() - n * interval '1 second' - interval '250 milliseconds'
+                now() - n * interval '1 second' - interval '250 milliseconds', false
          FROM (SELECT id, row_number() OVER (ORDER BY digest) AS n
                  FROM artefact WHERE digest LIKE 'sha256:b1d8%') a,
               unnest(ARRAY['jar', 'pom']) AS extension",
@@ -151,6 +157,26 @@ async fn a_crowded_maven_repository() {
         .await
         .expect("the crowded Maven repository is kept");
     sqlx::query("ANALYZE maven_file")
+        .execute(&migration)
+        .await
+        .expect("the planner learns the new rows");
+}
+
+/// A tag for each artefact of the crowded repository; kept once, so every run after the first finds
+/// them.
+async fn a_tag_for_each_artefact_of_the_crowded_repository() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    sqlx::query(
+        "INSERT INTO tag (repository_id, name, artefact_id)
+         SELECT repository_id, right(digest, 60), artefact_id
+         FROM manifest JOIN artefact ON artefact.id = artefact_id WHERE repository_id = $1
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(REPOSITORY)
+    .execute(&migration)
+    .await
+    .expect("the tags are kept");
+    sqlx::query("ANALYZE tag")
         .execute(&migration)
         .await
         .expect("the planner learns the new rows");
@@ -228,13 +254,23 @@ async fn p95_of_requests_over(authorities: &[Uuid]) -> Duration {
         after = Some(one_request(&placements, authorities, after).await);
         took.push(started.elapsed());
     }
-    took.sort();
-    took[took.len() * 95 / 100]
+    p95(took)
 }
 
 #[tokio::test]
 async fn a_list_request_reads_its_pages_within_the_list_budget_at_a_hundred_thousand_placements() {
     a_crowded_repository().await;
+    many_small_repositories().await;
+
+    let p95 = p95_of_requests_over(&[REPOSITORY]).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn a_list_request_over_tagged_images_reads_its_pages_within_the_list_budget() {
+    a_crowded_repository().await;
+    a_tag_for_each_artefact_of_the_crowded_repository().await;
     many_small_repositories().await;
 
     let p95 = p95_of_requests_over(&[REPOSITORY]).await;
@@ -265,7 +301,7 @@ async fn a_list_request_over_images_and_maven_releases_reads_its_pages_within_th
 }
 
 #[tokio::test]
-async fn a_list_request_over_images_alone_stays_within_the_list_budget_beside_other_ecosystems() {
+async fn a_list_request_over_images_alone_walks_nothing_held_in_other_ecosystems() {
     a_crowded_repository().await;
     a_crowded_package_repository().await;
     a_crowded_maven_repository().await;
@@ -273,5 +309,5 @@ async fn a_list_request_over_images_alone_stays_within_the_list_budget_beside_ot
 
     let p95 = p95_of_requests_over(&[REPOSITORY]).await;
 
-    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+    assert!(p95 < LIST_BUDGET_BESIDE_UNREAD, "p95 {p95:?}");
 }

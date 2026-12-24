@@ -1,8 +1,10 @@
 //! The registry's audit trail, kept in the audit record through the identity contract.
 
 use vauban_identity_contract::{
-    Action, Audit, AuditCode, AuditEvent, Authorisation, Caller, PrincipalId, Resource,
+    Action, Audit, AuditCode, AuditEvent, Authorisation, Caller, DecisionReference, PrincipalId,
+    Resource,
 };
+use vauban_policy_contract::DenialReference;
 use vauban_storage::contract::Digest;
 
 use crate::application::port::AuditTrail;
@@ -256,6 +258,46 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Some(digest),
         )
         .await;
+    }
+
+    async fn pull_refused(
+        &self,
+        reader: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        refusal: &DenialReference,
+    ) -> bool {
+        let code = AuditCode::PullRefused;
+        let resource = Resource::repository(repository.authority().as_uuid());
+        let read = self
+            .authorisation
+            .check(reader.principal(), Action::Read, resource)
+            .await;
+        let read = match read {
+            Ok(read) => read,
+            Err(error) => {
+                tracing::error!(%error, code = code.code(), "an event could not be audited");
+                return false;
+            }
+        };
+        let refused = read.refused_by(DecisionReference::new(refusal.as_str().to_owned()));
+        let event = AuditEvent {
+            code,
+            artefact: Some(digest.clone()),
+            principal: None,
+            waiver: None,
+            token: reader.token(),
+            package: None,
+            tag: None,
+            version: None,
+        };
+        match self.audit.record(&refused, event).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::error!(%error, code = code.code(), "an event could not be audited");
+                false
+            }
+        }
     }
 
     async fn enforcement_enabled(&self, actor: &Caller, repository: &Repository) {

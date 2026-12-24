@@ -2,7 +2,7 @@ main
 status
 heading, What cve-<n>-<n> affects, level 1
 paragraph
-Every held artefact, released first. An artefact whose composition is not known complete is undetermined, never unaffected.
+Every held artefact you read, released first. An artefact whose composition is not known complete is undetermined, never unaffected.
 end of paragraph
 form
 Advisory id
@@ -30,12 +30,6 @@ end of paragraph
 paragraph
 <n>
 end of paragraph
-list, Why
-listitem, level 1, position 1, set size 1
-<n>
-Not yet analysed
-end of listitem, level 1, position 1, set size 1
-end of list, Why
 paragraph
 Unaffected
 end of paragraph
@@ -51,12 +45,10 @@ heading, Affected, level 2
 list
 listitem, level 1, position 1, set size 1
 journeys/robin
+robin-…
 link, sha<n>:…, sha<n>:…
 JOURNEYS-ROBIN-<n>
 end of listitem, level 1, position 1, set size 1
 end of list
 end of region, Affected
-region, Undetermined
-heading, Undetermined, level 2
-end of region, Undetermined
 end of main

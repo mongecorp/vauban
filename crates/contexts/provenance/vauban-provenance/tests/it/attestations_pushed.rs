@@ -245,9 +245,9 @@ async fn an_image_with_no_provenance_has_no_revision() {
 
 /// How often a change of the image's provenance was announced.
 async fn announced(pool: &PgPool, image: &Digest) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM outbox WHERE topic = $1 AND payload = $2")
+    sqlx::query_scalar("SELECT count(*) FROM outbox WHERE topic = $1 AND payload->>'artefact' = $2")
         .bind(PROVENANCE_CHANGED)
-        .bind(json!({ "artefact": image.to_string() }))
+        .bind(image.to_string())
         .fetch_one(pool)
         .await
         .expect("the outbox is readable")
@@ -261,6 +261,32 @@ async fn a_kept_provenance_announces_that_its_image_s_provenance_changed() {
     deliver(&attested, &pool, &attested.attestation).await;
 
     assert_eq!(announced(&pool, &attested.image).await, 1);
+}
+
+#[tokio::test]
+async fn a_kept_provenance_announces_the_revision_it_moved_to() {
+    let pool = pool().await;
+    let attested = attested();
+
+    deliver(&attested, &pool, &attested.attestation).await;
+
+    assert_eq!(
+        announced_revision(&pool, &attested.image).await,
+        revision(&pool, &attested.image).await
+    );
+}
+
+/// The revision the change of the image's provenance was announced with.
+async fn announced_revision(pool: &PgPool, image: &Digest) -> i64 {
+    sqlx::query_scalar(
+        "SELECT (payload->>'revision')::bigint FROM outbox
+          WHERE topic = $1 AND payload->>'artefact' = $2",
+    )
+    .bind(PROVENANCE_CHANGED)
+    .bind(image.to_string())
+    .fetch_one(pool)
+    .await
+    .expect("the change is announced with its revision")
 }
 
 #[tokio::test]

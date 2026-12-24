@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use uuid::Uuid;
-use vauban_policy_contract::{Enforcement, PullDecision, PushTime};
+use vauban_policy_contract::{Enforcement, PullDecision, PulledArtefact};
 use vauban_storage::contract::Digest;
 
 use super::UnavailablePulls;
@@ -31,11 +31,11 @@ impl<A: Attachments, E: Enforcement> Enforcement for AttachmentsBeside<A, E> {
         repository: &str,
         authority: Uuid,
         digest: &Digest,
-        pushed: &impl PushTime,
+        pulled: &impl PulledArtefact,
     ) -> PullDecision {
         let decision = self
             .enforcement
-            .on_pull(repository, authority, digest, pushed)
+            .on_pull(repository, authority, digest, pulled)
             .await;
         if !matches!(decision, PullDecision::Refuse(_)) {
             return decision;

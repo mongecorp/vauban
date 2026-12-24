@@ -1,0 +1,123 @@
+//! The npm and Maven protocols, answered from the registry.
+
+use axum::Router;
+use vauban_ecosystem::infrastructure::feed_advisories::FeedAdvisories;
+use vauban_ecosystem::infrastructure::http::maven::Maven;
+use vauban_ecosystem::infrastructure::http::npm::Npm;
+use vauban_ecosystem::infrastructure::http::{maven, npm};
+use vauban_identity::infrastructure::http::TrustedProxies;
+use vauban_identity::infrastructure::postgres::{
+    PostgresAuditNames, PostgresSignInThrottle, PostgresTokens,
+};
+use vauban_identity::infrastructure::registry_token::TokenBasicCredentials;
+use vauban_intel::application::AdvisoriesAffecting;
+use vauban_intel::infrastructure::postgres::PostgresFiledAdvisories;
+use vauban_public_origin::PublicOrigin;
+use vauban_registry::application::{
+    LARGEST_MAVEN_FILE, MavenDeployment, MavenDownload, MavenPullThrough, PackageDeprecation,
+    PackageDownload, PackagePublication, PackageReading, PackageTagging, WITHDRAWAL_WINDOW,
+};
+use vauban_registry::infrastructure::postgres::{
+    PostgresMavenFiles, PostgresPackageVersions, PostgresRemoteMavenVersions, PostgresRepositories,
+};
+
+use crate::contexts::authorising;
+use crate::contexts::registry::NpmUpstreamSettings;
+use crate::contexts::registry::protocols::Protocols;
+use crate::maven_repositories::{
+    RegistryMavenDeployments, RegistryMavenDownloads, RegistryMavenRepositories,
+};
+use crate::npm_repositories::{RegistryNpmPackages, RegistryNpmRepositories};
+
+pub fn npm_protocol(
+    shared: &Protocols,
+    upstream: &NpmUpstreamSettings,
+    origin: PublicOrigin,
+) -> Result<Router, Box<dyn std::error::Error>> {
+    let pool = &shared.pool;
+    let packages = RegistryNpmPackages {
+        publication: PackagePublication {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: shared.access(),
+            store: shared.cache.clone(),
+            versions: PostgresPackageVersions::new(pool.clone()),
+            trail: shared.trail(),
+        },
+        reading: PackageReading {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: shared.access(),
+            versions: PostgresPackageVersions::new(pool.clone()),
+            pull_through: upstream.pull_through(pool)?,
+        },
+        download: PackageDownload {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: shared.access(),
+            versions: PostgresPackageVersions::new(pool.clone()),
+            store: shared.cache.clone(),
+            enforcement: shared.enforcement.clone(),
+            pull_through: upstream.pull_through(pool)?,
+            trail: shared.trail(),
+        },
+        tagging: PackageTagging {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: shared.access(),
+            versions: PostgresPackageVersions::new(pool.clone()),
+            trail: shared.trail(),
+        },
+        deprecation: PackageDeprecation {
+            repositories: PostgresRepositories::new(pool.clone()),
+            access: shared.access(),
+            versions: PostgresPackageVersions::new(pool.clone()),
+            trail: shared.trail(),
+        },
+    };
+    let npm = Npm::new(
+        shared.bearers(),
+        PostgresAuditNames::new(pool.clone()),
+        RegistryNpmRepositories::new(PostgresRepositories::new(pool.clone()), authorising(pool)),
+        packages,
+        FeedAdvisories::new(AdvisoriesAffecting::new(PostgresFiledAdvisories::new(
+            pool.clone(),
+        ))),
+    );
+    Ok(npm::router(npm.reached_through(origin)))
+}
+
+pub fn maven_protocol(shared: &Protocols, proxies: TrustedProxies, origin: PublicOrigin) -> Router {
+    let pool = &shared.pool;
+    maven::router(
+        Maven::new(
+            shared.bearers(),
+            TokenBasicCredentials::new(
+                PostgresTokens::new(pool.clone()),
+                PostgresSignInThrottle::new(pool.clone()),
+            ),
+            RegistryMavenRepositories::new(
+                PostgresRepositories::new(pool.clone()),
+                authorising(pool),
+            ),
+            RegistryMavenDeployments(MavenDeployment {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: shared.access(),
+                uploads: shared.cache.clone(),
+                files: PostgresMavenFiles::new(pool.clone()),
+                largest: LARGEST_MAVEN_FILE,
+                withdrawal_window: WITHDRAWAL_WINDOW,
+            }),
+            RegistryMavenDownloads(MavenDownload {
+                repositories: PostgresRepositories::new(pool.clone()),
+                access: shared.access(),
+                files: PostgresMavenFiles::new(pool.clone()),
+                store: shared.cache.clone(),
+                enforcement: shared.enforcement.clone(),
+                pull_through: MavenPullThrough::new(
+                    shared.upstream.clone(),
+                    PostgresRemoteMavenVersions::new(pool.clone()),
+                ),
+                trail: shared.trail(),
+            }),
+        )
+        .behind(proxies)
+        .reached_through(origin),
+    )
+}

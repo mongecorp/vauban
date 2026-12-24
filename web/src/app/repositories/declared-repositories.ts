@@ -5,10 +5,18 @@ import { ApiHome } from '@core/api-home/api-home';
 import { firstValueFrom } from 'rxjs';
 import { RepositoriesService, RepositoryFilter } from './repositories.service';
 import { ecosystemSaid } from '@shared/ecosystem';
-import { kindSaid } from './words';
+import { filtersNotKnown } from '@shared/list-statement';
+import { ofKind } from './words';
 
 type Problem = components['schemas']['Problem'];
 type RepositorySummaryView = components['schemas']['RepositorySummaryView'];
+
+/** Each filter the server may refuse, as the page names it. */
+const FILTER_NAMES: Readonly<Record<string, string>> = {
+  kind: $localize`kind`,
+  ecosystem: $localize`ecosystem`,
+  enforcement: $localize`enforcement`,
+};
 
 const UNAVAILABLE: Problem = {
   type: 'about:blank',
@@ -29,6 +37,11 @@ export class DeclaredRepositories {
   readonly filter = signal<RepositoryFilter>({});
   readonly refusal = signal<Problem | undefined>(undefined);
 
+  /** The filters the address asks for and the list does not have, as the server refused them. */
+  readonly notKnown = computed(() =>
+    filtersNotKnown(this.refusal(), FILTER_NAMES, { ...this.filter() }),
+  );
+
   readonly isReading = computed(() => !this.repositories() && !this.refusal());
 
   /** The filters in force, said in words, so a narrowed list never looks whole. */
@@ -36,8 +49,8 @@ export class DeclaredRepositories {
     const filter = this.filter();
     const said = [
       filter.prefix && $localize`whose name starts with “${filter.prefix}:prefix:”`,
-      filter.kind && kindSaid(filter.kind),
-      filter.ecosystem && ecosystemSaid(filter.ecosystem),
+      filter.kind && ofKind(filter.kind),
+      filter.ecosystem && $localize`for ${ecosystemSaid(filter.ecosystem)}:ecosystem:`,
       filter.enforcement === 'enabled' && $localize`enforced`,
       filter.enforcement === 'disabled' && $localize`not enforced`,
     ].filter(Boolean);
@@ -50,6 +63,11 @@ export class DeclaredRepositories {
   /** Reads the list narrowed to `chosen`, the filters the address names. */
   load(chosen: RepositoryFilter = {}): Promise<void> {
     return this.narrow(chosen);
+  }
+
+  /** Drops one filter, keeping the others in force. */
+  clear(filter: string): Promise<void> {
+    return this.narrow({ [filter]: undefined });
   }
 
   async narrow(change: RepositoryFilter): Promise<void> {

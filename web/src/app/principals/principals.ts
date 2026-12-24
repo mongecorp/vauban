@@ -2,13 +2,21 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
+  afterNextRender,
   OnInit,
   signal,
+  viewChild,
+  viewChildren,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { ActivatedRoute } from '@angular/router';
 import { components } from '@contract';
 import { FreshProof } from '@core/fresh-proof/fresh-proof';
+import { Confirmation } from '@shared/confirmation';
+import { keepInAddress } from '@shared/filters-in-address';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
@@ -16,10 +24,15 @@ import { Snippet } from '@shared/snippet';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmLabelImports } from '@spartan-ng/helm/label';
-import { InstallPrincipals } from './install-principals';
+import { AccessChanged, InstallPrincipals } from './install-principals';
 import {
+  accessActionSaid,
+  accessChangedSaid,
+  accessQuestion,
   approveSaid,
   declineSaid,
+  endAccessSaid,
+  endingSaid,
   invitationLinkLeavingQuestion,
   invitationLinkSaid,
   issueResetLinkSaid,
@@ -29,6 +42,8 @@ import {
   resetFactorsSaid,
   resetLinkLeavingQuestion,
   resetLinkSaid,
+  restoreAccessSaid,
+  restoringSaid,
   signUpSaid,
   signUpSwitchSaid,
   withdrawResetLinkSaid,
@@ -41,6 +56,7 @@ type Problem = components['schemas']['Problem'];
 @Component({
   selector: 'vb-principals',
   imports: [
+    Confirmation,
     DatePipe,
     FreshProofDialog,
     HlmButtonImports,
@@ -134,6 +150,7 @@ type Problem = components['schemas']['Problem'];
                 The reset link for {{ issued.name }} — shown once, here, now
               </p>
               <vb-snippet
+                #resetLink
                 [text]="issued.link ?? issued.secret"
                 [names]="said.resetLink(issued.name)"
               />
@@ -143,9 +160,15 @@ type Problem = components['schemas']['Problem'];
                 {{ issued.name }} yourself: Vauban sends no mail. Using it signs
                 {{ issued.name }} out everywhere else; their second factors stay.
               </p>
-              <p class="text-muted-foreground text-sm" i18n>
-                Their API tokens keep working. Revoke them if the account may have been misused.
-              </p>
+              @if (install.isRestoringLink()) {
+                <p class="text-muted-foreground text-sm" i18n>
+                  The API tokens they had stay revoked.
+                </p>
+              } @else {
+                <p class="text-muted-foreground text-sm" i18n>
+                  Their API tokens keep working. Revoke them if the account may have been misused.
+                </p>
+              }
             </div>
           }
           @if (resetRefusal(); as refusal) {
@@ -255,23 +278,44 @@ type Problem = components['schemas']['Problem'];
       }
       @if (install.principals(); as principals) {
         <section aria-labelledby="everyone" class="flex flex-col gap-3">
-          <h2 id="everyone" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
+          <h2
+            #everyone
+            id="everyone"
+            tabindex="-1"
+            class="text-muted-foreground text-xs font-semibold uppercase"
+            i18n
+          >
             Everyone
           </h2>
           @if (install.reset(); as reset) {
             <p role="status" class="text-sm" i18n>The second factors of {{ reset }} are reset.</p>
           }
+          @if (install.accessChanged(); as changed) {
+            <p role="status" class="text-sm">
+              {{ said.accessChanged(changed.name, changed.hasEnded) }}
+            </p>
+          }
+          <div class="flex flex-col items-start gap-1">
+            <label hlmLabel for="access" i18n>Show</label>
+            <select hlmInput id="access" class="w-auto" (change)="narrow($event)">
+              <option value="" i18n>All</option>
+              <option value="ended" [selected]="install.isEndedOnly()" i18n>Access ended</option>
+            </select>
+          </div>
           @if (principalRefusal(); as refusal) {
             <vb-refusal [problem]="refusal" />
           }
           <ul class="divide-y rounded-md border">
             @for (principal of principals; track principal.name) {
-              <li class="flex items-center justify-between gap-3 p-3 text-sm">
-                <span>
+              <li class="flex flex-wrap items-center gap-3 p-3 text-sm">
+                <span class="mr-auto">
                   {{ principal.name }}
                   <span class="text-muted-foreground">
                     {{ said.principalKind(principal.kind) }}
                   </span>
+                  @if (principal.accessEnded) {
+                    · <strong class="font-medium" i18n>Access ended</strong>
+                  }
                 </span>
                 @if (principal.affordances.issueResetLink) {
                   <button
@@ -299,7 +343,40 @@ type Problem = components['schemas']['Problem'];
                     Reset second factors
                   </button>
                 }
+                @if (principal.affordances.endAccess) {
+                  <button
+                    #access
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    [attr.data-of]="principal.name"
+                    [attr.aria-label]="said.endAccess(principal.name)"
+                    (click)="settle(principalRefusal, install.considerAccess(principal))"
+                    i18n
+                  >
+                    End access…
+                  </button>
+                } @else if (principal.affordances.restoreAccess) {
+                  <button
+                    #access
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    [attr.data-of]="principal.name"
+                    [attr.aria-label]="said.restoreAccess(principal.name)"
+                    (click)="settle(principalRefusal, install.considerAccess(principal))"
+                    i18n
+                  >
+                    Restore access…
+                  </button>
+                }
               </li>
+            } @empty {
+              @if (install.isEndedOnly()) {
+                <li class="text-muted-foreground p-3 text-sm" i18n>Nobody’s access has ended.</li>
+              }
             }
           </ul>
           @if (install.nextPrincipals()) {
@@ -308,6 +385,20 @@ type Problem = components['schemas']['Problem'];
             </button>
           }
         </section>
+      }
+      @if (install.accessAtStake(); as atStake) {
+        <vb-confirmation
+          [question]="said.accessQuestion(atStake.principal.name, atStake.principal.accessEnded)"
+          [consequence]="
+            atStake.principal.accessEnded
+              ? said.restoring(atStake.held.signsInWithAPassword)
+              : said.ending(atStake.held)
+          "
+          [action]="said.accessAction(atStake.principal.accessEnded)"
+          [isAsking]="true"
+          (confirmed)="changeAccess()"
+          (cancelled)="install.leaveAccess()"
+        />
       }
       <vb-fresh-proof-dialog
         [asked]="install.proof.asked()"
@@ -347,6 +438,13 @@ export class Principals implements OnInit, ShowsASecret {
     issueResetLink: issueResetLinkSaid,
     withdrawResetLink: withdrawResetLinkSaid,
     resetLink: resetLinkSaid,
+    endAccess: endAccessSaid,
+    restoreAccess: restoreAccessSaid,
+    accessQuestion,
+    accessAction: accessActionSaid,
+    ending: endingSaid,
+    restoring: restoringSaid,
+    accessChanged: accessChangedSaid,
   };
 
   protected readonly inviteRefusal = signal<Problem | undefined>(undefined);
@@ -354,6 +452,17 @@ export class Principals implements OnInit, ShowsASecret {
   protected readonly signUpRefusal = signal<Problem | undefined>(undefined);
   protected readonly policyRefusal = signal<Problem | undefined>(undefined);
   protected readonly principalRefusal = signal<Problem | undefined>(undefined);
+
+  private readonly injector = inject(Injector);
+  private readonly asked = inject(ActivatedRoute).snapshot.queryParamMap;
+  private readonly everyone = viewChild<ElementRef<HTMLElement>>('everyone');
+  private readonly accessButtons = viewChildren<ElementRef<HTMLElement>>('access');
+  private readonly resetLink = viewChild<Snippet>('resetLink');
+
+  constructor() {
+    this.install.isEndedOnly.set(this.asked.get('access') === 'ended');
+    keepInAddress(computed(() => ({ access: this.install.isEndedOnly() ? 'ended' : '' })));
+  }
 
   ngOnInit(): Promise<void> {
     return this.install.load();
@@ -366,6 +475,31 @@ export class Principals implements OnInit, ShowsASecret {
     if (name) {
       this.inviteRefusal.set(await this.install.invite(name));
     }
+  }
+
+  protected narrow(event: Event): Promise<void> {
+    return this.install.narrowToEnded((event.target as HTMLSelectElement).value === 'ended');
+  }
+
+  /** Ends or restores the access asked about, then moves focus to what the change leaves. */
+  protected async changeAccess(): Promise<void> {
+    this.principalRefusal.set(await this.install.changeAccess());
+    const changed = this.install.accessChanged();
+    if (changed) {
+      afterNextRender(() => this.focusAfterChange(changed), { injector: this.injector });
+    }
+  }
+
+  private focusAfterChange({ name, hasEnded }: AccessChanged): void {
+    const resetLink = this.resetLink();
+    if (resetLink && !hasEnded) {
+      resetLink.focusCopy();
+      return;
+    }
+    const row = this.accessButtons().find(
+      ({ nativeElement }) => nativeElement.dataset['of'] === name,
+    );
+    (row ?? this.everyone())?.nativeElement.focus();
   }
 
   protected async settle(

@@ -196,6 +196,25 @@ describe('Findings', () => {
     );
   });
 
+  it('leads to the advisory set when nothing is found', async () => {
+    await opened(page({ advisories: [] }));
+
+    expect(
+      Array.from(document.querySelectorAll('section > p a')).map((link) => [
+        link.textContent?.trim(),
+        link.getAttribute('href'),
+      ]),
+    ).toEqual([['advisory set 42', '/supply/advisories/42']]);
+  });
+
+  it('lets a keyboard scroll the table where the page is narrower', async () => {
+    await opened();
+
+    const region = document.querySelector('table')?.closest<HTMLElement>('[role="region"]');
+    const label = document.getElementById(region?.getAttribute('aria-labelledby') ?? '');
+    expect([region?.tabIndex, label?.textContent]).toEqual([0, 'Findings']);
+  });
+
   it('reads the next page through the link the page offers, below the rows shown', async () => {
     const fixture = await opened(page({ next: NEXT }));
 
@@ -314,7 +333,7 @@ describe('Findings', () => {
       return {
         digest,
         isReleased,
-        repositories,
+        placements: repositories.map((repository) => ({ repository, mediaType: '', tags: [] })),
         advisories: [{ feed: 'osv', id: 'CVE-2025-9902' }],
       };
     }
@@ -399,6 +418,14 @@ describe('Findings', () => {
         text(fixture).includes('Released, in released/app, mirror/app'),
         text(fixture).includes('Held, in team/app'),
       ]).toEqual([true, true]);
+    });
+
+    it('says once a repository that holds an artefact as two versions', async () => {
+      const fixture = await expanded(
+        affected([held(HELD_DIGEST, false, ['maven/team', 'maven/team'])]),
+      );
+
+      expect(text(fixture)).toMatch(/Held, in maven\/team(?!,)/);
     });
 
     it('reads more affected artefacts through the link the answer offers', async () => {

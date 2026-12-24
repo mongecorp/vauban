@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use vauban_composition_contract::{ReadModelError, UndeterminedCompositions};
 use vauban_identity_contract::Caller;
+use vauban_intel_contract::{UncomparedComponents, UncomparedUnavailable};
 use vauban_policy_contract::{HeldArtefact, VerdictState, VerdictStates, VerdictStatesUnavailable};
 use vauban_storage::contract::Digest;
 
@@ -41,17 +42,20 @@ impl Narrowing {
 }
 
 /// What the list asks of other contexts about each placement it reads.
-pub struct ListFacts<V, C, G> {
+pub struct ListFacts<V, C, G, N> {
     pub verdicts: V,
     pub compositions: C,
     pub signatures: G,
+    pub comparisons: N,
 }
 
-/// A placement, and where its verdict stands.
+/// A placement, where its verdict stands, none where there is nothing to judge, and how many of the
+/// artefact's components were not compared with any advisory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JudgedPlacement {
     pub listed: ListedPlacement,
-    pub verdict: VerdictState,
+    pub verdict: Option<VerdictState>,
+    pub uncompared: u64,
 }
 
 /// A page of the artefacts list, and where the next one starts.
@@ -74,6 +78,8 @@ pub enum ListError {
     Compositions(#[from] ReadModelError),
     #[error(transparent)]
     Signatures(#[from] SignaturesUnavailable),
+    #[error(transparent)]
+    Comparisons(#[from] UncomparedUnavailable),
 }
 
 /// Whether each placement read has an undetermined composition, asked only of a list narrowed so.
@@ -104,8 +110,42 @@ async fn signed_of(
     signatures.signed_among(read).await
 }
 
-fn held(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
+/// `page` with the count of each artefact it shows, asked once for them all.
+async fn with_uncompared(
+    mut page: ArtefactsPage,
+    comparisons: &impl UncomparedComponents,
+) -> Result<ArtefactsPage, ListError> {
+    if page.placements.is_empty() {
+        return Ok(page);
+    }
+    let digests: Vec<String> = page
+        .placements
+        .iter()
+        .map(|judged| judged.listed.digest.to_string())
+        .collect();
+    let counts = comparisons.uncompared_among(&digests).await?;
+    for (judged, uncompared) in page.placements.iter_mut().zip(counts) {
+        judged.uncompared = uncompared;
+    }
+    Ok(page)
+}
+
+/// Where the verdict of each placement read stands; none, and not asked, where there is nothing to
+/// judge.
+async fn verdicts_of(
+    read: &[ListedPlacement],
+    verdicts: &impl VerdictStates,
+) -> Result<Vec<Option<VerdictState>>, VerdictStatesUnavailable> {
+    let mut states = verdicts.of(&judged(read)).await?.into_iter();
+    Ok(read
+        .iter()
+        .map(|listed| (!listed.placement.is_pom()).then(|| states.next())?)
+        .collect())
+}
+
+fn judged(read: &[ListedPlacement]) -> Vec<HeldArtefact> {
     read.iter()
+        .filter(|listed| !listed.placement.is_pom())
         .map(|listed| HeldArtefact {
             repository: listed.placement.repository.clone(),
             authority: listed.placement.authority,
@@ -139,11 +179,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ArtefactPlacements
         digest: &Digest,
     ) -> Result<Vec<Placement>, PlacementsError> {
         let placements = self.placements.of(digest).await?;
-        let readable = self.readable_authorities(caller).await?;
-        Ok(placements
-            .into_iter()
-            .filter(|placement| readable.contains(&placement.authority))
-            .collect())
+        self.under_readable(caller, placements).await
     }
 }
 
@@ -177,6 +213,30 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> PulledPlacements
 }
 
 impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P, R, A> {
+    /// Where `digest` is held in repositories the caller may read, a Maven release that holds only
+    /// its pom included, which no other context has anything to say of.
+    pub async fn shown(
+        &self,
+        caller: &Caller,
+        digest: &Digest,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        let mut placements = self.placements.of(digest).await?;
+        placements.extend(self.placements.placed_by_pom(digest).await?);
+        self.under_readable(caller, placements).await
+    }
+
+    async fn under_readable(
+        &self,
+        caller: &Caller,
+        placements: Vec<Placement>,
+    ) -> Result<Vec<Placement>, PlacementsError> {
+        let readable = self.readable_authorities(caller).await?;
+        Ok(placements
+            .into_iter()
+            .filter(|placement| readable.contains(&placement.authority))
+            .collect())
+    }
+
     /// A page of what the repositories the caller may read hold, newest push first, each with
     /// its verdict state; narrowed by `wanted`, only those it names, read across at most
     /// [`VERDICT_SCAN_PAGES`] pages, so a page may hold fewer rows and still name a next.
@@ -186,7 +246,31 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         query: &ArtefactQuery,
         wanted: Narrowing,
         after: Option<&ListCursor>,
-        facts: &ListFacts<impl VerdictStates, impl UndeterminedCompositions, impl SignedArtefacts>,
+        facts: &ListFacts<
+            impl VerdictStates,
+            impl UndeterminedCompositions,
+            impl SignedArtefacts,
+            impl UncomparedComponents,
+        >,
+    ) -> Result<ArtefactsPage, ListError> {
+        let page = self
+            .judged_page(caller, query, wanted, after, facts)
+            .await?;
+        with_uncompared(page, &facts.comparisons).await
+    }
+
+    async fn judged_page(
+        &self,
+        caller: &Caller,
+        query: &ArtefactQuery,
+        wanted: Narrowing,
+        after: Option<&ListCursor>,
+        facts: &ListFacts<
+            impl VerdictStates,
+            impl UndeterminedCompositions,
+            impl SignedArtefacts,
+            impl UncomparedComponents,
+        >,
     ) -> Result<ArtefactsPage, ListError> {
         let readable: Vec<uuid::Uuid> = self
             .readable_authorities(caller)
@@ -203,7 +287,7 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         let mut after = after.cloned();
         for _ in 0..pages {
             let (read, has_more) = self.read_page(&readable, query, after.as_ref()).await?;
-            let states = facts.verdicts.of(&held(&read)).await?;
+            let states = verdicts_of(&read, &facts.verdicts).await?;
             let undetermined = undetermined_of(&read, wanted, &facts.compositions).await?;
             let signed = signed_of(&read, wanted, &facts.signatures).await?;
             let last = read.last().map(ListCursor::after);
@@ -215,12 +299,16 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
                 {
                     continue;
                 }
-                if wanted.verdict.is_some_and(|wanted| wanted != verdict) {
-                    pending_left_out += usize::from(verdict == VerdictState::Pending);
+                if wanted.verdict.is_some() && wanted.verdict != verdict {
+                    pending_left_out += usize::from(verdict == Some(VerdictState::Pending));
                     continue;
                 }
                 let cursor = ListCursor::after(&listed);
-                kept.push(JudgedPlacement { listed, verdict });
+                kept.push(JudgedPlacement {
+                    listed,
+                    verdict,
+                    uncompared: 0,
+                });
                 if kept.len() == ARTEFACTS_PAGE as usize {
                     let is_last_of_all = !has_more && last.as_ref() == Some(&cursor);
                     return Ok(ArtefactsPage {
