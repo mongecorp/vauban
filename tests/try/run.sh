@@ -22,6 +22,7 @@ feeds() { "${compose[@]}" config --format json | jq -r .services.advisories.envi
   fail "VAUBAN_ADVISORY_FEEDS does not choose the feeds it downloads"
 echo "→ downloads Alpine's advisories, or the feeds VAUBAN_ADVISORY_FEEDS names"
 
+for service in postgres garage; do just pulled "${service}" >/dev/null; done
 "${compose[@]}" up -d --wait --no-build || fail "the file did not start"
 echo "→ started"
 

@@ -11,5 +11,5 @@ helm template vauban deploy/chart/vauban --namespace registry --values deploy/ch
 cp tests/chart/alerts.yaml "$work/alerts.yaml"
 chmod -R a+rX "$work"
 
-docker run --rm --network none -v "$work:/work:ro" --entrypoint promtool "$(just image prometheus)" \
+docker run --rm --network none -v "$work:/work:ro" --entrypoint promtool "$(just pulled prometheus)" \
   test rules /work/alerts.yaml

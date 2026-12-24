@@ -9,9 +9,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-CRANE_IMAGE="$(just image crane)"
-COSIGN_IMAGE="$(just image cosign-2)"
-PSQL_IMAGE="$(just image postgres-floor)"
+CRANE_IMAGE="$(just pulled crane)"
+COSIGN_IMAGE="$(just pulled cosign-2)"
+PSQL_IMAGE="$(just pulled postgres-floor)"
 PORT="${VAUBAN_ACCEPTANCE_PORT:-18084}"
 PRINCIPAL="acceptance-$(date +%s)"
 STAMP="$(date +%s)"

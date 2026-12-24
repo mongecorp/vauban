@@ -6,7 +6,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-IMAGE="${OCI_CONFORMANCE_IMAGE:-$(just image conformance)}"
+IMAGE="${OCI_CONFORMANCE_IMAGE:-$(just pulled conformance)}"
 PORT="${VAUBAN_CONFORMANCE_PORT:-18081}"
 PRINCIPAL="conformance-$(date +%s)"
 source tests/support/serve.sh
