@@ -171,7 +171,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
             .take(LARGEST_METADATA_READ + 1)
             .read_to_end(&mut document)
             .await
-            .map_err(|error| MavenUpstreamError(Box::new(error)))?;
+            .map_err(|error| MavenUpstreamError::Failed(Box::new(error)))?;
         if document.len() as u64 > LARGEST_METADATA_READ {
             return Err(MavenPullThroughFailed::TooLarge);
         }
@@ -329,7 +329,7 @@ async fn matched(
             .take(LARGEST_CHECKSUM_READ)
             .read_to_string(&mut offered)
             .await
-            .map_err(|error| MavenUpstreamError(Box::new(error)))?;
+            .map_err(|error| MavenUpstreamError::Failed(Box::new(error)))?;
         let offered = offered.split_whitespace().next().unwrap_or_default();
         return match offered.eq_ignore_ascii_case(&digest_by(algorithm)) {
             true => Ok(()),

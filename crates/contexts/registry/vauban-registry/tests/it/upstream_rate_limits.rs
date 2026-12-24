@@ -31,10 +31,15 @@ fn answered_with(status: StatusCode, retry_after: Option<&str>) -> Response<Vec<
     response
 }
 
-fn is_upstream_failure(downloaded: &Result<MavenDownloaded, PackageReadingUnavailable>) -> bool {
+/// Whether `downloaded` says its upstream limits requests, asking for `retry_after`.
+fn is_upstream_limiting(
+    downloaded: &Result<MavenDownloaded, PackageReadingUnavailable>,
+    retry_after: Option<u64>,
+) -> bool {
     matches!(
         downloaded,
-        Err(PackageReadingUnavailable::UpstreamFailed(_))
+        Err(PackageReadingUnavailable::UpstreamLimited { retry_after: asked })
+            if *asked == retry_after.map(std::time::Duration::from_secs)
     )
 }
 
@@ -54,21 +59,25 @@ async fn versions(registry: &Registry) -> Result<Vec<String>, PackageReadingUnav
 }
 
 #[tokio::test]
-async fn answers_a_not_found_that_says_when_to_ask_again_as_its_upstream_s_failure() {
+async fn answers_a_not_found_that_says_when_to_ask_again_as_its_upstream_limiting_requests() {
     let upstream = an_upstream().await;
     upstream.serve(JAR_PATH, limited_as_not_found());
     let registry = mirroring(&upstream).await;
 
-    assert!(is_upstream_failure(&downloaded(&registry).await));
+    assert!(is_upstream_limiting(
+        &downloaded(&registry).await,
+        Some(80698)
+    ));
 }
 
 #[tokio::test]
-async fn answers_too_many_requests_as_its_upstream_s_failure() {
+async fn answers_too_many_requests_as_its_upstream_limiting_requests_with_no_wait_it_did_not_give()
+{
     let upstream = an_upstream().await;
     upstream.serve(JAR_PATH, answered_with(StatusCode::TOO_MANY_REQUESTS, None));
     let registry = mirroring(&upstream).await;
 
-    assert!(is_upstream_failure(&downloaded(&registry).await));
+    assert!(is_upstream_limiting(&downloaded(&registry).await, None));
 }
 
 #[tokio::test]
@@ -94,7 +103,7 @@ async fn asks_its_upstream_once_for_a_file_it_does_not_have() {
 }
 
 #[tokio::test]
-async fn answers_its_upstream_s_failure_for_metadata_it_limits_and_asks_again_next_time() {
+async fn answers_its_upstream_limiting_requests_for_metadata_and_asks_again_next_time() {
     let upstream = an_upstream().await;
     upstream.serve(METADATA_PATH, limited_as_not_found());
     let registry = mirroring(&upstream).await;
@@ -107,7 +116,10 @@ async fn answers_its_upstream_s_failure_for_metadata_it_limits_and_asks_again_ne
 
     assert_eq!(
         (
-            matches!(first, Err(PackageReadingUnavailable::UpstreamFailed(_))),
+            matches!(
+                first,
+                Err(PackageReadingUnavailable::UpstreamLimited { .. })
+            ),
             versions(&registry).await.expect("listed")
         ),
         (true, vec!["1.0".to_owned()])
@@ -143,11 +155,14 @@ async fn checks_a_file_against_the_next_checksum_where_its_upstream_answers_one_
 }
 
 #[tokio::test]
-async fn answers_its_upstream_s_failure_when_no_checksum_beside_the_file_is_answered() {
+async fn answers_its_upstream_limiting_requests_when_no_checksum_beside_the_file_is_answered() {
     let upstream = an_upstream().await;
     upstream.serve(JAR_PATH, ok(jar_bytes()));
     upstream.serve(&format!("{JAR_PATH}.sha1"), limited_as_not_found());
     let registry = mirroring(&upstream).await;
 
-    assert!(is_upstream_failure(&downloaded(&registry).await));
+    assert!(is_upstream_limiting(
+        &downloaded(&registry).await,
+        Some(80698)
+    ));
 }
