@@ -28,6 +28,7 @@ use vauban_policy::domain::{
     AuthoredRule, DenialRef, InheritedPolicy, Policy, Rule, Severity, UnevaluableReason, Verdict,
     VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
+use vauban_policy::infrastructure::NothingSupplied;
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
@@ -216,6 +217,7 @@ impl VerdictCache for Install {
         self.kept.lock().expect("not poisoned").push(KeptVerdict {
             verdict: verdict.clone(),
             valid_until,
+            is_judged_on_claims: false,
         });
         Ok(verdict.clone())
     }
@@ -438,6 +440,7 @@ fn judging(install: &Install) -> impl JudgeArtefact {
         policies: install,
         waivers: install,
         provenance: install,
+        supply: NothingSupplied,
     }
 }
 
@@ -482,6 +485,7 @@ fn unreferenced_kept(install: &Install) -> Vec<KeptVerdict> {
     kept.map(|kept| KeptVerdict {
         verdict: unreferenced(kept.verdict),
         valid_until: kept.valid_until,
+        ..kept
     })
     .collect()
 }

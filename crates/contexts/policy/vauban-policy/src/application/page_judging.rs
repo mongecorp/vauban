@@ -14,8 +14,8 @@ use vauban_registry::contract::Holding;
 
 use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
 use super::port::{
-    Evidence, InheritedPolicies, KeptVerdict, ProvenanceEvidence, VerdictCache, VerdictKeys,
-    Waivers,
+    Evidence, InheritedPolicies, KeptVerdict, ProvenanceEvidence, SignedSupply, VerdictCache,
+    VerdictKeys, Waivers,
 };
 use super::reaching_waivers::with_waivers_reaching;
 use crate::domain::{ArtefactFacts, Policy, UnevaluableReason, Verdict, VerdictKey, Waiver};
@@ -54,6 +54,7 @@ impl PageFacts {
             index_provenances: evidence.index_provenances,
             aged_from: holding.aged_from,
             advisories_refreshed_at: self.advisories_refreshed_at,
+            supplied: None,
             artefact,
         }
     }
@@ -68,7 +69,7 @@ pub(super) fn digests_of(holdings: &[Holding]) -> Vec<String> {
     digests.into_iter().collect()
 }
 
-impl<K, C, O, N, F, A, P, W, E> ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -79,6 +80,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     /// The verdict of each holding, in their order: the one cached under its current key, or the
     /// one judged now and kept there unless the indexes listing it moved meanwhile.
@@ -168,6 +170,7 @@ where
                     reached.push(KeptVerdict {
                         verdict: Verdict::Unevaluable { key, reason },
                         valid_until: None,
+                        is_judged_on_claims: false,
                     });
                     continue;
                 }
@@ -178,18 +181,23 @@ where
                 .await
                 .map_err(failed)?;
             let facts = read.of(holding, composition, evidence);
+            let (facts, claims_read_in) = self
+                .on_signed_supply(inherited, facts, &holding.digest, holding.authority)
+                .await?;
             let facts = with_waivers_reaching(facts, &self.findings)
                 .await
                 .map_err(failed)?;
             let key = VerdictKey {
                 policy_version,
                 waiver_set_version,
+                advisory_set_version: claims_read_in.unwrap_or(key.advisory_set_version),
                 ..key
             };
             let verdict = inherited.judge(key, &facts, now);
             reached.push(KeptVerdict {
                 valid_until: inherited.holds_until(&verdict, &facts, now),
                 verdict,
+                is_judged_on_claims: claims_read_in.is_some(),
             });
         }
         Ok(reached)

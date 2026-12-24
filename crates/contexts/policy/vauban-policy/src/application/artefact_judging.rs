@@ -13,14 +13,14 @@ use vauban_storage::contract::Digest;
 use super::page_judging::{JUDGED_AT_ONCE, digests_of};
 use super::port::{
     ArtefactEvaluation, DecideUnderDraft, ForeseeJudgement, ForeseeVerdict, InheritedPolicies,
-    JudgeArtefact, Judgement, ProvenanceEvidence, VerdictCache, VerdictKeys, Waivers,
-    one_at_a_time,
+    JudgeArtefact, Judgement, KeptVerdict, ProvenanceEvidence, SignedSupply, VerdictCache,
+    VerdictKeys, Waivers, one_at_a_time,
 };
 use super::pull_enforcement::refusal;
 use super::reaching_waivers::with_waivers_reaching;
 use crate::domain::{
     ArtefactFacts, Decision, Finding, InheritedPolicy, Judged, JudgedFinding, Policy, Severity,
-    UnevaluableReason, Verdict, VerdictKey, Waiver,
+    SupplyStanding, UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 use vauban_policy_contract::{PromotionDecision, PromotionGate, PromotionPreview, Unevaluable};
 
@@ -31,13 +31,15 @@ struct Reached {
     findings: Vec<JudgedFinding>,
     signature: Option<SignatureStanding>,
     signed_index: Option<String>,
+    supplied: Option<SupplyStanding>,
+    is_judged_on_claims: bool,
     provenance_index: Option<String>,
     /// Whether an index listing the artefact was among what it was judged on.
     is_judged_on_an_index: bool,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
-pub struct ArtefactJudging<K, C, O, N, F, A, P, W, E> {
+pub struct ArtefactJudging<K, C, O, N, F, A, P, W, E, S> {
     pub keys: K,
     pub cache: C,
     pub compositions: O,
@@ -47,13 +49,14 @@ pub struct ArtefactJudging<K, C, O, N, F, A, P, W, E> {
     pub policies: P,
     pub waivers: W,
     pub provenance: E,
+    pub supply: S,
 }
 
 #[derive(Debug, thiserror::Error)]
 #[error("the artefact could not be judged: {0}")]
 pub struct JudgingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-impl<K, C, O, N, F, A, P, W, E> ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -64,6 +67,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     /// The verdict cached under the current key, or the one judged now and kept there. The key is
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
@@ -89,6 +93,7 @@ where
         let Reached {
             verdict,
             valid_until,
+            is_judged_on_claims,
             is_judged_on_an_index,
             ..
         } = self
@@ -108,7 +113,14 @@ where
         {
             return Ok(verdict);
         }
-        self.cache.keep(&verdict, valid_until).await.map_err(failed)
+        let kept = KeptVerdict {
+            verdict,
+            valid_until,
+            is_judged_on_claims,
+        };
+        let held = self.cache.keep_among(std::slice::from_ref(&kept)).await;
+        let held = held.map_err(failed)?;
+        Ok(held.into_iter().next().unwrap_or(kept.verdict))
     }
 
     /// Whether the indexes listing the artefact are no longer those `listed` says.
@@ -174,6 +186,8 @@ where
                     findings: Vec::new(),
                     signature: None,
                     signed_index: None,
+                    supplied: None,
+                    is_judged_on_claims: false,
                     provenance_index: None,
                     is_judged_on_an_index: false,
                 });
@@ -200,6 +214,8 @@ where
                 findings: Vec::new(),
                 signature: None,
                 signed_index: None,
+                supplied: None,
+                is_judged_on_claims: false,
                 provenance_index: None,
                 is_judged_on_an_index: false,
             });
@@ -216,6 +232,13 @@ where
                 arriving_with,
             )
             .await?;
+        let (facts, claims_read_in) = self
+            .on_signed_supply(&inherited, facts, digest, authority)
+            .await?;
+        let key = VerdictKey {
+            advisory_set_version: claims_read_in.unwrap_or(key.advisory_set_version),
+            ..key
+        };
         let facts = with_waivers_reaching(facts, &self.findings)
             .await
             .map_err(failed)?;
@@ -226,10 +249,42 @@ where
             findings: facts.judged_findings(now),
             signature: Some(facts.signature.clone()),
             signed_index: facts.signed_index.clone(),
+            supplied: facts.supplied.clone(),
+            is_judged_on_claims: claims_read_in.is_some(),
             provenance_index: inherited.provenance_index(&facts),
             is_judged_on_an_index: facts.signed_index.is_some()
                 || !facts.index_provenances.is_empty(),
         })
+    }
+
+    /// `facts` judged on the signed SBOM standing in for a composition Vauban could not read, where
+    /// `inherited` accepts one, with the advisory set its claims were read in; where `inherited`
+    /// judges licences, which an SBOM states none of, the SBOM is named and stands in for nothing.
+    pub(super) async fn on_signed_supply(
+        &self,
+        inherited: &Policy,
+        facts: ArtefactFacts,
+        digest: &Digest,
+        authority: Uuid,
+    ) -> Result<(ArtefactFacts, Option<i64>), JudgingError> {
+        let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
+        if !is_unknown || !inherited.accepts_signed_supply() {
+            return Ok((facts, None));
+        }
+        let stand_in = self.supply.stand_in(digest, authority).await;
+        let Some(stand_in) = stand_in.map_err(failed)? else {
+            return Ok((facts, None));
+        };
+        if inherited.judges_licences() {
+            let supplied = Some(SupplyStanding::LicencesUnstated(stand_in.supplied));
+            return Ok((ArtefactFacts { supplied, ..facts }, None));
+        }
+        let facts = ArtefactFacts {
+            findings: stand_in.findings.into_iter().map(judged_finding).collect(),
+            supplied: Some(SupplyStanding::JudgedOn(stand_in.supplied)),
+            ..facts
+        };
+        Ok((facts, Some(stand_in.advisory_set)))
     }
 
     /// The composition of an artefact also matched against the advisories, or what it still lacks.
@@ -350,12 +405,13 @@ where
                 .await
                 .map_err(failed)?
                 .unwrap_or(OffsetDateTime::UNIX_EPOCH),
+            supplied: None,
             artefact,
         })
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> JudgeArtefact for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> JudgeArtefact for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -366,6 +422,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     async fn judge(
         &self,
@@ -396,7 +453,8 @@ where
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> ArtefactEvaluation for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> ArtefactEvaluation
+    for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -407,13 +465,14 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     async fn lacking(&self, digest: &Digest) -> Result<Option<UnevaluableReason>, JudgingError> {
         Ok(self.evaluated(digest).await?.err())
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> ForeseeVerdict for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> ForeseeVerdict for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -424,6 +483,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     /// The verdict cached under the current key, or the one judged now, kept nowhere.
     async fn foresee(
@@ -449,7 +509,8 @@ where
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> ForeseeJudgement for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> ForeseeJudgement
+    for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -460,6 +521,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     async fn foresee_judgement(
         &self,
@@ -480,6 +542,7 @@ where
             findings,
             signature,
             signed_index,
+            supplied,
             provenance_index,
             ..
         } = self
@@ -492,6 +555,7 @@ where
                 is_kept: true,
                 signature,
                 signed_index,
+                supplied,
                 provenance_index,
             },
             None => Judgement {
@@ -500,13 +564,15 @@ where
                 is_kept: false,
                 signature,
                 signed_index,
+                supplied,
                 provenance_index,
             },
         })
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> DecideUnderDraft for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> DecideUnderDraft
+    for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -517,6 +583,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     async fn decide_under(
         &self,
@@ -571,26 +638,26 @@ where
                 .of(&holding.digest, &holding.repository, holding.authority)
                 .await
                 .map_err(failed)?;
+            let inherited = draft.by_reached(&holding.repository, holding.authority);
             let facts = read.of(holding, composition.clone(), evidence);
+            let (facts, claims_read_in) = self
+                .on_signed_supply(&inherited, facts, &holding.digest, holding.authority)
+                .await?;
             let facts = with_waivers_reaching(facts, &self.findings)
                 .await
                 .map_err(failed)?;
             let judged = Judged {
                 repository: holding.repository.clone(),
                 artefact,
-                advisory_set,
+                advisory_set: claims_read_in.unwrap_or(advisory_set),
             };
-            decided.push(
-                draft
-                    .by_reached(&holding.repository, holding.authority)
-                    .decide(&facts, judged, now),
-            );
+            decided.push(inherited.decide(&facts, judged, now));
         }
         Ok(decided)
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> PromotionGate for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> PromotionGate for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -601,6 +668,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     async fn on_promotion(
         &self,
@@ -624,7 +692,8 @@ where
     }
 }
 
-impl<K, C, O, N, F, A, P, W, E> PromotionPreview for ArtefactJudging<K, C, O, N, F, A, P, W, E>
+impl<K, C, O, N, F, A, P, W, E, S> PromotionPreview
+    for ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
 where
     K: VerdictKeys,
     C: VerdictCache,
@@ -635,6 +704,7 @@ where
     P: InheritedPolicies,
     W: Waivers,
     E: ProvenanceEvidence,
+    S: SignedSupply,
 {
     async fn foresee_promotion(
         &self,

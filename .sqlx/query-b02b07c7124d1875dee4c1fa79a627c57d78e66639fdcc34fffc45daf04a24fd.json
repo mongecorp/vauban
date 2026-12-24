@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\", severity_stated,\n                  score_stated, version_compared\n           FROM denial WHERE ref = $1",
+  "query": "SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,\n                  repository, artefact_digest, advisory_set_version, severity, score,\n                  fixed_version, signature, signature_signer, signature_signer_issuer,\n                  signature_trusted_by, signature_algorithm,\n                  provenance AS \"provenance: Json<ProvenanceShortfall>\", age_counted_from,\n                  rule_kind, licence AS \"licence: Json<LicenceShortfall>\", severity_stated,\n                  score_stated, supplied AS \"supplied: Json<SupplyStanding>\", version_compared\n           FROM denial WHERE ref = $1",
   "describe": {
     "columns": [
       {
@@ -269,6 +269,17 @@
       },
       {
         "ordinal": 24,
+        "name": "supplied: Json<SupplyStanding>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "denial",
+            "name": "supplied"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
         "name": "version_compared",
         "type_info": "Bool",
         "origin": {
@@ -309,8 +320,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "62d082f6677b3041b21863dff751b377e9880cf5d6d03f57131e6e60a3db0bbb"
+  "hash": "b02b07c7124d1875dee4c1fa79a627c57d78e66639fdcc34fffc45daf04a24fd"
 }

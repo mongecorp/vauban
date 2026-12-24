@@ -7,8 +7,8 @@ use vauban_intel::contract::BaseScore;
 use vauban_intel::contract::Scoring;
 use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Judged, LONGEST_EXPRESSION_KEPT, LicenceShortfall,
-    Policy, ProvenanceShortfall, RefusalKind, Rule, Severity, UnevaluableReason, Verdict,
-    VerdictKey, Waiver, WaiverRequest, WaiverScope,
+    Policy, ProvenanceShortfall, RefusalKind, Rule, Severity, SuppliedComposition, SupplySigner,
+    SupplyStanding, UnevaluableReason, Verdict, VerdictKey, Waiver, WaiverRequest, WaiverScope,
 };
 use vauban_provenance::contract::ProvenanceRead;
 use vauban_provenance::contract::{
@@ -131,6 +131,7 @@ fn clean_facts() -> ArtefactFacts {
         aged_from: NOW - Duration::days(1),
         advisories_refreshed_at: NOW - Duration::hours(1),
         signed_index: None,
+        supplied: None,
         index_provenances: vec![],
     }
 }
@@ -194,6 +195,7 @@ fn facts_every_rule_accepts_are_compliant() {
             "composition",
             Rule::CompositionQuality {
                 refuses_partial: true,
+                accepts_signed_supply: false,
             },
         ),
     ]);
@@ -451,6 +453,7 @@ fn refuses_unknown_composition_under_the_composition_rule() {
     };
     let verdict = only(Rule::CompositionQuality {
         refuses_partial: false,
+        accepts_signed_supply: false,
     })
     .judge(key(), &facts, NOW);
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
@@ -464,6 +467,7 @@ fn refuses_partial_composition_when_the_rule_says_so() {
     };
     let verdict = only(Rule::CompositionQuality {
         refuses_partial: true,
+        accepts_signed_supply: false,
     })
     .judge(key(), &facts, NOW);
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
@@ -477,6 +481,7 @@ fn judges_partial_composition_on_what_is_known_otherwise() {
     };
     let verdict = only(Rule::CompositionQuality {
         refuses_partial: false,
+        accepts_signed_supply: false,
     })
     .judge(key(), &facts, NOW);
     assert!(is_compliant(verdict));
@@ -1639,6 +1644,7 @@ fn a_refusal_for_the_composition_is_of_the_composition_kind() {
 
     let verdict = only(Rule::CompositionQuality {
         refuses_partial: true,
+        accepts_signed_supply: false,
     })
     .judge(key(), &facts, NOW);
 
@@ -1794,4 +1800,198 @@ fn a_licence_not_allowed_is_named_within_a_bound_marking_the_cut() {
         (expression.chars().count(), expression.ends_with('…')),
         (LONGEST_EXPRESSION_KEPT + 1, true)
     );
+}
+
+const SBOM: &str = "sha256:7777777777777777777777777777777777777777777777777777777777777777";
+
+fn signed_by_the_publisher() -> SupplySigner {
+    SupplySigner::Identity {
+        identity: RELEASE.to_owned(),
+        issuer: GITHUB.to_owned(),
+    }
+}
+
+/// An artefact Vauban could not read, standing on a signed SBOM claiming `components`, of which
+/// `uncompared` were compared with no advisory.
+fn supplied(components: u64, uncompared: u64) -> ArtefactFacts {
+    ArtefactFacts {
+        composition: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+        supplied: Some(SupplyStanding::JudgedOn(SuppliedComposition {
+            sbom: SBOM.to_owned(),
+            signer: signed_by_the_publisher(),
+            components,
+            uncompared,
+        })),
+        ..clean_facts()
+    }
+}
+
+fn composition_rule(refuses_partial: bool, accepts_signed_supply: bool) -> Policy {
+    only(Rule::CompositionQuality {
+        refuses_partial,
+        accepts_signed_supply,
+    })
+}
+
+fn supplied_of(verdict: Verdict) -> Option<SupplyStanding> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.supplied,
+        _ => None,
+    }
+}
+
+#[test]
+fn an_artefact_vauban_could_not_read_is_compliant_on_a_signed_sbom_the_rule_accepts() {
+    let verdict = composition_rule(true, true).judge(key(), &supplied(3, 0), NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_composition_rule_not_accepting_signed_supply_refuses_the_artefact_though_an_sbom_stands_in() {
+    let verdict = composition_rule(false, false).judge(key(), &supplied(3, 0), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_signed_sbom_with_components_not_compared_is_refused_as_partial_where_partial_is_refused() {
+    let verdict = composition_rule(true, true).judge(key(), &supplied(3, 1), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_signed_sbom_with_components_not_compared_is_judged_on_the_rest_where_partial_is_not_refused() {
+    let verdict = composition_rule(false, true).judge(key(), &supplied(3, 1), NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_finding_on_a_signed_sbom_is_refused_naming_the_sbom_and_its_signer() {
+    let facts = ArtefactFacts {
+        findings: vec![finding("pkg:deb/debian/zlib1g@1.3", Severity::Critical)],
+        ..supplied(3, 0)
+    };
+    let policy = policy_of(vec![
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+        authored(
+            "no-critical",
+            Rule::SeverityThreshold {
+                minimum: Severity::Critical,
+            },
+        ),
+    ]);
+    let verdict = policy.judge(key(), &facts, NOW);
+    assert_eq!(
+        supplied_of(verdict),
+        Some(SupplyStanding::JudgedOn(SuppliedComposition {
+            sbom: SBOM.to_owned(),
+            signer: signed_by_the_publisher(),
+            components: 3,
+            uncompared: 0,
+        }))
+    );
+}
+
+/// An artefact Vauban could not read, whose signed SBOM stands in for nothing as a licence rule
+/// is in force.
+fn supplied_without_licences() -> ArtefactFacts {
+    ArtefactFacts {
+        supplied: supplied(3, 0)
+            .supplied
+            .map(|standing| SupplyStanding::LicencesUnstated(standing.composition().clone())),
+        ..supplied(3, 0)
+    }
+}
+
+#[test]
+fn an_artefact_whose_signed_sbom_states_no_licence_where_a_licence_rule_applies_is_refused() {
+    let verdict = composition_rule(false, true).judge(key(), &supplied_without_licences(), NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_refusal_whose_signed_sbom_states_no_licence_says_so_in_words() {
+    let verdict = composition_rule(false, true).judge(key(), &supplied_without_licences(), NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("refused");
+    };
+    let explanation = denial.explanation().unwrap_or_default();
+    assert!(
+        explanation.contains(SBOM) && explanation.contains("states no licences"),
+        "{explanation}"
+    );
+}
+
+#[test]
+fn a_refusal_by_another_rule_is_not_explained_as_a_signed_sbom_stating_no_licence() {
+    let policy = policy_of(vec![
+        authored(
+            "fresh-advisories",
+            Rule::AdvisoryDataStaleness {
+                maximum_age_hours: 48,
+            },
+        ),
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+    ]);
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::days(30),
+        ..supplied_without_licences()
+    };
+    let Verdict::NonCompliant { denial, .. } = policy.judge(key(), &facts, NOW) else {
+        panic!("refused");
+    };
+    assert_eq!(denial.explanation(), None);
+}
+
+#[test]
+fn a_refusal_of_a_claimed_component_names_no_path_within_the_artefact() {
+    let facts = ArtefactFacts {
+        findings: vec![Finding {
+            path: String::new(),
+            ..finding("pkg:deb/debian/zlib1g@1.2.13", Severity::Critical)
+        }],
+        ..supplied(3, 0)
+    };
+    let policy = policy_of(vec![
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+        authored(
+            "no-critical",
+            Rule::SeverityThreshold {
+                minimum: Severity::Critical,
+            },
+        ),
+    ]);
+    let Verdict::NonCompliant { denial, .. } = policy.judge(key(), &facts, NOW) else {
+        panic!("refused");
+    };
+    assert_eq!(denial.path, None);
+}
+
+#[test]
+fn a_policy_accepts_a_signed_sbom_where_its_composition_rule_does() {
+    assert!(composition_rule(false, true).accepts_signed_supply());
+}
+
+#[test]
+fn a_policy_accepts_no_signed_sbom_where_its_composition_rule_does_not() {
+    assert!(!composition_rule(false, false).accepts_signed_supply());
 }

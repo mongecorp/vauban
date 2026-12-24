@@ -2166,6 +2166,7 @@ export interface components {
             /** @description The issuer that vouched for that identity: with it, the signer not trusted. */
             signedByIssuer?: string | null;
             standing?: components["schemas"]["DenialStandingView"] | null;
+            supplied?: components["schemas"]["SuppliedCompositionView"] | null;
             /**
              * @description The declared repository whose trust judged the signatures or the provenance, for a refusal
              *     requiring one: the repository judged, or the declared one above it.
@@ -3319,6 +3320,7 @@ export interface components {
             /** @example released/app */
             repository: string;
             signature?: components["schemas"]["VerdictSignatureView"] | null;
+            supplied?: components["schemas"]["SuppliedCompositionView"] | null;
             /**
              * @description Why it could not be judged, when it was not: `composition-unknown`,
              *     `composition-not-recorded`, `findings-not-matched`, `attachments-not-read`, `composition-given-up`,
@@ -3645,6 +3647,34 @@ export interface components {
          * @enum {string}
          */
         StandingView: "in-force" | "expiring" | "expired" | "revoked" | "lapsed";
+        /**
+         * @description The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:
+         *     who signed it, how many of the components it claims were compared with no advisory, and whether
+         *     the artefact was judged on it, which it is not where a licence rule is in force, since an SBOM
+         *     states no licence Vauban reads.
+         */
+        SuppliedCompositionView: {
+            /**
+             * Format: int64
+             * @example 214
+             */
+            components: number;
+            isJudgedOn: boolean;
+            /** @example sha256:7d865e959b2466918c9863afca942d0fb89d7c9ac0c99bafc3749504ded97730 */
+            sbom: string;
+            signedBy: components["schemas"]["SupplySignerView"];
+            /**
+             * Format: int64
+             * @example 3
+             */
+            uncompared: number;
+        };
+        /** @description A signer by the identity its issuer vouched for, or a key by its fingerprint. */
+        SupplySignerView: {
+            fingerprint?: string | null;
+            identity?: string | null;
+            issuer?: string | null;
+        };
         SwitchSignUp: {
             isOpen: boolean;
         };

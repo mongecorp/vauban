@@ -9893,6 +9893,17 @@
               }
             ]
           },
+          "supplied": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuppliedCompositionView",
+                "description": "The signed SBOM the artefact was judged on, where Vauban could not read it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "trustDeclaredBy": {
             "type": [
               "string",
@@ -13162,6 +13173,17 @@
               }
             ]
           },
+          "supplied": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuppliedCompositionView",
+                "description": "The signed SBOM it was judged on; absent unless Vauban could not read it and its policy accepts\none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unevaluable": {
             "type": [
               "string",
@@ -14148,6 +14170,65 @@
           "revoked",
           "lapsed"
         ]
+      },
+      "SuppliedCompositionView": {
+        "type": "object",
+        "description": "The SBOM its publisher supplied and signed, standing in for a composition Vauban could not read:\nwho signed it, how many of the components it claims were compared with no advisory, and whether\nthe artefact was judged on it, which it is not where a licence rule is in force, since an SBOM\nstates no licence Vauban reads.",
+        "required": [
+          "isJudgedOn",
+          "sbom",
+          "signedBy",
+          "components",
+          "uncompared"
+        ],
+        "properties": {
+          "components": {
+            "type": "integer",
+            "format": "int64",
+            "example": 214,
+            "minimum": 0
+          },
+          "isJudgedOn": {
+            "type": "boolean"
+          },
+          "sbom": {
+            "type": "string",
+            "example": "sha256:7d865e959b2466918c9863afca942d0fb89d7c9ac0c99bafc3749504ded97730"
+          },
+          "signedBy": {
+            "$ref": "#/components/schemas/SupplySignerView"
+          },
+          "uncompared": {
+            "type": "integer",
+            "format": "int64",
+            "example": 3,
+            "minimum": 0
+          }
+        }
+      },
+      "SupplySignerView": {
+        "type": "object",
+        "description": "A signer by the identity its issuer vouched for, or a key by its fingerprint.",
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "SwitchSignUp": {
         "type": "object",
