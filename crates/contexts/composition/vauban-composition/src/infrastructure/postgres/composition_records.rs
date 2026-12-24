@@ -192,7 +192,8 @@ impl CompositionRecords for PostgresCompositionRecords {
     ) -> Result<(), RecordsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let signed = sqlx::query!(
-            r#"UPDATE supplied_sbom SET announced_revision = $2::bigint
+            r#"UPDATE supplied_sbom
+                  SET announced_revision = greatest(coalesce(announced_revision, 0), $2::bigint)
                 WHERE sbom_digest = $1 AND deleted_at IS NULL
                   AND ($2::bigint = 0 OR coalesce(announced_revision, 0) < $2::bigint)
             RETURNING artefact_digest,
@@ -206,10 +207,12 @@ impl CompositionRecords for PostgresCompositionRecords {
         .fetch_all(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        let subjects = signed
+        let mut subjects: Vec<_> = signed
             .into_iter()
-            .map(|row| (row.artefact_digest, row.quality, row.reasons));
-        announce_unknown_held(&mut transaction, subjects, held).await?;
+            .map(|row| (row.artefact_digest, row.quality, row.reasons))
+            .collect();
+        subjects.sort_by(|(one, ..), (other, ..)| one.cmp(other));
+        announce_unknown_held(&mut transaction, subjects.into_iter(), held).await?;
         transaction.commit().await.map_err(unavailable)
     }
 
