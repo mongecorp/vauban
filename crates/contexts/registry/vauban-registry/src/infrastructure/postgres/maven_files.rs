@@ -353,10 +353,7 @@ async fn hold(transaction: &mut PgConnection, file: &HeldMavenFile) -> Result<()
         return Err(MavenFilesError::BlobNotHeld(file.digest.clone()));
     }
     if let Some(quota) = quota
-        && usage_of(transaction, &repository)
-            .await
-            .map_err(unavailable)?
-            > quota
+        && quota.is_passed(transaction).await.map_err(unavailable)?
     {
         return Err(MavenFilesError::QuotaExceeded);
     }

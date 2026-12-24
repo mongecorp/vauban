@@ -1321,6 +1321,25 @@ impl Registry {
         .await
     }
 
+    /// Asks to promote as [`Self::promote`] does, from the repository named.
+    pub async fn promote_from(
+        &self,
+        source: &str,
+        target: &str,
+        digest: &str,
+        tag: &str,
+    ) -> Response {
+        let body =
+            serde_json::json!({ "source": source, "target": target, "digest": digest, "tag": tag });
+        self.send(
+            Method::POST,
+            "/api/promotions",
+            &[("content-type", "application/json")],
+            serde_json::to_vec(&body).expect("a request serialises"),
+        )
+        .await
+    }
+
     /// Asks to promote as [`Self::promote`] does, as the person a session cookie names.
     pub async fn promote_in_session(
         &self,
@@ -2711,13 +2730,18 @@ impl Registry {
 
     /// Makes a manifest of this registry's repository look pushed `days` ago.
     pub async fn backdate(&self, digest: &str, days: i32) {
+        self.backdate_in(&self.name, digest, days).await;
+    }
+
+    /// The same, in the repository named.
+    pub async fn backdate_in(&self, repository: &str, digest: &str, days: i32) {
         sqlx::query(
             "UPDATE manifest SET pushed_at = now() - make_interval(days => $3)
              FROM repository, artefact
              WHERE manifest.repository_id = repository.id AND manifest.artefact_id = artefact.id
                AND repository.name = $1 AND artefact.digest = $2",
         )
-        .bind(&self.name)
+        .bind(repository)
         .bind(digest)
         .bind(days)
         .execute(&self.pool)

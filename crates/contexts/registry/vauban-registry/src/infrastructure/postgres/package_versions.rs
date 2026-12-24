@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use super::holdings_changes::publish_holdings_changed;
-use super::usage::{quota_held, usage_of};
+use super::usage::quota_held;
 use crate::application::port::{PackageVersions, PackageVersionsError};
 use crate::contract::{
     ARTEFACT_HELD_AS, ARTEFACT_INGESTED, ArtefactHeldAs, ArtefactIngested, HeldAs, NPM_TARBALL,
@@ -375,10 +375,7 @@ async fn hold(
         ));
     }
     if let Some(quota) = quota
-        && usage_of(transaction, &repository)
-            .await
-            .map_err(unavailable)?
-            > quota
+        && quota.is_passed(transaction).await.map_err(unavailable)?
     {
         return Err(PackageVersionsError::QuotaExceeded);
     }

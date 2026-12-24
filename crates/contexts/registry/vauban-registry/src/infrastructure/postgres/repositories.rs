@@ -306,18 +306,31 @@ impl Repositories for PostgresRepositories {
     }
 
     async fn retained(&self) -> Result<Vec<Repository>, RepositoriesError> {
-        let names = sqlx::query_scalar!(
-            "SELECT name FROM repository WHERE keep_days IS NOT NULL OR keep_last IS NOT NULL"
+        let rows = sqlx::query!(
+            "SELECT held.name, ruling.keep_days, ruling.keep_last
+             FROM repository AS held
+             JOIN repository AS ruling
+               ON ruling.id = CASE WHEN held.keep_days IS NULL AND held.keep_last IS NULL
+                                   THEN coalesce(held.declared_by, held.id)
+                                   ELSE held.id END
+             WHERE ruling.keep_days IS NOT NULL OR ruling.keep_last IS NOT NULL"
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
         let mut retained = Vec::new();
-        for name in names {
-            let parsed = name.parse().map_err(unavailable)?;
+        for row in rows {
+            let parsed = row.name.parse().map_err(unavailable)?;
             match self.find(&parsed).await {
-                Ok(found) => retained.extend(found),
-                Err(_) if self.is_of_an_unknown_ecosystem(&name).await? => {}
+                Ok(found) => retained.extend(found.map(|repository| {
+                    let rules = RepositoryRules {
+                        keep_days: row.keep_days.and_then(count),
+                        keep_last: row.keep_last.and_then(count),
+                        ..repository.rules()
+                    };
+                    repository.with_rules(rules)
+                })),
+                Err(_) if self.is_of_an_unknown_ecosystem(&row.name).await? => {}
                 Err(error) => return Err(error),
             }
         }
@@ -402,8 +415,8 @@ fn restored(row: RepositoryRow) -> Result<Repository, RepositoriesError> {
     .with_retirement(row.is_retired)
     .with_rules(RepositoryRules {
         is_immutable: row.is_immutable,
-        keep_days: row.keep_days.and_then(|days| u32::try_from(days).ok()),
-        keep_last: row.keep_last.and_then(|count| u32::try_from(count).ok()),
+        keep_days: row.keep_days.and_then(count),
+        keep_last: row.keep_last.and_then(count),
         quota: row.quota_bytes.and_then(|bytes| u64::try_from(bytes).ok()),
         enforcement: row.declared_enforcement,
     }))
@@ -411,6 +424,10 @@ fn restored(row: RepositoryRow) -> Result<Repository, RepositoriesError> {
 
 fn count_column(count: u32) -> i32 {
     i32::try_from(count).unwrap_or(i32::MAX)
+}
+
+fn count(column: i32) -> Option<u32> {
+    u32::try_from(column).ok()
 }
 
 fn size_column(bytes: u64) -> i64 {

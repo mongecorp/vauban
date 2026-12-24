@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH counted AS (\n             SELECT held.id FROM repository AS held\n             JOIN repository AS named ON named.id = held.id OR named.id = held.declared_by\n             WHERE named.name = $1\n           )\n           SELECT COALESCE(SUM(blob.size), 0)::bigint AS \"usage!\" FROM blob\n           WHERE blob.digest IN (\n             SELECT manifest_reference.blob_digest FROM manifest_reference\n             JOIN counted ON counted.id = manifest_reference.repository_id\n             UNION\n             SELECT artefact.digest FROM manifest\n             JOIN artefact ON artefact.id = manifest.artefact_id\n             JOIN counted ON counted.id = manifest.repository_id\n             UNION\n             SELECT artefact.digest FROM package_version\n             JOIN artefact ON artefact.id = package_version.artefact_id\n             JOIN counted ON counted.id = package_version.repository_id\n             UNION\n             SELECT artefact.digest FROM maven_file\n             JOIN artefact ON artefact.id = maven_file.artefact_id\n             JOIN counted ON counted.id = maven_file.repository_id\n           )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "usage!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eebe32bb192bcae7a9d52de5f4263b45db2c70ab8b10475efbde338702ded024"
+}

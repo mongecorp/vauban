@@ -712,10 +712,7 @@ async fn keep(
             .map_err(unavailable)?;
     }
     if let Some(quota) = quota
-        && usage_of(transaction, &repository)
-            .await
-            .map_err(unavailable)?
-            > quota
+        && quota.is_passed(transaction).await.map_err(unavailable)?
     {
         return Err(ManifestsError::QuotaExceeded);
     }

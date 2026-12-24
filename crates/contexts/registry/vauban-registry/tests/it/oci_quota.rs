@@ -181,3 +181,74 @@ async fn keeps_what_an_upload_received_within_the_quota_when_a_stream_crosses_it
         .await;
     assert!(registry.received_by(&location).await <= 1024);
 }
+
+/// A remote of a registry of two images, holding the first, its quota leaving no room for the other.
+struct FullRemote {
+    served: oci::Served,
+    remote: Registry,
+    held: String,
+    other: String,
+}
+
+impl FullRemote {
+    async fn start() -> Self {
+        let (held, other) = (unique_name(), unique_name());
+        let origin = Registry::declaring_all(&[held.clone(), other.clone()]).await;
+        origin.pushed_manifest_into(&held, "1.0").await;
+        origin.pushed_manifest_into(&other, "1.0").await;
+        let served = origin.serve().await;
+        let declaration = format!("{}={}", unique_name(), served.registry_url());
+        let remote = Registry::declaring_all(std::slice::from_ref(&declaration)).await;
+        remote.manifest_below(&held, "1.0").await;
+        let quota = remote.usage().await + 1;
+        Registry::declaring_all(&[format!("{declaration};quota={quota}")]).await;
+        Self {
+            served,
+            remote,
+            held,
+            other,
+        }
+    }
+}
+
+#[tokio::test]
+async fn refuses_an_image_that_would_take_all_a_remote_holds_past_its_quota() {
+    let full = FullRemote::start().await;
+
+    let response = full.remote.manifest_below(&full.other, "1.0").await;
+
+    assert_eq!(
+        (response.status, response.error_code()),
+        (StatusCode::FORBIDDEN, Some("DENIED".to_owned()))
+    );
+}
+
+#[tokio::test]
+async fn serves_what_a_remote_holds_once_its_quota_is_reached() {
+    let full = FullRemote::start().await;
+    full.remote.manifest_below(&full.other, "1.0").await;
+
+    let response = full.remote.manifest_below(&full.held, "1.0").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_image_below_a_remote_declared_with_a_quota_of_its_own_counts_against_that() {
+    let full = FullRemote::start().await;
+    full.remote.manifest_below(&full.other, "1.0").await;
+    let below = format!("{}/{}", full.remote.name, full.other);
+    let upstream = full.served.repository_url(&full.other);
+    Registry::declaring_all(&[format!("{below}={upstream};quota=1MiB")]).await;
+
+    let response = full.remote.manifest_below(&full.other, "1.0").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_remote_s_usage_counts_the_images_held_below_it() {
+    let full = FullRemote::start().await;
+
+    assert!(full.remote.usage().await > 0);
+}

@@ -1089,6 +1089,14 @@ and untagged ones, an index `latest` was moved from or a push that never finishe
 left. An image's age is counted from when it was first pushed, however often it is tagged since. A
 manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
 
+A remote of a whole registry, or of everything below a path, holds each image in a repository of its
+own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
+keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
+Its `quota` counts everything held below it together: once it is reached, an image not held yet is
+refused, and what is held is still served. An image below it that is declared too, with a retention or
+a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+when it is next asked for, as long as its upstream still has it.
+
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.

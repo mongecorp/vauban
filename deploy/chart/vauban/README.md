@@ -167,6 +167,14 @@ old pods keep serving meanwhile.
 psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
 ```
 
+A remote repository that covers a whole registry, declared with `keep-days`, `keep-last` or `quota`,
+used to leave the images held below it out of them. They now apply, though nothing in the list
+changed: the first `maintain` after the upgrade deletes what the two retention rules don't keep, and
+a remote already past its quota refuses an image it doesn't hold until there is room. Nothing lists
+beforehand what will be deleted: to decide later, take the rule out of the list before upgrading. What
+is deleted is a copy, fetched again when it is next asked for as long as its upstream still has it.
+Promote an image you can't fetch again first: what another repository holds of it is kept.
+
 A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
 `vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
 time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
