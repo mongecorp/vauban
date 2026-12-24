@@ -3,13 +3,17 @@
 use std::collections::HashMap;
 
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 
 use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{
     Manifests, ManifestsError, RemovedFetches, RepositoryUsage, UncomposedManifests, UsageError,
 };
-use crate::contract::{ARTEFACT_INGESTED, ATTACHMENTS_WANTED, ArtefactIngested, AttachmentsWanted};
+use crate::contract::{
+    ARTEFACT_INGESTED, ATTACHMENTS_WANTED, ArtefactIngested, AttachmentsWanted, UPSTREAM_TAG_STALE,
+    UpstreamTagStale,
+};
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{Digest, UploadId};
 
@@ -418,6 +422,130 @@ impl Manifests for PostgresManifests {
             tag.to_string(),
             cached.to_string(),
             upstream.to_string(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn ask_tag_refresh(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        interval: Duration,
+    ) -> Result<bool, ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query!(
+            "INSERT INTO upstream_tag (repository_id, tag, checked_at)
+             SELECT tag.repository_id, tag.name, tag.updated_at
+               FROM tag JOIN repository ON repository.id = tag.repository_id
+              WHERE repository.name = $1 AND tag.name = $2
+             ON CONFLICT DO NOTHING",
+            repository.to_string(),
+            tag.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        let asked = sqlx::query!(
+            "UPDATE upstream_tag SET refresh_asked_at = now()
+               FROM repository
+              WHERE repository.id = upstream_tag.repository_id
+                AND repository.name = $1 AND upstream_tag.tag = $2
+                AND upstream_tag.checked_at < now() - make_interval(secs => $3)
+                AND (upstream_tag.refresh_asked_at IS NULL
+                     OR upstream_tag.refresh_asked_at < now() - make_interval(secs => $3))
+                AND (upstream_tag.retry_after IS NULL OR upstream_tag.retry_after <= now())",
+            repository.to_string(),
+            tag.to_string(),
+            interval.as_secs_f64(),
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(unavailable)?
+        .rows_affected()
+            > 0;
+        if asked {
+            let stale = UpstreamTagStale {
+                repository: repository.to_string(),
+                tag: tag.to_string(),
+            };
+            vauban_outbox::enqueue(&mut transaction, UPSTREAM_TAG_STALE, &stale)
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(asked)
+    }
+
+    async fn claim_tag_refresh(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        interval: Duration,
+        lease: Duration,
+    ) -> Result<Option<OffsetDateTime>, ManifestsError> {
+        sqlx::query_scalar!(
+            "UPDATE upstream_tag SET refreshing_since = now()
+               FROM repository
+              WHERE repository.id = upstream_tag.repository_id
+                AND repository.name = $1 AND upstream_tag.tag = $2
+                AND upstream_tag.checked_at < now() - make_interval(secs => $3)
+                AND (upstream_tag.refreshing_since IS NULL
+                     OR upstream_tag.refreshing_since < now() - make_interval(secs => $4))
+                AND (upstream_tag.retry_after IS NULL OR upstream_tag.retry_after <= now())
+             RETURNING upstream_tag.checked_at",
+            repository.to_string(),
+            tag.to_string(),
+            interval.as_secs_f64(),
+            lease.as_secs_f64(),
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
+
+    async fn tag_checked(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        upstream: Option<&Digest>,
+        claimed: OffsetDateTime,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "UPDATE upstream_tag
+                SET upstream_digest = CASE WHEN checked_at = $4 THEN $3 ELSE upstream_digest END,
+                    checked_at = CASE WHEN checked_at = $4 THEN now() ELSE checked_at END,
+                    refreshing_since = NULL, retry_after = NULL
+               FROM repository
+              WHERE repository.id = upstream_tag.repository_id
+                AND repository.name = $1 AND upstream_tag.tag = $2",
+            repository.to_string(),
+            tag.to_string(),
+            upstream.map(ToString::to_string),
+            claimed,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn tag_unanswered(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        retry_after: Option<OffsetDateTime>,
+    ) -> Result<(), ManifestsError> {
+        sqlx::query!(
+            "UPDATE upstream_tag SET refreshing_since = NULL, retry_after = $3
+               FROM repository
+              WHERE repository.id = upstream_tag.repository_id
+                AND repository.name = $1 AND upstream_tag.tag = $2",
+            repository.to_string(),
+            tag.to_string(),
+            retry_after,
         )
         .execute(&self.pool)
         .await

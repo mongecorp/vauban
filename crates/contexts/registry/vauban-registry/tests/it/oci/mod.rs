@@ -1145,6 +1145,24 @@ impl Registry {
         }
     }
 
+    /// The same registry, having a worker ask a remote's upstream where a tag points once the
+    /// last answer is older than `interval`; never when none.
+    pub fn refreshing_tags_after(self, interval: Option<std::time::Duration>) -> Self {
+        let router = router(
+            Oci::new(
+                PostgresRepositories::new(self.pool.clone()),
+                PostgresManifests::new(self.pool.clone()),
+                self.store.clone(),
+                downloads(),
+                self.trail.clone(),
+                self.access.clone(),
+            )
+            .recording_pulls_in(self.pulled.clone())
+            .refreshing_tags_after(interval),
+        );
+        Self { router, ..self }
+    }
+
     /// The same registry, where read access is decided as `readable` says.
     pub fn deciding(self, readable: Readable) -> Self {
         let access = DecidedAccess::new(readable);
@@ -2610,6 +2628,21 @@ impl Registry {
                     }
                     next.run(request).await
                 }
+            },
+        );
+        serve(self.router.clone().layer(gate)).await
+    }
+
+    /// Serves this registry, naming no digest when a manifest is asked for by HEAD.
+    pub async fn serve_naming_no_digest_on_head(&self) -> Served {
+        let gate = axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                let is_head = request.method() == Method::HEAD;
+                let mut response = next.run(request).await;
+                if is_head {
+                    response.headers_mut().remove("docker-content-digest");
+                }
+                response
             },
         );
         serve(self.router.clone().layer(gate)).await

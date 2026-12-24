@@ -141,6 +141,9 @@ registry:
   # Seconds a remote npm repository answers from a package's kept upstream document before work
   # reads it again; serve answers at once from the kept one meanwhile.
   npmPackumentRefreshSeconds: 600
+  # Seconds a remote OCI repository trusts where a tag points before work asks its upstream
+  # again; serve answers at once from what it holds meanwhile. 0 never asks.
+  ociTagRefreshSeconds: 600
   # Bytes of memory the read cache keeps small blobs in; zero runs without it.
   cacheMemorySize: 0
   # Bytes of node disk the read cache claims at startup; zero runs without it. The cache

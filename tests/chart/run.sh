@@ -473,6 +473,10 @@ expect "serve answers a kept npm package document until the interval the chart s
   "$(env "$serve" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
 expect "work reads a kept npm package document again after that interval" \
   "$(env "$work" VAUBAN_NPM_PACKUMENT_REFRESH_SECONDS) | .value" 600
+expect "serve trusts where a remote's tag points until the interval the chart sets" \
+  "$(env "$serve" VAUBAN_OCI_TAG_REFRESH_SECONDS) | .value" 600
+expect "work asks a remote's upstream where a tag points after that interval" \
+  "$(env "$work" VAUBAN_OCI_TAG_REFRESH_SECONDS) | .value" 600
 expect "serve sends no npm upstream a token unless a Secret is named" \
   "$(env "$serve" VAUBAN_NPM_UPSTREAM_CREDENTIALS) | .name" "" --set registry.npmUpstreamCredentialsSecret.name=
 for checking in work maintain; do

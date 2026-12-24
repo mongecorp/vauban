@@ -14,5 +14,6 @@ pub mod repository_access;
 mod stored_json_documents;
 pub mod upstream;
 pub mod upstream_packument_events;
+pub mod upstream_tag_events;
 
 pub use stored_json_documents::StoredJsonDocuments;
