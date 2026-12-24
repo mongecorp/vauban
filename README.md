@@ -150,62 +150,39 @@ DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path pro
 
 ### Try it on your machine
 
-With Docker, Rust, pnpm, `just`, `curl` and `openssl` installed, this runs Vauban from this
-repository, with a first operator and the repository Get started names:
+With Docker and Docker Compose, this builds Vauban from this repository and starts it, with a first
+operator and the repository Get started names:
 
 ```bash
-just up
-export DATABASE_URL=postgres://vauban_app:app_pw@localhost:5432/vauban
-export VAUBAN_MIGRATION_DATABASE_URL=postgres://vauban_migration:migration_pw@localhost:5432/vauban
-export VAUBAN_AUDIT_DATABASE_URL=postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban
-export VAUBAN_S3_ENDPOINT=http://localhost:9000 VAUBAN_S3_REGION=garage VAUBAN_S3_BUCKET=vauban
-export VAUBAN_S3_ACCESS_KEY_ID=GK00000000000000000000000a
-export VAUBAN_S3_SECRET_ACCESS_KEY=0000000000000000000000000000000000000000000000000000000000000000
-export VAUBAN_PUBLIC_URL=http://localhost:4200
-export VAUBAN_BOOTSTRAP_PRINCIPAL=operator VAUBAN_BOOTSTRAP_PASSWORD=choose-a-long-password
-export VAUBAN_OCI_ENABLED=true
-export VAUBAN_TOKEN_SIGNING_KEYS="local=$(openssl rand -base64 32)"
-export VAUBAN_TOTP_KEYS="local=$(openssl rand -base64 32)"
-cargo run --bin vauban -- serve --listen 127.0.0.1:8080 &
-cargo run --bin vauban -- work --listen 127.0.0.1:0 &
-until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
-VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
-  cargo run --bin vauban -- maintain --apply-declaration
-VAUBAN_ADVISORY_FEEDS=Alpine VAUBAN_ADVISORY_MIRROR="$(mktemp -d)" \
-  VAUBAN_ADVISORY_SOURCE=https://osv-vulnerabilities.storage.googleapis.com \
-  cargo run --bin vauban -- maintain
-(cd web && pnpm install && pnpm start)
+docker compose -f deploy/try/compose.yaml up -d --wait
+docker compose -f deploy/try/compose.yaml logs secrets
 ```
 
-With nothing cached, that takes about five minutes on four cores and a fast connection, downloads
-about 450 MB beside the Rust toolchain, and fills 5 GB of disk. Alpine's advisories are 10 MB of
-that download and under two of those minutes.
+The second command prints the address and the password to sign in with as `operator`. Every
+password and key is generated at the first start and kept in a volume of its own, so the file holds
+none. To start from a published image rather than build one, name it with `VAUBAN_IMAGE` and
+`VAUBAN_WEB_IMAGE`; `VAUBAN_PORT` moves it off port 8080.
 
-Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
-works as shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB, in
-another terminal:
+Then open `http://localhost:8080`, sign in, and follow Get started: its `docker login` works as
+shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB:
 
 ```bash
 docker pull alpine:3.18.0
-docker tag alpine:3.18.0 localhost:4200/released:3.18.0
-docker push localhost:4200/released:3.18.0
+docker tag alpine:3.18.0 localhost:8080/released:3.18.0
+docker push localhost:8080/released:3.18.0
 ```
 
 Docker may note that not all multi-platform content is present: only your platform's image was
 pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
-have a fix.
+have a fix, once Alpine's are downloaded, a minute or two after the start.
 
-To stop it all, press Ctrl+C in the first terminal, which ends the web server. Then, in that same
-terminal, end `serve` and `work`, and remove the database and the store with all they hold:
+It is for trying Vauban, not for running it: one copy of everything, no backups and no TLS, open to
+this machine only. [Installing](#installing) covers an install others use, from the chart. To stop
+it and remove all it holds:
 
 ```bash
-kill %1 %2
-just down
+docker compose -f deploy/try/compose.yaml down -v
 ```
-
-The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
-does. These values are for your machine only; [Installing](#installing) covers an install others
-use.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
@@ -347,9 +324,11 @@ that volume: grow the volume, and once it is back that next run completes the re
 
 ### Signals and alerts
 
-`serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`; no sample
-carries a label, so none can carry a credential or a principal's name. With the Prometheus
-Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
+`serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
+labels take a fixed set of values: `protocol` (`oci`, `npm`, `maven`, `api`) and `status` (`500`,
+`502`, `503`, `other`) on the request counters, and `subscriber`, the context an event is delivered
+to, on the outbox's gauges. So no sample can carry a credential or a principal's name. With the
+Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 `monitoring.alerts.enabled` adds the recommended rules — what each means, and what to do:
 
 | Alert | Severity | What it means | What to do |
@@ -657,10 +636,13 @@ The policy is one TOML text, under **Policy as text** on the Policies screen, or
 `disabled_for`, the repositories that do not inherit it, if any. Name a repository as it is declared:
 nothing reached under it inherits the rule either, so `hub` covers `hub/library/nginx`, while
 `hub/library/nginx` covers that image alone. What a virtual repository serves is still judged where a
-member enforces policy, unless the rule is disabled for that member too. `author` and `modified_at`
-must be there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
-Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
-before it is in force.
+member enforces policy, unless the rule is disabled for that member too. A name no repository is
+declared as changes nothing, and saving accepts it, since the repository may be declared later: the
+preview and the Policies screen name each one to whoever may change the policy, but a mistake below
+a remote's name can't be told from an image not pulled yet. `author` and `modified_at` must be
+there, but are not taken from the text: whoever saves a changed rule becomes its author, then. Paste
+a rule below those in the text and choose **Save…**: what the draft would refuse is shown before it
+is in force.
 
 A finding of severity `high` or above refuses the artefact. The severities are `low`, `medium`,
 `high` and `critical`, and an advisory that states none counts as `critical`:
@@ -750,6 +732,20 @@ author = "operator"
 modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 ```
+
+With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
+stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
+artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
+on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
+signer. A component it claims that Vauban compares with no advisory counts as read only in part,
+which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
+advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
+all leave it out counts for nothing. A
+repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
+Turn it on once every `serve` runs this release, which
+`kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
+older one answers by what it knows.
 
 Through the API, a session is signed in at `/api/session`, with its second factor at
 `/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's
@@ -1188,6 +1184,9 @@ what is declared each time the list is applied: a grant no longer declared is ta
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
 below it. Reading through a virtual repository takes the right to read both the virtual repository
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+`set-policy=` on a repository turns its enforcement on and off and declares which signers it
+trusts; the policy itself is one text for the whole install, and only the install's administrator
+changes it.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as

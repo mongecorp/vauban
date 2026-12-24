@@ -14,6 +14,7 @@ use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::{Caller, PrincipalId, PrincipalNames, Sessions};
 use vauban_intel::contract::BaseScore;
 
+use super::supplied_composition::SuppliedCompositionView;
 use super::waivers::{CONSEQUENCES, ScopeView, WAIVERS};
 use crate::application::port::{DenialAccess, Denials, StandingVerdicts};
 use crate::application::{
@@ -201,6 +202,9 @@ pub struct DenialView {
     /// Why the component's licence refused it, for a licence rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     licence: Option<LicenceShortfallView>,
+    /// The signed SBOM the artefact was judged on, where Vauban could not read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    supplied: Option<SuppliedCompositionView>,
     /// The declared repository whose trust judged the signatures or the provenance, for a refusal
     /// requiring one: the repository judged, or the declared one above it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -455,6 +459,7 @@ impl DenialView {
             .and_then(SignatureShortfall::signer);
         let kind = denial.refusal_kind().map_or("unknown", RefusalKind::as_str);
         let licence = LicenceShortfallView::of(&denial);
+        let supplied = denial.supplied.clone().map(SuppliedCompositionView::from);
         let judged = denial.judged;
         Self {
             reference: denial.reference.as_str().to_owned(),
@@ -479,6 +484,7 @@ impl DenialView {
             signed_by: signer.map(|(identity, _)| identity.to_owned()),
             signed_by_issuer: signer.and_then(|(_, issuer)| issuer.map(str::to_owned)),
             licence,
+            supplied,
             signature_algorithm: denial
                 .signature
                 .as_ref()

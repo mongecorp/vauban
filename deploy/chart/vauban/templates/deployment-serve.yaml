@@ -25,11 +25,14 @@ spec:
         app.kubernetes.io/component: serve
     spec:
       {{- include "vauban.podDefaults" . | nindent 6 }}
-      terminationGracePeriodSeconds: {{ .Values.serve.terminationGracePeriodSeconds }}
+      terminationGracePeriodSeconds: {{ add .Values.serve.terminationGracePeriodSeconds (.Values.stopDelaySeconds | int64) }}
       containers:
         - name: serve
           image: {{ include "vauban.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          lifecycle:
+            preStop:
+              exec: { command: [sleep, "{{ .Values.stopDelaySeconds | int64 }}"] }
           args: [serve]
           {{- if and .Values.registry.enabled (not .Values.serve.databaseSecret.name) }}
           {{- fail "registry.enabled requires serve.databaseSecret.name" }}

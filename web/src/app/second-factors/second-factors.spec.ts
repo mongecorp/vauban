@@ -254,6 +254,76 @@ describe('SecondFactors', () => {
     );
   });
 
+  /** Names an authenticator app being added, and sends its first code. */
+  async function sentAFirstCode(fixture: ComponentFixture<SecondFactors>) {
+    control('Add an authenticator app')!.click();
+    answer(
+      { method: 'POST', url: '/offered/totp' },
+      {
+        id: LAPTOP.id,
+        secret: 'JBSWY3DPEHPK3PXP',
+        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
+        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
+      },
+      CREATED,
+    );
+    await settled(fixture);
+    type('Name of the authenticator app (required)', 'Laptop');
+    type('Code from your authenticator app (required)', '123456');
+    control('Confirm')!.click();
+    await settled(fixture);
+  }
+
+  /** Adds an authenticator app whose first code the server refuses with `problem`. */
+  async function refusedItsFirstCode(
+    fixture: ComponentFixture<SecondFactors>,
+    problem: { type: string; detail: string; status: number },
+  ) {
+    await sentAFirstCode(fixture);
+    answer({ method: 'POST', url: '/offered/totp/a2/confirmation' }, problem, {
+      status: problem.status,
+      statusText: 'Refused',
+    });
+    await settled(fixture);
+    return document.querySelector<HTMLInputElement>('#totp-code')!;
+  }
+
+  it('tells a wrong first code beside its field, which is invalid and described by it', async () => {
+    const fixture = await opened();
+
+    const field = await refusedItsFirstCode(fixture, {
+      type: 'urn:vauban:problem:totp-code-wrong',
+      detail: 'The code is not right. Type the one the authenticator shows now.',
+      status: 422,
+    });
+
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent?.trim(),
+    ).toBe('The code is not right. Type the one the authenticator shows now.');
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(text(fixture)).not.toContain('urn:vauban:problem:totp-code-wrong');
+    expect(control('Copy error code')).toBeUndefined();
+  });
+
+  it('tells a refusal that is not about the first code with its error code, away from the field', async () => {
+    const fixture = await opened();
+
+    const field = await refusedItsFirstCode(fixture, {
+      type: 'urn:vauban:problem:no-such-totp-enrolment',
+      detail: 'No one-time code factor of yours awaits confirmation by that id.',
+      status: 404,
+    });
+
+    expect(field.getAttribute('aria-invalid')).not.toBe('true');
+    expect(field.getAttribute('aria-describedby')).toBeNull();
+    expect(text(fixture)).toContain(
+      'No one-time code factor of yours awaits confirmation by that id.',
+    );
+    expect(text(fixture)).toContain('urn:vauban:problem:no-such-totp-enrolment');
+    expect(control('Copy error code')).toBeDefined();
+  });
+
   it('adds a passkey as offered, named by the person', async () => {
     const fixture = await opened();
     passkeys.create.mockResolvedValue({ id: 'created-credential' });
@@ -301,22 +371,7 @@ describe('SecondFactors', () => {
     confirmed: object,
     held: object,
   ) {
-    control('Add an authenticator app')!.click();
-    answer(
-      { method: 'POST', url: '/offered/totp' },
-      {
-        id: LAPTOP.id,
-        secret: 'JBSWY3DPEHPK3PXP',
-        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
-        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
-      },
-      CREATED,
-    );
-    await settled(fixture);
-    type('Name of the authenticator app (required)', 'Laptop');
-    type('Code from your authenticator app (required)', '123456');
-    control('Confirm')!.click();
-    await settled(fixture);
+    await sentAFirstCode(fixture);
     answer({ method: 'POST', url: '/offered/totp/a2/confirmation' }, confirmed, CREATED);
     await settled(fixture);
     await reread(fixture, held);

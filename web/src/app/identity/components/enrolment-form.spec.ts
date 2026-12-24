@@ -246,6 +246,7 @@ describe('EnrolmentForm', () => {
     await settled(fixture);
 
     const field = element(fixture).querySelector('#enrolment-code')!;
+    expect(field.getAttribute('aria-invalid')).toBe('true');
     const describedBy = field.getAttribute('aria-describedby') ?? '';
     expect(
       element(fixture).querySelector(`#${describedBy.split(' ').pop()}`)?.textContent,

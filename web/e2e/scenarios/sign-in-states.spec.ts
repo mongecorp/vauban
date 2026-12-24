@@ -215,10 +215,12 @@ test.describe('enrolling', () => {
       await page.getByRole('button', { name: 'Join' }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up a second factor');
       await page.getByRole('button', { name: 'Use an authenticator app' }).click();
-      await page.getByLabel(/Code from your authenticator app/).fill('000000');
+      const code = page.getByLabel(/Code from your authenticator app/);
+      await code.fill('000000');
       await page.getByRole('button', { name: 'Confirm' }).click();
 
-      await expect(page.locator('#enrolment-code-refusal')).toBeVisible();
+      await expect(code).toHaveAccessibleDescription(/not right/);
+      await expect(code).toHaveAttribute('aria-invalid', 'true');
       await expectAccessible(page, 'Set up a second factor, a code refused');
     } finally {
       await administrator.reload();

@@ -29,6 +29,44 @@ pub struct ArtefactFacts {
     pub index_provenances: Vec<IndexProvenances>,
     pub aged_from: OffsetDateTime,
     pub advisories_refreshed_at: OffsetDateTime,
+    /// The signed SBOM standing in for a composition Vauban could not read, where the policy
+    /// accepts one.
+    pub supplied: Option<SupplyStanding>,
+}
+
+/// A signed SBOM its repository trusts, and whether the artefact is judged on it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "standing", rename_all = "kebab-case")]
+pub enum SupplyStanding {
+    JudgedOn(SuppliedComposition),
+    /// A licence rule is in force, and an SBOM states no licence Vauban reads.
+    LicencesUnstated(SuppliedComposition),
+}
+
+impl SupplyStanding {
+    pub fn composition(&self) -> &SuppliedComposition {
+        match self {
+            Self::JudgedOn(supplied) | Self::LicencesUnstated(supplied) => supplied,
+        }
+    }
+}
+
+/// An SBOM its publisher supplied and signed, standing in for a composition Vauban could not read.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SuppliedComposition {
+    pub sbom: String,
+    pub signer: SupplySigner,
+    /// How many components it claims, and how many of them were compared with no advisory.
+    pub components: u64,
+    pub uncompared: u64,
+}
+
+/// Who signed a supplied SBOM, as its repository trusts them.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "by", rename_all = "kebab-case")]
+pub enum SupplySigner {
+    Identity { identity: String, issuer: String },
+    Key { fingerprint: String },
 }
 
 impl ArtefactFacts {
