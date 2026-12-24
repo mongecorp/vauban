@@ -10,7 +10,8 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use vauban_identity::application::{Holder, declare_repository_grants};
+use vauban_identity::application::{Grants, Holder, declare_repository_grants};
+use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
@@ -119,6 +120,36 @@ impl ServedRegistry {
     pub fn reads_signed_in(&self, path: &str) -> Answer {
         let credential = format!("Cookie: __Host-vauban_session={}", self.session);
         self.asks_with(&credential, "GET", path, "application/json", b"")
+    }
+
+    /// A change the holder makes from the web interface's own pages.
+    pub fn changes_signed_in(&self, method: &str, path: &str) -> Answer {
+        let credential = format!(
+            "Cookie: __Host-vauban_session={}\r\nSec-Fetch-Site: same-origin",
+            self.session
+        );
+        self.asks_with(&credential, method, path, "application/json", b"")
+    }
+
+    /// Lets the holder do `action` wherever it can be granted.
+    pub async fn lets_its_holder(&self, action: Action) {
+        let pool = self.database.pool().await;
+        let holder = sqlx::query_scalar("SELECT id FROM principal WHERE name = 'holder'")
+            .fetch_one(&pool)
+            .await
+            .expect("the holder is kept");
+        let repositories: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM repository")
+            .fetch_all(&pool)
+            .await
+            .expect("the repositories are readable");
+        let resources = repositories.into_iter().map(Resource::repository);
+        let grants = PostgresGrants::new(pool);
+        for grant in resources
+            .chain([Resource::install()])
+            .filter_map(|on| Grant::new(PrincipalId::from_uuid(holder), action, on).ok())
+        {
+            grants.give(&grant).await.expect("the grant is kept");
+        }
     }
 
     fn asks_with(

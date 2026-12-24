@@ -209,6 +209,20 @@ impl ComparedComponents for FortyUncompared {
     }
 }
 
+/// The artefact's one component, counted once its composition is recorded: while it is first judged.
+struct ComposedWhileJudged(AgesAsked);
+
+impl ComparedComponents for ComposedWhileJudged {
+    async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
+        let is_composed = !self.0.0.lock().expect("an unpoisoned record").is_empty();
+        Ok(is_composed.then(|| Comparison {
+            components: 1,
+            uncompared: 0,
+            uncompared_systems: Vec::new(),
+        }))
+    }
+}
+
 struct Session;
 
 impl Sessions for Session {
@@ -1057,6 +1071,32 @@ async fn a_verdict_says_how_many_components_were_not_compared_and_stays_as_judge
             &json!({ "components": 101, "uncompared": 40, "uncomparedSystems": ["Go"] })
         )
     );
+}
+
+#[tokio::test]
+async fn an_artefact_composed_while_it_is_judged_has_its_components_counted() {
+    let judging = AgesAsked::default();
+    let router = artefact_verdicts_router(ArtefactVerdictsApi::new(
+        Readable(vec![placement("team/app")]),
+        judging.clone(),
+        Attached::default(),
+        Waiving(Some(false)),
+        Promotable(Some(false)),
+        ComposedWhileJudged(judging),
+        Session,
+    ));
+    let request = Request::get(format!("/api/artefacts/{DIGEST}/verdicts"))
+        .header(header::COOKIE, SESSION)
+        .body(Body::empty())
+        .expect("a request");
+
+    let response = router.oneshot(request).await.expect("a response");
+
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("a body");
+    let body: Value = serde_json::from_slice(&body).expect("a JSON body");
+    assert_eq!(body["verdicts"][0]["comparison"]["components"], json!(1));
 }
 
 #[tokio::test]

@@ -9,10 +9,10 @@ use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
 use crate::served_registry::ServedRegistry;
 use crate::signed_on_its_index::{APP, IMAGE, image, index_listing};
 
-const CVE: &str = "CVE-2099-0001";
+pub const CVE: &str = "CVE-2099-0001";
 
 /// Keeps a record of [`CVE`] naming the package every [`image`] installs.
-async fn the_advisory(registry: &ServedRegistry) {
+pub async fn the_advisory(registry: &ServedRegistry) {
     let record = json!({
         "id": CVE, "modified": "2026-12-01T00:00:00Z",
         "affected": [{

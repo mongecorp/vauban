@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 use vauban_policy_contract::WaiversInForce;
 use vauban_registry::contract::{ArtefactHoldings, ReadableAuthorities};
 
@@ -227,7 +228,7 @@ where
     .await;
     match page {
         Ok(page) => Json(view_of(page, &filter)).into_response(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 
@@ -276,7 +277,7 @@ where
             holdings,
         })
         .into_response(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 
