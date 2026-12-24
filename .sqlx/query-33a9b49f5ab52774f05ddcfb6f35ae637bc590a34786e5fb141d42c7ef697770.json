@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT current_setting('search_path') AS \"search_path!\",\n                  COALESCE(has_schema_privilege(current_schema(), 'CREATE'), false)\n                      AS \"may_create!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "search_path!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "may_create!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "33a9b49f5ab52774f05ddcfb6f35ae637bc590a34786e5fb141d42c7ef697770"
+}

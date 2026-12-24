@@ -5,11 +5,21 @@ use vauban_preflight::{REQUIRED_ROLES, database_gaps, rebuild_sizes};
 
 const MIGRATION: &str = "postgres://vauban_migration:migration_pw@localhost:5432/vauban";
 const APP: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
+/// A database of the same server that holds no schema of Vauban's.
+const WITHOUT_THE_SCHEMA: &str = "postgres://vauban_migration:migration_pw@localhost:5432/postgres";
 
 async fn connected(url: &str) -> PgConnection {
     PgConnection::connect(url)
         .await
         .expect("the database `just up` starts")
+}
+
+/// The search path of a role never given one: its own name, then a schema that is not its own.
+async fn as_created(connection: &mut PgConnection) {
+    sqlx::query(r#"SET search_path = "$user", information_schema"#)
+        .execute(connection)
+        .await
+        .unwrap();
 }
 
 fn prerequisites(gaps: &[vauban_preflight::Gap]) -> Vec<&str> {
@@ -68,6 +78,64 @@ async fn names_a_role_that_may_not_create_in_the_schema() {
     let gaps = database_gaps(&mut app, REQUIRED_ROLES, None).await.unwrap();
 
     assert_eq!(prerequisites(&gaps), ["the right to create in the schema"]);
+    assert!(
+        gaps[0]
+            .remedy
+            .ends_with("ALTER SCHEMA vauban OWNER TO vauban_migration"),
+        "{}",
+        gaps[0].remedy
+    );
+}
+
+#[tokio::test]
+async fn names_the_schema_that_does_not_exist_and_what_creates_it_for_the_role() {
+    let mut migration = connected(WITHOUT_THE_SCHEMA).await;
+
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, None)
+        .await
+        .unwrap();
+
+    assert_eq!(prerequisites(&gaps), ["the schema vauban"]);
+    assert!(
+        gaps[0]
+            .remedy
+            .contains("CREATE SCHEMA vauban AUTHORIZATION vauban_migration"),
+        "{}",
+        gaps[0].remedy
+    );
+}
+
+#[tokio::test]
+async fn names_the_missing_schema_and_the_search_path_a_new_role_was_never_given() {
+    let mut migration = connected(WITHOUT_THE_SCHEMA).await;
+    as_created(&mut migration).await;
+
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        prerequisites(&gaps),
+        [
+            "the schema vauban",
+            "a schema on the migration role's search_path"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn never_hands_the_role_a_schema_it_was_not_told_to_use() {
+    let mut migration = connected(MIGRATION).await;
+    as_created(&mut migration).await;
+
+    let gaps = database_gaps(&mut migration, REQUIRED_ROLES, None)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        prerequisites(&gaps),
+        ["a schema on the migration role's search_path"]
+    );
 }
 
 #[tokio::test]

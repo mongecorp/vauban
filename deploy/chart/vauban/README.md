@@ -96,13 +96,13 @@ left out by mistake retires nothing: every repository stays as last declared. Th
 ```sh
 helm pull oci://ghcr.io/mongecorp/charts/vauban --version <version> --untar
 cp vauban/examples/first-install.yaml values.yaml   # then edit it
-helm install vauban oci://ghcr.io/mongecorp/charts/vauban --version <version> \
+helm upgrade --install vauban oci://ghcr.io/mongecorp/charts/vauban --version <version> \
   --namespace vauban --values values.yaml
 ```
 
 The migrate hook runs first; if the preflight finds a gap, the install stops and its log says
-what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are ready, sign in at
-`https://<ingress.host>` as the operator's principal.
+what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run the same command
+again. Once the pods are ready, sign in at `https://<ingress.host>` as the operator's principal.
 
 ## Advisory feeds
 

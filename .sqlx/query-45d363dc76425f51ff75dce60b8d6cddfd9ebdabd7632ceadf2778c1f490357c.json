@@ -1,21 +1,23 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT has_schema_privilege(current_schema(), 'CREATE') AS \"may_create!\"",
+  "query": "SELECT to_regnamespace($1) IS NOT NULL AS \"exists!\"",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "may_create!",
+        "name": "exists!",
         "type_info": "Bool",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Text"
+      ]
     },
     "nullable": [
       null
     ]
   },
-  "hash": "5e861572a3cabb8ddf124f6ab389fbd4585e092096f4329dc031a5cf74f601d9"
+  "hash": "45d363dc76425f51ff75dce60b8d6cddfd9ebdabd7632ceadf2778c1f490357c"
 }
