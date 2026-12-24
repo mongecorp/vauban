@@ -36,17 +36,22 @@ export class DeclaredRepositories {
   readonly repositories = signal<RepositorySummaryView[] | undefined>(undefined);
   readonly filter = signal<RepositoryFilter>({});
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** The filters the server last answered for; none before its first answer. */
+  private readonly answered = signal<RepositoryFilter | undefined>(undefined);
 
   /** The filters the address asks for and the list does not have, as the server refused them. */
   readonly notKnown = computed(() =>
-    filtersNotKnown(this.refusal(), FILTER_NAMES, { ...this.filter() }),
+    filtersNotKnown(this.refusal(), FILTER_NAMES, { ...this.answered() }),
   );
 
   readonly isReading = computed(() => !this.repositories() && !this.refusal());
 
-  /** The filters in force, said in words, so a narrowed list never looks whole. */
+  /** The filters the list shows, said in words once the server answers, so a narrowed list never looks whole. */
   readonly statement = computed(() => {
-    const filter = this.filter();
+    const filter = this.answered();
+    if (!filter) {
+      return '';
+    }
     const said = [
       filter.prefix && $localize`whose name starts with “${filter.prefix}:prefix:”`,
       filter.kind && ofKind(filter.kind),
@@ -72,7 +77,9 @@ export class DeclaredRepositories {
 
   async narrow(change: RepositoryFilter): Promise<void> {
     this.filter.update((filter) => ({ ...filter, ...change }));
-    const read = await listed(this.server, this.home, this.filter());
+    const asked = this.filter();
+    const read = await listed(this.server, this.home, asked);
+    this.answered.set(asked);
     if ('problem' in read) {
       this.refusal.set(read.problem);
       return;

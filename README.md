@@ -325,9 +325,11 @@ that volume: grow the volume, and once it is back that next run completes the re
 
 ### Signals and alerts
 
-`serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`; no sample
-carries a label, so none can carry a credential or a principal's name. With the Prometheus
-Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
+`serve` (with the registry on) and `work` export Prometheus metrics at `/metrics`. Their only
+labels take a fixed set of values: `protocol` (`oci`, `npm`, `maven`, `api`) and `status` (`500`,
+`502`, `503`, `other`) on the request counters, and `subscriber`, the context an event is delivered
+to, on the outbox's gauges. So no sample can carry a credential or a principal's name. With the
+Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 `monitoring.alerts.enabled` adds the recommended rules — what each means, and what to do:
 
 | Alert | Severity | What it means | What to do |
@@ -1152,6 +1154,9 @@ what is declared each time the list is applied: a grant no longer declared is ta
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
 below it. Reading through a virtual repository takes the right to read both the virtual repository
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+`set-policy=` on a repository turns its enforcement on and off and declares which signers it
+trusts; the policy itself is one text for the whole install, and only the install's administrator
+changes it.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
