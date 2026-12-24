@@ -240,6 +240,80 @@ describe('Artefacts', () => {
     expect(rows()[1]).not.toContain('Released');
   });
 
+  /** Release notes pushed as a referrer of team/app:1.0, judged on their own. */
+  const NOTES = {
+    ...PENDING,
+    digest: `sha256:${'d07e'.repeat(16)}`,
+    referred: {
+      artifactType: 'application/vnd.example.release-notes',
+      subject: {
+        digest: PENDING.digest,
+        links: { self: { method: 'GET', href: `/api/artefacts/${PENDING.digest}` } },
+        tags: ['1.0'],
+      },
+    },
+  };
+
+  function referred() {
+    return document.querySelector<HTMLElement>('tbody tr p');
+  }
+
+  it('says what a listed referrer refers to, by its subject and tag, and the type it states', async () => {
+    await opened(page({ artefacts: [NOTES] }));
+
+    expect(referred()?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Refers to team/app:1.0, as application/vnd.example.release-notes',
+    );
+  });
+
+  it('opens the subject of a listed referrer on its own page', async () => {
+    await opened(page({ artefacts: [NOTES] }));
+
+    expect(referred()?.querySelector('a')?.getAttribute('href')).toBe(
+      `/supply/artefacts/${PENDING.digest}`,
+    );
+  });
+
+  it('names an untagged subject by its repository and digest', async () => {
+    const untagged = { ...NOTES.referred, subject: { ...NOTES.referred.subject, tags: [] } };
+    await opened(page({ artefacts: [{ ...NOTES, referred: untagged }] }));
+
+    expect(referred()?.textContent).toContain('Refers to team/app, sha256:b1d6b1d6b1d6,');
+  });
+
+  it('names a subject its repository no longer holds without a way to it', async () => {
+    const gone = { ...NOTES.referred, subject: { ...NOTES.referred.subject, links: null } };
+    await opened(page({ artefacts: [{ ...NOTES, referred: gone }] }));
+
+    expect([referred()?.textContent, referred()?.querySelector('a')]).toEqual([
+      expect.stringContaining('Refers to team/app:1.0'),
+      null,
+    ]);
+  });
+
+  it('says only what a referrer that states no type refers to', async () => {
+    const typeless = { ...NOTES.referred, artifactType: null };
+    await opened(page({ artefacts: [{ ...NOTES, referred: typeless }] }));
+
+    expect(referred()?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Refers to team/app:1.0');
+  });
+
+  it('says nothing of a subject for an artefact that refers to none', async () => {
+    await opened(page({ artefacts: [PENDING] }));
+
+    expect(referred()).toBeNull();
+  });
+
+  it('moves between artefacts with the arrow keys, past the subject a referrer names', async () => {
+    await opened(page({ artefacts: [NOTES, RELEASED] }));
+    const [notes, , released] = links();
+    notes.focus();
+
+    notes.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+
+    expect(document.activeElement).toBe(released);
+  });
+
   it('narrows the list by search, repository, ecosystem and verdict, asking only for those chosen', async () => {
     const fixture = await opened();
     type('Search', 'app');

@@ -24,6 +24,7 @@ import { packageVersion } from '@shared/named';
 import { verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];
+type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
 
 /** The artefacts as spacious rows: where each is held, its tags, its digest, when and how judged. */
 @Component({
@@ -81,6 +82,10 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
                     · <ng-container i18n>in {{ artefact.repository }}</ng-container>
                   }
                 </div>
+                @if (artefact.referred; as referred) {
+                  <!-- prettier-ignore -->
+                  <p class="text-muted-foreground text-xs wrap-anywhere" i18n>Refers to @if (referred.subject.links) {<a class="underline underline-offset-4" [routerLink]="['/supply/artefacts', referred.subject.digest]">{{ subject(artefact.repository, referred.subject) }}</a>} @else {<span>{{ subject(artefact.repository, referred.subject) }}</span>}@if (referred.artifactType; as artifactType) {, as <code>{{ artifactType }}</code>}</p>
+                }
                 <div class="flex flex-col gap-1 sm:hidden">
                   <span class="font-mono text-xs" i18n>Pushed {{ moment(artefact.pushedAt) }}</span>
                   <ng-container *ngTemplateOutlet="verdictOf; context: { $implicit: artefact }" />
@@ -120,7 +125,10 @@ export class ArtefactRows {
   /** Moves the focus to the artefact `by` rows away, staying on the first or the last. */
   protected step(event: Event, by: number) {
     event.preventDefault();
-    const links = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('tbody a'));
+    const links = Array.from(
+      this.host.nativeElement.querySelectorAll<HTMLElement>('tbody tr'),
+      (row) => row.querySelector<HTMLElement>('a'),
+    );
     const next = links[links.indexOf(event.target as HTMLElement) + by];
     next?.focus();
   }
@@ -141,6 +149,12 @@ export class ArtefactRows {
     }
     const tags = new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(artefact.tags);
     return $localize`${shown}:artefact:, tagged ${tags}:tags:, ${digest}:digest:`;
+  }
+
+  /** A referrer's subject, held in its repository: by its first tag, or by its digest. */
+  protected subject(repository: string, { digest, tags }: ReferredSubjectView): string {
+    const [tag] = tags;
+    return tag ? `${repository}:${tag}` : `${repository}, ${this.short(digest)}`;
   }
 
   protected short(digest: string): string {

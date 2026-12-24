@@ -220,8 +220,6 @@ export async function pushedSbomAbout(
   subject: string,
   purls: readonly string[],
 ): Promise<string> {
-  const request = await requests.newContext({ baseURL: REGISTRY });
-  const bearer = await bearerFor(app, request, principal, repository);
   const document = Buffer.from(
     JSON.stringify({
       bomFormat: 'CycloneDX',
@@ -229,6 +227,34 @@ export async function pushedSbomAbout(
       components: purls.map((purl) => ({ type: 'library', name: purl, purl })),
     }),
   );
+  return pushedReferrer(app, principal, repository, subject, CYCLONEDX, document);
+}
+
+/**
+ * Pushes, as `pushedSbomAbout` does, a document stating `artifactType` as a referrer of the image
+ * `subject`: one policy judges on its own; answers its manifest's digest.
+ */
+export async function pushedReferrerAbout(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  subject: string,
+  artifactType: string,
+): Promise<string> {
+  const document = Buffer.from(`Notes on ${subject}`);
+  return pushedReferrer(app, principal, repository, subject, artifactType, document);
+}
+
+async function pushedReferrer(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  subject: string,
+  artifactType: string,
+  document: Buffer,
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
   const empty = Buffer.from('{}');
   const [documentDigest, emptyDigest] = [
     await pushedBlob(request, bearer, repository, document),
@@ -238,13 +264,13 @@ export async function pushedSbomAbout(
     JSON.stringify({
       schemaVersion: 2,
       mediaType: OCI_MANIFEST,
-      artifactType: CYCLONEDX,
+      artifactType,
       config: {
         mediaType: 'application/vnd.oci.empty.v1+json',
         digest: emptyDigest,
         size: empty.length,
       },
-      layers: [{ mediaType: CYCLONEDX, digest: documentDigest, size: document.length }],
+      layers: [{ mediaType: artifactType, digest: documentDigest, size: document.length }],
       subject: { mediaType: OCI_MANIFEST, digest: subject, size: 1 },
     }),
   );
