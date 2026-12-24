@@ -1,6 +1,7 @@
 //! The artefacts list over the real store: four pages read in a row, what a list narrowed by
 //! verdict reads at most, within the list's budget at 100,000 placements in one repository among
-//! hundreds of small ones, and with as many npm versions and Maven releases beside them.
+//! hundreds of small ones, with a tag for each, and with as many npm versions and Maven releases
+//! beside them.
 
 use std::time::{Duration, Instant};
 
@@ -161,6 +162,26 @@ async fn a_crowded_maven_repository() {
         .expect("the planner learns the new rows");
 }
 
+/// A tag for each artefact of the crowded repository; kept once, so every run after the first finds
+/// them.
+async fn a_tag_for_each_artefact_of_the_crowded_repository() {
+    let migration = connected("VAUBAN_MIGRATION_DATABASE_URL", MIGRATION).await;
+    sqlx::query(
+        "INSERT INTO tag (repository_id, name, artefact_id)
+         SELECT repository_id, right(digest, 60), artefact_id
+         FROM manifest JOIN artefact ON artefact.id = artefact_id WHERE repository_id = $1
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(REPOSITORY)
+    .execute(&migration)
+    .await
+    .expect("the tags are kept");
+    sqlx::query("ANALYZE tag")
+        .execute(&migration)
+        .await
+        .expect("the planner learns the new rows");
+}
+
 /// [`SMALL_REPOSITORIES`] repositories of [`SMALL_PLACEMENTS`] artefacts each, as an install with
 /// many teams holds; kept once, so every run after the first finds them.
 async fn many_small_repositories() {
@@ -239,6 +260,17 @@ async fn p95_of_requests_over(authorities: &[Uuid]) -> Duration {
 #[tokio::test]
 async fn a_list_request_reads_its_pages_within_the_list_budget_at_a_hundred_thousand_placements() {
     a_crowded_repository().await;
+    many_small_repositories().await;
+
+    let p95 = p95_of_requests_over(&[REPOSITORY]).await;
+
+    assert!(p95 < LIST_BUDGET, "p95 {p95:?}");
+}
+
+#[tokio::test]
+async fn a_list_request_over_tagged_images_reads_its_pages_within_the_list_budget() {
+    a_crowded_repository().await;
+    a_tag_for_each_artefact_of_the_crowded_repository().await;
     many_small_repositories().await;
 
     let p95 = p95_of_requests_over(&[REPOSITORY]).await;
