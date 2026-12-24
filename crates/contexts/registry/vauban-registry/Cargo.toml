@@ -30,6 +30,7 @@ vauban-composition-contract.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
 vauban-intel-contract.workspace = true
+vauban-long-reads.workspace = true
 vauban-outbox.workspace = true
 vauban-policy-contract.workspace = true
 vauban-storage.workspace = true

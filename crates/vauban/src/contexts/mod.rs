@@ -37,6 +37,8 @@ pub fn authorising(pool: &PgPool) -> Authorising {
 /// What the screens' APIs are answered from, and who calls them.
 pub struct Screens {
     pub pool: PgPool,
+    /// Where the screens that only read are answered from: a read there is stopped once too long.
+    pub reads: PgPool,
     pub manifests: InstalledManifests,
     pub lifetime: SessionLifetime,
     pub audit: PostgresAudit,
@@ -60,9 +62,17 @@ impl Screens {
         &self,
     ) -> ReadablePlacements<PostgresPlacements, PostgresRepositories, RegistryReading<Authorising>>
     {
+        self.placements_through(&self.pool)
+    }
+
+    pub fn placements_through(
+        &self,
+        pool: &PgPool,
+    ) -> ReadablePlacements<PostgresPlacements, PostgresRepositories, RegistryReading<Authorising>>
+    {
         ReadablePlacements::new(
-            PostgresPlacements::new(self.pool.clone()),
-            PostgresRepositories::new(self.pool.clone()),
+            PostgresPlacements::new(pool.clone()),
+            PostgresRepositories::new(pool.clone()),
             self.reading(),
         )
     }

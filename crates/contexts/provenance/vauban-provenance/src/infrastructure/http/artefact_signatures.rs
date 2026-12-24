@@ -12,6 +12,7 @@ use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Caller, Sessions};
+use vauban_long_reads::stopped;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
@@ -274,7 +275,7 @@ where
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "an artefact's signatures could not be read");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }

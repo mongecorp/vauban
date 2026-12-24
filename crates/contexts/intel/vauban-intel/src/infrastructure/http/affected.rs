@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 use vauban_registry::contract::Placement;
 
 use super::advisory_feeds::{Problem, caller, problem};
@@ -417,7 +418,7 @@ pub async fn read<Q: FindAffected, S: Sessions>(
     };
     match api.question.answer(&caller, &id, pages).await {
         Ok(answer) => Json(view_of(&id, answer.unwrap_or_else(nothing_known))).into_response(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }
 

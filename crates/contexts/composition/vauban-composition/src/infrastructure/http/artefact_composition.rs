@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
@@ -220,6 +221,6 @@ where
     match artefact_composition(&api.placements, &api.compositions, &caller, &digest).await {
         Ok(Some(composition)) => Json(ArtefactCompositionView::from(composition)).into_response(),
         Ok(None) => unknown_artefact(),
-        Err(_) => unavailable(),
+        Err(error) => stopped(&error).unwrap_or_else(unavailable),
     }
 }

@@ -388,6 +388,15 @@ kubectl -n vauban create secret generic vauban-otlp \
   --from-literal=headers="authorization=Bearer …"
 ```
 
+A read behind a screen that only shows is stopped when PostgreSQL has not answered it after 30
+seconds, and its connection serves the next one. The request is answered 503 as
+`urn:vauban:problem:read-stopped`, and the screen says so; one made of many reads may take longer in
+all. Signing in, tokens, whatever is saved from a screen, the previews, pushes, pulls, `work`,
+`maintain` and `migrate` have no such limit.
+
+Each `serve` opens at most 41 connections to PostgreSQL: 20 for pushes and pulls, 7 for the screens
+that only show, 13 for everything else the screens do, and one for announcements.
+
 ### Routing
 
 One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`, `/maven`) to `serve` and every other path to the SPA:

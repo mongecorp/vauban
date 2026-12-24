@@ -14,6 +14,7 @@ use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_intel_contract::UncomparedComponents;
+use vauban_long_reads::stopped;
 use vauban_policy_contract::{VerdictState, VerdictStates, verdicts_of, waivers_of};
 use vauban_storage::contract::Digest;
 
@@ -549,7 +550,7 @@ where
         Ok(page) => Json(artefacts_view(&query, page)).into_response(),
         Err(error) => {
             tracing::error!(%error, "the artefacts could not be listed");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }
@@ -616,7 +617,7 @@ where
         .into_response(),
         Err(error) => {
             tracing::error!(%error, "an artefact could not be read");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }
@@ -662,7 +663,7 @@ where
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "a tag could not be resolved");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }

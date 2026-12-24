@@ -11,6 +11,7 @@ use tokio::sync::watch;
 use vauban_api::{ApiHome, AuthorisedAdministration};
 use vauban_identity::domain::RegistryHost;
 use vauban_identity::infrastructure::audit::{PostgresAudit, PostgresAuditRecords};
+use vauban_long_reads::{READ_LIMIT, stopping_reads_after};
 use vauban_outbox::Announcements;
 use vauban_policy::application::keep_flushing_hourly_pulls;
 use vauban_policy::infrastructure::postgres::{PostgresUnavailablePulls, PostgresUnevaluatedPulls};
@@ -33,6 +34,14 @@ use crate::{frame, home, overview};
 
 /// How often serve writes the pulls it held.
 const PULL_FLUSH_PERIOD: Duration = Duration::from_secs(60);
+
+/// How many connections the screens that only read share, and how many everything else the screens
+/// do.
+const READING_CONNECTIONS: u32 = 5;
+const SCREENS_CONNECTIONS: u32 = 5;
+/// The same, for the audit record.
+const AUDIT_READING_CONNECTIONS: u32 = 2;
+const AUDIT_CONNECTIONS: u32 = 8;
 
 #[derive(clap::Args)]
 pub struct Settings {
@@ -77,10 +86,14 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     if registry.durable.database_url.is_some() {
         let proxies = identity.trusted_proxies.clone();
         let public_url = identity.public_url.clone();
-        let pool = registry.durable.pool().await?;
+        let pool = registry.durable.pool_of(SCREENS_CONNECTIONS).await?;
+        let reads = registry
+            .durable
+            .reading_pool_of(READING_CONNECTIONS)
+            .await?;
         let lifetime = identity.lifetime.lifetime();
-        app = app.merge(composition::lineage(&pool, lifetime));
-        let (routes, offered) = screens(&pool, &registry, identity).await?;
+        app = app.merge(composition::lineage(&pool, &reads, lifetime));
+        let (routes, offered) = screens(&pool, reads, &registry, identity).await?;
         app = app.merge(routes);
         home = offered;
         if registry.oci_enabled {
@@ -183,6 +196,7 @@ impl PullLogs {
 /// The screens' APIs, and the API's home, which names only what this install offers.
 async fn screens(
     pool: &PgPool,
+    reads: PgPool,
     registry: &RegistrySettings,
     identity: IdentitySettings,
 ) -> Result<(Router, Router), Box<dyn std::error::Error>> {
@@ -199,13 +213,21 @@ async fn screens(
             vauban_api::home_router(ApiHome::default()),
         ));
     };
-    let audit_pool = PgPoolOptions::new().connect(audit_url).await?;
+    let audit = PgPoolOptions::new()
+        .max_connections(AUDIT_CONNECTIONS)
+        .connect(audit_url)
+        .await?;
+    let audit_reads = PgPoolOptions::new().max_connections(AUDIT_READING_CONNECTIONS);
+    let audit_reads = stopping_reads_after(READ_LIMIT, audit_reads)
+        .connect(audit_url)
+        .await?;
     let screens = Screens {
         pool: pool.clone(),
+        reads,
         manifests: registry.durable.manifests(),
         lifetime,
-        audit: PostgresAudit::new(audit_pool.clone()),
-        audit_records: PostgresAuditRecords::new(audit_pool),
+        audit: PostgresAudit::new(audit),
+        audit_records: PostgresAuditRecords::new(audit_reads),
     };
     let routes = identity::screens::screens(&screens, &sign_in)
         .await?
@@ -232,18 +254,18 @@ fn install(screens: &Screens, registry_host: Option<RegistryHost>) -> Router {
     let administration = || AuthorisedAdministration::new(screens.authorisation());
     let overview = || {
         overview::InstallOverview::new(
-            screens.pool.clone(),
+            screens.reads.clone(),
             screens.audit_records.clone(),
             outbox_subscribers(),
         )
     };
     vauban_api::frame_router(
-        frame::InstallFrame::new(screens.pool.clone()),
+        frame::InstallFrame::new(screens.reads.clone()),
         screens.caller(),
         administration(),
     )
     .merge(vauban_api::getting_started_router(
-        frame::InstallFrame::new(screens.pool.clone()),
+        frame::InstallFrame::new(screens.reads.clone()),
         overview(),
         registry_host.map(|host| host.to_string()),
         screens.caller(),

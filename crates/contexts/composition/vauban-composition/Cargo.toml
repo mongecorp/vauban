@@ -29,6 +29,7 @@ uuid = { workspace = true, features = ["v5"] }
 vauban-composition-contract.workspace = true
 vauban-ecosystem.workspace = true
 vauban-identity-contract.workspace = true
+vauban-long-reads.workspace = true
 vauban-outbox.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true

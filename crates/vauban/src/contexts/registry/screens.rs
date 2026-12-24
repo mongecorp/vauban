@@ -57,7 +57,7 @@ fn repositories(screens: &Screens) -> Router {
 }
 
 fn artefacts(screens: &Screens) -> Router {
-    let pool = &screens.pool;
+    let (pool, reads) = (&screens.pool, &screens.reads);
     oci::artefact_promotion_router(oci::ArtefactPromotionApi::new(
         screens.placements(),
         PostgresRepositories::new(pool.clone()),
@@ -81,27 +81,27 @@ fn artefacts(screens: &Screens) -> Router {
         screens.caller(),
     )))
     .merge(oci::artefacts_router(oci::ArtefactsApi::new(
-        screens.placements(),
+        screens.placements_through(reads),
         ListFacts {
             verdicts: PendingAskedFor {
                 states: AttachedStates {
                     states: PageVerdicts::new(
-                        PostgresCompositionRecords::new(pool.clone()),
-                        PostgresFindings::new(pool.clone()),
-                        PostgresProvenance::new(pool.clone()),
-                        PostgresPlacements::new(pool.clone()),
-                        PostgresAdvisorySets::new(pool.clone()),
-                        PostgresPolicies::new(pool.clone()),
-                        PostgresWaivers::new(pool.clone()),
-                        PostgresVerdictCache::new(pool.clone()),
+                        PostgresCompositionRecords::new(reads.clone()),
+                        PostgresFindings::new(reads.clone()),
+                        PostgresProvenance::new(reads.clone()),
+                        PostgresPlacements::new(reads.clone()),
+                        PostgresAdvisorySets::new(reads.clone()),
+                        PostgresPolicies::new(reads.clone()),
+                        PostgresWaivers::new(reads.clone()),
+                        PostgresVerdictCache::new(reads.clone()),
                     ),
-                    attachments: read_attachments(pool),
+                    attachments: read_attachments(reads),
                 },
                 requests: PostgresVerdictRequests::new(pool.clone()),
             },
-            compositions: PostgresCompositionRecords::new(pool.clone()),
-            signatures: SignaturesKept(PostgresProvenance::new(pool.clone())),
-            comparisons: component_comparison(pool),
+            compositions: PostgresCompositionRecords::new(reads.clone()),
+            signatures: SignaturesKept(PostgresProvenance::new(reads.clone())),
+            comparisons: component_comparison(reads),
         },
         vauban_composition::contract::composition_of,
         vauban_intel::contract::findings_of,

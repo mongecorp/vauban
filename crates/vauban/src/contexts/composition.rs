@@ -154,10 +154,10 @@ fn sbom_attachment(
 }
 
 /// Which artefacts contain a component, answered to a signed-in caller as far as it may read.
-pub fn lineage(pool: &PgPool, lifetime: SessionLifetime) -> Router {
+pub fn lineage(pool: &PgPool, reads: &PgPool, lifetime: SessionLifetime) -> Router {
     composition_http::lineage_router(LineageApi::new(
-        PostgresLineage::new(pool.clone()),
-        PostgresArtefactHoldings::new(pool.clone()),
+        PostgresLineage::new(reads.clone()),
+        PostgresArtefactHoldings::new(reads.clone()),
         AuthorisedReading::new(authorising(pool)),
         SessionCaller::new(PostgresSessions::new(pool.clone()), lifetime),
     ))
@@ -165,8 +165,8 @@ pub fn lineage(pool: &PgPool, lifetime: SessionLifetime) -> Router {
 
 pub fn screens(screens: &Screens) -> Router {
     composition_http::artefact_composition_router(composition_http::ArtefactCompositionApi::new(
-        screens.placements(),
-        PostgresCompositionRecords::new(screens.pool.clone()),
+        screens.placements_through(&screens.reads),
+        PostgresCompositionRecords::new(screens.reads.clone()),
         screens.caller(),
     ))
 }

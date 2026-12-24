@@ -12,6 +12,7 @@ use serde::Serialize;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_intel::contract::AdvisorySetChanges;
+use vauban_long_reads::stopped;
 
 use super::denials::{Affordance, DENIAL, Problem, caller, problem};
 use crate::application::port::{DenialAccess, Denials, Reevaluations};
@@ -180,7 +181,7 @@ where
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "an advisory set could not be read");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }

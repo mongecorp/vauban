@@ -12,6 +12,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use vauban_identity_contract::{Caller, Sessions};
+use vauban_long_reads::stopped;
 use vauban_registry::contract::ArtefactHoldings;
 
 use super::LineageApi;
@@ -159,7 +160,9 @@ pub async fn lookup<L: Lineage, H: ArtefactHoldings, R: RepositoryReading, S: Se
             "Name the component by its package url, such as pkg:npm/rxjs@7.8.1.",
         )
         .into_response(),
-        Err(LineageLookupError::Unavailable(_)) => Problem::unavailable().into_response(),
+        Err(error @ LineageLookupError::Unavailable(_)) => {
+            stopped(&error).unwrap_or_else(|| Problem::unavailable().into_response())
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 use sqlx::PgPool;
 use vauban_identity_contract::{Audit, AuditCode, AuditError, AuditEvent, AuditTally, Decision};
 
-use crate::application::{AuditRecords, IdentityStoreError, KeptRecord, RecordFilter, RecordPlace};
+use crate::application::{AuditRecords, KeptRecord, RecordFilter, RecordPlace};
 
 /// What every record names as its writer, as the core's record does.
 const MODULE: &str = "vauban";
@@ -160,7 +160,7 @@ impl AuditRecords for PostgresAuditRecords {
         filter: &RecordFilter,
         after: Option<RecordPlace>,
         limit: i64,
-    ) -> Result<Vec<KeptRecord>, IdentityStoreError> {
+    ) -> Result<Vec<KeptRecord>, AuditError> {
         let target = filter.target.clone().unwrap_or_default();
         let rows: Vec<RecordRow> = sqlx::query_as(PAGE)
             .bind(filter.actor)
@@ -178,7 +178,7 @@ impl AuditRecords for PostgresAuditRecords {
             .bind(limit)
             .fetch_all(&self.pool)
             .await
-            .map_err(|error| IdentityStoreError(error.to_string()))?;
+            .map_err(|error| AuditError::Unavailable(Box::new(error)))?;
         Ok(rows.into_iter().map(KeptRecord::from).collect())
     }
 }
