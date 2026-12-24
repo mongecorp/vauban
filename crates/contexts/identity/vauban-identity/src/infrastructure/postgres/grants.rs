@@ -187,7 +187,9 @@ impl Grants for PostgresGrants {
             let taken_back = sqlx::query_scalar!(
                 "DELETE FROM permission_grant
                  WHERE repository IS NULL AND action = $1 AND is_taken_back_when_undeclared
-                   AND principal_id NOT IN (SELECT id FROM principal WHERE name = ANY($2))
+                   AND principal_id NOT IN (SELECT id FROM principal
+                                            WHERE name = ANY($2)
+                                              AND kind = 'person' AND state = 'active')
                  RETURNING principal_id",
                 action.code(),
                 &names as &[&str]
@@ -198,7 +200,8 @@ impl Grants for PostgresGrants {
             let given = sqlx::query_scalar!(
                 "INSERT INTO permission_grant
                    (principal_id, action, repository, is_taken_back_when_undeclared)
-                 SELECT id, $1, NULL, true FROM principal WHERE name = ANY($2)
+                 SELECT id, $1, NULL, true FROM principal
+                 WHERE name = ANY($2) AND kind = 'person' AND state = 'active'
                  ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))
                  DO NOTHING
                  RETURNING principal_id",
@@ -218,7 +221,10 @@ impl Grants for PostgresGrants {
         changes.unheld = sqlx::query_scalar!(
             r#"SELECT DISTINCT declared.name AS "name!"
                FROM unnest($1::text[]) AS declared (name)
-               WHERE NOT EXISTS (SELECT 1 FROM principal WHERE principal.name = declared.name)
+               WHERE NOT EXISTS (SELECT 1 FROM principal
+                                 WHERE principal.name = declared.name
+                                   AND principal.kind = 'person'
+                                   AND principal.state = 'active')
                ORDER BY 1"#,
             &names as &[&str]
         )

@@ -598,8 +598,9 @@ pub trait Grants: Send + Sync {
         declared: &[(Action, Holder)],
     ) -> impl Future<Output = Result<Vec<String>, IdentityStoreError>> + Send;
 
-    /// Makes the install's grants that a declaration gave exactly those `declared`, by principal
-    /// name, in one step; a grant given for good is neither given again nor taken back.
+    /// Makes the install's grants that a declaration gave exactly those `declared` to people whose
+    /// account is active, by name, in one step; a grant given for good is neither given again nor
+    /// taken back.
     fn declare_install(
         &self,
         declared: &[(Action, String)],
@@ -619,7 +620,8 @@ pub trait Grants: Send + Sync {
     ) -> impl Future<Output = Result<Vec<uuid::Uuid>, IdentityStoreError>> + Send;
 }
 
-/// What declaring the install's grants changed, and the names it gives to that nobody holds.
+/// What declaring the install's grants changed, and the names it gives to that no active person
+/// holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InstallGrantChanges {
     pub given: Vec<(Action, PrincipalId)>,

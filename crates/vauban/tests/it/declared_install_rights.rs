@@ -296,3 +296,55 @@ async fn each_install_right_given_or_taken_back_is_audited_by_name() {
         ]
     );
 }
+
+async fn in_state(pool: &PgPool, name: &str, state: &str) {
+    sqlx::query("UPDATE principal SET state = $2 WHERE name = $1")
+        .bind(name)
+        .bind(state)
+        .execute(pool)
+        .await
+        .expect("the principal's state is kept");
+}
+
+#[tokio::test]
+async fn a_name_whose_account_is_not_active_yet_is_given_no_right_on_the_install_now_or_once_it_is()
+{
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    people(&pool, &["ana"]).await;
+    in_state(&pool, "ana", "pre_activated").await;
+    let output = applied(
+        &database,
+        &access_file(r#"{"install": {"administer": ["ana"]}}"#),
+    );
+    let held_before = holders(&pool, "administer").await;
+
+    in_state(&pool, "ana", "active").await;
+
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        (
+            output.status.success(),
+            said.contains("`ana`"),
+            held_before,
+            holders(&pool, "administer").await
+        ),
+        (true, true, Vec::<String>::new(), Vec::<String>::new()),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn an_ended_account_loses_the_install_right_the_file_gave_it() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    people(&pool, &["ana", "ben"]).await;
+    let access = access_file(r#"{"install": {"administer": ["ana", "ben"]}}"#);
+    applied(&database, &access);
+    in_state(&pool, "ben", "ended").await;
+
+    let output = applied(&database, &access);
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(holders(&pool, "administer").await, ["ana"]);
+}

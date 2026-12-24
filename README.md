@@ -1342,8 +1342,8 @@ read both the virtual repository and the member that answers: a grant on the vir
 reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only whoever sets the install's
-policy changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
-this release: administering is a right on the install.
+policy changes it. `administer=` is kept, and named when a person's access is ended, but opens
+nothing in this release: administering is a right on the install.
 
 Who may do what can be declared apart instead, in the file `VAUBAN_ACCESS_FILE` names, by each
 repository's name:
@@ -1369,10 +1369,12 @@ them, in `install`:
  "install": {"administer": ["ana"], "set-policy": ["@security"]}}
 ```
 
-A service account named there refuses the whole declaration. A name nobody holds is skipped and
-said, and is not given the right once somebody takes it. A right the file no longer gives is taken
-back, unless its holder held it otherwise: the operator keeps both rights `serve` appoints them to.
-Each right given or taken back on the install is audited.
+Only a person whose account is active holds them: a service account named there refuses the whole
+declaration, and any other name is skipped and said, and is not given the right once its account is
+active; apply again then. A right the file no longer gives, or gave to an account since ended, is
+taken back, unless its holder held it otherwise: the operator keeps both rights `serve` appoints
+them to. Each right given or taken back on the install is audited. A declaration that names no
+repository applies nothing, `install` included.
 
 Applying gives each member what its groups are granted, and takes back from whoever left a group
 what only the group gave them. A group holds names, not groups. A member nobody holds the name of
