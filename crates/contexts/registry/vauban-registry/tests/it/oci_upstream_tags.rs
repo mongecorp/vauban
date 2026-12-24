@@ -396,3 +396,18 @@ async fn records_no_move_from_an_answer_that_came_after_another() {
     assert_eq!(learnt(&mirror).await, None);
     assert_eq!(divergences(&mirror).await, 0);
 }
+
+#[tokio::test]
+async fn forgets_what_it_learnt_of_a_tag_once_the_image_under_it_is_deleted() {
+    let (upstream, mirror, _, held) = mirrored().await;
+    upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+    delivered(&mirror).await;
+
+    let uri = format!("/v2/{}/manifests/{held}", mirror.name);
+    let deleted = mirror.send(Method::DELETE, &uri, &[], Vec::new()).await;
+
+    assert_eq!(deleted.status, StatusCode::ACCEPTED);
+    assert_eq!(learnt(&mirror).await, None);
+}
