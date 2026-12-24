@@ -58,7 +58,7 @@ pub struct AdvisorySettings {
     advisory_mirror: Option<PathBuf>,
     /// Where OSV serves its data, to download the feeds into the mirror path before importing
     /// them; unset, the bundle already there is imported.
-    #[arg(long, env = "VAUBAN_ADVISORY_SOURCE")]
+    #[arg(long, env = "VAUBAN_ADVISORY_SOURCE", hide_env_values = true)]
     advisory_source: Option<String>,
     /// The share of a feed's advisories, in percent, one complete sync may find it no longer lists,
     /// never fewer than ten, so 0 does not turn it off; a sync finding more drops none, and says so.

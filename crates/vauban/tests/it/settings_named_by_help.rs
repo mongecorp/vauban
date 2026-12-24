@@ -1,8 +1,8 @@
-//! `--help` names each setting that holds a secret, not its value.
+//! `--help` names each setting that holds a secret, or a URL that may, not its value.
 
 use std::process::Command;
 
-const SECRETS: [&str; 8] = [
+const SECRETS: [&str; 10] = [
     "DATABASE_URL",
     "VAUBAN_MIGRATION_DATABASE_URL",
     "VAUBAN_AUDIT_DATABASE_URL",
@@ -11,6 +11,8 @@ const SECRETS: [&str; 8] = [
     "VAUBAN_OIDC_CLIENT_SECRET",
     "VAUBAN_TOTP_KEYS",
     "VAUBAN_TOKEN_SIGNING_KEYS",
+    "VAUBAN_ADVISORY_SOURCE",
+    "VAUBAN_BREACHED_PASSWORDS_URL",
 ];
 
 fn value_of(setting: &str) -> String {
