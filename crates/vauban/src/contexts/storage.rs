@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use vauban_composition::application::port::{ImageManifests, ManifestError, SuppliedDocument};
 use vauban_composition::infrastructure::StoredImageManifests;
+use vauban_long_reads::{READ_LIMIT, stopping_reads_after};
 use vauban_registry::application::port::{JsonDocumentError, JsonDocuments, ReadThrough};
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
@@ -21,7 +22,6 @@ use vauban_storage::infrastructure::{
 
 use crate::contexts::Screens;
 use crate::contexts::registry::required;
-use crate::long_reads::stopping_long_reads;
 use crate::{database_pool, outbound};
 
 /// Where custody lives: the database that counts references, and the S3 durable store.
@@ -68,10 +68,21 @@ impl DurableSettings {
             .await?)
     }
 
-    /// The pool the screens read through.
-    pub async fn screens_pool(&self) -> Result<PgPool, Box<dyn std::error::Error>> {
+    /// A pool of at most `connections`, whose reads take the time they need.
+    pub async fn pool_of(&self, connections: u32) -> Result<PgPool, Box<dyn std::error::Error>> {
         let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
-        let options = stopping_long_reads(database_pool::database_pool());
+        let options = database_pool::database_pool().max_connections(connections);
+        Ok(options.connect(&database_url).await?)
+    }
+
+    /// A pool of at most `connections`, whose reads stop at [`READ_LIMIT`].
+    pub async fn reading_pool_of(
+        &self,
+        connections: u32,
+    ) -> Result<PgPool, Box<dyn std::error::Error>> {
+        let database_url = required(self.database_url.clone(), "DATABASE_URL")?;
+        let options = database_pool::database_pool().max_connections(connections);
+        let options = stopping_reads_after(READ_LIMIT, options);
         Ok(options.connect(&database_url).await?)
     }
 

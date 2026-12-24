@@ -34,6 +34,7 @@ vauban-identity-contract  = { path = "crates/contexts/identity/vauban-identity-c
 vauban-api                = { path = "crates/adapters/vauban-api" }
 vauban-federation         = { path = "crates/adapters/vauban-federation" }
 vauban-outbox             = { path = "crates/shared/vauban-outbox" }
+vauban-long-reads         = { path = "crates/shared/vauban-long-reads" }
 vauban-openapi            = { path = "crates/shared/vauban-openapi" }
 vauban-preflight          = { path = "crates/shared/vauban-preflight" }
 vauban-public-origin      = { path = "crates/shared/vauban-public-origin" }

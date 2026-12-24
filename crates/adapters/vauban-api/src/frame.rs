@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 
 use crate::administration::{InstallAdministration, Problem, caller, problem};
 
@@ -115,8 +116,9 @@ pub(crate) async fn read<F: FrameState, S: Sessions, A: InstallAdministration>(
         }
         Err(()) => return unavailable(),
     };
-    let Ok(advisory_set) = api.state.advisory_set().await else {
-        return unavailable();
+    let advisory_set = match api.state.advisory_set().await {
+        Ok(advisory_set) => advisory_set,
+        Err(error) => return stopped(&error).unwrap_or_else(unavailable),
     };
     let view = FrameView {
         mode: FrameMode::Standalone,
@@ -129,7 +131,7 @@ pub(crate) async fn read<F: FrameState, S: Sessions, A: InstallAdministration>(
         Ok(false) => Json(view).into_response(),
         Ok(true) => match api.state.attention().await {
             Ok(attention) => Json(view.needing(attention)).into_response(),
-            Err(_) => unavailable(),
+            Err(error) => stopped(&error).unwrap_or_else(unavailable),
         },
         Err(_) => unavailable(),
     }

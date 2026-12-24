@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use vauban_identity_contract::{Action, PrincipalId, Resource};
+use vauban_identity_contract::{Action, AuditError, PrincipalId, Resource};
 
 use super::{AccessError, HeldFactorKinds, RestoredAccess, SignedInPrincipal};
 use crate::domain::{
@@ -953,7 +953,7 @@ pub trait AuditRecords: Send + Sync {
         filter: &RecordFilter,
         after: Option<RecordPlace>,
         limit: i64,
-    ) -> impl Future<Output = Result<Vec<KeptRecord>, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<KeptRecord>, AuditError>> + Send;
 }
 
 /// What the audit record's references to principals and tokens are named now.
