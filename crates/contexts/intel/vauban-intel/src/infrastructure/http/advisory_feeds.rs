@@ -62,7 +62,8 @@ pub struct AdvisoryFeedView {
     /// As OSV names its ecosystem.
     #[schema(example = "Debian")]
     pub name: String,
-    /// RFC 3339.
+    /// When its advisories are from, in RFC 3339: its last download, or the newest advisory of the
+    /// bundle an operator carried in.
     #[schema(example = "2026-12-07T11:30:00Z")]
     pub last_refreshed_at: String,
 }

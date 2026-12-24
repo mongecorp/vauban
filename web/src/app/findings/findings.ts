@@ -47,7 +47,7 @@ import { FindingsRegister } from './findings-register';
                 <a class="underline" [routerLink]="['/supply/advisories', advisorySet]"
                   >advisory set {{ advisorySet }}</a
                 >
-                · every feed refreshed since {{ utc(refreshedAt) }}</ng-container
+                · every feed as of {{ utc(refreshedAt) }} or later</ng-container
               >
             } @else {
               <ng-container i18n

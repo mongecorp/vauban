@@ -56,6 +56,15 @@ pub struct Settings {
         value_parser = clap::value_parser!(u64).range(1..)
     )]
     stalled_connection_seconds: u64,
+    /// How old, in hours, the oldest feed's advisories may be before the Overview says so; the
+    /// chart's alert waits as long.
+    #[arg(
+        long,
+        env = "VAUBAN_ADVISORY_STALE_AFTER_HOURS",
+        default_value_t = 24,
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    advisory_stale_after_hours: u32,
     #[command(flatten)]
     registry: RegistrySettings,
     #[command(flatten)]
@@ -66,6 +75,7 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
     let Settings {
         listen,
         stalled_connection_seconds,
+        advisory_stale_after_hours,
         registry,
         identity,
     } = settings;
@@ -93,7 +103,9 @@ pub async fn serve(settings: Settings) -> Result<(), Box<dyn std::error::Error>>
             .await?;
         let lifetime = identity.lifetime.lifetime();
         app = app.merge(composition::lineage(&pool, &reads, lifetime));
-        let (routes, offered) = screens(&pool, reads, &registry, identity).await?;
+        let feeds_stale_after = Duration::from_secs(u64::from(advisory_stale_after_hours) * 3600);
+        let (routes, offered) =
+            screens(&pool, reads, &registry, identity, feeds_stale_after).await?;
         app = app.merge(routes);
         home = offered;
         if registry.oci_enabled {
@@ -199,6 +211,7 @@ async fn screens(
     reads: PgPool,
     registry: &RegistrySettings,
     identity: IdentitySettings,
+    feeds_stale_after: Duration,
 ) -> Result<(Router, Router), Box<dyn std::error::Error>> {
     let bearers = bearers(pool, registry.token_signing_keys.as_deref())?;
     let lifetime = identity.lifetime.lifetime();
@@ -234,6 +247,7 @@ async fn screens(
         .merge(install(
             &screens,
             identity::screens::registry_host(sign_in.public_url())?,
+            feeds_stale_after,
         ))
         .merge(storage::screens(&screens))
         .merge(registry::screens::screens(&screens))
@@ -250,13 +264,18 @@ async fn screens(
 }
 
 /// What the screens say of the install as a whole.
-fn install(screens: &Screens, registry_host: Option<RegistryHost>) -> Router {
+fn install(
+    screens: &Screens,
+    registry_host: Option<RegistryHost>,
+    feeds_stale_after: Duration,
+) -> Router {
     let administration = || AuthorisedAdministration::new(screens.authorisation());
     let overview = || {
         overview::InstallOverview::new(
             screens.reads.clone(),
             screens.audit_records.clone(),
             outbox_subscribers(),
+            feeds_stale_after,
         )
     };
     vauban_api::frame_router(

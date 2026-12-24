@@ -32,7 +32,8 @@ trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "${mirror}"' EXIT
 
 echo "→ serving on ${LISTEN}"
 cargo build --quiet --bin vauban
-./target/debug/vauban serve --listen "${LISTEN}" &
+# The advisories keep the dates they are written with, so serve calls none of them old: a century, in hours.
+VAUBAN_ADVISORY_STALE_AFTER_HOURS=876000 ./target/debug/vauban serve --listen "${LISTEN}" &
 pids+=($!)
 # Composes and matches what journeys push, as a deployment's work does.
 ./target/debug/vauban work --listen 127.0.0.1:0 >/dev/null &

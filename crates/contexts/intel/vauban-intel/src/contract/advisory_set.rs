@@ -7,7 +7,7 @@ pub trait CurrentAdvisorySet: Send + Sync {
     /// The last committed advisory set: 0 before the first.
     fn version(&self) -> impl Future<Output = Result<i64, AdvisorySetUnavailable>> + Send;
 
-    /// When the least recently refreshed feed was last refreshed: `None` before the first sync.
+    /// When the oldest feed's advisories are from: `None` before the first sync.
     fn refreshed_at(
         &self,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetUnavailable>> + Send;

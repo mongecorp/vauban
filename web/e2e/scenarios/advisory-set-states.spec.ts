@@ -16,10 +16,13 @@ const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/advisory-sets';
 /** Where tests/scenarios/advisories keeps what the scenarios' feed holds. */
 const SEEDED = join(__dirname, '../../../tests/scenarios/advisories');
-/** Every advisory the scenarios' feed holds, exactly as it holds it. */
-const HELD = readdirSync(SEEDED).map(
-  (file) => JSON.parse(readFileSync(join(SEEDED, file), 'utf8')) as { id: string },
-);
+/** Every advisory the scenarios' feed holds: the seeded ones, and the one tests/scenarios/run.sh adds. */
+const HELD = [
+  { id: 'scenarios-newest' },
+  ...readdirSync(SEEDED).map(
+    (file) => JSON.parse(readFileSync(join(SEEDED, file), 'utf8')) as { id: string },
+  ),
+];
 
 test.use({
   refusals: [

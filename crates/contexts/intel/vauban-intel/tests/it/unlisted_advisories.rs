@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_intel::application::{RefusedUnlisting, SyncError, SyncReport, sync_advisories};
+use vauban_intel::application::{Dating, RefusedUnlisting, SyncError, SyncReport, sync_advisories};
 use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
@@ -70,7 +70,16 @@ async fn synced_with(
 ) -> Result<SyncReport, SyncError> {
     let sets = PostgresAdvisorySets::new(pool.clone());
     let feeds: Vec<String> = feeds.iter().map(|feed| (*feed).to_owned()).collect();
-    sync_advisories(&sets, &sets, &MirrorBundle::new(root), &feeds, limit, NOW).await
+    sync_advisories(
+        &sets,
+        &sets,
+        &MirrorBundle::new(root),
+        &feeds,
+        limit,
+        Dating::Carried,
+        NOW,
+    )
+    .await
 }
 
 async fn synced(pool: &PgPool, feeds: &[(&str, Vec<(String, String)>)]) -> SyncReport {

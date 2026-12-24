@@ -189,18 +189,18 @@ describe('Findings', () => {
     expect(rows()[0][1]).toBe('High No CVSS base score stated');
   });
 
-  it('says in UTC since when every feed was refreshed, whatever offset the instant is sent at', async () => {
+  it('says in UTC when every feed is from at the earliest, whatever offset the instant is sent at', async () => {
     const fixture = await opened(page({ refreshedAt: '2026-12-16T02:46:00+02:00' }));
 
-    expect(text(fixture)).toContain('every feed refreshed since 2026-12-16 00:46 UTC');
+    expect(text(fixture)).toContain('every feed as of 2026-12-16 00:46 UTC or later');
   });
 
-  it('says which advisory set it is as of, and since when every feed was refreshed', async () => {
+  it('says which advisory set it is as of, and when every feed is from at the earliest', async () => {
     const fixture = await opened();
 
     expect([
       text(fixture).includes(
-        'As of advisory set 42 · every feed refreshed since 2026-12-16 00:46 UTC',
+        'As of advisory set 42 · every feed as of 2026-12-16 00:46 UTC or later',
       ),
       document.querySelector('a[href="/supply/advisories/42"]')?.textContent?.trim(),
     ]).toEqual([true, 'advisory set 42']);
