@@ -4,11 +4,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use sqlx::PgPool;
-use time::OffsetDateTime;
 use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use vauban_intel::application::port::{AdvisorySets, FeedSource};
-use vauban_intel::application::sync_advisories;
+use vauban_intel::application::{Dating, sync_advisories};
 use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
 use vauban_intel::infrastructure::postgres::PostgresAdvisorySets;
@@ -35,6 +35,11 @@ fn osv(id: &str) -> String {
 /// A bundle laid out as OSV publishes it: `<ecosystem>/all.zip`, one record per entry.
 fn bundle_with(feed: &str, records: &[(&str, String)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("mirror-{}", Uuid::now_v7().simple()));
+    add_feed(&root, feed, records);
+    root
+}
+
+fn add_feed(root: &Path, feed: &str, records: &[(&str, String)]) {
     std::fs::create_dir_all(root.join(feed)).expect("a writable temporary directory");
     let file = std::fs::File::create(root.join(feed).join("all.zip")).expect("a new archive");
     let mut archive = zip::ZipWriter::new(file);
@@ -45,7 +50,6 @@ fn bundle_with(feed: &str, records: &[(&str, String)]) -> PathBuf {
         archive.write_all(record.as_bytes()).expect("a record");
     }
     archive.finish().expect("a finished archive");
-    root
 }
 
 fn new_feed() -> String {
@@ -68,6 +72,7 @@ async fn import(pool: &PgPool, root: &Path, feed: &str) -> i64 {
         &MirrorBundle::new(root),
         &[feed.to_owned()],
         UnlistingLimit::default(),
+        Dating::Carried,
         NOW,
     )
     .await;
@@ -94,15 +99,107 @@ async fn importing_the_same_bundle_again_keeps_the_advisory_set() {
     assert_eq!(import(&pool, &root, &feed).await, first);
 }
 
+/// The record `id`, last modified at `modified`.
+fn osv_modified(id: &str, modified: &str) -> String {
+    osv(id).replace("2026-11-30T10:00:00Z", modified)
+}
+
+/// When each of `feeds` is from once `root` is imported at `now`, dated as `dating` says.
+async fn dated(
+    root: &Path,
+    feeds: &[String],
+    dating: Dating,
+    now: OffsetDateTime,
+) -> Vec<Option<OffsetDateTime>> {
+    let sets = PostgresAdvisorySets::new(pool().await);
+    sync_advisories(
+        &sets,
+        &sets,
+        &MirrorBundle::new(root),
+        feeds,
+        UnlistingLimit::default(),
+        dating,
+        now,
+    )
+    .await
+    .expect("the bundle imports");
+    let mut dated = Vec::new();
+    for feed in feeds {
+        dated.push(sets.last_refreshed(feed).await.expect("a readable feed"));
+    }
+    dated
+}
+
 #[tokio::test]
-async fn importing_a_bundle_records_when_its_feed_was_refreshed() {
+async fn every_feed_of_a_carried_bundle_is_as_old_as_the_newest_advisory_in_it_whenever_read() {
     let _turn = THE_ADVISORY_SET.lock().await;
-    let pool = pool().await;
-    let feed = new_feed();
-    let root = bundle_with(&feed, &[("A.json", osv("OSV-A"))]);
-    import(&pool, &root, &feed).await;
-    let sets = PostgresAdvisorySets::new(pool);
-    assert_eq!(sets.last_refreshed(&feed).await.unwrap(), Some(NOW));
+    let (quiet, busy) = (new_feed(), new_feed());
+    let root = bundle_with(
+        &quiet,
+        &[("A.json", osv_modified("OSV-A", "2026-03-26T00:00:00Z"))],
+    );
+    add_feed(
+        &root,
+        &busy,
+        &[
+            ("B.json", osv_modified("OSV-B", "2026-12-05T09:00:00Z")),
+            ("C.json", osv_modified("OSV-C", "2026-12-01T00:00:00Z")),
+        ],
+    );
+    let feeds = [busy, quiet];
+    let newest = Some(datetime!(2026-12-05 09:00 UTC));
+
+    let read = dated(&root, &feeds, Dating::Carried, NOW).await;
+    let read_again = dated(&root, &feeds, Dating::Carried, NOW + Duration::days(3)).await;
+
+    assert_eq!([read, read_again], [[newest, newest], [newest, newest]]);
+}
+
+#[tokio::test]
+async fn a_feed_downloaded_is_as_old_as_its_last_download() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let feeds = [new_feed()];
+    let root = bundle_with(&feeds[0], &[("A.json", osv("OSV-A"))]);
+
+    dated(&root, &feeds, Dating::Downloaded, NOW).await;
+    let later = NOW + Duration::hours(1);
+
+    assert_eq!(
+        dated(&root, &feeds, Dating::Downloaded, later).await,
+        [Some(later)]
+    );
+}
+
+#[tokio::test]
+async fn an_advisory_dated_in_the_future_makes_no_carried_bundle_newer() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let feeds = [new_feed()];
+    let root = bundle_with(
+        &feeds[0],
+        &[
+            ("A.json", osv_modified("OSV-A", "2026-12-04T00:00:00Z")),
+            ("B.json", osv_modified("OSV-B", "2030-01-01T00:00:00Z")),
+        ],
+    );
+
+    assert_eq!(
+        dated(&root, &feeds, Dating::Carried, NOW).await,
+        [Some(datetime!(2026-12-04 00:00 UTC))]
+    );
+}
+
+#[tokio::test]
+async fn a_carried_bundle_that_holds_no_advisory_leaves_its_feed_as_old_as_it_was() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let feeds = [new_feed()];
+    let held = bundle_with(&feeds[0], &[("A.json", osv("OSV-A"))]);
+    dated(&held, &feeds, Dating::Carried, NOW).await;
+    let empty = bundle_with(&feeds[0], &[]);
+
+    assert_eq!(
+        dated(&empty, &feeds, Dating::Carried, NOW + Duration::days(1)).await,
+        [Some(datetime!(2026-11-30 10:00 UTC))]
+    );
 }
 
 #[tokio::test]
@@ -121,6 +218,7 @@ async fn a_record_that_is_not_osv_is_counted_rather_than_kept() {
         &MirrorBundle::new(&root),
         std::slice::from_ref(&feed),
         UnlistingLimit::default(),
+        Dating::Carried,
         NOW,
     )
     .await
@@ -143,6 +241,7 @@ async fn a_feed_missing_from_the_bundle_fails_the_sync() {
         &MirrorBundle::new(&root),
         &[new_feed()],
         UnlistingLimit::default(),
+        Dating::Carried,
         NOW,
     )
     .await;
@@ -224,6 +323,7 @@ async fn an_archive_cut_short_fails_the_sync() {
         &MirrorBundle::new(&root),
         &[feed],
         UnlistingLimit::default(),
+        Dating::Carried,
         NOW,
     )
     .await;

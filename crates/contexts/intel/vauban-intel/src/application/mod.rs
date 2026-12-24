@@ -36,4 +36,4 @@ pub use rebuild_findings::{Phase, Rebuilt, rebuild_findings};
 pub use refresh_exposure::{ExposureRefresh, counted_by_authority};
 pub use rematch_advisories::{ADVISORIES_PER_PAGE, Rematched, rematch_advisories};
 pub use score_advisories::score_advisories_kept_before;
-pub use sync_advisories::{RefusedUnlisting, SyncError, SyncReport, sync_advisories};
+pub use sync_advisories::{Dating, RefusedUnlisting, SyncError, SyncReport, sync_advisories};

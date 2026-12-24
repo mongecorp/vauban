@@ -54,6 +54,7 @@ pub trait AdvisorySets: Send + Sync {
     /// Commits `set` if it changed anything; the advisory set now current.
     fn commit(&self, set: i64) -> impl Future<Output = Result<i64, AdvisorySetsError>> + Send;
 
+    /// Keeps that the advisories of `feed` are from `at`.
     fn refreshed(
         &self,
         feed: &str,
@@ -65,11 +66,11 @@ pub trait AdvisorySets: Send + Sync {
         feed: &str,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
 
-    /// When the feed refreshed longest ago was: none before the first sync.
+    /// When the oldest feed's advisories are from: none before the first sync.
     fn least_recent_refresh(
         &self,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
-    /// Every feed ever synced, by name, with when it last refreshed.
+    /// Every feed ever synced, by name, with when its advisories are from.
     fn refreshes(&self)
     -> impl Future<Output = Result<Vec<FeedRefresh>, AdvisorySetsError>> + Send;
     /// When the current advisory set was committed: none before the first.
@@ -78,7 +79,7 @@ pub trait AdvisorySets: Send + Sync {
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
 }
 
-/// A feed, and when it last refreshed.
+/// A feed, and when its advisories are from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeedRefresh {
     pub feed: String,

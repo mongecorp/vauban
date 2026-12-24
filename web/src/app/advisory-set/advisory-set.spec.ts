@@ -170,7 +170,7 @@ describe('AdvisorySet', () => {
   it('says how fresh each feed is', async () => {
     const fixture = await opened();
 
-    expect(section(fixture, 'feeds')).toMatch(/Debian.*last refreshed 2026-12-07 11:30 UTC/);
+    expect(section(fixture, 'feeds')).toMatch(/Debian.*advisories as of 2026-12-07 11:30 UTC/);
   });
 
   it('says no advisory set is known by the version when the server knows none', async () => {

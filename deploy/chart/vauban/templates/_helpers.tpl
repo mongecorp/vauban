@@ -181,6 +181,14 @@ the collector, and trusting the operator's certificate authority beside the imag
 {{- end }}
 {{- end }}
 
+{{- define "vauban.advisoriesStaleAfterHours" -}}
+{{- $hours := toString .Values.maintain.advisories.staleAfterHours }}
+{{- if not (regexMatch "^[1-9][0-9]*$" $hours) }}
+{{- fail "maintain.advisories.staleAfterHours must be a whole number of hours, 1 or more" }}
+{{- end }}
+{{- $hours }}
+{{- end }}
+
 {{- define "vauban.reachedDirectly" -}}
 {{- $proxy := urlParse .Values.outbound.proxy.url }}
 {{- if not (has $proxy.scheme (list "http" "https")) }}

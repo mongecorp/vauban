@@ -96,7 +96,7 @@ import { AdvisorySetPage } from './advisory-set-page';
           <ul class="flex flex-col divide-y rounded-md border">
             @for (feed of feeds; track feed.name) {
               <li class="p-3 text-sm" i18n>
-                {{ feed.name }}, last refreshed {{ moment(feed.lastRefreshedAt) }}
+                {{ feed.name }}, advisories as of {{ moment(feed.lastRefreshedAt) }}
               </li>
             }
           </ul>

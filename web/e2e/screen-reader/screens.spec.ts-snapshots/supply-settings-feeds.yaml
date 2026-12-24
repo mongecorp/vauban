@@ -57,9 +57,9 @@
     - paragraph: Advisory set <n>, committed <moment>
     - table "Advisory feeds":
       - rowgroup:
-        - row "Feed Last refreshed":
+        - row "Feed Advisories as of":
           - columnheader "Feed"
-          - columnheader "Last refreshed"
+          - columnheader "Advisories as of"
       - rowgroup:
         - row "journeys <moment>":
           - cell "journeys"

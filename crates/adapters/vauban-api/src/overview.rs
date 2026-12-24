@@ -23,9 +23,6 @@ pub const OVERVIEW: &str = "/api/overview";
 /// How far back the overview's changes reach: since yesterday.
 pub const CHANGES_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The advisory feed age the chart alerts on (`VaubanAdvisoryFeedStale`).
-const FEED_AGE_THRESHOLD: Duration = Duration::from_secs(24 * 60 * 60);
-
 /// The outbox age the chart alerts on.
 pub(crate) const OUTBOX_AGE_THRESHOLD: Duration = Duration::from_secs(15 * 60);
 
@@ -42,8 +39,10 @@ const UNAVAILABLE_PULLS_THRESHOLD: u64 = 0;
 /// The correctness signals as the contexts read them.
 #[derive(Debug, Clone, Copy)]
 pub struct PlatformHealth {
-    /// Since the least recently refreshed feed last synced; none before the first sync.
+    /// How old the advisories of the oldest feed are; none before the first sync.
     pub feed_age: Option<Duration>,
+    /// The feed age the chart alerts past (`VaubanAdvisoryFeedStale`).
+    pub feed_age_threshold: Duration,
     /// How long the event waiting longest for any subscriber has waited.
     pub outbox_age: Duration,
     /// The deliveries of events given up on after failing every retry, until someone releases them.
@@ -248,7 +247,7 @@ pub(crate) async fn read<O: OverviewState, S: Sessions, A: InstallAdministration
 
 impl From<PlatformHealth> for OverviewHealth {
     fn from(health: PlatformHealth) -> Self {
-        let feed = OverviewSignal::against(health.feed_age, FEED_AGE_THRESHOLD);
+        let feed = OverviewSignal::against(health.feed_age, health.feed_age_threshold);
         let outbox = OverviewSignal::against(Some(health.outbox_age), OUTBOX_AGE_THRESHOLD);
         let parked_deliveries =
             OverviewCount::against(health.parked_deliveries, PARKED_DELIVERIES_THRESHOLD);
@@ -259,7 +258,7 @@ impl From<PlatformHealth> for OverviewHealth {
         let degraded = [
             feed.is_breaching.then(|| OverviewDegradation {
                 layer: DegradedLayer::AdvisoryFeeds,
-                for_seconds: past(health.feed_age, FEED_AGE_THRESHOLD),
+                for_seconds: past(health.feed_age, health.feed_age_threshold),
             }),
             (outbox.is_breaching || parked_deliveries.is_breaching).then(|| OverviewDegradation {
                 layer: DegradedLayer::EventDelivery,
@@ -425,6 +424,7 @@ mod tests {
 
     const HEALTHY: PlatformHealth = PlatformHealth {
         feed_age: Some(Duration::from_secs(840)),
+        feed_age_threshold: Duration::from_secs(24 * 60 * 60),
         outbox_age: Duration::from_secs(3),
         parked_deliveries: 0,
         unevaluated_pulls: 0,
@@ -505,7 +505,7 @@ mod tests {
     #[tokio::test]
     async fn marks_a_feed_older_than_its_threshold_as_breaching() {
         let stale = PlatformHealth {
-            feed_age: Some(FEED_AGE_THRESHOLD + Duration::from_secs(1)),
+            feed_age: Some(HEALTHY.feed_age_threshold + Duration::from_secs(1)),
             ..HEALTHY
         };
 
@@ -517,13 +517,29 @@ mod tests {
     #[tokio::test]
     async fn marks_a_feed_exactly_at_its_threshold_as_not_breaching() {
         let at_threshold = PlatformHealth {
-            feed_age: Some(FEED_AGE_THRESHOLD),
+            feed_age: Some(HEALTHY.feed_age_threshold),
             ..HEALTHY
         };
 
         let (_, body) = get(Install(Some(at_threshold), HOUR), false, Some(SESSION)).await;
 
         assert_eq!(body["health"]["feed"]["isBreaching"], false);
+    }
+
+    #[tokio::test]
+    async fn judges_a_feed_s_age_by_the_threshold_the_install_sets() {
+        let carried_weekly = PlatformHealth {
+            feed_age: Some(HOUR * 24 * 6),
+            feed_age_threshold: HOUR * 24 * 7,
+            ..HEALTHY
+        };
+
+        let (_, body) = get(Install(Some(carried_weekly), HOUR), false, Some(SESSION)).await;
+
+        assert_eq!(
+            body["health"]["feed"],
+            json!({ "ageSeconds": 518_400, "thresholdSeconds": 604_800, "isBreaching": false })
+        );
     }
 
     #[tokio::test]
@@ -632,7 +648,7 @@ mod tests {
     #[tokio::test]
     async fn names_each_breaching_signal_s_layer_as_degraded_and_for_how_long() {
         let breaching = PlatformHealth {
-            feed_age: Some(FEED_AGE_THRESHOLD + Duration::from_secs(60)),
+            feed_age: Some(HEALTHY.feed_age_threshold + Duration::from_secs(60)),
             outbox_age: OUTBOX_AGE_THRESHOLD + Duration::from_secs(30),
             parked_deliveries: 0,
             unevaluated_pulls: 2,

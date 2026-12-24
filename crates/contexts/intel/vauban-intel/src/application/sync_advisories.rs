@@ -29,6 +29,15 @@ pub enum SyncError {
     AdvisorySets(#[from] AdvisorySetsError),
 }
 
+/// When the advisories a sync reads are from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dating {
+    /// The sync itself, which has just downloaded them.
+    Downloaded,
+    /// The newest advisory among every feed synced, from a bundle an operator carried in whole.
+    Carried,
+}
+
 /// Brings every feed in `feeds` up to `source`'s vintage, as one advisory set.
 pub async fn sync_advisories(
     sets: &impl AdvisorySets,
@@ -36,11 +45,13 @@ pub async fn sync_advisories(
     source: &impl FeedSource,
     feeds: &[String],
     limit: UnlistingLimit,
+    dating: Dating,
     now: OffsetDateTime,
 ) -> Result<SyncReport, SyncError> {
     let set = sets.open().await?;
     let mut rejected = 0;
     let mut refused = Vec::new();
+    let mut newest = None;
     for feed in feeds {
         let mut listing = Listing::default();
         let mut unreadable_in_feed = 0;
@@ -62,6 +73,7 @@ pub async fn sync_advisories(
             sets.record(set, feed, &advisories).await?;
             for advisory in &advisories {
                 listing.add(&advisory.id);
+                newest = newest.max(Some(advisory.modified).filter(|modified| *modified <= now));
             }
         }
         rejected += unreadable_in_feed;
@@ -69,7 +81,16 @@ pub async fn sync_advisories(
         if is_read_whole {
             refused.extend(unlist(listings, set, feed, &listing, limit).await?);
         }
-        sets.refreshed(feed, now).await?;
+        if dating == Dating::Downloaded {
+            sets.refreshed(feed, now).await?;
+        }
+    }
+    if dating == Dating::Carried
+        && let Some(newest) = newest
+    {
+        for feed in feeds {
+            sets.refreshed(feed, newest).await?;
+        }
     }
     Ok(SyncReport {
         advisory_set: sets.commit(set).await?,

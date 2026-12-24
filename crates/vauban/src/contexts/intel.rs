@@ -12,7 +12,7 @@ use vauban_composition::contract::COMPONENTS_EXTRACTED;
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_intel::application::port::Exposures;
 use vauban_intel::application::{
-    ADVISORIES_PER_PAGE, AffectedBy, ArtefactMatching, ComponentComparison, ExposurePages,
+    ADVISORIES_PER_PAGE, AffectedBy, ArtefactMatching, ComponentComparison, Dating, ExposurePages,
     ExposureRefresh, rebuild_findings, rematch_advisories, score_advisories_kept_before,
     sync_advisories,
 };
@@ -277,6 +277,10 @@ pub async fn sync_advisory_feeds(
             .into_bundle(&settings.advisory_feeds, mirror)
             .await?;
     }
+    let dating = match settings.advisory_source {
+        Some(_) => Dating::Downloaded,
+        None => Dating::Carried,
+    };
     let pool = durable.pool().await?;
     let sets = PostgresAdvisorySets::new(pool.clone());
     let report = sync_advisories(
@@ -285,6 +289,7 @@ pub async fn sync_advisory_feeds(
         &MirrorBundle::new(mirror),
         &settings.advisory_feeds,
         UnlistingLimit::new(settings.advisory_unlisted_percent),
+        dating,
         OffsetDateTime::now_utc(),
     )
     .await?;

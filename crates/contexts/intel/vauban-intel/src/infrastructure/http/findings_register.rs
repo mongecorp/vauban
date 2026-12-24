@@ -103,7 +103,7 @@ pub struct FindingsRegisterView {
     /// The advisory set the findings were matched against.
     #[schema(example = 12)]
     advisory_set: i64,
-    /// When the least recently refreshed feed was last refreshed; absent before the first sync.
+    /// When the oldest feed's advisories are from; absent before the first sync.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = "2026-12-10T11:46:00Z")]
     refreshed_at: Option<String>,

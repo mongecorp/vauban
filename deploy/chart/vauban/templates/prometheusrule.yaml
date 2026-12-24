@@ -81,11 +81,11 @@ spec:
             summary: More than a tenth of reads bypass serve's read cache.
             runbook_url: {{ $runbook }}
         - alert: VaubanAdvisoryFeedStale
-          expr: max(vauban_feed_age_seconds{ {{- $scraped -}} }) > 86400
+          expr: max(vauban_feed_age_seconds{ {{- $scraped -}} }) > {{ mul (include "vauban.advisoriesStaleAfterHours" .) 3600 }}
           for: 15m
           labels: { severity: page }
           annotations:
-            summary: An advisory feed has not been refreshed for a day; verdicts judge against old advisories.
+            summary: The advisories of a feed are older than {{ include "vauban.advisoriesStaleAfterHours" . }} h; verdicts judge against them.
             runbook_url: {{ $runbook }}
         - alert: VaubanPullsUnevaluated
           expr: sum(rate(vauban_pulls_unevaluated_total{ {{- $scraped -}} }[15m])) > 0

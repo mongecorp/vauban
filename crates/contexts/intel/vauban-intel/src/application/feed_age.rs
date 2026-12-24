@@ -11,7 +11,7 @@ pub async fn feed_age(
     let refreshed = sets.least_recent_refresh().await?;
     Ok(refreshed.map(|refreshed| Sample {
         name: "vauban_feed_age_seconds",
-        help: "Seconds since the least recently refreshed advisory feed last synced.",
+        help: "Age in seconds of the oldest advisory feed's advisories.",
         kind: Kind::Gauge,
         value: (now - refreshed).as_seconds_f64(),
         labels: Vec::new(),

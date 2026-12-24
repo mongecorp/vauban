@@ -27,6 +27,7 @@ pub struct InstallOverview {
     pool: PgPool,
     audit: PostgresAuditRecords,
     subscribers: Vec<(&'static str, Vec<String>)>,
+    feed_age_threshold: Duration,
 }
 
 impl InstallOverview {
@@ -34,11 +35,13 @@ impl InstallOverview {
         pool: PgPool,
         audit: PostgresAuditRecords,
         subscribers: Vec<(&'static str, Vec<String>)>,
+        feed_age_threshold: Duration,
     ) -> Self {
         Self {
             pool,
             audit,
             subscribers,
+            feed_age_threshold,
         }
     }
 
@@ -69,6 +72,7 @@ impl OverviewState for InstallOverview {
         let unavailable_pulls = PostgresUnavailablePulls::new(self.pool.clone());
         Ok(PlatformHealth {
             feed_age: refreshed_at.map(|refreshed| (now - refreshed).unsigned_abs()),
+            feed_age_threshold: self.feed_age_threshold,
             outbox_age,
             parked_deliveries,
             unevaluated_pulls: pulls

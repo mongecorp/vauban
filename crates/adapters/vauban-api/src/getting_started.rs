@@ -191,6 +191,7 @@ mod tests {
         async fn health(&self) -> Result<PlatformHealth, OverviewStateUnavailable> {
             Ok(PlatformHealth {
                 feed_age: None,
+                feed_age_threshold: Duration::from_secs(24 * 60 * 60),
                 outbox_age: self.0,
                 parked_deliveries: 0,
                 unevaluated_pulls: 0,

@@ -65,7 +65,7 @@ describe('Feeds', () => {
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
 
-  it('names each feed with when it last refreshed, in UTC', async () => {
+  it('names each feed with when its advisories are from, in UTC', async () => {
     await served({ advisoryFeeds: ADVISORY_FEEDS, outboundDestinations: OUTBOUND });
 
     const fixture = await opened();
