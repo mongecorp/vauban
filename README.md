@@ -535,7 +535,7 @@ Each can be checked from outside the cluster, with OpenSSL 3.5 or later and curl
 openssl s_client -connect vauban.example.com:443 -servername vauban.example.com \
   -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|alert'
 
-# Strict-Transport-Security, and the web image's Content-Security-Policy, once each.
+# One Strict-Transport-Security, and the web image's two Content-Security-Policy headers.
 curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|content-security-policy):'
 ```
 
