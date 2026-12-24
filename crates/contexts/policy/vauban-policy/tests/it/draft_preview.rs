@@ -20,7 +20,7 @@ use vauban_policy::application::{
     PreviewProgress,
 };
 use vauban_policy::domain::{
-    AuthoredRule, Decision, Denial, Policy, Rule, Severity, UnevaluableReason,
+    AuthoredRule, Decision, Denial, InheritedPolicy, Policy, Rule, Severity, UnevaluableReason,
 };
 use vauban_policy_contract::{JudgedUpTo, PolicyPreviewPage, PreviewUnavailable};
 use vauban_registry::contract::{
@@ -148,7 +148,7 @@ impl ArtefactActivity for Pulls {
 #[derive(Default)]
 struct Decide {
     decisions: HashMap<String, Decision>,
-    asked: Mutex<Vec<(Policy, String, Uuid)>>,
+    asked: Mutex<Vec<(InheritedPolicy, String, Uuid)>>,
 }
 
 impl Decide {
@@ -166,7 +166,7 @@ impl Decide {
 impl DecideUnderDraft for &Decide {
     async fn decide_under(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
@@ -395,6 +395,44 @@ fn refusing_everything(names: &[String]) -> Decide {
 }
 
 #[tokio::test]
+async fn a_draft_s_rules_disabled_for_a_remote_repository_judge_nothing_held_below_it() {
+    let exempting = |rule: &AuthoredRule| AuthoredRule {
+        disabled_for: vec![HUB.1.to_owned()],
+        ..rule.clone()
+    };
+    let draft = Policy::new(in_force().rules().iter().map(exempting).collect())
+        .expect("distinct rule identifiers");
+    let judging = Decide::of(vec![("a", Decision::Compliant), ("b", Decision::Compliant)]);
+    let held = holdings(vec![holding(HUB, "a", false), holding(LOCAL, "b", false)]);
+    let kept = Kept::default();
+    starting(&kept)
+        .start(&bob(), &draft.to_text(), AT)
+        .await
+        .expect("a readable draft");
+
+    let pages = pages(declared(), held, Pulls(vec![]), &judging, &kept);
+    judge_every_page(&pages, &kept).await;
+
+    let asked = judging.asked.lock().expect("unpoisoned");
+    let is_exempt: Vec<(&str, bool)> = asked
+        .iter()
+        .map(|(draft, repository, _)| {
+            let authority = if repository.starts_with(HUB.1) {
+                HUB.0
+            } else {
+                LOCAL.0
+            };
+            let inherited = draft.by_reached(repository, authority);
+            (repository.as_str(), inherited.rules().is_empty())
+        })
+        .collect();
+    assert_eq!(
+        is_exempt,
+        [("local/library/b", false), ("remote/hub/library/a", true)]
+    );
+}
+
+#[tokio::test]
 async fn a_draft_refuses_across_every_declared_repository_under_its_rules() {
     let judging = Decide::of(vec![
         ("a", refused_by("worst-findings")),
@@ -470,12 +508,13 @@ async fn each_holding_is_decided_under_the_draft_read_over_the_policy_in_force()
     let judging = Decide::of(vec![("a", Decision::Compliant)]);
     previewed(vec![holding(HUB, "a", false)], Pulls(vec![]), &judging).await;
 
+    let read = in_force()
+        .import(&draft(), &BOB.to_string(), AT)
+        .expect("a readable draft");
     assert_eq!(
         *judging.asked.lock().expect("unpoisoned"),
         vec![(
-            in_force()
-                .import(&draft(), &BOB.to_string(), AT)
-                .expect("a readable draft"),
+            InheritedPolicy::new(read, declared().0.expect("readable")),
             format!("{}/library/a", HUB.1),
             HUB.0
         )]

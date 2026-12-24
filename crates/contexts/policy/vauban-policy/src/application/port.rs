@@ -19,8 +19,8 @@ use super::{
     WaiverError,
 };
 use crate::domain::{
-    Decision, Denial, DenialRef, IndexProvenances, JudgedFinding, Policy, RegisteredWaiver,
-    UnevaluableReason, Verdict, VerdictKey, Waiver,
+    Decision, Denial, DenialRef, IndexProvenances, InheritedPolicy, JudgedFinding, Policy,
+    RegisteredWaiver, UnevaluableReason, Verdict, VerdictKey, Waiver,
 };
 
 /// Where verdicts are cached under their key: safe to be absent, since a miss computes.
@@ -146,6 +146,22 @@ pub trait Policies: Send + Sync {
         superseded: i64,
         policy: &Policy,
     ) -> impl Future<Output = Result<i64, PoliciesError>> + Send;
+}
+
+/// The policy in force, as the declared repositories inherit it.
+pub trait InheritedPolicies: Send + Sync {
+    /// The policy and its version, as [`Policies::current`] answers them.
+    fn current(&self)
+    -> impl Future<Output = Result<(i64, InheritedPolicy), PoliciesError>> + Send;
+}
+
+/// Which declared repository a name is reached under.
+pub trait ReachedRepositories: Send + Sync {
+    /// The declared repository `name` is, or is reached under; none when it names none.
+    fn authority_of(
+        &self,
+        name: &str,
+    ) -> impl Future<Output = Result<Option<Uuid>, RepositoryNamesError>> + Send;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -711,7 +727,7 @@ pub trait ForeseeVerdict: Send + Sync {
 pub trait DecideUnderDraft: Send + Sync {
     fn decide_under(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         repository: &str,
         authority: Uuid,
         digest: &Digest,
@@ -722,7 +738,7 @@ pub trait DecideUnderDraft: Send + Sync {
     /// What `draft` decides of each of `holdings`, in the order given, as `decide_under` would.
     fn decide_among(
         &self,
-        draft: &Policy,
+        draft: &InheritedPolicy,
         holdings: &[Holding],
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Vec<Decision>, JudgingError>> + Send {
