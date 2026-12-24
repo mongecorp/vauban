@@ -207,7 +207,7 @@ impl Placements for Held {
                     placement: placement.clone(),
                     referred: (placement.media_type == REFERRER).then(|| Referred {
                         subject: DIGEST.parse().expect("a digest"),
-                        artifact_type: None,
+                        artifact_type: Some(RELEASE_NOTES.to_owned()),
                     }),
                 })
             })
@@ -1250,6 +1250,8 @@ async fn refuses_an_ecosystem_it_does_not_know() {
 
 /// A media type the fake list reads as a referrer's, as the database lists one held as a referrer.
 const REFERRER: &str = "application/vnd.example.held-as-a-referrer";
+/// The artifact type the fake list's referrers state.
+const RELEASE_NOTES: &str = "application/vnd.example.release-notes";
 
 /// `count` artefacts pushed one a minute, of which all but the oldest `images` are referrers.
 fn referrers_pushed_after(images: u16, count: u16) -> HashMap<String, Vec<Placement>> {
@@ -1648,5 +1650,26 @@ async fn names_the_next_page_when_every_referrer_read_is_attached_to_its_image()
             second["artefacts"].as_array().map(Vec::len),
         ),
         (Some(0), Some(50))
+    );
+}
+
+#[tokio::test]
+async fn says_what_a_listed_referrer_is_about_and_the_type_it_states() {
+    let listed = list_judged(
+        referrers_pushed_after(1, 2),
+        Judging::default(),
+        ARTEFACTS_ADDRESS,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            &listed["artefacts"][0]["referred"],
+            &listed["artefacts"][1].get("referred"),
+        ),
+        (
+            &json!({ "subject": DIGEST, "artifactType": RELEASE_NOTES }),
+            &None
+        )
     );
 }

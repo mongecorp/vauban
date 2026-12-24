@@ -11308,6 +11308,17 @@
             "type": "string",
             "example": "2026-12-01T09:00:00Z"
           },
+          "referred": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferredView",
+                "description": "What it refers to, where it is a referrer judged on its own; absent otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "repository": {
             "type": "string",
             "example": "released/app"
@@ -12869,6 +12880,27 @@
           }
         ],
         "description": "The verdict a pull of a reference would meet; for an index, with the verdict of each image it\nlists."
+      },
+      "ReferredView": {
+        "type": "object",
+        "description": "The image a listed referrer is about, and the type of artefact it says it is.",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "artifactType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its `artifactType`; absent where it states none.",
+            "example": "application/vnd.example.release-notes"
+          },
+          "subject": {
+            "type": "string",
+            "example": "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e"
+          }
+        }
       },
       "RefusedElsewhereView": {
         "type": "object",

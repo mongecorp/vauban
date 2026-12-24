@@ -289,7 +289,22 @@ pub struct ListedArtefactView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 3)]
     uncompared: Option<u64>,
+    /// What it refers to, where it is a referrer judged on its own; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    referred: Option<ReferredView>,
     links: ListedArtefactLinks,
+}
+
+/// The image a listed referrer is about, and the type of artefact it says it is.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferredView {
+    #[schema(example = "sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e")]
+    subject: String,
+    /// Its `artifactType`; absent where it states none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "application/vnd.example.release-notes")]
+    artifact_type: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -333,6 +348,10 @@ impl ListedArtefactView {
             is_released: listed.placement.is_released,
             verdict: verdict_text(judged.verdict),
             uncompared: (judged.uncompared > 0).then_some(judged.uncompared),
+            referred: listed.referred.map(|referred| ReferredView {
+                subject: referred.subject.to_string(),
+                artifact_type: referred.artifact_type,
+            }),
             pushed_at: listed
                 .placement
                 .pushed_at
