@@ -1,9 +1,12 @@
 //! The findings of an artefact, for a caller who may read it somewhere.
 
+use std::collections::{HashMap, HashSet};
+
 use vauban_identity_contract::Caller;
 use vauban_registry::contract::{ArtefactPlacements, PlacementsError};
 use vauban_storage::contract::Digest;
 
+use super::port::{AdvisoryReference, CveOfAdvisories};
 use crate::contract::{
     ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
 };
@@ -20,6 +23,8 @@ pub enum ArtefactFindingsError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FindingsRead {
     pub findings: Vec<PublishedFinding>,
+    /// The CVE each advisory found is about, where it is about one alone.
+    pub cves: HashMap<AdvisoryReference, String>,
     /// None where no component is recorded of it.
     pub comparison: Option<Comparison>,
 }
@@ -29,6 +34,7 @@ pub async fn artefact_findings(
     placements: &impl ArtefactPlacements,
     findings: &impl ArtefactFindings,
     compared: &impl ComparedComponents,
+    about: &impl CveOfAdvisories,
     caller: &Caller,
     digest: &Digest,
 ) -> Result<Option<FindingsRead>, ArtefactFindingsError> {
@@ -36,8 +42,18 @@ pub async fn artefact_findings(
         return Ok(None);
     }
     let digest = digest.to_string();
+    let findings = findings.of(&digest).await?;
+    let advisories: HashSet<AdvisoryReference> = findings
+        .iter()
+        .map(|finding| AdvisoryReference {
+            feed: finding.feed.clone(),
+            id: finding.advisory.clone(),
+        })
+        .collect();
+    let advisories: Vec<AdvisoryReference> = advisories.into_iter().collect();
     Ok(Some(FindingsRead {
-        findings: findings.of(&digest).await?,
+        cves: about.cve_of(&advisories).await?,
+        findings,
         comparison: compared.comparison(&digest).await?,
     }))
 }

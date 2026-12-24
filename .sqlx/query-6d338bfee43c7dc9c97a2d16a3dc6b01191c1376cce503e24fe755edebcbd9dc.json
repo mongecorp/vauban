@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT feed AS \"feed!\", id AS \"id!\", document->>'withdrawn' IS NOT NULL AS \"is_withdrawn!\",\n                      unlisted_in_set IS NOT NULL AS \"is_no_longer_listed!\"\n                 FROM advisory WHERE id = $1\n               UNION\n               SELECT feed, id, document->>'withdrawn' IS NOT NULL, unlisted_in_set IS NOT NULL\n                 FROM advisory WHERE aliases @> ARRAY[$1]\n               ORDER BY 1, 2",
+  "query": "SELECT feed AS \"feed!\", id AS \"id!\", document->>'withdrawn' IS NOT NULL AS \"is_withdrawn!\",\n                      unlisted_in_set IS NOT NULL AS \"is_no_longer_listed!\"\n                 FROM advisory WHERE id = $1\n               UNION\n               SELECT feed, id, document->>'withdrawn' IS NOT NULL, unlisted_in_set IS NOT NULL\n                 FROM advisory WHERE aliases @> ARRAY[$1]\n               UNION\n               SELECT feed, id, document->>'withdrawn' IS NOT NULL, unlisted_in_set IS NOT NULL\n                 FROM advisory WHERE document->'upstream' @> to_jsonb($1::text)\n               ORDER BY 1, 2",
   "describe": {
     "columns": [
       {
@@ -40,5 +40,5 @@
       null
     ]
   },
-  "hash": "600ed0362bc200e160bd4516f4285e2417ab6aee139f59e0b9f1f6db7a91d719"
+  "hash": "6d338bfee43c7dc9c97a2d16a3dc6b01191c1376cce503e24fe755edebcbd9dc"
 }

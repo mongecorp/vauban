@@ -902,6 +902,24 @@ describe('Artefact', () => {
     );
   });
 
+  it('says which CVE a finding is about, and leads to what else it affects', async () => {
+    const about = {
+      advisory: 'ALPINE-CVE-2023-42363',
+      cve: 'CVE-2023-42363',
+      component: 'pkg:apk/alpine/busybox@1.36.1-r2',
+      path: 'lib/apk/db/installed',
+      feed: 'Alpine',
+      isVersionCompared: true,
+    };
+    const fixture = await read({ findings: FINDINGS }, [[FINDINGS.href, { findings: [about] }]]);
+
+    expect(panel(fixture, 'Findings')).toMatch(/ALPINE-CVE-2023-42363\s*about CVE-2023-42363/);
+    const link = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'CVE-2023-42363',
+    );
+    expect(link?.getAttribute('href')).toBe('/supply/affected/CVE-2023-42363');
+  });
+
   it('says the CVSS base score of each finding, or that its advisory states none', async () => {
     const fixture = await read({ findings: FINDINGS }, [
       [

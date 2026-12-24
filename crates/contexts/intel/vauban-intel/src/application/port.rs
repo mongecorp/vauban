@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -195,7 +196,7 @@ pub trait AdvisorySetDeltas: Send + Sync {
 }
 
 /// An advisory by the feed that publishes it and its id there.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AdvisoryReference {
     pub feed: String,
     pub id: String,
@@ -516,12 +517,23 @@ pub trait FindingsAccess: Send + Sync {
     ) -> impl Future<Output = Result<bool, FeedsAccessError>> + Send;
 }
 
-/// The advisories an id names: its own record in each feed, and every record that aliases it.
+/// The advisories an id names: its own record in each feed, and every record that aliases it or
+/// comes from it, as a distribution's does.
 pub trait AdvisoryResolution: Send + Sync {
     fn resolve(
         &self,
         id: &str,
     ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// The CVE each of some advisories is about.
+pub trait CveOfAdvisories: Send + Sync {
+    /// The one CVE each names, as an alias or as where it comes from; an advisory that names
+    /// several, none, or is that CVE's own record is left out.
+    fn cve_of(
+        &self,
+        advisories: &[AdvisoryReference],
+    ) -> impl Future<Output = Result<HashMap<AdvisoryReference, String>, FindingsUnavailable>> + Send;
 }
 
 /// A record an id names, and whether its feed withdrew it or no longer lists it.

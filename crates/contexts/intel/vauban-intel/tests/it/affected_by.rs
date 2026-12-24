@@ -38,6 +38,14 @@ pub fn ghsa() -> AdvisoryReference {
     }
 }
 
+/// The record a distribution writes for the `n`th package an id concerns.
+pub fn of_a_package(n: usize) -> AdvisoryReference {
+    AdvisoryReference {
+        feed: "Wolfi".to_owned(),
+        id: format!("CGA-{n:04}"),
+    }
+}
+
 /// The digest of the artefact `name` stands for.
 pub fn digest(name: &str) -> String {
     let hex: String = name.bytes().map(|byte| format!("{byte:02x}")).collect();
@@ -51,9 +59,11 @@ pub struct Install {
     /// The repositories the caller may read, who does not administer the install.
     readable: Vec<&'static str>,
     knows_the_id: bool,
+    /// The records the id names besides the GHSA.
+    also_named: Vec<AdvisoryReference>,
     holdings: Vec<(String, &'static str, bool)>,
     complete: Vec<String>,
-    found: Vec<String>,
+    found: Vec<(String, AdvisoryReference)>,
     attachments: Vec<String>,
     incomplete: Vec<IncompleteComposition>,
 }
@@ -64,6 +74,7 @@ impl Install {
             may_ask: true,
             readable: Vec::new(),
             knows_the_id: true,
+            also_named: Vec::new(),
             holdings: Vec::new(),
             complete: Vec::new(),
             found: Vec::new(),
@@ -133,14 +144,25 @@ impl Install {
     }
 
     pub fn found_in(mut self, name: &str) -> Self {
-        self.found.push(digest(name));
+        self.found.push((digest(name), ghsa()));
+        self
+    }
+
+    /// The id also names `count` records as a distribution writes them, one for each package.
+    pub fn also_naming(mut self, count: usize) -> Self {
+        self.also_named = (0..count).map(of_a_package).collect();
+        self
+    }
+
+    pub fn found_in_by(mut self, name: &str, advisory: AdvisoryReference) -> Self {
+        self.found.push((digest(name), advisory));
         self
     }
 
     /// Received once, of complete composition, found affected, and held by no repository now.
     pub fn no_longer_held(mut self, name: &str) -> Self {
         self.complete.push(digest(name));
-        self.found.push(digest(name));
+        self.found.push((digest(name), ghsa()));
         self
     }
 }
@@ -201,6 +223,11 @@ impl AdvisoryResolution for &Install {
                 is_no_longer_listed: false,
             })
             .into_iter()
+            .chain(self.also_named.iter().map(|advisory| ResolvedAdvisory {
+                advisory: advisory.clone(),
+                is_withdrawn: false,
+                is_no_longer_listed: false,
+            }))
             .collect())
     }
 }
@@ -213,9 +240,9 @@ impl AffectedArtefacts for &Install {
         Ok(self
             .found
             .iter()
-            .map(|digest| ArtefactFound {
+            .map(|(digest, advisory)| ArtefactFound {
                 digest: digest.clone(),
-                advisories: vec![ghsa()],
+                advisories: vec![advisory.clone()],
             })
             .collect())
     }
@@ -711,4 +738,56 @@ async fn the_next_page_lists_the_undetermined_artefacts_after_the_last_one_liste
         ),
         (50, vec![digest("build-50")], None)
     );
+}
+
+fn records_listed(answer: &AffectedAnswer) -> Vec<String> {
+    answer
+        .advisories
+        .iter()
+        .map(|resolved| resolved.advisory.id.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn lists_ten_of_the_records_an_id_names_and_counts_the_others() {
+    let install = Install::knowing_the_advisory().also_naming(3_000);
+
+    let answer = answer(&install).await;
+
+    assert_eq!(
+        (answer.advisories.len(), answer.more_advisories),
+        (10, 2_991)
+    );
+}
+
+#[tokio::test]
+async fn lists_every_record_found_in_what_is_held_first_however_many() {
+    let found: Vec<usize> = (100..112).collect();
+    let install = found.iter().fold(
+        Install::knowing_the_advisory()
+            .also_naming(200)
+            .held("app", "team/app"),
+        |install, n| install.found_in_by("app", of_a_package(*n)),
+    );
+
+    let answer = answer(&install).await;
+
+    let expected: Vec<String> = found.iter().map(|n| of_a_package(*n).id).collect();
+    assert_eq!(
+        (records_listed(&answer), answer.more_advisories),
+        (expected, 189)
+    );
+}
+
+#[tokio::test]
+async fn never_says_a_record_is_found_where_the_caller_may_not_read() {
+    let install = Install::knowing_the_advisory()
+        .also_naming(20)
+        .held("secret", "team/secret")
+        .found_in_by("secret", of_a_package(19))
+        .read_by_a_reader_of(&["team/app"]);
+
+    let listed = records_listed(&answer(&install).await);
+
+    assert!(!listed.contains(&of_a_package(19).id), "{listed:?}");
 }

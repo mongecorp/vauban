@@ -21,7 +21,7 @@ use super::port::{
     FeedsAccessError,
 };
 use crate::contract::FindingsUnavailable;
-use answer::{cause_of, causes, in_list_order, page_after};
+use answer::{cause_of, causes, in_list_order, page_after, records_listed};
 
 pub use answer::{
     AffectedAnswer, AffectedArtefact, AffectedGroup, CauseCount, PageCursor, Pages,
@@ -238,11 +238,13 @@ where
         let (affected_page, affected_next) = page_after(&affected, pages.affected_after.as_ref());
         let (undetermined_page, undetermined_next) =
             page_after(&incomplete, pages.undetermined_after.as_ref());
+        let (advisories, more_advisories) = records_listed(advisories, &affected);
         let listed = affected_page.iter().map(|artefact| &artefact.digest);
         let listed = listed.chain(undetermined_page.iter().map(|artefact| &artefact.digest));
         let placements = self.placements_of(listed, &counted).await?;
         Ok(Some(AffectedAnswer {
             advisories,
+            more_advisories,
             affected: AffectedGroup {
                 count: affected.len() as u64,
                 artefacts: affected_page,

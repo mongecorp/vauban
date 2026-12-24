@@ -1,6 +1,7 @@
 //! `/api/artefacts/{digest}/findings`: the advisories that affect what an artefact the caller may
 //! read is made of.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -17,6 +18,7 @@ use vauban_storage::contract::Digest;
 
 use super::advisory_feeds::{Problem, caller, problem};
 use crate::application::artefact_findings;
+use crate::application::port::{AdvisoryReference, CveOfAdvisories};
 use crate::contract::{
     ArtefactFindings, BaseScore, ComparedComponents, Comparison, PublishedFinding,
 };
@@ -24,26 +26,28 @@ use crate::contract::{
 pub const ARTEFACT_FINDINGS: &str = "/api/artefacts/{digest}/findings";
 
 /// What the findings route answers from: where the caller may read the artefact, its findings,
-/// how many of its components they answer for, and who is calling.
-pub struct ArtefactFindingsApi<P, F, C, S> {
+/// how many of its components they answer for, the CVEs they are about, and who is calling.
+pub struct ArtefactFindingsApi<P, F, C, A, S> {
     placements: P,
     findings: F,
     compared: C,
+    about: A,
     sessions: S,
 }
 
-impl<P, F, C, S> ArtefactFindingsApi<P, F, C, S> {
-    pub fn new(placements: P, findings: F, compared: C, sessions: S) -> Self {
+impl<P, F, C, A, S> ArtefactFindingsApi<P, F, C, A, S> {
+    pub fn new(placements: P, findings: F, compared: C, about: A, sessions: S) -> Self {
         Self {
             placements,
             findings,
             compared,
+            about,
             sessions,
         }
     }
 }
 
-type Shared<P, F, C, S> = State<Arc<ArtefactFindingsApi<P, F, C, S>>>;
+type Shared<P, F, C, A, S> = State<Arc<ArtefactFindingsApi<P, F, C, A, S>>>;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ArtefactFindingsView {
@@ -85,6 +89,10 @@ pub struct FindingView {
     advisory: String,
     #[schema(example = "GHSA")]
     feed: String,
+    /// The CVE its advisory is about; absent when it is about several, or its feed names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "CVE-2023-42363")]
+    cve: Option<String>,
     #[schema(example = "pkg:npm/rxjs@7.8.1")]
     component: String,
     #[schema(example = "app/node_modules/rxjs/package.json")]
@@ -109,9 +117,10 @@ pub struct FindingView {
     is_version_compared: bool,
 }
 
-impl From<PublishedFinding> for FindingView {
-    fn from(finding: PublishedFinding) -> Self {
+impl FindingView {
+    fn about(cve: Option<String>, finding: PublishedFinding) -> Self {
         Self {
+            cve,
             advisory: finding.advisory,
             feed: finding.feed,
             component: finding.component,
@@ -123,6 +132,22 @@ impl From<PublishedFinding> for FindingView {
             is_version_compared: finding.is_version_compared,
         }
     }
+}
+
+fn findings_said(
+    findings: Vec<PublishedFinding>,
+    cves: HashMap<AdvisoryReference, String>,
+) -> Vec<FindingView> {
+    findings
+        .into_iter()
+        .map(|finding| {
+            let advisory = AdvisoryReference {
+                feed: finding.feed.clone(),
+                id: finding.advisory.clone(),
+            };
+            FindingView::about(cves.get(&advisory).cloned(), finding)
+        })
+        .collect()
 }
 
 /// One answer for an artefact never held and one the caller may read nowhere.
@@ -154,8 +179,8 @@ fn unavailable() -> Response {
         (status = 503, description = "The findings cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
 )]
-pub async fn read<P, F, C, S>(
-    State(api): Shared<P, F, C, S>,
+pub async fn read<P, F, C, A, S>(
+    State(api): Shared<P, F, C, A, S>,
     Path(digest): Path<String>,
     headers: HeaderMap,
 ) -> Response
@@ -163,6 +188,7 @@ where
     P: ArtefactPlacements,
     F: ArtefactFindings,
     C: ComparedComponents,
+    A: CveOfAdvisories,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -176,6 +202,7 @@ where
         &api.placements,
         &api.findings,
         &api.compared,
+        &api.about,
         &caller,
         &digest,
     )
@@ -183,7 +210,7 @@ where
     {
         Ok(Some(read)) => Json(ArtefactFindingsView {
             comparison: read.comparison.map(ComparisonView::from),
-            findings: read.findings.into_iter().map(FindingView::from).collect(),
+            findings: findings_said(read.findings, read.cves),
         })
         .into_response(),
         Ok(None) => unknown(),
@@ -191,14 +218,15 @@ where
     }
 }
 
-pub fn artefact_findings_router<P, F, C, S>(api: ArtefactFindingsApi<P, F, C, S>) -> Router
+pub fn artefact_findings_router<P, F, C, A, S>(api: ArtefactFindingsApi<P, F, C, A, S>) -> Router
 where
     P: ArtefactPlacements + 'static,
     F: ArtefactFindings + 'static,
     C: ComparedComponents + 'static,
+    A: CveOfAdvisories + 'static,
     S: Sessions + 'static,
 {
     Router::new()
-        .route(ARTEFACT_FINDINGS, get(read::<P, F, C, S>))
+        .route(ARTEFACT_FINDINGS, get(read::<P, F, C, A, S>))
         .with_state(Arc::new(api))
 }

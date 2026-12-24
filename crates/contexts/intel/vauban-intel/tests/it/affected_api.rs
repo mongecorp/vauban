@@ -72,6 +72,7 @@ fn one_of_each() -> Option<AffectedAnswer> {
             is_withdrawn: false,
             is_no_longer_listed: false,
         }],
+        more_advisories: 3,
         affected: AffectedGroup {
             count: 2,
             artefacts: vec![affected(RELEASED, true)],
@@ -200,6 +201,13 @@ async fn names_each_record_the_id_resolves_to_and_whether_it_was_withdrawn() {
             "isNoLongerListed": false
         }])
     );
+}
+
+#[tokio::test]
+async fn counts_the_records_the_id_names_beyond_those_listed() {
+    let (_, body) = get(Answering::with(one_of_each())).await;
+
+    assert_eq!(body["moreAdvisories"], json!(3));
 }
 
 #[tokio::test]
@@ -347,6 +355,7 @@ async fn answers_an_id_no_feed_knows_with_no_record_and_nothing_counted() {
         body,
         json!({
             "advisories": [],
+            "moreAdvisories": 0,
             "affected": { "count": 0, "artefacts": [], "links": {} },
             "undetermined": { "count": 0, "causes": [], "artefacts": [], "links": {} },
             "unaffected": { "count": 0 },
