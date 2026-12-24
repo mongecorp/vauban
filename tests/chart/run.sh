@@ -379,6 +379,21 @@ only_the_list=(--set-json 'registry.repositories=["another"]')
 changes "a change of the list alone is one a tool that syncs from Git compares" \
   'select(.metadata.annotations["helm.sh/hook"] == null)' "${only_the_list[@]}"
 leaves "a change of the list alone restarts no pod" 'select(.kind == "Deployment")' "${only_the_list[@]}"
+access_list='select(.kind == "ConfigMap" and .metadata.name == "vauban-access")'
+granted=(--set-json 'registry.access={"repositories":{"releases":{"read":["ana","ci"],"write":["ci"]}}}')
+expect "who may do what is kept in a ConfigMap of its own, as JSON" \
+  "$access_list | .data[\"access.json\"]" '{"repositories":{"releases":{"read":["ana","ci"],"write":["ci"]}}}' "${granted[@]}"
+expect "the Job reads it as a file the setting names" \
+  "$(env "$declare" VAUBAN_ACCESS_FILE) | .value" /etc/vauban/access/access.json "${granted[@]}"
+expect "the file is the ConfigMap's, mounted read-only" \
+  "$declare | .containers[0].volumeMounts[] | select(.name == \"access\") | .mountPath + \" \" + (.readOnly | tostring)" \
+  "/etc/vauban/access true" "${granted[@]}"
+expect "serve never carries the access file" "$(env "$serve" VAUBAN_ACCESS_FILE) | .name" "" "${granted[@]}"
+expect "no access ConfigMap is kept while no access is declared" "$access_list | .metadata.name" ""
+expect "the Job names no access file while no access is declared" "$(env "$declare" VAUBAN_ACCESS_FILE) | .name" ""
+refuses "access is refused while no repository is declared" \
+  "registry.access gives rights on repositories, but registry.repositories declares none" \
+  "${granted[@]}" --set-json 'registry.repositories=[]'
 expect "the Job declares as the application role" "$(env "$declare" DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-app
 expect "the Job audits as the audit writer" \
   "$(env "$declare" VAUBAN_AUDIT_DATABASE_URL) | .valueFrom.secretKeyRef.name" vauban-db-audit

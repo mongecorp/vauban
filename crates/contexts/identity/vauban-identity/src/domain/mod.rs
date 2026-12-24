@@ -1,3 +1,4 @@
+mod access_declaration;
 mod chosen_password;
 mod client_repository;
 mod factor_name;
@@ -19,6 +20,7 @@ mod token_secret;
 mod totp;
 mod totp_keyring;
 
+pub use access_declaration::{AccessDeclaration, InvalidAccess};
 pub use chosen_password::{
     ChosenPassword, LONGEST_PASSWORD, SHORTEST_CHOSEN_PASSWORD, WeakPassword,
 };

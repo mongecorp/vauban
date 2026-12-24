@@ -1,7 +1,12 @@
 //! The repository declaration, applied by `serve` at start and by `maintain --apply-declaration`.
 
+use std::path::Path;
+
 use sqlx::PgPool;
-use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
+use vauban_identity::application::{
+    Holder, LocalAuthorisation, declare_repository_grants, declared_access,
+};
+use vauban_identity::domain::AccessDeclaration;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
@@ -14,17 +19,35 @@ use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
+/// The access declaration in `file`, if one is named; none gives no right beyond the repositories'
+/// own lines.
+pub fn access_in(file: Option<&Path>) -> Result<AccessDeclaration, Box<dyn std::error::Error>> {
+    let Some(file) = file else {
+        return Ok(AccessDeclaration::default());
+    };
+    let text = std::fs::read_to_string(file).map_err(|error| {
+        format!(
+            "the access declaration `{}` cannot be read: {error}; nothing applied",
+            file.display()
+        )
+    })?;
+    Ok(declared_access(&text).map_err(|error| format!("{error}; nothing applied"))?)
+}
+
 /// Applies the repository declaration in one turn: declares each repository, retires those it no
-/// longer names, and declares their grants. A declaration naming no repository applies nothing.
+/// longer names, and declares their grants, from their lines and from `access`. A declaration
+/// naming no repository applies nothing, and neither does one `access` does not match.
 pub async fn apply_repository_declaration(
     pool: &PgPool,
     audit: &PostgresAudit,
     declared: &[RepositoryDeclaration],
+    access: &AccessDeclaration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if declared.is_empty() {
         eprintln!("vauban: the repository declaration names no repository; nothing applied");
         return Ok(());
     }
+    matched(declared, access)?;
     let repositories = PostgresRepositories::new(pool.clone());
     let grants = PostgresGrants::new(pool.clone());
     let trail = AuditedTrail::new(
@@ -39,9 +62,42 @@ pub async fn apply_repository_declaration(
     say_applied(declared, &retirements);
     let principals = PostgresPrincipals::new(pool.clone());
     for repository in declared {
-        declare_grants(&repositories, &principals, &grants, repository).await?;
+        let rights = access.rights_on(&repository.name.to_string());
+        declare_grants(&repositories, &principals, &grants, repository, rights).await?;
     }
     drop(turn);
+    Ok(())
+}
+
+/// Whether `access` gives rights only on repositories declared, and none on a repository whose
+/// line gives some.
+fn matched(
+    declared: &[RepositoryDeclaration],
+    access: &AccessDeclaration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let names: Vec<String> = declared
+        .iter()
+        .map(|repository| repository.name.to_string())
+        .collect();
+    if let Some(undeclared) = access
+        .repositories()
+        .find(|name| !names.iter().any(|declared| declared == name))
+    {
+        return Err(format!(
+            "the access declaration gives rights on `{undeclared}`, which no repository \
+             declaration names; nothing applied"
+        )
+        .into());
+    }
+    if let Some(twice) = declared.iter().find(|repository| {
+        !repository.grants.is_empty() && !access.rights_on(&repository.name.to_string()).is_empty()
+    }) {
+        return Err(format!(
+            "`{}` is given rights on its line and in the access declaration; nothing applied",
+            twice.name
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -73,6 +129,7 @@ async fn declare_grants(
     principals: &PostgresPrincipals,
     grants: &PostgresGrants,
     declared: &RepositoryDeclaration,
+    rights: &[(Action, Vec<String>)],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let repository = repositories
         .find(&declared.name)
@@ -81,6 +138,7 @@ async fn declare_grants(
     let mut holders: Vec<(Action, Holder)> = declared
         .grants
         .iter()
+        .chain(rights)
         .flat_map(|(action, names)| {
             names
                 .iter()

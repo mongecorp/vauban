@@ -3,7 +3,7 @@ use vauban_identity_contract::{
 };
 
 use super::{Grants, IdentityStoreError, Principals};
-use crate::domain::{Grant, PrincipalName};
+use crate::domain::{AccessDeclaration, Grant, InvalidAccess, PrincipalName};
 
 /// Authorisation standalone: a check is permitted when a grant says so, and denied otherwise
 ///. What anyone may read, every principal may read; the system does its housekeeping
@@ -177,6 +177,11 @@ pub async fn appoint_install_administrator(
 pub enum Holder {
     Anyone,
     Named(String),
+}
+
+/// Who may do what on the repositories, as the access declaration `text` says it.
+pub fn declared_access(text: &str) -> Result<AccessDeclaration, InvalidAccess> {
+    AccessDeclaration::read(text)
 }
 
 /// Makes the grants held on `repository` exactly those declared: gives what is new, takes back

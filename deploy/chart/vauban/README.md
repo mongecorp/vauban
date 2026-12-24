@@ -186,12 +186,21 @@ beforehand what will be deleted: to decide later, take the rule out of the list 
 is deleted is a copy, fetched again when it is next asked for as long as its upstream still has it.
 Promote an image you can't fetch again first: what another repository holds of it is kept.
 
-A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
-`vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
-time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
-runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
-only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
-correct the list, or sync again once the cause is gone.
+Who may do what on those repositories can be given in `registry.access` instead of on each line:
+`registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
+`waive` and `set-policy`. A repository given rights on its line is given none there. The Job reads it
+as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
+when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
+older chart's Job or an older image applying the list, which reads the lines alone: roll back by
+putting them back on the lines first, or roll forward.
+
+A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
+the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
+reads them there: `helm upgrade` runs the Job every time, and Argo CD sees either ConfigMap change,
+starts a sync if the application syncs by itself, and runs the Job once the new list is in place.
+Sync the whole application: Argo CD runs no hook when only some of its resources are synced. If the
+Job fails, the ConfigMaps already match Git, so correct the list, or sync again once the cause is
+gone.
 
 ## Moving from an Ingress to a Gateway
 

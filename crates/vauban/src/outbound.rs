@@ -86,6 +86,7 @@ fn host_and_port(value: &str) -> Option<String> {
 /// Settings naming no destination.
 #[cfg(test)]
 const LOCAL: &[&str] = &[
+    "VAUBAN_ACCESS_FILE",
     "VAUBAN_ADVISORY_FEEDS",
     "VAUBAN_ADVISORY_MIRROR",
     "VAUBAN_ADVISORY_UNLISTED_PERCENT",

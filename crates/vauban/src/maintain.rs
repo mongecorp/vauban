@@ -39,6 +39,9 @@ pub struct Settings {
     /// The OCI repositories to declare, as serve's `VAUBAN_REPOSITORIES` reads them.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     repositories: Vec<String>,
+    /// The access declaration, as serve's `VAUBAN_ACCESS_FILE` names it.
+    #[arg(long, env = "VAUBAN_ACCESS_FILE")]
+    access_file: Option<std::path::PathBuf>,
 }
 
 pub async fn maintain(settings: Settings) -> Result<(), Box<dyn std::error::Error>> {
@@ -71,11 +74,12 @@ pub async fn maintain(settings: Settings) -> Result<(), Box<dyn std::error::Erro
 
 async fn declare(settings: &Settings) -> Result<(), Box<dyn std::error::Error>> {
     let declared = declarations(&settings.repositories).map_err(|error| error.to_string())?;
+    let access = registry::declaration::access_in(settings.access_file.as_deref())?;
     let pool = settings.durable.pool().await?;
     let audit = PostgresAudit::new(
         PgPoolOptions::new()
             .connect(&settings.audit.audit_database_url)
             .await?,
     );
-    registry::declaration::apply_repository_declaration(&pool, &audit, &declared).await
+    registry::declaration::apply_repository_declaration(&pool, &audit, &declared, &access).await
 }
