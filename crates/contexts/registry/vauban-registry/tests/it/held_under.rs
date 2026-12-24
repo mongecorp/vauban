@@ -4,7 +4,7 @@ use axum::http::{Method, StatusCode};
 use vauban_registry::contract::{HeldArtefact, HeldUnder};
 use vauban_registry::infrastructure::postgres::PostgresArtefactHoldings;
 
-use crate::oci::Registry;
+use crate::oci::{Registry, image_index};
 
 async fn authority_of(registry: &Registry) -> uuid::Uuid {
     sqlx::query_scalar("SELECT coalesce(declared_by, id) FROM repository WHERE name = $1")
@@ -74,6 +74,53 @@ async fn counts_an_image_held_under_a_repository_once_without_what_is_attached_t
     let held = held_under(&registry, &[authority_of(&registry).await]).await;
 
     assert_eq!(held, [digest]);
+}
+
+async fn pushed_as_an_index(registry: &Registry, document: &serde_json::Value) -> String {
+    let document = serde_json::to_vec(document).expect("a JSON document");
+    registry.pushed_index("index", &document).await;
+    sha256_of(&document)
+}
+
+#[tokio::test]
+async fn counts_the_images_an_index_lists_and_not_the_index() {
+    let registry = Registry::start().await;
+    let (first, first_digest) = registry.pushed_manifest("amd64").await;
+    let (second, second_digest) = registry.pushed_manifest("arm64").await;
+    let listed = [
+        (first.as_slice(), first_digest.as_str()),
+        (second.as_slice(), second_digest.as_str()),
+    ];
+    let index = serde_json::from_slice(&image_index(&listed)).expect("a JSON document");
+    pushed_as_an_index(&registry, &index).await;
+
+    let mut held = held_under(&registry, &[authority_of(&registry).await]).await;
+
+    held.sort();
+    let mut images = [first_digest, second_digest];
+    images.sort();
+    assert_eq!(held, images);
+}
+
+#[tokio::test]
+async fn counts_a_manifest_that_references_more_than_it_lists() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("v1").await;
+    let (other, _) = registry.image_manifest().await;
+    let other: serde_json::Value = serde_json::from_slice(&other).expect("a JSON document");
+    let mut listing = other.clone();
+    listing["manifests"] = serde_json::json!([{
+        "mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": digest, "size": 2,
+    }]);
+    let without_a_list = pushed_as_an_index(&registry, &other).await;
+    let with_layers_and_a_list = pushed_as_an_index(&registry, &listing).await;
+
+    let held = held_under(&registry, &[authority_of(&registry).await]).await;
+
+    assert_eq!(
+        [&without_a_list, &with_layers_and_a_list].map(|asked| held.contains(asked)),
+        [true, true]
+    );
 }
 
 #[tokio::test]
