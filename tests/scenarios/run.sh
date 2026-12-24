@@ -60,6 +60,7 @@ backend() {
 }
 
 ./deploy/local/postgres/certificates.sh
+for service in postgres garage dex; do just pulled "${service}" >/dev/null; done
 "${compose[@]}" up -d --wait postgres garage dex
 ./deploy/local/garage-bootstrap.sh
 backend --rm "${backend_image}" migrate

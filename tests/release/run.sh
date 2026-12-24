@@ -3,9 +3,9 @@
 # blocked, and nothing else does. A throwaway key stands in for the workflow identity CI signs with.
 set -euo pipefail
 
-CRANE_IMAGE="$(just image crane)"
-COSIGN_IMAGE="$(just image cosign)"
-REGISTRY_IMAGE="$(just image distribution)"
+CRANE_IMAGE="$(just pulled crane)"
+COSIGN_IMAGE="$(just pulled cosign)"
+REGISTRY_IMAGE="$(just pulled distribution)"
 
 WORK="$(mktemp -d)"
 REGISTRY_CONTAINER="vauban-release-test-$$"

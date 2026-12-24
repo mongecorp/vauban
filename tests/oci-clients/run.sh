@@ -9,9 +9,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-PODMAN_IMAGE="$(just image podman)"
-ORAS_IMAGE="$(just image oras)"
-COSIGN_IMAGE="$(just image cosign-2)"
+PODMAN_IMAGE="$(just pulled podman)"
+ORAS_IMAGE="$(just pulled oras)"
+COSIGN_IMAGE="$(just pulled cosign-2)"
 PORT="${VAUBAN_OCI_CLIENTS_PORT:-18086}"
 STAMP="$(date +%s)"
 PRINCIPAL="oci-clients-${STAMP}"
