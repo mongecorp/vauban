@@ -58,6 +58,22 @@ expect "a raised chart compared with the released contract passes" passed "${rai
 in_tree "${raised}" tag v1.0.0
 expect "a later release of the same line, tagged since, passes on its commit" passed "${raised}"
 
+followed="$(repository followed)"
+in_tree "${followed}" tag v1.0.0-rc.1
+commit "${followed}" 1.0.0 second first
+in_tree "${followed}" tag v1.0.0
+commit "${followed}" 1.1.0 third first
+expect "a contract still compared with the candidate's, once its final version is out, is refused" refused "${followed}" "v1.0.0 is released"
+commit "${followed}" 1.1.0 third second
+expect "a contract compared with the final version's passes" passed "${followed}"
+
+candidates="$(repository candidates)"
+in_tree "${candidates}" tag v1.0.0-rc.2
+commit "${candidates}" 1.0.0 second first
+in_tree "${candidates}" tag v1.0.0-rc.10
+commit "${candidates}" 1.1.0 third second
+expect "the tenth candidate is above the second" passed "${candidates}"
+
 tenth="$(repository tenth)"
 in_tree "${tenth}" tag v1.9.0
 commit "${tenth}" 1.10.0 second first

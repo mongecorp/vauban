@@ -573,12 +573,11 @@ newer-than-released:
     #!/usr/bin/env bash
     set -euo pipefail
     line() { sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/'; }
-    released=$(git tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD | while read -r tag; do
-      echo "$(line <<<"$tag") $tag"; done | sort -V | tail -1)
-    [[ -n "$released" ]] || exit 0
-    tag=${released#* }
+    tag=$(git tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD | sed 's/-/~/' | sort -V | tail -1 | tr '~' '-')
+    [[ -n "$tag" ]] || exit 0
+    released=$(line <<<"$tag")
     chart=$(sed -n 's/^version: //p' deploy/chart/vauban/Chart.yaml | line)
-    if [[ "$chart" == "${released% *}" || "$(printf '%s\n' "$chart" "${released% *}" | sort -V | tail -1)" != "$chart" ]]; then
+    if [[ "$chart" == "$released" || "$(printf '%s\n' "$chart" "$released" | sort -V | tail -1)" != "$chart" ]]; then
       echo "main's charts, $chart-main.N, would sort below $tag: raise the version in deploy/chart/vauban/Chart.yaml" >&2
       exit 1
     fi
