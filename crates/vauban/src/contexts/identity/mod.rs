@@ -128,7 +128,9 @@ pub struct TotpSettings {
 impl TotpSettings {
     pub fn keyring(&self) -> Result<TotpKeyring, Box<dyn std::error::Error>> {
         Ok(match &self.totp_keys {
-            Some(keys) => keys.parse()?,
+            Some(keys) => keys
+                .parse()
+                .map_err(|error| format!("VAUBAN_TOTP_KEYS: {error}"))?,
             None => TotpKeyring::empty(),
         })
     }
@@ -162,10 +164,10 @@ impl LifetimeSettings {
 /// The audit record's partitions, kept as the migration role — the only one holding DDL.
 #[derive(clap::Args)]
 pub struct AuditSettings {
-    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL", hide_env_values = true)]
     pub migration_database_url: String,
     /// The audit record, connected as the role that can only insert and read it.
-    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL", hide_env_values = true)]
     pub audit_database_url: String,
     /// Months of audit record kept before their partitions are dropped; unset keeps them all.
     #[arg(long, env = "VAUBAN_AUDIT_RETENTION_MONTHS")]
@@ -184,8 +186,15 @@ impl Identity for Bearers {
     }
 }
 
-pub fn bearers(pool: &PgPool, signing_keys: Option<&str>) -> Result<Bearers, InvalidSigningKeys> {
-    let keys = signing_keys.map(str::parse::<SigningKeys>).transpose()?;
+/// The keys `VAUBAN_TOKEN_SIGNING_KEYS` lists.
+pub fn signing_keys(listed: &str) -> Result<SigningKeys, String> {
+    listed
+        .parse()
+        .map_err(|error: InvalidSigningKeys| format!("VAUBAN_TOKEN_SIGNING_KEYS: {error}"))
+}
+
+pub fn bearers(pool: &PgPool, listed: Option<&str>) -> Result<Bearers, String> {
+    let keys = listed.map(signing_keys).transpose()?;
     Ok(Bearers(keys.map(|keys| {
         TokenIdentity::new(PostgresTokens::new(pool.clone()), keys, DEFAULT_LIFETIME)
     })))

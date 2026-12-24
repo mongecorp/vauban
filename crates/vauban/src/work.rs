@@ -38,7 +38,7 @@ pub struct Settings {
     extraction: ExtractionSettings,
     /// The audit record a lapsed waiver is recorded in, as the role that can only insert and
     /// read it.
-    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL", hide_env_values = true)]
     audit_database_url: String,
     #[command(flatten)]
     oci_upstream: OciUpstreamSettings,

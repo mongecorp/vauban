@@ -22,7 +22,7 @@ use crate::application::{
     self, RegisterError, VisibleWaiver, WaiverError, authority_named, readable_waiver,
     readable_waivers, suppressed_findings, waivable_repositories,
 };
-use crate::domain::{InvalidWaiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding};
+use crate::domain::{InvalidWaiver, Waiver, WaiverEnd, WaiverRequest, WaiverScope, WaiverStanding};
 
 pub const WAIVERS: &str = "/api/waivers";
 pub const WAIVER: &str = "/api/waivers/{id}";
@@ -152,11 +152,24 @@ pub struct WaiverView {
     pub revoke: Option<Affordance>,
 }
 
+/// `POST` a waiver, expiring by the latest day one may last to.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GrantAffordance {
+    #[schema(example = "POST")]
+    pub method: &'static str,
+    #[schema(example = "/api/waivers")]
+    pub href: &'static str,
+    /// The latest day the waiver may expire on.
+    #[schema(format = Date, example = "2027-01-05")]
+    pub latest_expiry: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WaiversAffordances {
     /// Present when the caller may waive in some repository.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub grant: Option<Affordance>,
+    pub grant: Option<GrantAffordance>,
     /// What a waiver would suppress, asked before granting it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub consequence: Option<Affordance>,
@@ -425,9 +438,10 @@ where
             .collect(),
         grantable,
         affordances: WaiversAffordances {
-            grant: may_grant.then(|| Affordance {
+            grant: may_grant.then(|| GrantAffordance {
                 method: "POST",
-                href: WAIVERS.to_owned(),
+                href: WAIVERS,
+                latest_expiry: Waiver::latest_expiry(now).to_string(),
             }),
             consequence: may_grant.then(|| Affordance {
                 method: "POST",

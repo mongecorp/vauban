@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
+use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -14,7 +15,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::{
     Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
-    Verdict, VerdictKey,
+    Verdict, VerdictKey, Waiver,
 };
 use vauban_policy::infrastructure::http::{DenialsApi, denials_router};
 use vauban_provenance::contract::SignatureShortfall;
@@ -590,6 +591,7 @@ async fn offers_whoever_may_waive_a_waiver_of_the_finding_prefilled() {
         serde_json::json!({
             "method": "POST",
             "href": "/api/waivers",
+            "latestExpiry": Waiver::latest_expiry(OffsetDateTime::now_utc()).to_string(),
             "prefill": {
                 "advisory": "CVE-2026-1234",
                 "scope": {

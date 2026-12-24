@@ -73,6 +73,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
           @if (kept.affordances.grant && kept.affordances.consequence) {
             <vb-grant-form
               [grantable]="kept.grantable"
+              [latestExpiry]="kept.affordances.grant.latestExpiry"
               [consequence]="register.consequence()"
               [refusal]="register.grantRefusal()"
               [isReviewing]="register.isReviewing()"

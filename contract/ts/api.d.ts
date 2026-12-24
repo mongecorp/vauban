@@ -2407,6 +2407,19 @@ export interface components {
             registry?: string | null;
             steps: components["schemas"]["GettingStartedSteps"];
         };
+        /** @description `POST` a waiver, expiring by the latest day one may last to. */
+        GrantAffordance: {
+            /** @example /api/waivers */
+            href: string;
+            /**
+             * Format: date
+             * @description The latest day the waiver may expire on.
+             * @example 2027-01-05
+             */
+            latestExpiry: string;
+            /** @example POST */
+            method: string;
+        };
         /** @description A waiver to grant: justified, expiring, in a repository the caller may waive in. */
         GrantWaiver: {
             /** @example CVE-2026-1234 */
@@ -3973,6 +3986,12 @@ export interface components {
         WaiveAffordance: {
             /** @example /api/waivers */
             href: string;
+            /**
+             * Format: date
+             * @description The latest day the waiver may expire on.
+             * @example 2027-01-05
+             */
+            latestExpiry: string;
             /** @example POST */
             method: string;
             prefill: components["schemas"]["WaiverPrefill"];
@@ -4012,7 +4031,7 @@ export interface components {
         };
         WaiversAffordances: {
             consequence?: components["schemas"]["Affordance"] | null;
-            grant?: components["schemas"]["Affordance"] | null;
+            grant?: components["schemas"]["GrantAffordance"] | null;
         };
         /** @description The waivers the caller may read, newest first, and where it may grant one. */
         WaiversView: {
@@ -6778,7 +6797,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A bearer token that names nobody, or no session */
+            /** @description A bearer token that names nobody, a token's secret sent as one (`token-not-exchanged`: exchange it at /v2/token), or no session */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -10402,7 +10421,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A bearer token that names nobody */
+            /** @description A bearer token that names nobody, or a token's secret sent as one: `token-not-exchanged` says to exchange it at /v2/token */
             401: {
                 headers: {
                     [name: string]: unknown;

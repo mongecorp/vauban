@@ -90,7 +90,7 @@ pub struct RegistrySettings {
     #[command(flatten)]
     pub durable: DurableSettings,
     /// The audit record, connected as the role that can only insert and read it.
-    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL", hide_env_values = true)]
     pub audit_database_url: Option<String>,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
     /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
