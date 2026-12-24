@@ -176,6 +176,17 @@ Docker may note that not all multi-platform content is present: only your platfo
 pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
 have a fix, once Alpine's are downloaded, a minute or two after the start.
 
+It downloads Alpine's advisories only, about 10 MB, at each start. To compare npm packages and
+Maven artefacts too, name the feeds as `maintain` takes them:
+
+```bash
+VAUBAN_ADVISORY_FEEDS=Alpine,npm,Maven docker compose -f deploy/try/compose.yaml up -d --wait
+```
+
+Name them at every `up`: a start without them downloads Alpine's alone. npm's and Maven's add about
+240 MB to each start's download, npm's for the most part, and about 1.2 GB to the database,
+and the advisories take about a minute and a half longer to be in place.
+
 It is for trying Vauban, not for running it: one copy of everything, no backups and no TLS, open to
 this machine only. [Installing](#installing) covers an install others use, from the chart. To stop
 it and remove all it holds:
