@@ -46,7 +46,7 @@ pub struct IdentitySettings {
     /// A Pwned Passwords range endpoint, such as `https://api.pwnedpasswords.com`, every
     /// password a person chooses is checked against by the first five characters of its SHA-1;
     /// unset, none leaves the install.
-    #[arg(long, env = "VAUBAN_BREACHED_PASSWORDS_URL")]
+    #[arg(long, env = "VAUBAN_BREACHED_PASSWORDS_URL", hide_env_values = true)]
     pub breached_passwords_url: Option<String>,
     /// Requires a second factor of every local principal from install time: set once, while no
     /// administrator has decided the policy, which stands from then on.
