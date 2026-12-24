@@ -5,9 +5,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
-use vauban_identity::infrastructure::postgres::{
-    PostgresGrants, PostgresPrincipals, PostgresTokens,
-};
+use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresTokens};
 use vauban_identity::infrastructure::registry_token::TokenIdentity;
 use vauban_identity_contract::{Action, Caller, Resource};
 use vauban_registry::application::port::{Access, RepositoryAccess};
@@ -35,7 +33,6 @@ fn resource(repository: &Repository) -> Resource {
 
 async fn declare(pool: &PgPool, repository: &Repository, holders: &[(Action, Holder)]) {
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         resource(repository),
         holders,

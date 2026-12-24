@@ -81,7 +81,8 @@ serve:
     clientSecret:
       name: ""
       key: client-secret
-    # The ID-token claim a principal's name comes from, lowercased.
+    # The ID-token claim a principal's name comes from, lowercased. Whoever first signs in under a
+    # name the repositories' grants hold receives them, so it must be a claim people can't change.
     nameClaim: preferred_username
     # An `acr` that asserts a second factor as `amr` does, while second factors are required.
     requiredAcr: ""

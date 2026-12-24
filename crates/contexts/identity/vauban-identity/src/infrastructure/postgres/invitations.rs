@@ -3,8 +3,11 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
+use super::awaited_grants::arrived;
 use super::store_error;
-use crate::application::{IdentityStoreError, Invitations, OpenInvitation, PendingInvitation};
+use crate::application::{
+    Arrival, IdentityStoreError, Invitations, OpenInvitation, PendingInvitation,
+};
 use crate::domain::{InvitationHash, PasswordHash, PrincipalName};
 
 #[derive(Clone)]
@@ -121,8 +124,9 @@ impl Invitations for PostgresInvitations {
         &self,
         secret: &InvitationHash,
         password: &PasswordHash,
-    ) -> Result<bool, IdentityStoreError> {
-        let accepted = sqlx::query!(
+    ) -> Result<Option<Arrival>, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        let accepted = sqlx::query_scalar!(
             "WITH consumed AS (
                  DELETE FROM invitation WHERE secret_hash = $1 AND expires_at > now()
                  RETURNING principal_id
@@ -133,14 +137,18 @@ impl Invitations for PostgresInvitations {
                  RETURNING id
              )
              INSERT INTO password_credential (principal_id, hash)
-             SELECT id, $2 FROM activated",
+             SELECT id, $2 FROM activated
+             RETURNING principal_id",
             &secret.0[..],
             password.as_str()
         )
-        .execute(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(store_error)?;
-        Ok(accepted.rows_affected() == 1)
+        match accepted {
+            Some(principal) => Ok(Some(arrived(transaction, principal).await?)),
+            None => Ok(None),
+        }
     }
 
     async fn forget_expired(&self) -> Result<u64, IdentityStoreError> {

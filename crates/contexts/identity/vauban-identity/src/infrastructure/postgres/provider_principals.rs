@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
+use super::awaited_grants::arrived;
 use super::store_error;
 use crate::application::{
     IdentityStoreError, ProviderCreation, ProviderPrincipal, ProviderPrincipals, SignedInPrincipal,
@@ -82,7 +83,6 @@ impl ProviderPrincipals for PostgresProviderPrincipals {
         .execute(&mut *transaction)
         .await
         .map_err(store_error)?;
-        transaction.commit().await.map_err(store_error)?;
-        Ok(ProviderCreation::Created(PrincipalId::from_uuid(id)))
+        Ok(ProviderCreation::Created(arrived(transaction, id).await?))
     }
 }

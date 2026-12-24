@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 
@@ -140,7 +140,6 @@ async fn enforcing(database: &OwnDatabase, ecosystem: &str, serve: &Running) -> 
     .expect("a token is insertable");
     let publisher = || Holder::Named("publisher".to_owned());
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(repository),
         &[(Action::Read, publisher()), (Action::Write, publisher())],

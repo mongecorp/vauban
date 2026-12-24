@@ -13,7 +13,7 @@ use uuid::Uuid;
 use vauban_composition::contract::{ArtefactCompositions, SuppliedSbom, SuppliedSboms};
 use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::{Holder, declare_repository_grants};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 use vauban_policy::application::port::Policies;
@@ -120,7 +120,6 @@ async fn enforcing_repository(pool: &PgPool, deployer: &str) -> String {
         (Action::Write, Holder::Named(deployer.to_owned())),
     ];
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
         &grants,

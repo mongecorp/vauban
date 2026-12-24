@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH wanted AS (\n                 SELECT principal.id AS principal_id, declared.action\n                 FROM unnest($2::text[], $3::text[]) AS declared (action, name)\n                 JOIN principal ON principal.name = declared.name\n                 UNION\n                 SELECT $4, declared.action\n                 FROM unnest($2::text[], $3::text[]) AS declared (action, name)\n                 WHERE declared.name IS NULL\n             ),\n             taken_back AS (\n                 DELETE FROM permission_grant\n                 WHERE repository = $1\n                   AND (principal_id, action) NOT IN (SELECT principal_id, action FROM wanted)\n             )\n             INSERT INTO permission_grant (principal_id, action, repository)\n             SELECT principal_id, action, $1 FROM wanted\n             ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))\n             DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e426e43cee3dc9e931a1411f51e8e8cf9aa07b98bfd9b5e236ad0a368d72dd48"
+}

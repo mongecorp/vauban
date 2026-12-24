@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vauban_identity::application::{Grants, Holder, declare_repository_grants};
 use vauban_identity::domain::Grant;
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 
@@ -260,7 +260,6 @@ async fn holder_of(database: &OwnDatabase, repositories: &[&str]) -> (String, St
         let grants = [Action::Read, Action::Write, Action::Promote]
             .map(|action| (action, Holder::Named("holder".to_owned())));
         declare_repository_grants(
-            &PostgresPrincipals::new(pool.clone()),
             &PostgresGrants::new(pool.clone()),
             Resource::repository(repository),
             &grants,

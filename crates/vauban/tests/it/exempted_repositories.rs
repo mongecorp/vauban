@@ -4,7 +4,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Resource};
 use vauban_policy::application::port::Policies;
 use vauban_policy::domain::{AuthoredRule, Policy, Rule};
@@ -58,7 +58,6 @@ async fn grouped(mirroring: &Mirroring) {
     .await
     .expect("the virtual repository is kept");
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool),
         Resource::repository(group),
         &[(Action::Read, Holder::Named("holder".to_owned()))],

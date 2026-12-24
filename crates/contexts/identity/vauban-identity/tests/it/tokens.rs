@@ -250,7 +250,6 @@ impl Install {
             .map(|action| (*action, Holder::Named(name.to_owned())))
             .collect();
         declare_repository_grants(
-            &PostgresPrincipals::new(self.pool.clone()),
             &PostgresGrants::new(self.pool.clone()),
             Resource::repository(self.repositories[repository]),
             &holders,
@@ -591,6 +590,37 @@ async fn only_an_install_administrator_creates_a_service_account() {
 
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     assert_eq!(created.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn what_a_new_service_account_receives_as_declared_is_audited() {
+    let install = install().await;
+    let administrator = install.administrator().await;
+    let name = format!("ci-{}", uuid::Uuid::now_v7().simple());
+    crate::newcomers::declares_a_grant_to(&install.pool, &name).await;
+
+    let created = install
+        .send(
+            Method::POST,
+            "/api/service-accounts",
+            &administrator,
+            Some(json!({ "name": name })),
+        )
+        .await;
+
+    assert_eq!(created.status, StatusCode::CREATED);
+    let account: uuid::Uuid = sqlx::query_scalar("SELECT id FROM principal WHERE name = $1")
+        .bind(&name)
+        .fetch_one(&install.pool)
+        .await
+        .unwrap();
+    let audited: Vec<String> =
+        sqlx::query_scalar("SELECT code FROM audit_record WHERE principal = $1")
+            .bind(account)
+            .fetch_all(&audit().await)
+            .await
+            .unwrap();
+    assert_eq!(audited, ["declared_grants_received"]);
 }
 
 #[tokio::test]

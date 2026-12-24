@@ -1,9 +1,10 @@
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
+use super::awaited_grants::arrived;
 use super::store_error;
 use crate::application::{
-    HeldCredential, IdentityStoreError, ListedPrincipal, PrincipalDirectory, Principals,
+    Arrival, HeldCredential, IdentityStoreError, ListedPrincipal, PrincipalDirectory, Principals,
 };
 use crate::domain::{PasswordHash, PrincipalName};
 
@@ -43,35 +44,48 @@ impl Principals for PostgresPrincipals {
         name: &PrincipalName,
         password: &PasswordHash,
     ) -> Result<bool, IdentityStoreError> {
-        let created = sqlx::query!(
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        let created = sqlx::query_scalar!(
             "WITH created AS (
                  INSERT INTO principal (id, name) VALUES ($1, $2)
                  ON CONFLICT (name) DO NOTHING
                  RETURNING id
              )
              INSERT INTO password_credential (principal_id, hash)
-             SELECT id, $3 FROM created",
+             SELECT id, $3 FROM created
+             RETURNING principal_id",
             uuid::Uuid::now_v7(),
             name.to_string(),
             password.as_str()
         )
-        .execute(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(store_error)?;
-        Ok(created.rows_affected() == 1)
+        if let Some(principal) = created {
+            arrived(transaction, principal).await?;
+        }
+        Ok(created.is_some())
     }
 
-    async fn create_service(&self, name: &PrincipalName) -> Result<bool, IdentityStoreError> {
-        let created = sqlx::query!(
+    async fn create_service(
+        &self,
+        name: &PrincipalName,
+    ) -> Result<Option<Arrival>, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        let created = sqlx::query_scalar!(
             "INSERT INTO principal (id, name, kind) VALUES ($1, $2, 'service')
-             ON CONFLICT (name) DO NOTHING",
+             ON CONFLICT (name) DO NOTHING
+             RETURNING id",
             uuid::Uuid::now_v7(),
             name.to_string()
         )
-        .execute(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(store_error)?;
-        Ok(created.rows_affected() == 1)
+        match created {
+            Some(principal) => Ok(Some(arrived(transaction, principal).await?)),
+            None => Ok(None),
+        }
     }
 
     async fn service_named(

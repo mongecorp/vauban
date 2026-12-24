@@ -6,7 +6,7 @@ use vauban_identity_contract::{
 use super::{
     IdentityProvider, IdentityStoreError, OwnCredentials, OwnCredentialsError, ProviderCreation,
     ProviderError, ProviderPrincipals, ProviderSignIns, SecondFactorPolicy, Sessions, SignedIn,
-    SignedInPrincipal,
+    SignedInPrincipal, arrivals::record_received,
 };
 use crate::domain::{PROVIDER_SIGN_IN_LIFETIME, ProviderClaims, ProviderSignIn, SessionSecret};
 
@@ -136,11 +136,13 @@ async fn create(
         .principal_name()
         .map_err(|_| ProviderSignInError::NameInvalid)?;
     match principals.create(&claims.identity, &name).await? {
-        ProviderCreation::Created(id) => {
+        ProviderCreation::Created(arrival) => {
+            let id = arrival.principal;
             let decision = recorded.decide(id).await?;
             recorded
                 .record(&decision, AuditCode::ProviderPrincipalCreated)
                 .await;
+            record_received(recorded.audit, &decision, arrival).await;
             Ok(SignedInPrincipal { id, name })
         }
         ProviderCreation::NameHeldBy(holder) => {

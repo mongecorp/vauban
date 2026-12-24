@@ -189,8 +189,11 @@ mod tests {
             Ok(false)
         }
 
-        async fn create_service(&self, _: &PrincipalName) -> Result<bool, IdentityStoreError> {
-            Ok(false)
+        async fn create_service(
+            &self,
+            _: &PrincipalName,
+        ) -> Result<Option<crate::application::Arrival>, IdentityStoreError> {
+            Ok(None)
         }
 
         async fn service_named(

@@ -1,11 +1,11 @@
 use sqlx::PgPool;
 
+use super::awaited_grants::hold_arrivals;
 use super::store_error;
-use crate::application::{Grants, IdentityStoreError};
-use vauban_identity_contract::{Action, PrincipalId, Resource};
+use crate::application::{Grants, Holder, IdentityStoreError};
+use vauban_identity_contract::{Action, PrincipalId};
 
 use crate::domain::Grant;
-use crate::infrastructure::action_codes::action_from_code;
 
 #[derive(Clone)]
 pub struct PostgresGrants {
@@ -91,22 +91,99 @@ impl Grants for PostgresGrants {
         Ok(())
     }
 
-    async fn on(&self, resource: Resource) -> Result<Vec<Grant>, IdentityStoreError> {
-        let rows = sqlx::query!(
-            "SELECT principal_id, action FROM permission_grant
-             WHERE repository IS NOT DISTINCT FROM $1",
-            resource.repository_id()
+    async fn declare(
+        &self,
+        repository: uuid::Uuid,
+        declared: &[(Action, Holder)],
+    ) -> Result<Vec<String>, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
+        hold_arrivals(&mut transaction).await?;
+        let actions: Vec<&str> = declared.iter().map(|(action, _)| action.code()).collect();
+        let names: Vec<Option<&str>> = declared
+            .iter()
+            .map(|(_, holder)| match holder {
+                Holder::Anyone => None,
+                Holder::Named(name) => Some(name.as_str()),
+            })
+            .collect();
+        sqlx::query!(
+            "WITH wanted AS (
+                 SELECT principal.id AS principal_id, declared.action
+                 FROM unnest($2::text[], $3::text[]) AS declared (action, name)
+                 JOIN principal ON principal.name = declared.name
+                 UNION
+                 SELECT $4, declared.action
+                 FROM unnest($2::text[], $3::text[]) AS declared (action, name)
+                 WHERE declared.name IS NULL
+             ),
+             taken_back AS (
+                 DELETE FROM permission_grant
+                 WHERE repository = $1
+                   AND (principal_id, action) NOT IN (SELECT principal_id, action FROM wanted)
+             )
+             INSERT INTO permission_grant (principal_id, action, repository)
+             SELECT principal_id, action, $1 FROM wanted
+             ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))
+             DO NOTHING",
+            repository,
+            &actions as &[&str],
+            &names as &[Option<&str>],
+            PrincipalId::ANONYMOUS.as_uuid()
         )
-        .fetch_all(&self.pool)
+        .execute(&mut *transaction)
         .await
         .map_err(store_error)?;
-        rows.into_iter()
-            .map(|row| {
-                let action = action_from_code(&row.action)?;
-                Grant::new(PrincipalId::from_uuid(row.principal_id), action, resource)
-                    .map_err(|error| IdentityStoreError(error.to_string()))
-            })
-            .collect()
+        sqlx::query!(
+            "WITH awaited AS (
+                 SELECT DISTINCT declared.name, declared.action
+                 FROM unnest($2::text[], $3::text[]) AS declared (action, name)
+                 WHERE declared.name IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM principal
+                                   WHERE principal.name = declared.name
+                                     AND principal.state <> 'pre_activated')
+             ),
+             forgotten AS (
+                 DELETE FROM awaited_grant
+                 WHERE repository = $1
+                   AND (principal_name, action) NOT IN (SELECT name, action FROM awaited)
+             )
+             INSERT INTO awaited_grant (principal_name, action, repository)
+             SELECT name, action, $1 FROM awaited
+             ON CONFLICT DO NOTHING",
+            repository,
+            &actions as &[&str],
+            &names as &[Option<&str>]
+        )
+        .execute(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+        let unheld = sqlx::query_scalar!(
+            r#"SELECT DISTINCT declared.name AS "name!"
+               FROM unnest($1::text[]) AS declared (name)
+               WHERE declared.name IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM principal WHERE principal.name = declared.name)
+               ORDER BY 1"#,
+            &names as &[Option<&str>]
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(store_error)?;
+        transaction.commit().await.map_err(store_error)?;
+        Ok(unheld)
+    }
+
+    async fn forget_awaited_beyond(
+        &self,
+        declared: &[uuid::Uuid],
+    ) -> Result<(), IdentityStoreError> {
+        sqlx::query!(
+            "DELETE FROM awaited_grant WHERE repository <> ALL($1)",
+            declared
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(store_error)?;
+        Ok(())
     }
 
     async fn repositories_granted(

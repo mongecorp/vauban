@@ -501,6 +501,20 @@ async fn a_first_sign_in_is_audited_as_a_principal_created_through_the_provider(
 }
 
 #[tokio::test]
+async fn what_a_first_sign_in_receives_as_declared_is_audited() {
+    let install = install().await;
+    crate::newcomers::declares_a_grant_to(&install.pool, &install.name).await;
+
+    let principal = signed_in_principal(&install).await;
+
+    let id = principal["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        audited(&install, id).await,
+        ["provider_principal_created", "declared_grants_received"]
+    );
+}
+
+#[tokio::test]
 async fn a_name_a_local_principal_holds_is_refused_even_with_a_matching_verified_email() {
     let install = install().await;
     local_principal(&install, &install.name).await;

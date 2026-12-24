@@ -372,7 +372,7 @@ mod tests {
     use sqlx::PgPool;
     use uuid::Uuid;
     use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
-    use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+    use vauban_identity::infrastructure::postgres::PostgresGrants;
     use vauban_identity_contract::{Action, Resource};
 
     use super::*;
@@ -405,7 +405,6 @@ mod tests {
         .await
         .expect("a repository is insertable");
         declare_repository_grants(
-            &PostgresPrincipals::new(pool.clone()),
             &PostgresGrants::new(pool.clone()),
             Resource::repository(id),
             &grants,

@@ -2,9 +2,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::time::{Duration, SystemTime};
 
-use vauban_identity_contract::{Action, AuditError, PrincipalId, Resource};
+use vauban_identity_contract::{Action, AuditError, PrincipalId};
 
-use super::{AccessError, HeldAccess, HeldFactorKinds, RestoredAccess, SignedInPrincipal};
+use super::{
+    AccessError, Arrival, HeldAccess, HeldFactorKinds, Holder, RestoredAccess, SignedInPrincipal,
+};
 use crate::domain::{
     ClientEcosystem, ExternalIdentity, FactorName, Grant, InvitationHash, Passkey, Password,
     PasswordHash, PrincipalName, ProviderClaims, ProviderSignIn, ProviderStateHash,
@@ -26,12 +28,12 @@ pub trait Principals: Send + Sync {
         password: &PasswordHash,
     ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
 
-    /// Creates a service account, which holds no password and never signs in; answers whether
-    /// it did, or whether the name was taken.
+    /// Creates a service account, which holds no password and never signs in, unless the name was
+    /// taken.
     fn create_service(
         &self,
         name: &PrincipalName,
-    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Arrival>, IdentityStoreError>> + Send;
 
     fn service_named(
         &self,
@@ -586,11 +588,20 @@ pub trait Grants: Send + Sync {
         grant: &Grant,
     ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
-    /// Every grant held on `resource`.
-    fn on(
+    /// Makes the grants held on `repository` exactly those declared, in one step: gives what is new
+    /// and takes back what is no longer declared. What is declared to a name no account in use holds
+    /// awaits it. Answers the names nobody holds.
+    fn declare(
         &self,
-        resource: Resource,
-    ) -> impl Future<Output = Result<Vec<Grant>, IdentityStoreError>> + Send;
+        repository: uuid::Uuid,
+        declared: &[(Action, Holder)],
+    ) -> impl Future<Output = Result<Vec<String>, IdentityStoreError>> + Send;
+
+    /// Forgets what awaits a name on any repository but `declared`.
+    fn forget_awaited_beyond(
+        &self,
+        declared: &[uuid::Uuid],
+    ) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
     /// The repositories on which any of `holders` is granted `action`.
     fn repositories_granted(
@@ -675,12 +686,12 @@ pub trait Invitations: Send + Sync {
     ) -> impl Future<Output = Result<Option<OpenInvitation>, IdentityStoreError>> + Send;
 
     /// Consumes the live invitation, sets the password and activates the principal, at once;
-    /// answers `false` when the invitation was already consumed or has expired.
+    /// answers nobody when the invitation was already consumed or has expired.
     fn accept(
         &self,
         secret: &InvitationHash,
         password: &PasswordHash,
-    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Arrival>, IdentityStoreError>> + Send;
 
     /// Deletes every expired invitation with its principal; answers how many.
     fn forget_expired(&self) -> impl Future<Output = Result<u64, IdentityStoreError>> + Send;
@@ -785,7 +796,7 @@ pub trait SignUps: SignUpSwitch {
     fn approve(
         &self,
         name: &PrincipalName,
-    ) -> impl Future<Output = Result<Option<PrincipalId>, IdentityStoreError>> + Send;
+    ) -> impl Future<Output = Result<Option<Arrival>, IdentityStoreError>> + Send;
 
     /// Deletes the pending request by that name with its principal, if there is one.
     fn decline(
@@ -846,7 +857,7 @@ pub struct ProviderPrincipal {
 /// How creating a principal through the identity provider ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderCreation {
-    Created(PrincipalId),
+    Created(Arrival),
     NameHeldBy(PrincipalId),
 }
 

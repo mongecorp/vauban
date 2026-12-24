@@ -296,7 +296,7 @@ async fn a_person_signing_in_through_the_identity_provider_alone_is_appointed_th
         issuer: "https://idp.example".to_owned(),
         subject: uuid::Uuid::now_v7().to_string(),
     };
-    let ProviderCreation::Created(operator) = PostgresProviderPrincipals::new(pool.clone())
+    let ProviderCreation::Created(arrival) = PostgresProviderPrincipals::new(pool.clone())
         .create(&identity, &name)
         .await
         .unwrap()
@@ -309,7 +309,7 @@ async fn a_person_signing_in_through_the_identity_provider_alone_is_appointed_th
         .unwrap();
 
     let decision = LocalAuthorisation::new(grants)
-        .check(operator, Action::Administer, Resource::install())
+        .check(arrival.principal, Action::Administer, Resource::install())
         .await
         .unwrap();
     assert_eq!(decision.outcome(), Outcome::Permitted);

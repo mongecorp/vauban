@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::process::Output;
 
 use sqlx::PgPool;
+use vauban_identity::application::Principals;
+use vauban_identity::infrastructure::postgres::PostgresPrincipals;
 
 use crate::own_database::OwnDatabase;
 
@@ -203,5 +205,27 @@ async fn rights_moved_from_a_repository_s_line_into_the_access_file_are_held_as_
             holders(&pool, "write", "web").await
         ),
         before
+    );
+}
+
+#[tokio::test]
+async fn whoever_joins_after_the_access_file_was_applied_holds_what_it_gives_them() {
+    let database = OwnDatabase::migrated().await;
+    let pool = database.pool().await;
+    let access = access_file(r#"{"repositories": {"web": {"read": ["ci"], "write": ["ci"]}}}"#);
+    let output = applied(&database, "web", Some(&access));
+    assert!(output.status.success(), "{output:?}");
+
+    let joined = PostgresPrincipals::new(pool.clone())
+        .create_service(&"ci".parse().expect("a principal name"))
+        .await;
+
+    assert!(joined.expect("the service account is kept").is_some());
+    assert_eq!(
+        (
+            holders(&pool, "read", "web").await,
+            holders(&pool, "write", "web").await
+        ),
+        (vec!["ci".to_owned()], vec!["ci".to_owned()])
     );
 }

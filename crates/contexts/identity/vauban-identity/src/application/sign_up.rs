@@ -8,7 +8,7 @@ use vauban_identity_contract::{
 
 use super::{
     BreachedPasswords, ChoiceError, Filing, FreshProofRequired, HeldSession, IdentityStoreError,
-    PasswordChoice, Passwords, PendingRequest, SignInThrottle, SignUps,
+    PasswordChoice, Passwords, PendingRequest, SignInThrottle, SignUps, arrivals::record_received,
     fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
@@ -69,11 +69,18 @@ pub async fn approve_sign_up(
 ) -> Result<(), SignUpAdministrationError> {
     let decision = administering(authorisation, session.principal.id).await?;
     refuse_unless_fresh(session, &decision, audit).await?;
-    let principal = sign_ups
+    let arrival = sign_ups
         .approve(name)
         .await?
         .ok_or(SignUpAdministrationError::NoSuchRequest)?;
-    record(audit, &decision, AuditCode::SignUpApproved, principal).await;
+    record(
+        audit,
+        &decision,
+        AuditCode::SignUpApproved,
+        arrival.principal,
+    )
+    .await;
+    record_received(audit, &decision, arrival).await;
     Ok(())
 }
 

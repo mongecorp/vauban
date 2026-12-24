@@ -2,6 +2,7 @@
 
 mod access;
 mod audit_names;
+mod awaited_grants;
 mod enrolment;
 mod grants;
 mod invitations;

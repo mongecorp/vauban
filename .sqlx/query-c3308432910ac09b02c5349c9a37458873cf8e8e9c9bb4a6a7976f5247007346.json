@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH received AS (\n             DELETE FROM awaited_grant\n             WHERE principal_name = (SELECT name FROM principal WHERE id = $1)\n             RETURNING action, repository\n         )\n         INSERT INTO permission_grant (principal_id, action, repository)\n         SELECT $1, action, repository FROM received\n         ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))\n         DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c3308432910ac09b02c5349c9a37458873cf8e8e9c9bb4a6a7976f5247007346"
+}

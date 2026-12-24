@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_identity::application::{Holder, declare_repository_grants};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity::infrastructure::registry_token::SigningKeys;
 use vauban_identity_contract::{Action, PrincipalId, Resource};
 use vauban_policy::application::port::Policies;
@@ -141,7 +141,6 @@ async fn enforcing(pool: &PgPool, kind: &str, upstream: Option<&str>, holder: &s
         (Action::Write, Holder::Named(holder.to_owned())),
     ];
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(id),
         &grants,

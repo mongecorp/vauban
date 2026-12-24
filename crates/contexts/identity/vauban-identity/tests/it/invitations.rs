@@ -596,6 +596,25 @@ async fn an_invitation_whose_inviter_no_longer_administers_is_refused() {
 }
 
 #[tokio::test]
+async fn what_an_invited_person_receives_as_declared_is_audited() {
+    let install = install().await;
+    let (_, cookie) = install.administrator().await;
+    let name = a_name();
+    crate::newcomers::declares_a_grant_to(&install.pool, &name).await;
+    let invitation = install.invite(&cookie, &name).await;
+    let secret = invitation.body["secret"].as_str().unwrap().to_owned();
+
+    install.accept(&secret, CHOSEN).await;
+
+    let audited = install.audited(install.principal_named(&name).await).await;
+    let received = (
+        "declared_grants_received".to_owned(),
+        "permitted".to_owned(),
+    );
+    assert_eq!(audited.last(), Some(&received));
+}
+
+#[tokio::test]
 async fn issuing_accepting_and_withdrawing_are_each_audited() {
     let install = install().await;
     let (_, cookie) = install.administrator().await;
