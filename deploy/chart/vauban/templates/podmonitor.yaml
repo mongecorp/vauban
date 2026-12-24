@@ -9,6 +9,10 @@ spec:
   selector:
     matchLabels:
       {{- include "vauban.selectorLabels" . | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [serve, work]
   podMetricsEndpoints:
     - port: http
       path: /metrics
