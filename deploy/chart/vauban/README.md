@@ -162,6 +162,25 @@ transactions open on it, 2 s at a time so that pulls go on, and the hook gives u
 default five minutes. The migrate Job's log then names the migration: it changed nothing, so upgrade
 again once the backup ends.
 
+**On an install that never saved a policy, this release adds a rule to the default one,**
+`known-components`. A repository that enforces policy then refuses a Helm chart, or any other OCI
+artefact that is no image, until its components are known. An attachment held where its subject is not,
+a cosign signature copied alone for instance, is an artefact of its own and is refused too. What
+repositories hold is judged again once the upgrade ends.
+
+To look first, save the policy as it stands before you upgrade, from Policies: a policy somebody saved
+is left as it is. After the upgrade, add these lines to it there, and read the preview before saving:
+
+```toml
+[[rules]]
+id = "known-components"
+rule = { kind = "components_known" }
+```
+
+For each artefact the preview would refuse, push an SBOM of it as its referrer, signed by a signer its
+repository trusts, or disable the rule for that repository with `disabled_for = ["charts"]`. Where a
+licence rule is in force, no SBOM stands in, so disable it there.
+
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over
 the index left unfinished. Its log names it: as `vauban_migration`, clear it, then upgrade again. The

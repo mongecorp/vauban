@@ -40,10 +40,10 @@ compliant, and what enforcing a policy would refuse leaves it out.
 
 The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
 OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
-composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
-whose composition is unknown is, and the composition, severity and licence rules judge nothing of
-it; where its repository's policy accepts a signed SBOM in its place, the severity rules judge it on
-that SBOM.
+composition of is refused by the default policy until a signed SBOM its repository trusts names its
+components. Where the policy in force allows it, it is served as unevaluable, as an image whose
+composition is unknown is: the composition, severity and licence rules judge nothing of it. Judged on
+a signed SBOM, it answers to the severity rules on what that SBOM claims.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -818,6 +818,12 @@ rule = { kind = "undetermined_licence" }
 id = "complete-composition"
 rule = { kind = "composition_quality", refuses_partial = true }
 
+# An artefact Vauban reads no components of, a Helm chart or any other OCI artefact that is no image,
+# unless a signed SBOM its repository trusts states them.
+[[rules]]
+id = "known-components"
+rule = { kind = "components_known" }
+
 # An artefact no signer or key its repository trusts has signed.
 [[rules]]
 id = "signed"
@@ -863,6 +869,15 @@ repository where a licence rule is in force judges no artefact on an SBOM, which
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
 older one answers by what it knows.
+
+An install that never saved a policy has two rules in force: `composition_quality` as `known-composition`,
+and `components_known` as `known-components`. `components_known` needs no setting to take an SBOM: one
+pushed as a referrer of the artefact, and signed by a signer or a key its repository trusts, satisfies
+it by naming at least one component beside the artefact itself. That is a trusted signer's word on what
+is inside, compared with the advisories where Vauban can: beside the verdict, the artefact's page says
+how many of its components were compared with none. Where a licence rule is in force no SBOM stands in,
+so only disabling `components_known` for the repository, with `disabled_for`, lets the artefact pass.
+A waiver is about an advisory, and lifts no such refusal.
 
 Through the API, a session is signed in at `/api/session`, with its second factor at
 `/api/session/totp` when the first answer is 202. A request that changes anything names Vauban's

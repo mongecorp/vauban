@@ -12,7 +12,7 @@ use vauban_intel::contract::{
     ClaimedFindings, FindingsOfClaims, FindingsUnavailable, PublishedFinding, Scoring,
 };
 use vauban_policy::application::TrustedSupply;
-use vauban_policy::application::port::{SignedSupply, StandIn};
+use vauban_policy::application::port::{Claiming, SignedSupply, StandIn};
 use vauban_policy::domain::{SuppliedComposition, SupplySigner};
 use vauban_provenance::contract::{
     HeldUnder, ReadModelError as ProvenanceUnreadable, SignatureShortfall, SignatureStanding,
@@ -112,7 +112,7 @@ impl ClaimedFindings for Claims {
                 .collect(),
             uncompared: purls
                 .iter()
-                .filter(|purl| purl.starts_with("pkg:golang/"))
+                .filter(|purl| !purl.starts_with("pkg:deb/"))
                 .cloned()
                 .collect(),
         })
@@ -128,12 +128,20 @@ fn trusted_signer() -> SignatureStanding {
 }
 
 async fn stand_in(supplied: Vec<SuppliedSbom>, standings: Standings) -> Option<StandIn> {
+    stand_in_claiming(Claiming::SomethingCompared, supplied, standings).await
+}
+
+async fn stand_in_claiming(
+    claiming: Claiming,
+    supplied: Vec<SuppliedSbom>,
+    standings: Standings,
+) -> Option<StandIn> {
     TrustedSupply {
         supplied: Supplied(supplied),
         standings,
         claims: Claims,
     }
-    .stand_in(&image(), AUTHORITY)
+    .stand_in(&image(), AUTHORITY, claiming)
     .await
     .expect("the supply is readable")
 }
@@ -275,4 +283,42 @@ async fn holds_the_findings_its_claims_hold_in_the_advisory_set_they_were_read_i
         ),
         (7, vec![ZLIB])
     );
+}
+
+const CHART: &str = "pkg:helm/app@1.0.0";
+const DEPLOYED: &str = "pkg:oci/app@sha256%3Aabab?repository_url=registry.example/app";
+
+/// What a trusted SBOM claiming `claimed` holds for an artefact of a type nothing composes.
+async fn inside(claimed: &[&str]) -> Option<SuppliedComposition> {
+    let trusted = Standings::of(&[(FIRST, trusted_signer())]);
+    let supplied = vec![sbom(FIRST, claimed)];
+    supplied_of(stand_in_claiming(Claiming::SomethingInside, supplied, trusted).await)
+}
+
+#[tokio::test]
+async fn an_sbom_of_a_chart_stands_in_though_nothing_it_names_is_compared() {
+    let supplied = inside(&[CHART, GO_MODULE]).await;
+    assert!(supplied.is_some());
+}
+
+#[tokio::test]
+async fn an_sbom_of_a_chart_naming_only_the_images_it_deploys_stands_in() {
+    assert!(inside(&[DEPLOYED]).await.is_some());
+}
+
+#[tokio::test]
+async fn an_sbom_of_a_chart_naming_no_component_stands_in_for_nothing() {
+    assert_eq!(inside(&[]).await, None);
+}
+
+#[tokio::test]
+async fn an_sbom_naming_only_the_chart_itself_stands_in_for_nothing() {
+    assert_eq!(inside(&[CHART]).await, None);
+}
+
+#[tokio::test]
+async fn an_untrusted_sbom_of_a_chart_stands_in_for_nothing() {
+    let supplied = vec![sbom(FIRST, &[CHART, GO_MODULE])];
+    let stand_in = stand_in_claiming(Claiming::SomethingInside, supplied, Standings::of(&[])).await;
+    assert_eq!(supplied_of(stand_in), None);
 }

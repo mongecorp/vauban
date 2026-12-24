@@ -200,7 +200,7 @@ async fn judging_upgraded_from(pool: &PgPool, repository: &str) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO outbox (id, topic, payload, available_at)
-         VALUES ($1, 'judging.upgraded',
+         VALUES ($1, 'judging.components_known',
                  jsonb_build_object('input', 'policy', 'version', 1,
                                     'after', jsonb_build_object('repository', $2, 'digest', '')),
                  '-infinity')",

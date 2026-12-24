@@ -97,6 +97,7 @@ fn fires_after(rule: &Rule, facts: &ArtefactFacts) -> Option<OffsetDateTime> {
         | Rule::LicenceDeny { .. }
         | Rule::UndeterminedLicence
         | Rule::CompositionQuality { .. }
+        | Rule::ComponentsKnown
         | Rule::SignatureRequired
         | Rule::ProvenanceRequired { .. } => None,
     }
@@ -114,6 +115,7 @@ fn may_relent_at(rule: &Rule, now: OffsetDateTime) -> Option<OffsetDateTime> {
         | Rule::LicenceDeny { .. }
         | Rule::UndeterminedLicence
         | Rule::CompositionQuality { .. }
+        | Rule::ComponentsKnown
         | Rule::SignatureRequired
         | Rule::ProvenanceRequired { .. } => None,
     }

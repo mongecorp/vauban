@@ -164,7 +164,7 @@ fn counts_the_column_in_characters_as_an_editor_shows_it() {
 
 const README: &str = include_str!("../../../../../../README.md");
 
-const EVERY_KIND: [&str; 11] = [
+const EVERY_KIND: [&str; 12] = [
     "severity_threshold",
     "score_threshold",
     "fix_available",
@@ -172,6 +172,7 @@ const EVERY_KIND: [&str; 11] = [
     "licence_deny",
     "undetermined_licence",
     "composition_quality",
+    "components_known",
     "signature_required",
     "provenance_required",
     "artefact_staleness",

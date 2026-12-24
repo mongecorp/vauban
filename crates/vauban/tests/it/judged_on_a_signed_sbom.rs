@@ -508,3 +508,22 @@ async fn an_image_vauban_could_not_read_stands_on_an_sbom_syft_signed_where_part
 
     assert_eq!(answer.status, 200, "{}", answer.body);
 }
+
+#[tokio::test]
+async fn a_chart_refused_for_its_unknown_components_is_pulled_once_its_sbom_is_signed_until_deleted()
+ {
+    let supplying = app_enforcing(Rule::ComponentsKnown).await;
+    let chart = chart(&supplying.registry, &Uuid::now_v7().to_string());
+    let sbom = sbom_about(&supplying.registry, &chart);
+    let unsigned = pulled(&supplying.registry, &chart);
+    assert_eq!(unsigned.status, 403, "{}", unsigned.body);
+
+    signed(&supplying, &sbom).await;
+    let served = pulled_once_not(&supplying.registry, &chart, 403);
+    assert_eq!(served.status, 200, "{}", served.body);
+
+    let path = format!("/v2/{APP}/manifests/{sbom}");
+    supplying.registry.asks("DELETE", &path, IMAGE, b"");
+    let refused = pulled_once_not(&supplying.registry, &chart, 200);
+    assert_eq!(refused.status, 403, "{}", refused.body);
+}
