@@ -3022,6 +3022,8 @@ export interface components {
         };
         ReachableView: {
             actions: components["schemas"]["ScopeAction"][];
+            /** @description A local repository in service the token may write to, where its clients publish. */
+            canPublish: boolean;
             /**
              * @description Where this ecosystem's client is pointed at for the repository, from the install's public
              *     URL; null for OCI, whose clients log in to `registry`, or when the install names none.

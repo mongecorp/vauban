@@ -83,32 +83,3 @@ export function publishConfig(url: string): string {
 export function yarnrcPublishLine(url: string): string {
   return `npmPublishRegistry: "${url}"`;
 }
-
-/** What a `pom.xml` deploys to `url` with, under the server id `settings.xml` signs in as. */
-export function mavenDistribution(url: string): string {
-  return `<distributionManagement>
-  <repository>
-    <id>vauban</id>
-    <url>${url}</url>
-  </repository>
-  <snapshotRepository>
-    <id>vauban</id>
-    <url>${url}</url>
-  </snapshotRepository>
-</distributionManagement>`;
-}
-
-/** What makes Gradle's `maven-publish` publish to `url`, as `principal`. */
-export function gradlePublishing(url: string, principal: string): string {
-  return `publishing {
-  repositories {
-    maven {
-      url = uri("${url}")
-      credentials {
-        username = "${principal}"
-        password = System.getenv("VAUBAN_TOKEN")
-      }
-    }
-  }
-}`;
-}

@@ -65,10 +65,10 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="use" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             2 · Use it
           </h2>
-          @if (reached().length === 0) {
+          @if (isNarrowedToNothing()) {
             <p class="text-sm" i18n>This token reaches no repository a client can be pointed at.</p>
           }
-          @if (reachesOci()) {
+          @if (reachesOci() || reachesNothingYet()) {
             <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
             <vb-snippet [text]="login()" names="the docker login command" i18n-names />
             <p class="text-muted-foreground text-sm" i18n>
@@ -88,23 +88,12 @@ type TokenView = components['schemas']['TokenView'];
             />
           }
           @if (npmPublishable().length > 0) {
-            <vb-package-publishing
-              [ecosystem]="'npm'"
-              [repositories]="npmPublishable()"
-              [principal]="own.principal()"
-            />
+            <vb-package-publishing [repositories]="npmPublishable()" />
           }
           @if (mavenRepositories().length > 0) {
             <vb-package-clients
               [ecosystem]="'maven'"
               [repositories]="mavenRepositories()"
-              [principal]="own.principal()"
-            />
-          }
-          @if (mavenPublishable().length > 0) {
-            <vb-package-publishing
-              [ecosystem]="'maven'"
-              [repositories]="mavenPublishable()"
               [principal]="own.principal()"
             />
           }
@@ -186,19 +175,24 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly reached = computed(
     () => this.own.reach() ?? this.own.tokens()?.reachable ?? [],
   );
+  /** The account reaches no repository yet, as on a fresh install: the token can be used once one exists. */
+  protected readonly reachesNothingYet = computed(
+    () => (this.own.tokens()?.reachable.length ?? 0) === 0,
+  );
+  protected readonly isNarrowedToNothing = computed(
+    () => this.reached().length === 0 && !this.reachesNothingYet(),
+  );
   protected readonly reachesOci = computed(() =>
     this.reached().some((reached) => reached.ecosystem === 'oci'),
   );
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
   protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
-  protected readonly mavenPublishable = computed(() => this.publishableTo('maven'));
   protected readonly givesPackageClients = computed(
     () =>
       this.npmRepositories().length +
         this.mavenRepositories().length +
-        this.npmPublishable().length +
-        this.mavenPublishable().length >
+        this.npmPublishable().length >
       0,
   );
 
@@ -208,14 +202,10 @@ export class GetSetUp implements OnInit, ShowsASecret {
     return this.own.load();
   }
 
-  /** The local repositories of `ecosystem` the token may write to and a client may publish to. */
+  /** The repositories of `ecosystem` the server says the token may publish to. */
   private publishableTo(ecosystem: ClientEcosystem): ReachableView[] {
     return this.reached().filter(
-      (reached) =>
-        reached.ecosystem === ecosystem &&
-        reached.kind === 'local' &&
-        reached.actions.includes('write') &&
-        !!reached.clientUrl,
+      (reached) => reached.ecosystem === ecosystem && reached.canPublish && !!reached.clientUrl,
     );
   }
 

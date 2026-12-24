@@ -7,8 +7,9 @@ use vauban_identity_contract::{
 };
 
 use super::{
-    DeclaredMember, FreshProofRequired, HeldSession, HeldToken, IdentityStoreError, Principals,
-    RepositoryDirectory, Tokens, fresh_session::refuse_unless_fresh,
+    DeclaredMember, DeclaredRepository, FreshProofRequired, HeldSession, HeldToken,
+    IdentityStoreError, Principals, RepositoryDirectory, Tokens,
+    fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     ClientEcosystem, InvalidToken, PrincipalName, RepositoryShape, TokenKind, TokenName,
@@ -35,6 +36,17 @@ pub struct Reachable {
     pub unreached_members: Vec<String>,
     /// How many of a virtual repository's members its owner may not read, never named.
     pub withheld_members: usize,
+    /// Still named by the declaration; one no longer named is kept read-only.
+    pub is_in_service: bool,
+}
+
+impl Reachable {
+    /// A local repository in service the token may write to: where a client publishes.
+    pub fn can_publish(&self) -> bool {
+        self.shape == RepositoryShape::Local
+            && self.is_in_service
+            && self.actions.contains(&Action::Write)
+    }
 }
 
 /// A service account's tokens, and the declared repositories it may reach.
@@ -281,7 +293,7 @@ pub async fn reachable_repositories(
             .filter(|(_, reached)| reached.contains(&repository.id))
             .map(|(action, _)| action)
             .collect();
-        if actions.is_empty() {
+        if actions.is_empty() || is_retired_virtual(&repository) {
             continue;
         }
         let (readable_members, withheld): (Vec<_>, Vec<_>) = repository
@@ -296,7 +308,12 @@ pub async fn reachable_repositories(
             readable_members,
             unreached_members: Vec::new(),
             withheld_members: withheld.len(),
+            is_in_service: repository.is_in_service,
         });
     }
     Ok(reachable)
+}
+
+fn is_retired_virtual(repository: &DeclaredRepository) -> bool {
+    repository.shape == RepositoryShape::Virtual && !repository.is_in_service
 }

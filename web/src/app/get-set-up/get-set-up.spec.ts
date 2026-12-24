@@ -114,29 +114,6 @@ const GRADLE_REPOSITORY = `dependencyResolutionManagement {
   }
 }`;
 
-const MAVEN_DISTRIBUTION = `<distributionManagement>
-  <repository>
-    <id>vauban</id>
-    <url>https://vauban.example/maven/maven-team</url>
-  </repository>
-  <snapshotRepository>
-    <id>vauban</id>
-    <url>https://vauban.example/maven/maven-team</url>
-  </snapshotRepository>
-</distributionManagement>`;
-
-const GRADLE_PUBLISHING = `publishing {
-  repositories {
-    maven {
-      url = uri("https://vauban.example/maven/maven-team")
-      credentials {
-        username = "jordan"
-        password = System.getenv("VAUBAN_TOKEN")
-      }
-    }
-  }
-}`;
-
 const OK = { status: 200, statusText: 'OK' };
 const CREATED = { status: 201, statusText: 'Created' };
 const NO_CONTENT = { status: 204, statusText: 'No Content' };
@@ -492,8 +469,24 @@ describe('GetSetUp', () => {
     expect(control('Copy the docker login command')).toBeUndefined();
   });
 
-  it('says in one sentence that a token reaching no repository has no client to point', async () => {
+  it('keeps docker login for a token that reaches nothing yet, as on a fresh install', async () => {
     const fixture = await opened(tokens({ reachable: [] }));
+
+    expect(control('Copy the docker login command')).toBeDefined();
+    expect(text(fixture)).not.toContain('This token reaches no repository');
+  });
+
+  it('says in one sentence that a token narrowed to nothing has no client to point', async () => {
+    const fixture = await opened(
+      tokens({
+        reachable: [reached('npm', 'npm', 'virtual')],
+        affordances: { mint: MINT, previewReach: PREVIEW_REACH },
+      }),
+    );
+
+    field('read on npm').click();
+    server.expectOne({ method: 'POST', url: PREVIEW_REACH.href }).flush({ reachable: [] }, OK);
+    await settled(fixture);
 
     expect(control('Copy the docker login command')).toBeUndefined();
     expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
@@ -506,7 +499,7 @@ describe('GetSetUp', () => {
       tokens({
         reachable: [
           reached('npm', 'npm', 'virtual'),
-          reached('npm-team', 'npm', 'local', { actions: ['read', 'write'] }),
+          reached('npm-team', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
         ],
       }),
     );
@@ -522,28 +515,12 @@ describe('GetSetUp', () => {
     ]);
   });
 
-  it('gives what Maven deploys and Gradle publishes with where the token may write to a local Maven repository', async () => {
-    await opened(
-      tokens({
-        reachable: [
-          reached('maven', 'maven', 'virtual'),
-          reached('maven-team', 'maven', 'local', { actions: ['read', 'write'] }),
-        ],
-      }),
-    );
-
-    expect([snippet('the distributionManagement'), snippet('the Gradle publishing')]).toEqual([
-      MAVEN_DISTRIBUTION,
-      GRADLE_PUBLISHING,
-    ]);
-  });
-
   it('offers each local repository the token may write to, to publish to the one chosen', async () => {
     const fixture = await opened(
       tokens({
         reachable: [
-          reached('npm-a', 'npm', 'local', { actions: ['read', 'write'] }),
-          reached('npm-b', 'npm', 'local', { actions: ['read', 'write'] }),
+          reached('npm-a', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
+          reached('npm-b', 'npm', 'local', { actions: ['read', 'write'], canPublish: true }),
         ],
       }),
     );
@@ -559,26 +536,22 @@ describe('GetSetUp', () => {
 
   it('says where the publishing lines read the token from, where they are all it gives', async () => {
     const fixture = await opened(
-      tokens({ reachable: [reached('npm-team', 'npm', 'local', { actions: ['write'] })] }),
+      tokens({
+        reachable: [reached('npm-team', 'npm', 'local', { actions: ['write'], canPublish: true })],
+      }),
     );
 
     expect(text(fixture)).toContain('These read the token from');
   });
 
-  it('gives nothing to publish with where the token may write to no local repository', async () => {
+  it('gives nothing to publish with where the server says the token may publish nowhere', async () => {
     await opened(
       tokens({
-        reachable: [
-          reached('npm', 'npm', 'virtual', { actions: ['read', 'write'] }),
-          reached('maven-team', 'maven', 'local'),
-        ],
+        reachable: [reached('npm-team', 'npm', 'local', { actions: ['read', 'write'] })],
       }),
     );
 
-    expect([
-      control('Copy the .npmrc line to publish'),
-      control('Copy the distributionManagement'),
-    ]).toEqual([undefined, undefined]);
+    expect(control('Copy the .npmrc line to publish')).toBeUndefined();
   });
 
   it('points clients at what a token narrowed as ticked would reach', async () => {

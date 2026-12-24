@@ -80,6 +80,7 @@ fn declared(name: &str, ecosystem: ClientEcosystem, shape: RepositoryShape) -> D
         ecosystem,
         shape,
         members: Vec::new(),
+        is_in_service: true,
     }
 }
 
@@ -875,6 +876,21 @@ async fn reading(declared: Vec<DeclaredRepository>, repositories: &[&str]) -> (I
     (install, cookie)
 }
 
+/// Signed in with read and write on `declared` alone.
+async fn writing(declared: DeclaredRepository) -> (Install, String) {
+    let name = declared.name.clone();
+    let install = install_declaring(
+        Some(REGISTRY.parse().expect("a public URL")),
+        vec![declared],
+    )
+    .await;
+    let (principal, cookie) = install.signed_in().await;
+    install
+        .grant_on(&principal, &name, &[Action::Read, Action::Write])
+        .await;
+    (install, cookie)
+}
+
 async fn reached(install: &Install, cookie: &str) -> Value {
     install
         .send(Method::GET, "/api/tokens", cookie, None)
@@ -910,6 +926,73 @@ async fn a_reached_npm_repository_names_its_ecosystem_kind_and_the_address_its_c
             &json!("https://vauban.example/npm/npm-team/")
         )
     );
+}
+
+#[tokio::test]
+async fn a_virtual_repository_no_longer_declared_is_not_reachable() {
+    let kept = declared("npm-team", ClientEcosystem::Npm, RepositoryShape::Local);
+    let retired = DeclaredRepository {
+        is_in_service: false,
+        ..virtual_over("npm", &[&kept])
+    };
+    let (install, cookie) = reading(vec![kept, retired], &["npm-team", "npm"]).await;
+
+    let reachable = install
+        .send(Method::GET, "/api/tokens", &cookie, None)
+        .await
+        .body["reachable"]
+        .clone();
+
+    assert_eq!(
+        repositories_and_actions(&reachable),
+        json!([{ "repository": "npm-team", "actions": ["read"] }])
+    );
+}
+
+#[tokio::test]
+async fn a_local_repository_the_token_may_write_to_can_be_published_to() {
+    let (install, cookie) = writing(declared(
+        "npm-team",
+        ClientEcosystem::Npm,
+        RepositoryShape::Local,
+    ))
+    .await;
+
+    assert_eq!(reached(&install, &cookie).await["canPublish"], json!(true));
+}
+
+#[tokio::test]
+async fn a_local_repository_no_longer_declared_can_not_be_published_to() {
+    let (install, cookie) = writing(DeclaredRepository {
+        is_in_service: false,
+        ..declared("npm-team", ClientEcosystem::Npm, RepositoryShape::Local)
+    })
+    .await;
+
+    assert_eq!(reached(&install, &cookie).await["canPublish"], json!(false));
+}
+
+#[tokio::test]
+async fn a_repository_the_token_may_only_read_can_not_be_published_to() {
+    let (install, cookie) = reading(
+        vec![declared(
+            "npm-team",
+            ClientEcosystem::Npm,
+            RepositoryShape::Local,
+        )],
+        &["npm-team"],
+    )
+    .await;
+
+    assert_eq!(reached(&install, &cookie).await["canPublish"], json!(false));
+}
+
+#[tokio::test]
+async fn a_virtual_repository_can_not_be_published_to() {
+    let member = declared("npm-team", ClientEcosystem::Npm, RepositoryShape::Local);
+    let (install, cookie) = writing(virtual_over("npm", &[&member])).await;
+
+    assert_eq!(reached(&install, &cookie).await["canPublish"], json!(false));
 }
 
 #[tokio::test]
