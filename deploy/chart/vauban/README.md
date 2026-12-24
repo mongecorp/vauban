@@ -115,10 +115,13 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run 
 again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
 `maintain` runs at the seventeenth minute of each hour, and its first run downloads the advisories. Until it ends
-nothing is found, so start it now rather than wait:
+nothing is found, so start it now rather than wait. It takes a few minutes, and may overlap the hourly run: both
+end, and leave the same advisories.
 
 ```sh
 kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+kubectl -n vauban wait --for=condition=complete job/first-advisories --timeout=30m &&
+  kubectl -n vauban delete job first-advisories
 ```
 
 ## Advisory feeds
@@ -141,9 +144,10 @@ empty database:
 | Red Hat | 32 MB | 27,000 | 90 s |
 | Alpine, AlmaLinux, Rocky Linux | 7 to 10 MB each | 5,000 to 12,000 | under 1 min each |
 | The eight distributions together | 2.8 GB | 2,256,000 | 38 min |
+| The four Vauban compares, as in the example: Debian, Alpine, npm and Maven | 340 MB | 337,000 | 4 to 7 min |
 
 Add up the feeds you name and leave half as much again, since they grow: `5Gi` for the eight. They
-take 7 GB in PostgreSQL. A later run reads every feed again and keeps what changed: 11 min for the
+take 7 GB in PostgreSQL, and the four compared 0.8 GB. A later run reads every feed again and keeps what changed: 11 min for the
 eight when nothing did.
 
 A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
