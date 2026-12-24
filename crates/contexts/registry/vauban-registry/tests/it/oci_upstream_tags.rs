@@ -534,13 +534,13 @@ async fn keeps_the_tag_where_it_is_while_the_new_image_is_not_judged() {
 }
 
 #[tokio::test]
-async fn keeps_the_tag_where_it_is_while_the_new_image_cannot_be_evaluated() {
+async fn keeps_the_tag_where_it_is_where_the_evaluation_of_the_new_image_was_given_up() {
     let (upstream, mirror, _, held) = mirrored().await;
     upstream.pushed_manifest("v1").await;
     aged(&mirror).await;
     mirror.manifest("v1").await;
 
-    delivered_judged(&mirror, VerdictState::Unevaluable).await;
+    delivered_judged(&mirror, VerdictState::GivenUp).await;
 
     let pulled = mirror.manifest("v1").await;
     assert_eq!(pulled.header("docker-content-digest"), Some(held.as_str()));
@@ -624,4 +624,17 @@ async fn moves_a_tag_once_however_often_the_ask_is_delivered() {
         .expect("the tag history is readable")
         .len();
     assert_eq!([followed, moves], [1, 2]);
+}
+
+#[tokio::test]
+async fn moves_a_tag_onto_a_new_image_judged_unevaluable() {
+    let (upstream, mirror, _, _) = mirrored().await;
+    let (_, moved) = upstream.pushed_manifest("v1").await;
+    aged(&mirror).await;
+    mirror.manifest("v1").await;
+
+    delivered_judged(&mirror, VerdictState::Unevaluable).await;
+
+    let pulled = mirror.manifest("v1").await;
+    assert_eq!(pulled.header("docker-content-digest"), Some(moved.as_str()));
 }

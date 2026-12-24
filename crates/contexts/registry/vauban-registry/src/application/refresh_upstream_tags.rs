@@ -140,7 +140,7 @@ impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U
         Ok(())
     }
 
-    /// Whether a verdict is kept for `digest` in `repository`, whatever it says.
+    /// Whether judging has finished with `digest` in `repository`, whatever it found.
     async fn is_judged(&self, repository: &Repository, digest: &Digest) -> bool {
         let held = HeldArtefact {
             repository: repository.name().to_string(),
@@ -150,7 +150,11 @@ impl<U: TagUpstream, F: MissingManifests, V: VerdictStates> UpstreamTagRefresh<U
         match self.verdicts.of(&[held]).await {
             Ok(states) => matches!(
                 states.first(),
-                Some(VerdictState::Compliant | VerdictState::NonCompliant)
+                Some(
+                    VerdictState::Compliant
+                        | VerdictState::NonCompliant
+                        | VerdictState::Unevaluable
+                )
             ),
             Err(error) => {
                 tracing::warn!(%error, "the verdict of an image an upstream tag names could not be read");
