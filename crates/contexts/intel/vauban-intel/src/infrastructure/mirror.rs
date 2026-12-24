@@ -4,8 +4,9 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
+use zip::ZipArchive;
 use zip::read::read_zipfile_from_stream;
-use zip::result::ZipResult;
+use zip::result::{ZipError, ZipResult};
 
 use crate::application::port::{Batches, FeedError, FeedSource};
 
@@ -37,55 +38,95 @@ impl FeedSource for MirrorBundle {
             .map_err(|error| unreadable(format!("{}: {error}", path.display())))?;
         Ok(Box::new(ArchiveBatches {
             feed: feed.to_owned(),
-            archive: Some(BufReader::new(file)),
+            reading: Some(Reading::Through(BufReader::new(file))),
         }))
     }
 }
 
-/// An archive read from its first entry to its last, never by its index: one of a million entries
-/// takes hundreds of megabytes in memory.
 struct ArchiveBatches {
     feed: String,
     /// None once read whole, or once unreadable.
-    archive: Option<BufReader<File>>,
+    reading: Option<Reading>,
+}
+
+enum Reading {
+    /// From its first entry to its last: its index, of a million entries, takes hundreds of
+    /// megabytes in memory.
+    Through(BufReader<File>),
+    /// By its index, for an archive that gives the size of an entry only after it.
+    ByIndex {
+        archive: ZipArchive<File>,
+        next: usize,
+    },
 }
 
 impl Iterator for ArchiveBatches {
     type Item = Result<Vec<Vec<u8>>, FeedError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let archive = self.archive.as_mut()?;
+        let mut reading = self.reading.take()?;
         let mut batch = Vec::new();
         let mut weight = 0;
         while batch.len() < BATCH && weight < BATCH_WEIGHT {
-            match next_record(archive) {
+            match reading.next_record() {
                 Ok(Some(record)) => {
                     weight += record.len();
                     batch.push(record);
                 }
-                Ok(None) => {
-                    self.archive = None;
-                    break;
-                }
+                Ok(None) => return (!batch.is_empty()).then_some(Ok(batch)),
                 Err(error) => {
-                    self.archive = None;
-                    return Some(Err(FeedError::Unreadable {
-                        feed: self.feed.clone(),
-                        reason: error.to_string(),
-                    }));
+                    reading = match reading.by_index_instead(error) {
+                        Ok(by_index) => by_index,
+                        Err(error) => return Some(Err(self.unreadable(&error))),
+                    };
                 }
             }
         }
-        (!batch.is_empty()).then_some(Ok(batch))
+        self.reading = Some(reading);
+        Some(Ok(batch))
     }
 }
 
-/// The next record of `archive`; none once the index that follows the last begins.
-fn next_record(archive: &mut BufReader<File>) -> ZipResult<Option<Vec<u8>>> {
-    let Some(mut entry) = read_zipfile_from_stream(archive)? else {
-        return Ok(None);
-    };
-    let mut record = Vec::new();
-    entry.read_to_end(&mut record)?;
-    Ok(Some(record))
+impl ArchiveBatches {
+    fn unreadable(&self, error: &ZipError) -> FeedError {
+        FeedError::Unreadable {
+            feed: self.feed.clone(),
+            reason: error.to_string(),
+        }
+    }
+}
+
+impl Reading {
+    /// None once every record is read.
+    fn next_record(&mut self) -> ZipResult<Option<Vec<u8>>> {
+        let mut record = Vec::new();
+        match self {
+            Self::Through(archive) => {
+                let Some(mut entry) = read_zipfile_from_stream(archive)? else {
+                    return Ok(None);
+                };
+                entry.read_to_end(&mut record)?;
+            }
+            Self::ByIndex { archive, next } => {
+                if *next >= archive.len() {
+                    return Ok(None);
+                }
+                archive.by_index(*next)?.read_to_end(&mut record)?;
+                *next += 1;
+            }
+        }
+        Ok(Some(record))
+    }
+
+    /// The archive read by its index, from its first entry again, where `error` says it cannot be
+    /// read through; or `error`.
+    fn by_index_instead(self, error: ZipError) -> ZipResult<Self> {
+        match (self, error) {
+            (Self::Through(archive), ZipError::UnsupportedArchive(_)) => Ok(Self::ByIndex {
+                archive: ZipArchive::new(archive.into_inner())?,
+                next: 0,
+            }),
+            (_, error) => Err(error),
+        }
+    }
 }

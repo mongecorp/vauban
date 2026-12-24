@@ -108,8 +108,8 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are
 
 `maintain.advisories.feeds` names the feeds each run brings up to date. With
 `maintain.advisories.source`, a run first downloads all of them, whole, into scratch space of
-`maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once:
-a pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
+`maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once: a
+pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
 empty database:
 
 | Feed | Download | Records | First import |
@@ -123,15 +123,19 @@ empty database:
 | Alpine, AlmaLinux, Rocky Linux | 7 to 10 MB each | 5,000 to 12,000 | under 1 min each |
 | The eight distributions together | 2.8 GB | 2,256,000 | 38 min |
 
-Add up the feeds you name and leave half as much again, since they grow: `5Gi` for the eight. They take
-7 GB in PostgreSQL. A later run reads every feed again and keeps what changed: 11 min for the eight
-when nothing did.
+Add up the feeds you name and leave half as much again, since they grow: `5Gi` for the eight. They
+take 7 GB in PostgreSQL. A later run reads every feed again and keeps what changed: 11 min for the
+eight when nothing did.
 
-A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight. While
-a first import outlasts `maintain.schedule`'s interval, no other run starts beside it, and none is
-counted as failed; the next one starts once it ends. The alert on a `maintain` that has not succeeded
-waits for three intervals. A run stopped before its end loses nothing: the next one reads the feeds
-again and keeps what is missing.
+A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
+publishes them. An `all.zip` you repack with a tool that writes each entry's size after it, as Go's
+and Java's do, is read with its whole index in memory: about 350 MiB more for one as large as
+Chainguard's.
+
+While a first import outlasts `maintain.schedule`'s interval, no other run starts beside it, and
+none is counted as failed; the next one starts once it ends. The alert on a `maintain` that has not
+succeeded waits for three intervals. A run stopped before its end loses nothing: the next one reads
+the feeds again and keeps what is missing.
 
 ## Upgrading
 

@@ -230,3 +230,33 @@ async fn an_archive_cut_short_fails_the_sync() {
 
     assert!(report.is_err());
 }
+
+/// A bundle holding `records` in an archive written by streaming, which gives the size of each entry
+/// only after it.
+fn streamed_bundle(feed: &str, records: &[(&str, String)]) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("mirror-{}", Uuid::now_v7().simple()));
+    std::fs::create_dir_all(root.join(feed)).expect("a writable temporary directory");
+    let mut archive = zip::ZipWriter::new_stream(Vec::new());
+    for (name, record) in records {
+        archive
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .expect("an entry");
+        archive.write_all(record.as_bytes()).expect("a record");
+    }
+    let archive = archive.finish().expect("a finished archive").into_inner();
+    std::fs::write(root.join(feed).join("all.zip"), archive).expect("a written archive");
+    root
+}
+
+#[tokio::test]
+async fn importing_a_bundle_repacked_by_streaming_keeps_every_advisory_in_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = new_feed();
+    let records = [("A.json", osv("OSV-A")), ("B.json", osv("OSV-B"))];
+    let root = streamed_bundle(&feed, &records);
+
+    import(&pool, &root, &feed).await;
+
+    assert_eq!(advisories_kept(&pool, &feed).await, 2);
+}
