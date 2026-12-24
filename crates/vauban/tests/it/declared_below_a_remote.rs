@@ -241,13 +241,32 @@ async fn goes_on_trusting_them_once_its_remote_trusts_nobody() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn trusts_nobody_when_declared_before_an_image_was_held() {
+async fn trusts_whom_its_remote_does_when_declared_before_an_image_was_held() {
     let held = Held::not_yet_but_signed().await;
 
     held.declares(&[
         held.remote("enforce;read=holder"),
         held.path("enforce;read=holder"),
     ]);
+
+    assert_eq!(held.pulled_through(MIRROR), 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enforces_policy_as_its_remote_does_when_declared_before_an_image_was_held() {
+    let held = Held::not_yet(requiring_a_signature_except_in(&[]).await).await;
+
+    held.declares(&[held.remote("read=holder"), held.path("read=holder")]);
+
+    assert_eq!(held.pulled_through(MIRROR), 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trusts_nobody_when_declared_over_another_upstream_than_its_remote_s() {
+    let held = Held::not_yet_but_signed().await;
+    let another = held.path("read=holder").replace("127.0.0.1", "localhost");
+
+    held.declares(&[held.remote("read=holder"), another]);
 
     assert_eq!(held.pulled_through(MIRROR), 403);
 }

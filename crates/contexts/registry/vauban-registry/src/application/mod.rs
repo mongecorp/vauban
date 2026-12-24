@@ -34,7 +34,7 @@ mod want_attachments;
 pub use account_for_refused_pull::OncePerReader;
 pub use apply_retention::{Expiring, RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
-pub use declare_repositories::{DeclarationError, declare_repositories};
+pub use declare_repositories::{DeclarationError, declare_repositories, unenforced_below_a_remote};
 pub use deploy_maven_file::{
     ChecksumRefused, DeployRefused, Deployed, LARGEST_MAVEN_FILE, MavenDeployment,
     WITHDRAWAL_WINDOW,
@@ -63,7 +63,7 @@ pub use pull_through_maven_file::{
     MavenPullThrough, MavenPullThroughFailed, forget_artifacts_upstreams_lack,
 };
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
-pub use reached_repository::reached;
+pub use reached_repository::{as_below_a_remote, reached};
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
     ListedRepository, ReadRepositoriesError, RepositorySettings, readable_repositories,

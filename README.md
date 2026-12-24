@@ -1146,11 +1146,13 @@ A path below such a remote may have a line of its own, as
 `dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
 then its own, whether or not an image was held there first: who may do what in it is what its line, or
 its entry in the access declared apart, says, and whether policy is enforced, its retention and its
-quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
-for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
-the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
-can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
-the path's own from then on: the remote's may change later without it.
+quota are what its line says. What they leave out isn't taken from the remote, with two exceptions: a
+line silent on `enforce` takes the remote's enforcement, and the path trusts
+[whom the remote trusts](#naming-whom-a-repository-trusts), which the list can't say. Only a path no
+image was held in, whose line names another upstream than the remote's, trusts nobody. Both are taken
+when the line is added, or at the upgrade for a path an image was held in, and are the path's own from
+then on: the remote's may change later without it. Each time the list is applied, the log names every
+path that doesn't enforce policy below a remote that does, unless its line says `enforce=off`.
 
 The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
 remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other

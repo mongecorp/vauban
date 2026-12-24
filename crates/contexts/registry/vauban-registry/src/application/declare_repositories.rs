@@ -1,6 +1,7 @@
 use vauban_ecosystem::contract::Ecosystem;
 
 use super::port::{AuditTrail, Repositories, RepositoriesError};
+use super::reached_repository::as_below_a_remote;
 use crate::domain::{
     DeclaredKind, Repository, RepositoryDeclaration, RepositoryKind, RepositoryName,
 };
@@ -34,32 +35,78 @@ pub enum DeclarationError {
 
 /// Makes every declared repository a repository of its ecosystem; one already kept takes the rules, the
 /// upstream and the members declared now, and is refused another kind. Enforcement declared is applied, on the
-/// declaration's account; left undeclared, it stays as it was before any of `declarations` applied.
+/// declaration's account; left undeclared, it stays as it was before any of `declarations` applied, and
+/// a remote not kept yet starts with that of the remote it is below, if any.
 pub async fn declare_repositories(
     repositories: &impl Repositories,
     trail: &impl AuditTrail,
     declarations: &[RepositoryDeclaration],
 ) -> Result<(), DeclarationError> {
-    for declared in declarations {
-        declare_itself(repositories, trail, declared).await?;
+    let mut from_the_top: Vec<&RepositoryDeclaration> = declarations.iter().collect();
+    from_the_top.sort_by_key(|declared| declared.name.to_string());
+    for declared in from_the_top {
+        same_ecosystem_as_members(repositories, declarations, declared).await?;
+        if !is_created(repositories, trail, declared).await? {
+            declare_itself(repositories, trail, declared).await?;
+        }
     }
     for declared in declarations {
-        same_ecosystem_as_members(repositories, declarations, declared).await?;
         if let Some(kept) = repositories.find(&declared.name).await? {
             declare_again(repositories, trail, &kept, declared).await?;
-            continue;
-        }
-        let repository = declared_anew(declared);
-        match repositories.create(&repository).await {
-            Ok(()) => {
-                apply_enforcement(repositories, trail, &repository, declared.rules.enforcement)
-                    .await?
-            }
-            Err(RepositoriesError::NameTaken(_)) => {}
-            Err(error) => return Err(error.into()),
         }
     }
     Ok(())
+}
+
+/// The remotes declared below one that enforces policy, which don't and whose line doesn't say so:
+/// each with the remote above it.
+pub async fn unenforced_below_a_remote(
+    repositories: &impl Repositories,
+    declarations: &[RepositoryDeclaration],
+) -> Result<Vec<(RepositoryName, RepositoryName)>, RepositoriesError> {
+    let mut unenforced = Vec::new();
+    for declared in declarations {
+        let is_silent = declared.rules.enforcement.is_none();
+        if !is_silent || !matches!(declared.kind, DeclaredKind::Remote(_)) {
+            continue;
+        }
+        let kept = repositories.find(&declared.name).await?;
+        if kept.is_none_or(|kept| kept.is_enforcement_enabled()) {
+            continue;
+        }
+        if let Some((below, remote)) = as_below_a_remote(repositories, &declared.name).await?
+            && below.is_enforcement_enabled()
+        {
+            unenforced.push((declared.name.clone(), remote));
+        }
+    }
+    Ok(unenforced)
+}
+
+/// Creates the declared repository; answers whether its name was free.
+async fn is_created(
+    repositories: &impl Repositories,
+    trail: &impl AuditTrail,
+    declared: &RepositoryDeclaration,
+) -> Result<bool, DeclarationError> {
+    if repositories.find(&declared.name).await?.is_some() {
+        return Ok(false);
+    }
+    let enforcement = match (declared.rules.enforcement, &declared.kind) {
+        (None, DeclaredKind::Remote(_)) => as_below_a_remote(repositories, &declared.name)
+            .await?
+            .map(|(below, _)| below.is_enforcement_enabled()),
+        (said, _) => said,
+    };
+    let repository = declared_anew(declared);
+    match repositories.create(&repository).await {
+        Ok(()) => {
+            apply_enforcement(repositories, trail, &repository, enforcement).await?;
+            Ok(true)
+        }
+        Err(RepositoriesError::NameTaken(_)) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Has a repository reached below a declared one answer to its own declaration alone.

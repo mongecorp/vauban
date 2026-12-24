@@ -18,13 +18,14 @@ use vauban_identity::infrastructure::postgres::{
 use vauban_identity_contract::{Action, Resource};
 use vauban_policy::application::port::WaiverSet;
 use vauban_policy::infrastructure::postgres::PostgresWaivers;
-use vauban_provenance::application::{RepositoryTrustError, take_over_trust};
+use vauban_provenance::application::take_over_trust;
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    Retirements, declare_repositories, retire_undeclared_repositories,
+    Retirements, as_below_a_remote, declare_repositories, retire_undeclared_repositories,
+    unenforced_below_a_remote,
 };
-use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryName};
+use vauban_registry::domain::{DeclaredKind, Repository, RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
@@ -72,13 +73,16 @@ pub async fn apply_repository_declaration(
     let install_holders = install_holders(access);
     refuse_service_accounts(pool, access, &install_holders).await?;
     let below = reached_below_a_remote(&repositories, declared).await?;
-    take_over_trusts(pool, audit, &below).await?;
+    let new = new_below_a_remote(&repositories, declared).await?;
+    take_over_trusts(pool, audit, &repositories, &below).await?;
     declare_repositories(&repositories, &trail, declared).await?;
+    take_over_trusts(pool, audit, &repositories, &new).await?;
     if !below.is_empty() {
         PostgresWaivers::new(pool.clone()).renew().await?;
     }
     let retirements = retire_undeclared_repositories(&repositories, &trail, declared).await?;
     say_applied(declared, &retirements);
+    say_unenforced(&unenforced_below_a_remote(&repositories, declared).await?);
     let mut ids = Vec::with_capacity(declared.len());
     for repository in declared {
         ids.push(kept_id(&repositories, &repository.name).await?);
@@ -117,12 +121,37 @@ async fn reached_below_a_remote(
     Ok(below)
 }
 
-/// Has each of `below` trust whom the remote it was reached below does.
+/// Those of `declared` not kept yet that fetch what the remote above them would, each as the
+/// repository it would become there.
+async fn new_below_a_remote(
+    repositories: &PostgresRepositories,
+    declared: &[RepositoryDeclaration],
+) -> Result<Vec<Repository>, RepositoriesError> {
+    let mut new = Vec::new();
+    for declaration in declared {
+        let DeclaredKind::Remote(upstream) = &declaration.kind else {
+            continue;
+        };
+        if repositories.find(&declaration.name).await?.is_some() {
+            continue;
+        }
+        let below = as_below_a_remote(repositories, &declaration.name).await?;
+        new.extend(
+            below
+                .map(|(below, _)| below)
+                .filter(|below| below.upstream() == Some(upstream)),
+        );
+    }
+    Ok(new)
+}
+
+/// Has the repository kept under the name of each of `below` trust whom the remote above it does.
 async fn take_over_trusts(
     pool: &PgPool,
     audit: &PostgresAudit,
+    repositories: &PostgresRepositories,
     below: &[Repository],
-) -> Result<(), RepositoryTrustError> {
+) -> Result<(), Box<dyn std::error::Error>> {
     let policies = PostgresTrustPolicies::new(pool.clone());
     let authorisation = LocalAuthorisation::new(PostgresGrants::new(pool.clone()));
     for repository in below {
@@ -131,7 +160,7 @@ async fn take_over_trusts(
             &authorisation,
             audit,
             repository.authority().as_uuid(),
-            repository.id().as_uuid(),
+            kept_id(repositories, repository.name()).await?,
             &repository.name().to_string(),
         )
         .await?;
@@ -248,6 +277,15 @@ async fn refuse_service_accounts(
             .join(", ")
     )
     .into())
+}
+
+fn say_unenforced(unenforced: &[(RepositoryName, RepositoryName)]) {
+    for (path, remote) in unenforced {
+        eprintln!(
+            "vauban: `{path}` doesn't enforce policy, though `{remote}`, which it is below, does; \
+             its line doesn't say `enforce`"
+        );
+    }
 }
 
 fn say_applied(declared: &[RepositoryDeclaration], retirements: &Retirements) {
