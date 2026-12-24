@@ -108,6 +108,7 @@ impl ForeseeJudgement for Foresee {
             is_kept: self.2,
             signature: self.3.0.clone(),
             signed_index: self.3.1.clone(),
+            supplied: None,
             provenance_index: None,
         })
     }
@@ -135,6 +136,7 @@ impl ForeseeJudgement for AgesAsked {
             is_kept: false,
             signature: None,
             signed_index: None,
+            supplied: None,
             provenance_index: None,
         })
     }
@@ -419,6 +421,7 @@ fn high_finding(waived_by: Option<Uuid>) -> JudgedFinding {
             path: "/var/lib/dpkg/status".to_owned(),
             severity: Severity::High,
             is_severity_stated: true,
+            is_version_compared: true,
             scoring: Scoring::NotScoredYet,
             fixed_version: Some("3.0.9-2".to_owned()),
         },

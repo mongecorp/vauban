@@ -4,7 +4,7 @@ use uuid::Uuid;
 use vauban_intel::contract::BaseScore;
 use vauban_provenance::contract::{SignatureShortfall, algorithm_said};
 
-use super::{Rule, Severity};
+use super::{Rule, Severity, SupplyStanding};
 
 /// A refusal's permanent address, minted by Vauban and never borrowed from a decision.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -47,6 +47,9 @@ pub struct Denial {
     /// Whether the source of the finding states its CVSS base score; `None` for a refusal by
     /// another rule than a score rule, or one kept before it was recorded.
     pub is_score_stated: Option<bool>,
+    /// Whether the version of the finding's component could be compared with the advisory's range;
+    /// `None` for a refusal naming no finding, or one kept before it was recorded.
+    pub is_version_compared: Option<bool>,
     pub score: Option<BaseScore>,
     /// The version that fixes the finding behind it, as known when it was judged.
     pub fixed_version: Option<String>,
@@ -63,6 +66,8 @@ pub struct Denial {
     /// Why a component's licence refused it, for a refusal by a licence rule; `None` for one kept
     /// before it was recorded.
     pub licence: Option<LicenceShortfall>,
+    /// The signed SBOM standing in for a composition Vauban could not read, where one did.
+    pub supplied: Option<SupplyStanding>,
 }
 
 /// Why a licence rule refused a component.
@@ -201,6 +206,7 @@ impl Denial {
             severity: None,
             is_severity_stated: None,
             is_score_stated: None,
+            is_version_compared: None,
             score: None,
             fixed_version: None,
             signature: None,
@@ -209,6 +215,7 @@ impl Denial {
             provenance: None,
             kind: None,
             licence: None,
+            supplied: None,
         }
     }
 
@@ -283,6 +290,14 @@ impl Denial {
         if let Some(shortfall) = &self.provenance {
             return Some(provenance_explanation(shortfall, refusing));
         }
+        if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied
+            && self.refusal_kind() == Some(RefusalKind::Composition)
+        {
+            return Some(licences_unstated_explanation(&supplied.sbom, refusing));
+        }
+        if self.is_version_compared == Some(false) {
+            return self.uncompared_explanation(refusing);
+        }
         if self.is_severity_stated == Some(false) {
             return Some(format!(
                 "Its source states no severity, and {refusing}'s policy counts it as critical."
@@ -309,6 +324,30 @@ impl Denial {
     }
 }
 
+impl Denial {
+    /// What a client is told of a finding whose version could not be compared: that it may be
+    /// affected, and how the advisory was weighed.
+    fn uncompared_explanation(&self, refusing: &str) -> Option<String> {
+        let (component, advisory) = (self.component.as_deref()?, self.advisory.as_deref()?);
+        let may_be_affected = format!(
+            "The version of {} could not be compared with {}, so it may be affected.",
+            printable(component),
+            printable(advisory)
+        );
+        let weighed = match (self.is_severity_stated, self.is_score_stated, self.score) {
+            (Some(false), _, _) => format!(
+                " The advisory states no severity, and {refusing}'s policy counts it as critical."
+            ),
+            (_, Some(false), _) => format!(
+                " The advisory states no CVSS base score, and {refusing}'s policy counts it as 10.0."
+            ),
+            (_, _, Some(score)) => format!(" The advisory's CVSS base score is {score}."),
+            _ => String::new(),
+        };
+        Some(may_be_affected + &weighed)
+    }
+}
+
 const NOT_A_VULNERABILITY: &str = "That is not a known vulnerability.";
 
 fn licence_explanation(
@@ -316,14 +355,16 @@ fn licence_explanation(
     component: &str,
     refusing: &str,
 ) -> String {
+    let component = printable(component);
     let not_allowed_clears = format!(
         "{NOT_A_VULNERABILITY} Replacing {component} with one under a licence {refusing} allows \
          clears it, as does {refusing}'s policy allowing this licence."
     );
     match shortfall {
         Some(LicenceShortfall::NotAllowed { expression }) => format!(
-            "{component} is licensed under {expression}, which {refusing}'s policy does not allow. \
-             {not_allowed_clears}"
+            "{component} is licensed under {}, which {refusing}'s policy does not allow. \
+             {not_allowed_clears}",
+            printable(expression)
         ),
         Some(LicenceShortfall::Undetermined) => format!(
             "Vauban could not determine the licence of {component}, and {refusing}'s policy \
@@ -339,6 +380,15 @@ fn licence_explanation(
              {refusing}'s policy accepting an undetermined licence."
         ),
     }
+}
+
+fn licences_unstated_explanation(sbom: &str, refusing: &str) -> String {
+    format!(
+        "Vauban could not read what it holds. The SBOM {sbom} was supplied for it and signed by a \
+         signer {refusing} trusts, but it states no licences here, and a licence rule of \
+         {refusing}'s policy applies, so it does not stand in. {NOT_A_VULNERABILITY} A build \
+         whose packages Vauban reads clears it, as does {refusing}'s policy judging no licence."
+    )
 }
 
 fn age_explanation(counted_from: OffsetDateTime, refusing: &str) -> String {
@@ -1040,6 +1090,65 @@ mod tests {
         }
     }
 
+    /// A component named beyond printable text, as an advisory's identifier may be.
+    const BEYOND_PRINTABLE: &str = "pkg:npm/left\u{1f}pad\u{202e}@1.3.0";
+
+    fn refused_for_licence_of(component: &str, licence: Option<LicenceShortfall>) -> Denial {
+        Denial {
+            component: Some(component.to_owned()),
+            ..refused_for_licence(licence)
+        }
+    }
+
+    fn is_written_as_an_advisory_is(explanation: Option<String>) -> bool {
+        let explanation = explanation.expect("a refusal for a licence is explained");
+        explanation.contains("pkg:npm/left\\u{1f}pad\\u{202e}@1.3.0")
+            && !explanation.contains(['\u{1f}', '\u{202e}'])
+    }
+
+    #[test]
+    fn writes_a_component_whose_licence_is_not_allowed_as_an_advisory_is_written() {
+        let shortfall = LicenceShortfall::NotAllowed {
+            expression: "GPL-3.0-only".to_owned(),
+        };
+
+        let explanation = refused_for_licence_of(BEYOND_PRINTABLE, Some(shortfall)).explanation();
+
+        assert!(is_written_as_an_advisory_is(explanation));
+    }
+
+    #[test]
+    fn writes_a_component_whose_licence_is_undetermined_as_an_advisory_is_written() {
+        let shortfall = LicenceShortfall::Undetermined;
+
+        let explanation = refused_for_licence_of(BEYOND_PRINTABLE, Some(shortfall)).explanation();
+
+        assert!(is_written_as_an_advisory_is(explanation));
+    }
+
+    #[test]
+    fn writes_a_component_refused_on_licences_for_no_kept_shortfall_as_an_advisory_is() {
+        let explanation = refused_for_licence_of(BEYOND_PRINTABLE, None).explanation();
+
+        assert!(is_written_as_an_advisory_is(explanation));
+    }
+
+    #[test]
+    fn writes_a_licence_expression_not_allowed_as_an_advisory_is_written() {
+        let shortfall = LicenceShortfall::NotAllowed {
+            expression: "GPL\u{1f}3.0\u{202e}-only".to_owned(),
+        };
+
+        let explanation = refused_for_licence(Some(shortfall)).explanation();
+
+        let explanation = explanation.expect("a refusal for a licence is explained");
+        assert!(
+            explanation.contains("GPL\\u{1f}3.0\\u{202e}-only")
+                && !explanation.contains(['\u{1f}', '\u{202e}']),
+            "{explanation}"
+        );
+    }
+
     #[test]
     fn explains_a_refusal_for_a_licence_the_policy_does_not_allow_naming_it() {
         let shortfall = LicenceShortfall::NotAllowed {
@@ -1155,6 +1264,83 @@ mod tests {
     fn explains_nothing_of_a_refusal_by_a_score_rule_kept_before_it_said_whether_a_score_was_stated()
      {
         assert_eq!(refused_by_a_score_rule(None).explanation(), None);
+    }
+
+    fn refused_uncompared(is_severity_stated: Option<bool>, score: Option<f64>) -> Denial {
+        Denial {
+            is_version_compared: Some(false),
+            score: score.and_then(BaseScore::new),
+            ..refused_for_a_finding(is_severity_stated)
+        }
+    }
+
+    #[test]
+    fn explains_that_a_version_that_could_not_be_compared_may_be_affected() {
+        assert_eq!(
+            refused_uncompared(Some(true), None)
+                .explanation()
+                .as_deref(),
+            Some(
+                "The version of pkg:deb/debian/openssl@3.0.1 could not be compared with \
+                 CVE-2026-1234, so it may be affected."
+            )
+        );
+    }
+
+    #[test]
+    fn writes_an_uncompared_component_s_name_as_an_advisory_s_is() {
+        let denial = Denial {
+            component: Some("pkg:npm/left\npad@1.3.0".to_owned()),
+            ..refused_uncompared(Some(true), None)
+        };
+        assert_eq!(
+            denial.explanation().as_deref(),
+            Some(
+                "The version of pkg:npm/left\\npad@1.3.0 could not be compared with \
+                 CVE-2026-1234, so it may be affected."
+            )
+        );
+    }
+
+    #[test]
+    fn never_says_a_version_that_could_not_be_compared_is_affected_by_a_scored_advisory() {
+        assert_eq!(
+            refused_uncompared(None, Some(9.8)).explanation().as_deref(),
+            Some(
+                "The version of pkg:deb/debian/openssl@3.0.1 could not be compared with \
+                 CVE-2026-1234, so it may be affected. The advisory's CVSS base score is 9.8."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_an_uncompared_version_and_a_severity_not_stated_together() {
+        assert_eq!(
+            refused_uncompared(Some(false), None)
+                .explanation()
+                .as_deref(),
+            Some(
+                "The version of pkg:deb/debian/openssl@3.0.1 could not be compared with \
+                 CVE-2026-1234, so it may be affected. The advisory states no severity, and \
+                 acme/releases's policy counts it as critical."
+            )
+        );
+    }
+
+    #[test]
+    fn explains_an_uncompared_version_and_a_score_not_stated_together() {
+        let denial = Denial {
+            is_score_stated: Some(false),
+            ..refused_uncompared(None, None)
+        };
+        assert_eq!(
+            denial.explanation().as_deref(),
+            Some(
+                "The version of pkg:deb/debian/openssl@3.0.1 could not be compared with \
+                 CVE-2026-1234, so it may be affected. The advisory states no CVSS base score, \
+                 and acme/releases's policy counts it as 10.0."
+            )
+        );
     }
 
     fn kept_before_its_kind() -> Denial {

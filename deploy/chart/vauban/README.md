@@ -109,7 +109,10 @@ what is missing (`kubectl -n vauban logs job/vauban-migrate`). Once the pods are
 `helm upgrade` with the next chart version. The migrate hook runs before any pod is replaced, and
 every migration is forward-only and leaves the schema usable by the release before it, so the
 old pods keep serving until the rollout ends. `serve`'s pods are replaced one at a time, each old
-one stopped only once its replacement is ready, so an upgrade never lowers the number serving.
+one stopped only once its replacement is ready. A pod of `serve` or `web` told to stop goes on
+answering for `stopDelaySeconds` (5 s), so the ingress or gateway stops sending to it first. Where
+yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see a request fail
+during a rollout.
 
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
@@ -147,8 +150,9 @@ imagePullSecrets:
   - name: vauban-pull
 ```
 
-The kubelet signs in as a service account granted `read` there, `cluster` here, with a token an
-install administrator mints for it at `/api/service-accounts/cluster/tokens`:
+The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
+before the upgrade that declares the repository, since a grant to a name nobody holds yet is skipped;
+then an install administrator mints its token at `/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \
@@ -160,6 +164,110 @@ answers that pull, Vauban's own included. Install from `ghcr.io/mongecorp` first
 `serve` is ready. An upgrade pulls through the pods it is about to replace, which keep serving
 until their replacements are ready. If `serve` is down on every node, point the chart back with
 `helm upgrade --reuse-values --set image.registry=ghcr.io/mongecorp`.
+
+If Vauban refuses an image it needs itself, turn enforcement off on the **vauban-images** page: that
+takes effect at the next pull and needs no new pod. An upgrade whose new pods are refused leaves the
+old ones running, so that is enough; only when no `serve` answers, point the chart back as above.
+The denial the refused pull names says what to correct before turning enforcement on again.
+
+### Requiring their signature and provenance
+
+This repository's `ci` workflow signs every image it publishes and attests its SLSA provenance.
+These steps have `vauban-images` serve no other. Trust and rules come first and enforcement last, so
+that nothing the install runs on is refused on the way.
+
+1. Let the operator say whom the repository trusts. Leave `enforce` out of the declaration, so that
+   enforcement stays a switch on the repository's page:
+
+   ```yaml
+   registry:
+     repositories:
+       - "vauban-images=ghcr.io/mongecorp;read=cluster;read=operator;set-policy=operator"
+   ```
+
+2. Sign in to the API, up to where the policy is read, as "Writing a policy" in the project's README
+   shows. The steps below use its `session` file and `$VAUBAN`.
+
+3. Trust the workflow for every release, and by name, after `--args`, what that leaves out: `main`
+   if the install follows the charts published from it, and the tag of each pre-release it runs. Keep
+   those that apply:
+
+   ```sh
+   jq -n '
+     "https://github.com/mongecorp/vauban/.github/workflows/ci.yml" as $workflow
+     | "https://token.actions.githubusercontent.com" as $issuer
+     | {signers: ([{$workflow, $issuer}]
+         + ($ARGS.positional | map({identity: "\($workflow)@\(.)", $issuer})))}' \
+     --args refs/heads/main refs/tags/v1.4.0-rc.1 > trust.json
+   curl --fail-with-body --cookie session -o trusted.json -w '%header{etag}' \
+     "$VAUBAN/api/repository-trust/vauban-images" > etag
+   curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" \
+     -H "If-Match: $(cat etag)" \
+     --json @trust.json "$VAUBAN/api/repository-trust/vauban-images"
+   ```
+
+   Do it again before upgrading to another pre-release, naming both: a declaration replaces the one
+   before, and the pods still running the old one may have to pull it.
+
+4. Write both rules, leaving out every other repository. The provenance rule names the builder and no
+   `source`, which is another at each release:
+
+   ```sh
+   OTHERS=$(curl --fail-with-body --cookie session "$VAUBAN/api/repositories" \
+     | jq -c '[.repositories[].name | select(. != "vauban-images")]')
+   cat > rules.toml <<RULES
+
+   [[rules]]
+   id = "vauban-signed"
+   author = "operator"
+   modified_at = "2026-12-01T00:00:00Z"
+   disabled_for = $OTHERS
+   rule = { kind = "signature_required" }
+
+   [[rules]]
+   id = "vauban-built-by-github"
+   author = "operator"
+   modified_at = "2026-12-01T00:00:00Z"
+   disabled_for = $OTHERS
+   rule = { kind = "provenance_required", builder = "https://github.com/actions/runner/github-hosted" }
+   RULES
+   ```
+
+   The API lists only the repositories you may read: add to both `disabled_for` any other that
+   `registry.repositories` declares, by the name before its first `=` or `;`.
+
+5. Ask what these two alone would refuse, which puts nothing in force. It counts what every
+   repository holds, those you may not read included:
+
+   ```sh
+   PREVIEW=$(curl --fail-with-body --cookie session -H "Origin: $VAUBAN" \
+     -H 'Content-Type: text/plain' --data-binary @rules.toml "$VAUBAN/api/policy-previews" \
+     | jq -r .links.self.href)
+   until curl --fail-with-body --cookie session "$VAUBAN$PREVIEW" > preview.json \
+     && jq -e '.isComplete or .isStalled or .isSuperseded' preview.json; do sleep 2; done
+   jq '{isComplete, refusedByRepository}' preview.json
+   ```
+
+   A preview left incomplete counted only a part: see that `work` is running, and ask again. If it
+   names another repository than `vauban-images`, add that one to both `disabled_for` in `rules.toml`
+   and ask again. Then put them in force beside the rules there are:
+
+   ```sh
+   curl --fail-with-body --cookie session -o policy.json -w '%header{etag}' "$VAUBAN/api/policy" > etag
+   (jq -r .text policy.json; cat rules.toml) > policy.toml
+   curl --fail-with-body --cookie session -X PUT -H "Origin: $VAUBAN" -H 'Content-Type: text/plain' \
+     -H "If-Match: $(cat etag)" \
+     --data-binary @policy.toml "$VAUBAN/api/policy"
+   rm session etag
+   ```
+
+   A repository declared later inherits both rules until it is added to them too.
+
+6. Open the **vauban-images** page: it says how many of the images held there enforcement would
+   refuse, and by which rule. The artefacts list, narrowed to that repository and to non-compliant,
+   names them. An image of a multi-arch index counts once it was pulled for its own platform, and each
+   image is counted under the first rule that refuses it. Once none the install runs is among them,
+   turn enforcement on.
 
 ## Configuring
 

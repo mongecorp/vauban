@@ -124,11 +124,12 @@
   - region "<n> · What this token will reach":
     - heading "<n> · What this token will reach" [level=2]
     - list:
-      - listitem: journeys/alex read write
-      - listitem: journeys/jordan read write
-      - listitem: journeys/npm read
-      - listitem: journeys/robin read write
-      - listitem: journeys/waivers read
+      - listitem: "journeys/alex : read write"
+      - listitem: "journeys/jordan : read write"
+      - listitem: "journeys/npm : read"
+      - listitem: "journeys/robin : read write"
+      - listitem: "journeys/waivers : read"
+    - status
   - region "Your tokens":
     - heading "Your tokens" [level=2]
     - list:

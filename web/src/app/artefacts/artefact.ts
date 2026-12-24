@@ -83,7 +83,11 @@ import { mediaTypeSaid } from '@shared/named';
         }
         @if (!page.isNothingToJudge()) {
           <hlm-tabs [tab]="'composition'">
-            <hlm-tabs-list aria-label="Facets of this artefact" i18n-aria-label>
+            <hlm-tabs-list
+              aria-label="Facets of this artefact"
+              i18n-aria-label
+              class="h-auto max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
+            >
               <button [hlmTabsTrigger]="'composition'" i18n>Composition</button>
               @if (page.signatures() || page.provenance()) {
                 <button [hlmTabsTrigger]="'provenance'" i18n>Provenance</button>

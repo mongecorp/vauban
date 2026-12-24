@@ -229,3 +229,64 @@ fn refuses_a_kept_text_whose_rule_names_no_author_naming_the_rule() {
         ))
     );
 }
+
+const COMPOSITION_RULE: &str = r#"[[rules]]
+id = "complete-composition"
+author = "alice"
+modified_at = "2026-12-01T09:00:00Z"
+rule = { kind = "composition_quality", refuses_partial = true }
+"#;
+
+fn composition_rule_reading(text: &str) -> Rule {
+    Policy::from_kept_text(text)
+        .expect("a readable policy")
+        .rules()[0]
+        .rule
+        .clone()
+}
+
+#[test]
+fn a_composition_rule_not_stating_accepts_signed_supply_accepts_none() {
+    assert_eq!(
+        composition_rule_reading(COMPOSITION_RULE),
+        Rule::CompositionQuality {
+            refuses_partial: true,
+            accepts_signed_supply: false,
+        }
+    );
+}
+
+#[test]
+fn a_composition_rule_reads_accepts_signed_supply() {
+    let text = COMPOSITION_RULE.replace(
+        "refuses_partial = true",
+        "refuses_partial = true, accepts_signed_supply = true",
+    );
+    assert_eq!(
+        composition_rule_reading(&text),
+        Rule::CompositionQuality {
+            refuses_partial: true,
+            accepts_signed_supply: true,
+        }
+    );
+}
+
+#[test]
+fn a_composition_rule_not_accepting_signed_supply_is_written_as_before_the_option() {
+    let text = Policy::from_kept_text(COMPOSITION_RULE)
+        .expect("a readable policy")
+        .to_text();
+    assert!(!text.contains("accepts_signed_supply"), "{text}");
+}
+
+#[test]
+fn refuses_an_option_the_composition_rule_does_not_know_rather_than_judging_without_it() {
+    let text = COMPOSITION_RULE.replace(
+        "refuses_partial = true",
+        "refuses_partial = true, accepts_unsigned_supply = true",
+    );
+    assert!(matches!(
+        Policy::from_kept_text(&text),
+        Err(InvalidPolicy::Unreadable(_))
+    ));
+}

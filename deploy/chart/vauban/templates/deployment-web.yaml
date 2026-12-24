@@ -18,10 +18,14 @@ spec:
         app.kubernetes.io/component: web
     spec:
       {{- include "vauban.podDefaults" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ add 30 (.Values.stopDelaySeconds | int64) }}
       containers:
         - name: web
           image: {{ include "vauban.webImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          lifecycle:
+            preStop:
+              exec: { command: [sleep, "{{ .Values.stopDelaySeconds | int64 }}"] }
           ports:
             - name: http
               containerPort: 8080

@@ -6,7 +6,7 @@ use vauban_intel::contract::BaseScore;
 use vauban_policy::application::port::{CachedVerdictStates, Denials, KeptVerdict, VerdictCache};
 use vauban_policy::domain::{
     Denial, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind, Severity,
-    UnevaluableReason, Verdict, VerdictKey,
+    SuppliedComposition, SupplySigner, SupplyStanding, UnevaluableReason, Verdict, VerdictKey,
 };
 use vauban_policy::infrastructure::postgres::{PostgresDenials, PostgresVerdictCache};
 use vauban_policy_contract::VerdictState;
@@ -115,6 +115,7 @@ async fn finds_each_verdict_of_a_page_in_the_order_asked() {
         .map(|verdict| KeptVerdict {
             verdict: verdict.clone(),
             valid_until: None,
+            is_judged_on_claims: false,
         })
         .collect();
     page.push(KeptVerdict {
@@ -122,6 +123,7 @@ async fn finds_each_verdict_of_a_page_in_the_order_asked() {
             key: lapsed.clone(),
         },
         valid_until: Some(OffsetDateTime::now_utc() - time::Duration::hours(1)),
+        is_judged_on_claims: false,
     });
     let cache = PostgresVerdictCache::new(pool);
     cache.keep_among(&page).await.expect("the page is kept");
@@ -171,6 +173,17 @@ fn a_denial_with_every_field_set(key: &VerdictKey) -> Denial {
             identity: "a stranger".to_owned(),
             issuer: Some("https://accounts.google.com".to_owned()),
         }),
+        supplied: Some(SupplyStanding::JudgedOn(SuppliedComposition {
+            sbom: format!("sha256:{}", "7".repeat(64)),
+            signer: SupplySigner::Identity {
+                identity:
+                    "https://github.com/acme/app/.github/workflows/release.yml@refs/heads/main"
+                        .to_owned(),
+                issuer: "https://token.actions.githubusercontent.com".to_owned(),
+            },
+            components: 3,
+            uncompared: 1,
+        })),
         ..Denial::mint(
             "severity_threshold".to_owned(),
             "alice".to_owned(),
@@ -1013,6 +1026,7 @@ async fn keeps_one_verdict_for_an_artefact_a_page_holds_twice() {
     let kept = KeptVerdict {
         verdict: Verdict::Compliant { key: key.clone() },
         valid_until: None,
+        is_judged_on_claims: false,
     };
     let cache = PostgresVerdictCache::new(pool);
 
@@ -1149,6 +1163,24 @@ async fn a_denial_keeps_why_a_licence_refused_it_and_the_licence_as_read() {
 }
 
 #[tokio::test]
+async fn a_denial_keeps_that_the_version_behind_it_could_not_be_compared() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            is_version_compared: Some(false),
+            ..denial()
+        }),
+    };
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
 async fn a_denial_keeps_that_the_source_of_its_finding_states_no_severity() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;
@@ -1252,4 +1284,104 @@ async fn an_artefact_was_judged_once_a_verdict_is_kept_for_it_in_that_repository
 
     let after = cache.ever_judged_among(&asked).await.unwrap();
     assert_eq!((before, after), (vec![false; 2], vec![true, false]));
+}
+
+/// `verdict` kept as judged on a signed SBOM's claims.
+async fn kept_on_claims(cache: &PostgresVerdictCache, verdict: Verdict) {
+    let kept = KeptVerdict {
+        verdict,
+        valid_until: None,
+        is_judged_on_claims: true,
+    };
+    cache
+        .keep_among(&[kept])
+        .await
+        .expect("the verdict is kept");
+}
+
+fn in_the_next_advisory_set(key: &VerdictKey) -> VerdictKey {
+    VerdictKey {
+        advisory_set_version: key.advisory_set_version + 1,
+        ..key.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_verdict_judged_on_claims_is_found_while_its_advisory_set_is_in_force() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    kept_on_claims(&cache, Verdict::Compliant { key: key.clone() }).await;
+
+    let found = cache.find(&key).await.expect("the cache is readable");
+
+    assert_eq!(found, Some(Verdict::Compliant { key }));
+}
+
+#[tokio::test]
+async fn a_verdict_judged_on_claims_is_not_found_once_another_advisory_set_is_in_force() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    kept_on_claims(&cache, Verdict::Compliant { key: key.clone() }).await;
+
+    let found = cache.find(&in_the_next_advisory_set(&key)).await;
+
+    assert_eq!(found.expect("the cache is readable"), None);
+}
+
+#[tokio::test]
+async fn a_page_finds_no_verdict_judged_on_claims_once_another_advisory_set_is_in_force() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    kept_on_claims(&cache, Verdict::Compliant { key: key.clone() }).await;
+
+    let found = cache.find_among(&[in_the_next_advisory_set(&key)]).await;
+
+    assert_eq!(found.expect("the cache is readable"), [None]);
+}
+
+#[tokio::test]
+async fn states_no_verdict_judged_on_claims_once_another_advisory_set_is_in_force() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    kept_on_claims(&cache, Verdict::Compliant { key: key.clone() }).await;
+
+    let states = cache.states(&[in_the_next_advisory_set(&key)]).await;
+
+    assert_eq!(states.expect("the cache is readable"), [None]);
+}
+
+#[tokio::test]
+async fn a_verdict_judged_on_claims_in_a_newer_advisory_set_replaces_the_one_kept_before() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    kept_on_claims(&cache, Verdict::Compliant { key: key.clone() }).await;
+    let newer = in_the_next_advisory_set(&key);
+
+    kept_on_claims(&cache, refused(&newer)).await;
+
+    let found = cache.find(&newer).await.expect("the cache is readable");
+    assert!(
+        matches!(found, Some(Verdict::NonCompliant { .. })),
+        "{found:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_verdict_not_judged_on_claims_is_found_whatever_advisory_set_is_in_force() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    cache
+        .keep(&Verdict::Compliant { key: key.clone() }, None)
+        .await
+        .expect("the verdict is kept");
+
+    let found = cache.find(&in_the_next_advisory_set(&key)).await;
+
+    assert!(found.expect("the cache is readable").is_some());
 }
