@@ -9,6 +9,7 @@ reaches yet says so, and is reached by hand until one does.
 | `/login`                            | `sign-in.md`                                    |
 | `/signup`                           | `sign-up.md`                                    |
 | `/join`                             | `join.md`                                       |
+| `/reset`                            | `reset.md`                                      |
 | `/supply`                           | `overview.md`                                   |
 | `/supply/start`                     | `get-started.md`                                |
 | `/supply/artefacts`                 | `artefacts.md`                                  |
