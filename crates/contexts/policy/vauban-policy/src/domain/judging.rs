@@ -99,6 +99,7 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
                 .then_some(finding.is_severity_stated),
             is_score_stated: matches!(fired.rule, Rule::ScoreThreshold { .. })
                 .then(|| matches!(finding.scoring, Scoring::Stated(_))),
+            is_version_compared: Some(finding.is_version_compared),
             score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial

@@ -110,6 +110,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
         is_severity_stated: true,
+        is_version_compared: true,
         scoring: Scoring::read(BaseScore::new(7.5)),
         fixed_version: None,
     }
@@ -236,6 +237,20 @@ fn is_severity_stated(verdict: Verdict) -> Option<bool> {
         Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
         _ => None,
     }
+}
+
+#[test]
+fn a_refusal_by_any_rule_on_findings_says_the_version_could_not_be_compared() {
+    let facts = with_finding(Finding {
+        is_version_compared: false,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Critical)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.5 }).judge(key(), &facts, NOW);
+    let is_version_compared = match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_version_compared,
+        _ => None,
+    };
+    assert_eq!(is_version_compared, Some(false));
 }
 
 fn unstated(component: &str) -> Finding {

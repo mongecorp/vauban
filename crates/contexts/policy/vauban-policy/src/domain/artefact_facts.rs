@@ -130,6 +130,9 @@ pub struct Finding {
     pub severity: Severity,
     /// Whether its source states a severity; one it does not is counted as critical.
     pub is_severity_stated: bool,
+    /// Whether its component's version could be compared with the advisory's range; where it could
+    /// not, the advisory may affect it.
+    pub is_version_compared: bool,
     pub scoring: Scoring,
     pub fixed_version: Option<String>,
 }
