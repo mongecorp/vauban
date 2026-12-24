@@ -38,7 +38,10 @@ impl Relay {
     fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port is free");
         let relay = Self {
-            address: listener.local_addr().expect("its address").to_string(),
+            address: format!(
+                "localhost:{}",
+                listener.local_addr().expect("its address").port()
+            ),
             is_cut: Arc::default(),
             open: Arc::default(),
         };

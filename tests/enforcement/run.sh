@@ -20,7 +20,8 @@ source tests/support/serve.sh
 
 # psql from the image of the PostgreSQL this build supports, so the runner needs no client.
 psql_as() {
-  docker run --rm --network host -i "${PSQL_IMAGE}" \
+  docker run --rm --network host -i -e PGSSLMODE -e PGSSLROOTCERT \
+    -v "${PGSSLROOTCERT}:${PGSSLROOTCERT}:ro" "${PSQL_IMAGE}" \
     psql "$1" -v ON_ERROR_STOP=1 -qtA "${@:2}"
 }
 

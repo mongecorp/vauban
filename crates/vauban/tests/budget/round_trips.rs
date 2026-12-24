@@ -3,7 +3,7 @@
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 const DATABASE: &str = "localhost:5432";
@@ -17,7 +17,7 @@ pub struct CountingRelay {
 impl CountingRelay {
     pub fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port is free");
-        let address = listener.local_addr().expect("its address").to_string();
+        let port = listener.local_addr().expect("its address").port();
         let round_trips = Arc::<AtomicUsize>::default();
         let counted = round_trips.clone();
         std::thread::spawn(move || {
@@ -26,14 +26,14 @@ impl CountingRelay {
             }
         });
         Self {
-            address,
+            address: format!("localhost:{port}"),
             round_trips,
         }
     }
 
-    /// `url` through the relay, unencrypted so that its messages can be told apart.
+    /// `url` through the relay.
     pub fn through(&self, url: &str) -> String {
-        format!("{}?sslmode=disable", url.replace(DATABASE, &self.address))
+        url.replace(DATABASE, &self.address)
     }
 
     /// The round trips so far, once none has followed for a while: a pool checks the connection
@@ -60,34 +60,34 @@ fn carry(client: TcpStream, round_trips: Arc<AtomicUsize>) {
         database.try_clone().expect("a socket is shared"),
         client.try_clone().expect("a socket is shared"),
     );
+    let is_answered = Arc::<AtomicBool>::default();
+    let answering = is_answered.clone();
     std::thread::spawn(move || {
-        let _ = io::copy(&mut answers, &mut answered);
+        let _ = carried(&mut answers, &mut answered, || {
+            answering.store(true, Ordering::SeqCst);
+        });
         let _ = answered.shutdown(Shutdown::Both);
     });
     std::thread::spawn(move || {
-        let _ = carry_requests(client, &database, &round_trips);
+        let _ = carried(&mut &client, &mut &database, || {
+            if is_answered.swap(false, Ordering::SeqCst) {
+                round_trips.fetch_add(1, Ordering::SeqCst);
+            }
+        });
         let _ = database.shutdown(Shutdown::Both);
     });
 }
 
-/// Every message is a kind and a length but the first, which opens the session and has no kind.
-/// The client waits for an answer after a `Sync` or a simple `Query`.
-fn carry_requests(
-    mut client: TcpStream,
-    mut database: &TcpStream,
-    round_trips: &AtomicUsize,
-) -> io::Result<()> {
-    let mut kind = Vec::new();
+/// Carries what `from` says to `to`, encrypted or not, telling `heard` before each part goes on:
+/// a client that speaks again once it was answered had waited for that answer.
+fn carried(from: &mut impl Read, to: &mut impl Write, heard: impl Fn()) -> io::Result<()> {
+    let mut part = [0; 16 * 1024];
     loop {
-        let mut length = [0; 4];
-        client.read_exact(&mut length)?;
-        let mut rest = vec![0; u32::from_be_bytes(length) as usize - length.len()];
-        client.read_exact(&mut rest)?;
-        if matches!(kind.first(), Some(b'S' | b'Q')) {
-            round_trips.fetch_add(1, Ordering::SeqCst);
+        let length = from.read(&mut part)?;
+        if length == 0 {
+            return Ok(());
         }
-        database.write_all(&[&kind[..], &length, &rest].concat())?;
-        kind = vec![0; 1];
-        client.read_exact(&mut kind)?;
+        heard();
+        to.write_all(&part[..length])?;
     }
 }

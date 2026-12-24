@@ -88,9 +88,11 @@ jobs:
 
       - name: postgres at the floor
         run: |
-          docker run -d --name vauban-pg \
+          ./deploy/local/postgres/certificates.sh
+          docker run -d --name vauban-pg --entrypoint /vauban/start.sh \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=vauban \
             -v "${PWD}/deploy/local/initdb:/docker-entrypoint-initdb.d:ro" \
+            -v "${PWD}/deploy/local/postgres:/vauban:ro" \
             -p 5432:5432 "$(just image postgres-floor)"
           for _ in $(seq 60); do
             docker exec vauban-pg pg_isready -U postgres -d vauban && break
