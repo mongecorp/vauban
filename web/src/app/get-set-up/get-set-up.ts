@@ -125,8 +125,9 @@ type TokenView = components['schemas']['TokenView'];
           <ul class="divide-y rounded-md border">
             @for (reachable of reached(); track reachable.repository) {
               <li class="flex justify-between gap-3 p-3 text-sm">
-                <span class="min-w-0 wrap-anywhere"
-                  >{{ reachable.repository }}<span class="sr-only">:&ngsp;</span></span
+                <span class="min-w-0 wrap-anywhere">{{ reachable.repository }}</span><span
+                  class="sr-only"
+                  >:&ngsp;</span
                 >
                 <span class="text-muted-foreground shrink-0">{{
                   reachable.actions.join(' ')

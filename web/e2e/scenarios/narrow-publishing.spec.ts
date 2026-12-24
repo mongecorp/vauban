@@ -3,12 +3,20 @@ import { applyDeclaration, expect, test } from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const PUBLISHED = 'scenarios/narrow-maven';
+const PACKAGES = 'scenarios/narrow-npm';
+const IMAGES = 'scenarios/narrow-images';
 
 test.beforeAll(() => {
-  applyDeclaration(`${PUBLISHED};ecosystem=maven;read=${OPERATOR};write=${OPERATOR}`);
+  applyDeclaration(
+    [
+      `${PUBLISHED};ecosystem=maven;read=${OPERATOR};write=${OPERATOR}`,
+      `${PACKAGES};ecosystem=npm;read=${OPERATOR};write=${OPERATOR}`,
+      `${IMAGES};read=${OPERATOR};write=${OPERATOR}`,
+    ].join(','),
+  );
 });
 
-test('Get set up wraps the labels of the buttons that copy what Maven and Gradle publish with, 320 px wide', async ({
+test('Get set up, with a repository of each kind, wraps its copy buttons and does not scroll sideways, 320 px wide', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
@@ -18,6 +26,9 @@ test('Get set up wraps the labels of the buttons that copy what Maven and Gradle
   await page.goto('/supply/settings/tokens');
 
   for (const name of [
+    'Copy the docker login command',
+    'Copy the .npmrc lines',
+    'Copy the settings.xml',
     'Copy the distributionManagement for pom.xml',
     'Copy the publishing block for build.gradle.kts',
   ]) {
