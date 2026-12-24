@@ -65,3 +65,85 @@ async fn still_serves_a_pull_from_a_retired_repository() {
         Some(digest.as_str())
     );
 }
+
+/// A retired remote of a registry of two images, tagged as the fields here, holding one of them.
+struct RetiredRemote {
+    served: oci::Served,
+    remote: Registry,
+    held: String,
+    other: String,
+}
+
+impl RetiredRemote {
+    async fn start() -> Self {
+        let upstream = Registry::start().await;
+        let (_, held) = upstream.pushed_manifest("held").await;
+        let (_, other) = upstream.pushed_manifest("other").await;
+        let served = upstream.serve().await;
+        let remote = Registry::mirroring(&served.repository_url(&upstream.name)).await;
+        remote.manifest(&held).await;
+        remote.retire().await;
+        Self {
+            served,
+            remote,
+            held,
+            other,
+        }
+    }
+}
+
+#[tokio::test]
+async fn still_serves_what_a_retired_remote_holds() {
+    let retired = RetiredRemote::start().await;
+
+    let pulled = retired.remote.manifest(&retired.held).await;
+
+    assert_eq!(pulled.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn answers_a_tag_or_an_image_a_retired_remote_never_held_as_unknown_asking_its_upstream_nothing()
+ {
+    let retired = RetiredRemote::start().await;
+    let asked = retired.served.requests();
+
+    let by_tag = retired.remote.manifest("other").await;
+    let by_digest = retired.remote.manifest(&retired.other).await;
+
+    assert_eq!(
+        (by_tag.status, by_tag.error_code()),
+        (StatusCode::NOT_FOUND, Some("MANIFEST_UNKNOWN".to_owned()))
+    );
+    assert_eq!(by_digest.status, StatusCode::NOT_FOUND);
+    assert_eq!(retired.served.requests(), asked);
+}
+
+#[tokio::test]
+async fn answers_an_image_never_pulled_below_a_retired_remote_as_unknown() {
+    let upstream = Registry::start().await;
+    upstream.pushed_manifest("v1").await;
+    let served = upstream.serve().await;
+    let remote = Registry::mirroring(&served.registry_url()).await;
+    remote.retire().await;
+
+    let pulled = remote.manifest_below(&upstream.name, "v1").await;
+
+    assert_eq!(
+        (pulled.status, pulled.error_code(), served.requests()),
+        (
+            StatusCode::NOT_FOUND,
+            Some("MANIFEST_UNKNOWN".to_owned()),
+            0
+        )
+    );
+}
+
+#[tokio::test]
+async fn fetches_again_through_a_remote_back_in_service() {
+    let retired = RetiredRemote::start().await;
+    retired.remote.unretire().await;
+
+    let pulled = retired.remote.manifest("other").await;
+
+    assert_eq!(pulled.status, StatusCode::OK);
+}

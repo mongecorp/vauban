@@ -320,7 +320,7 @@ where
         .declared(name)
         .await
         .map_err(|error| format!("{error:?}"))?;
-    let Some(upstream) = repository.upstream() else {
+    let Some(upstream) = repository.fetches_from() else {
         return Ok(());
     };
     let cached = oci

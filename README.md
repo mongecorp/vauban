@@ -1289,7 +1289,9 @@ an error naming it, since changing kind would touch what it holds.
 
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
-alone. Declaring it again returns it to service. Both are audited.
+alone. A remote one, and whatever is below it with no line of its own, asks its upstream nothing more:
+what it doesn't hold is not found. Declaring it again returns it to service, and it fetches as before.
+Both are audited.
 
 Only a repository declared `immutable` can be promoted into.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
