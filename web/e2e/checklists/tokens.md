@@ -38,5 +38,7 @@ does yet.
 | The secret shown once can be copied by keyboard, and copying is announced                        |        |      |
 | Choosing another repository changes the lines below it, and "Copied" is no longer said of them   |        |      |
 | Each token's standing is read as words with its day; expiring soon is not said by its sign alone |        |      |
+| Nothing about reach is announced on arrival; ticking a box says once what the token will reach   |        |      |
+| At 320 px the copy buttons wrap their labels and the page does not scroll sideways               |        |      |
 
 **Notes**
