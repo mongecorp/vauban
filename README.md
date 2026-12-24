@@ -169,8 +169,9 @@ To start from a published image rather than build one, name it with `VAUBAN_IMAG
 `VAUBAN_WEB_IMAGE`, after a `docker login ghcr.io` if the pull is refused; `VAUBAN_PORT` moves it
 off port 8080.
 
-Then open `http://localhost:8080`, by that name: a change sent from another address, `127.0.0.1`
-included, is refused. Sign in, and follow Get started: its `docker login` works as
+Then open `http://localhost:8080`; another address that reaches it, such as `127.0.0.1`, works too,
+but passkeys, the links Vauban writes and the address it gives docker for tokens name `localhost`.
+Sign in, and follow Get started: its `docker login` works as
 shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB:
 
 ```bash
@@ -1114,10 +1115,13 @@ tells whether it has become non-compliant. A recorded refusal is never removed.
 neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
 only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
 trust policy of the repository holding the image names. The signer states the builder and the source,
-so that trust policy decides whose word counts. A refusal names the attestation that came closest and
-why it did not count: none attached, its signature not holding, its signer not trusted, or another
-builder or source than required. Vauban reads provenance for images only, so the rule refuses every
-npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+so that trust policy decides whose word counts. A provenance signed with a key never counts, whatever
+keys the trust policy declares: they vouch for an image's signature, not its provenance. One with no
+transparency log entry is refused as not proved to be in the transparency log. A refusal names the
+attestation that came closest and why it did not count: none attached, its signature not holding,
+its signer not trusted, or another builder or source than required. Vauban reads provenance for
+images only, so the rule refuses every npm and Maven package, saying so: a policy an npm or Maven
+repository inherits should not carry it.
 
 In a repository holding an index, a provenance attached to the index that names the required builder
 and source counts for every image the index lists, whoever built that image. It counts where none of
