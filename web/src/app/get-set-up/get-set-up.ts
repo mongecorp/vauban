@@ -4,6 +4,7 @@ import { FreshProof } from '@core/fresh-proof/fresh-proof';
 import { FreshProofDialog } from '@shared/fresh-proof-dialog';
 import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
+import { MavenPublishing } from './components/maven-publishing';
 import { MintForm } from './components/mint-form';
 import { PackageClients } from './components/package-clients';
 import { PackagePublishing } from './components/package-publishing';
@@ -22,6 +23,7 @@ type TokenView = components['schemas']['TokenView'];
   imports: [
     FreshProofDialog,
     KeepsSecret,
+    MavenPublishing,
     MintForm,
     PackageClients,
     PackagePublishing,
@@ -94,6 +96,12 @@ type TokenView = components['schemas']['TokenView'];
             <vb-package-clients
               [ecosystem]="'maven'"
               [repositories]="mavenRepositories()"
+              [principal]="own.principal()"
+            />
+          }
+          @if (mavenPublishable().length > 0) {
+            <vb-maven-publishing
+              [repositories]="mavenPublishable()"
               [principal]="own.principal()"
             />
           }
@@ -188,11 +196,13 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
   protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
+  protected readonly mavenPublishable = computed(() => this.publishableTo('maven'));
   protected readonly givesPackageClients = computed(
     () =>
       this.npmRepositories().length +
         this.mavenRepositories().length +
-        this.npmPublishable().length >
+        this.npmPublishable().length +
+        this.mavenPublishable().length >
       0,
   );
 

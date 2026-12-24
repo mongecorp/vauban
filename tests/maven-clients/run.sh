@@ -2,10 +2,11 @@
 # An unmodified mvn deploys a release and a SNAPSHOT build to a local Maven repository, and a
 # second build resolves both through a virtual repository over it and a remote, its plugins pulled
 # through the remote and one called by its prefix; Gradle resolves the release through the same
-# virtual repository. Both read Vauban with the settings the README gives. The remote's upstream
-# serves the Central files central.sha256 lists, fetched once and checked against their digests,
-# so the run never meets Central itself, and limits the first plugin a build needs once. Maven is pinned to its content, and both run on the JDK
-# the host provides.
+# virtual repository. Both read Vauban with the settings the README gives, and mvn deploys with the
+# lines Get set up gives. The remote's upstream serves the Central files central.sha256 lists,
+# fetched once and checked against their digests, so the run never meets Central itself, and limits
+# the first plugin a build needs once. Maven is pinned to its content, and both run on the JDK the
+# host provides.
 
 set -euo pipefail
 
@@ -25,6 +26,7 @@ MAVEN_HOME_DIRECTORY="${CACHE}/apache-maven-${MAVEN_VERSION}"
 GRADLE_VERSION="8.14.3"
 GRADLE_HOME_DIRECTORY="${GRADLE_CACHE:-${HOME}/.cache/gradle-distributions}/gradle-${GRADLE_VERSION}"
 source tests/support/serve.sh
+source tests/support/get_set_up.sh
 
 WORK="$(mktemp -d)"
 trap 'kill "${UPSTREAM_PID:-}" 2>/dev/null || true; stop_vauban; rm -rf "${WORK}"' EXIT
@@ -177,10 +179,7 @@ library_pom() {
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
-  <distributionManagement>
-    <repository><id>vauban</id><url>${BASE}/maven/${LOCAL}</url></repository>
-    <snapshotRepository><id>vauban</id><url>${BASE}/maven/${LOCAL}</url></snapshotRepository>
-  </distributionManagement>
+$(get_set_up mavenDistribution "${BASE}/maven/${LOCAL}")
 </project>
 XML
 }

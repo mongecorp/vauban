@@ -55,18 +55,9 @@ export function mavenSettings(url: string, principal: string): string {
 
 /** What makes `url` the only repository Gradle reads dependencies from, as `principal`. */
 export function gradleRepository(url: string, principal: string): string {
-  const overHttp = url.startsWith('http:') ? '\n      isAllowInsecureProtocol = true' : '';
   return `dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-  repositories {
-    maven {
-      url = uri("${url}")${overHttp}
-      credentials {
-        username = "${principal}"
-        password = System.getenv("VAUBAN_TOKEN")
-      }
-    }
-  }
+${gradleRepositories(url, principal)}
 }`;
 }
 
@@ -83,4 +74,38 @@ export function publishConfig(url: string): string {
 /** The `.yarnrc.yml` line with which Yarn 2 and later publishes to `url`. */
 export function yarnrcPublishLine(url: string): string {
   return `npmPublishRegistry: "${url}"`;
+}
+
+/** What a `pom.xml` deploys to `url` with, signed in as the server `settings.xml` names. */
+export function mavenDistribution(url: string): string {
+  return `<distributionManagement>
+  <repository>
+    <id>vauban</id>
+    <url>${url}</url>
+  </repository>
+  <snapshotRepository>
+    <id>vauban</id>
+    <url>${url}</url>
+  </snapshotRepository>
+</distributionManagement>`;
+}
+
+/** What makes Gradle's `maven-publish` publish to `url`, as `principal`. */
+export function gradlePublishing(url: string, principal: string): string {
+  return `publishing {
+${gradleRepositories(url, principal)}
+}`;
+}
+
+function gradleRepositories(url: string, principal: string): string {
+  const overHttp = url.startsWith('http:') ? '\n      isAllowInsecureProtocol = true' : '';
+  return `  repositories {
+    maven {
+      url = uri("${url}")${overHttp}
+      credentials {
+        username = "${principal}"
+        password = System.getenv("VAUBAN_TOKEN")
+      }
+    }
+  }`;
 }
