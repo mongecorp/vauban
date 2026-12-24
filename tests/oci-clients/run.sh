@@ -2,8 +2,9 @@
 # podman and Helm, unmodified, against `serve` with `work` beside it: each signs in with a token and
 # pushes, then pulls back what it pushed; where components must be known, Helm pushes a chart once its
 # SBOM is attached and signed; and where a signature is required, podman is refused an unsigned image
-# and Helm an unsigned chart, each printing why and the page to open. Real installs use TLS: the plain
-# HTTP both are let use here is the test's alone.
+# and Helm an unsigned chart, each printing why and the page to open; and a chart signed with cosign
+# where no signature is required is promoted where one is, and Helm pulls it there. Real installs use
+# TLS: the plain HTTP both are let use here is the test's alone.
 
 set -euo pipefail
 
@@ -20,6 +21,8 @@ IMAGES="clients/images-${STAMP}"
 CHARTS="clients/charts-${STAMP}/hello"
 GUARDED="clients/guarded-${STAMP}"
 GUARDED_CHARTS="clients/guarded-charts-${STAMP}/hello"
+STAGED="clients/staged-${STAMP}/hello"
+RELEASED="clients/released-${STAMP}/hello"
 PODMAN="vauban-oci-clients-${STAMP}"
 RULE="oci-clients-signed-${STAMP}"
 REGISTRY="localhost:${PORT}"
@@ -72,11 +75,13 @@ echo "helm $(helm version --short)"
 
 echo "→ serving on ${REGISTRY}, with work beside it"
 export VAUBAN_PUBLIC_URL="http://${REGISTRY}"
-serve_vauban "${PORT}" "$(printf '%s,%s,%s,%s' \
+serve_vauban "${PORT}" "$(printf '%s,%s,%s,%s,%s,%s' \
   "${IMAGES};read=${PRINCIPAL};write=${PRINCIPAL}" \
   "${CHARTS};read=${PRINCIPAL};write=${PRINCIPAL}" \
   "${GUARDED_CHARTS};read=${PRINCIPAL};write=${PRINCIPAL};set-policy=${PRINCIPAL};enforce" \
-  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce")"
+  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce" \
+  "${STAGED};read=${PRINCIPAL};write=${PRINCIPAL};promote=${PRINCIPAL}" \
+  "${RELEASED};read=${PRINCIPAL};promote=${PRINCIPAL};set-policy=${PRINCIPAL};enforce")"
 ./target/debug/vauban work --listen 127.0.0.1:0 > "${WORK}/work.log" 2>&1 &
 WORK_PID=$!
 TOKEN="$(mint_token)"
@@ -172,5 +177,32 @@ for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/den
     { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "Helm did not print: ${told}"; }
 done
 tail -n 1 "${WORK}/refused"
+
+echo "→ Helm pushes a chart where no signature is required, cosign signs it there, and Helm pulls it where it is promoted"
+helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${STAGED%/*}" 2>/dev/null
+bearer="$(curl -s -u "${PRINCIPAL}:${TOKEN}" "${BASE}/v2/token" | jq -r .token)"
+staged="$(curl -s -o /dev/null -D - -H "authorization: Bearer ${bearer}" \
+  -H 'accept: application/vnd.oci.image.manifest.v1+json' "${BASE}/v2/${STAGED}/manifests/1.0.0" |
+  tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')"
+signing cosign sign --key cosign.key --tlog-upload=false --allow-http-registry --yes "${REGISTRY}/${STAGED}@${staged}" \
+  > "${WORK}/sign.out" 2>&1 || { cat "${WORK}/sign.out" >&2; fail "cosign did not sign the chart"; }
+trust="${BASE}/api/repository-trust/${RELEASED}"
+version="$(api "${trust}" | jq .version)"
+jq -n --rawfile key "${WORK}/signing/cosign.pub" '{signers: [], keys: [$key]}' |
+  api -f -X PUT -H "if-match: \"${version}\"" -H 'content-type: application/json' -d @- "${trust}" >/dev/null ||
+  fail "the chart's key was not declared trusted where it is promoted"
+promotion="{\"source\":\"${STAGED}\",\"target\":\"${RELEASED}\",\"digest\":\"${staged}\",\"tag\":\"1.0.0\"}"
+for _ in $(seq 60); do
+  status="$(api -o "${WORK}/promoted" -w '%{http_code}' -H 'content-type: application/json' -d "${promotion}" \
+    "${BASE}/api/promotions")"
+  [[ "${status}" == 201 ]] && break
+  sleep 1
+done
+[[ "${status}" == 201 ]] || { cat "${WORK}/promoted" >&2; fail "the signed chart was not promoted: ${status}"; }
+mkdir -p "${WORK}/released"
+helm pull --plain-http --version 1.0.0 --destination "${WORK}/released" "oci://${REGISTRY}/${RELEASED}" 2>/dev/null ||
+  fail "Helm did not pull the signed chart where it was promoted"
+cmp "${WORK}/hello-1.0.0.tgz" "${WORK}/released/hello-1.0.0.tgz" ||
+  fail "Helm pulled another chart than the one promoted"
 
 echo "oci-clients: pass in $(( $(date +%s) - started )) s"

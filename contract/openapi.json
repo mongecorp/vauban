@@ -12483,6 +12483,14 @@
           "detail": {
             "type": "string"
           },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What a pull of it from the target is told beyond its rule, and what clears it.",
+            "example": "It is unsigned."
+          },
           "image": {
             "oneOf": [
               {
