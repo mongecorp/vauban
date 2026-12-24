@@ -102,6 +102,9 @@ registry:
   #     ci: {}
   #   groups:
   #     backend: [ana, ben]
+  #   install:
+  #     administer: [ana]
+  #     set-policy: ["@backend"]
   #   repositories:
   #     team/app:
   #       read: ["@backend", ci]
@@ -110,7 +113,8 @@ registry:
   # accounts or `@` and a group `groups` declares. A repository given rights on its line in
   # `repositories` is given none here. `service-accounts` makes the accounts it lists and takes out of
   # use those it no longer does, tokens included; left out, it leaves them all as they are. One
-  # created by hand belongs to the list once listed.
+  # created by hand belongs to the list once listed. `install` gives `administer` and `set-policy`
+  # to people only.
   access: {}
   # The keys /v2/token signs bearer tokens with: `id=base64` pairs, comma-separated.
   signingKeysSecret:
