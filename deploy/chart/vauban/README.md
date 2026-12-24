@@ -110,7 +110,9 @@ again. Once the pods are ready, sign in at `https://<gateway.host>` as the opera
 
 ## Advisory feeds
 
-`maintain.advisories.feeds` names the feeds each run brings up to date. With
+`maintain.advisories.feeds` names the feeds each run brings up to date. Vauban compares what artefacts
+hold with four of them today: `Debian`, `Alpine`, `npm` and `Maven`. Any other is imported, which takes
+time and room, and compared with nothing: leave it out. With
 `maintain.advisories.source`, a run first downloads all of them, whole, into scratch space of
 `maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once: a
 pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
