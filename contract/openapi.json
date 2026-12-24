@@ -10038,6 +10038,13 @@
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether its advisory states a score; absent until the score is read."
+          },
           "isVersionCompared": {
             "type": "boolean",
             "description": "False where the component's version or the advisory's bounds could not be ordered: the\nadvisory may affect it."
@@ -10045,6 +10052,15 @@
           "path": {
             "type": "string",
             "example": "app/node_modules/rxjs/package.json"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score its advisory states, as policy judges by; absent when none is.",
+            "example": 7.5
           },
           "severity": {
             "type": [
@@ -12685,6 +12701,13 @@
             "type": "boolean",
             "description": "A version that fixes it is published for a component the caller may read of."
           },
+          "isScoreStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it states a score; absent until the score is read."
+          },
           "links": {
             "$ref": "#/components/schemas/RegisteredAdvisoryLinks"
           },
@@ -12694,6 +12717,15 @@
             "description": "Of those, the holdings in a repository declared immutable.",
             "example": 3,
             "minimum": 0
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The highest CVSS base score it states; absent when it states none, or until it is scored.",
+            "example": 7.5
           },
           "severity": {
             "type": [

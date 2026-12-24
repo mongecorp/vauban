@@ -619,6 +619,7 @@ pub struct FoundAdvisory {
     /// The advisory set in force when it first reached a holding in scope; none when that was
     /// before it was kept.
     pub first_found_in: Option<i64>,
+    pub scoring: Scoring,
 }
 
 /// Where a reading of the register left off.

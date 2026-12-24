@@ -9,8 +9,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
 use vauban_intel::contract::{
-    ArtefactFindings, ComparedComponents, Comparison, FindingsUnavailable, PublishedFinding,
-    Scoring,
+    ArtefactFindings, BaseScore, ComparedComponents, Comparison, FindingsUnavailable,
+    PublishedFinding, Scoring,
 };
 use vauban_intel::infrastructure::http::{ArtefactFindingsApi, artefact_findings_router};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
@@ -186,6 +186,60 @@ async fn leaves_out_a_severity_the_feed_does_not_state_and_a_fix_nobody_publishe
         (
             findings["findings"][0].get("severity"),
             findings["findings"][0].get("fixedVersion")
+        ),
+        (None, None)
+    );
+}
+
+#[tokio::test]
+async fn gives_the_score_its_advisory_states_beside_the_severity() {
+    let scored = PublishedFinding {
+        scoring: Scoring::Stated(BaseScore::new(9.8).expect("a base score")),
+        ..finding(Some("CRITICAL"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![scored], DIGEST).await;
+
+    assert_eq!(
+        (
+            findings["findings"][0]["score"].clone(),
+            findings["findings"][0]["isScoreStated"].clone()
+        ),
+        (json!(9.8), json!(true))
+    );
+}
+
+#[tokio::test]
+async fn says_its_advisory_states_no_score() {
+    let unscored = PublishedFinding {
+        scoring: Scoring::NoneStated,
+        ..finding(Some("HIGH"), None)
+    };
+
+    let (_, findings) = get(vec![placement("released/app")], vec![unscored], DIGEST).await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
+        ),
+        (None, Some(&json!(false)))
+    );
+}
+
+#[tokio::test]
+async fn claims_nothing_of_a_score_not_read_yet() {
+    let (_, findings) = get(
+        vec![placement("released/app")],
+        vec![finding(Some("HIGH"), None)],
+        DIGEST,
+    )
+    .await;
+
+    assert_eq!(
+        (
+            findings["findings"][0].get("score"),
+            findings["findings"][0].get("isScoreStated")
         ),
         (None, None)
     );

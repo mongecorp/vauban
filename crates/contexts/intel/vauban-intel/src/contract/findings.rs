@@ -40,6 +40,15 @@ impl Scoring {
             Self::NotScoredYet | Self::NoneStated => None,
         }
     }
+
+    /// Whether a score is stated; `None` until it is read.
+    pub fn is_stated(self) -> Option<bool> {
+        match self {
+            Self::Stated(_) => Some(true),
+            Self::NoneStated => Some(false),
+            Self::NotScoredYet => None,
+        }
+    }
 }
 
 /// A CVSS base score, from 0.0 to 10.0, kept in the tenths every CVSS version rounds it to.
