@@ -161,6 +161,15 @@ pub struct ListedPlacement {
     pub digest: Digest,
     pub ecosystem: Ecosystem,
     pub placement: Placement,
+    /// What the artefact refers to, where it is a referrer in its repository.
+    pub referred: Option<Referred>,
+}
+
+/// The subject a referrer is about, and the type of artefact it says it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Referred {
+    pub subject: Digest,
+    pub artifact_type: Option<String>,
 }
 
 /// Which listed artefacts carry a signature that verifies.

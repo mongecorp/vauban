@@ -199,6 +199,7 @@ impl Placements for Held {
                     digest: digest.parse().expect("a digest"),
                     ecosystem: Ecosystem::Oci,
                     placement: placement.clone(),
+                    referred: None,
                 })
             })
             .filter(|listed| authorities.contains(&listed.placement.authority))

@@ -10,6 +10,7 @@ use vauban_storage::contract::Digest;
 use super::repositories::{ecosystem_text, known_ecosystem};
 use crate::application::port::{
     ArtefactQuery, ListCursor, ListedPlacement, ManifestHolder, ManifestHolders, Placements,
+    Referred,
 };
 use crate::contract::{
     ArtefactAttachments, AttachedManifest, AttachedManifests, AttachedPage, HeldMediaTypes,
@@ -38,6 +39,21 @@ fn held_package(name: Option<String>, version: Option<String>) -> Option<HeldPac
         name: name?,
         version: version?,
     })
+}
+
+/// The subject a listed referrer is about, none for anything else.
+fn referred(
+    subject: Option<String>,
+    artifact_type: Option<String>,
+) -> Result<Option<Referred>, PlacementsError> {
+    subject
+        .map(|subject| {
+            Ok(Referred {
+                subject: subject.parse().map_err(unavailable)?,
+                artifact_type,
+            })
+        })
+        .transpose()
 }
 
 impl HeldMediaTypes for PostgresPlacements {
@@ -438,13 +454,17 @@ impl Placements for PostgresPlacements {
                      array(SELECT t.name FROM tag t
                             WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                             ORDER BY t.name) AS "tags!",
-                     NULL::text AS "package?", NULL::text AS "version?"
+                     NULL::text AS "package?", NULL::text AS "version?",
+                     f.subject_digest AS "subject?", f.artifact_type AS "artifact_type?"
                 FROM manifest m
                 JOIN artefact a ON a.id = m.artefact_id
                 JOIN repository r ON r.id = m.repository_id
+                LEFT JOIN LATERAL (SELECT f.subject_digest, f.artifact_type FROM referrer f
+                                    WHERE f.repository_id = m.repository_id
+                                      AND f.artefact_id = a.id
+                                    ORDER BY f.subject_digest
+                                    LIMIT 1) f ON true
                WHERE coalesce(r.declared_by, r.id) = ANY($1)
-                 AND NOT EXISTS (SELECT 1 FROM referrer f
-                                  WHERE f.repository_id = m.repository_id AND f.artefact_id = a.id)
                  AND ($2::text IS NULL
                       OR strpos(lower(r.name), lower($2)) > 0
                       OR strpos(lower(a.digest), lower($2)) > 0
@@ -464,7 +484,7 @@ impl Placements for PostgresPlacements {
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
                             ORDER BY t.tag),
-                     v.package, v.version
+                     v.package, v.version, NULL::text, NULL::text
                 FROM package_version v
                 JOIN artefact a ON a.id = v.artefact_id
                 JOIN repository r ON r.id = v.repository_id
@@ -491,7 +511,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $10,
                      r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
-                     f.group_id || ':' || f.artifact_id, f.version
+                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text
                 FROM maven_file f
                 JOIN artefact a ON a.id = f.held_artefact_id
                 JOIN repository r ON r.id = f.repository_id
@@ -516,7 +536,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $11,
                      r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
-                     f.group_id || ':' || f.artifact_id, f.version
+                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text
                 FROM pom_only_release f
                 JOIN artefact a ON a.id = f.artefact_id
                 JOIN repository r ON r.id = f.repository_id
@@ -573,6 +593,7 @@ impl Placements for PostgresPlacements {
                         aged_from: row.aged_from,
                         package: held_package(row.package, row.version),
                     },
+                    referred: referred(row.subject, row.artifact_type)?,
                 })
             })
             .collect()
