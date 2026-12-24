@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use time::OffsetDateTime;
+use vauban_registry::application::Expiring;
 use vauban_registry::application::port::Manifests;
-use vauban_registry::domain::expired;
-use vauban_storage::contract::Digest;
+use vauban_registry::domain::{HeldManifest, expired};
 
 use crate::oci;
 
@@ -242,24 +242,29 @@ async fn keeps_a_tagged_image_over_the_platform_of_a_push_that_never_finished() 
     assert!(is_held(&registry, &image).await);
 }
 
-/// What retention would expire in `registry` under `rules`, as read now; answers when it read.
-async fn read_for_expiry(registry: &Registry, rules: &str) -> (OffsetDateTime, Vec<Digest>) {
+/// What `registry` holds as retention reads it now, and when it read.
+async fn read_for_expiry(registry: &Registry) -> (OffsetDateTime, Vec<HeldManifest>) {
     let read_at = OffsetDateTime::now_utc();
     let held = registry
         .manifests()
         .held(&registry.repository())
         .await
         .expect("what the repository holds is read");
-    let rules = rules.parse().expect("retention rules");
-    (read_at, expired(GRACE, rules, held))
+    (read_at, held)
 }
 
-/// Expires each of `digests`, read at `read_at`, as retention does.
-async fn expire(registry: &Registry, digests: &[Digest], read_at: OffsetDateTime) {
-    for digest in digests {
-        registry
-            .manifests()
-            .expire(&registry.repository(), digest, read_at)
+/// Expires what `rules` no longer keep of `held`, read at `read_at`, as retention does.
+async fn expired_since(
+    registry: &Registry,
+    rules: &str,
+    (read_at, held): (OffsetDateTime, Vec<HeldManifest>),
+) {
+    let rules = rules.parse().expect("retention rules");
+    let (manifests, repository) = (registry.manifests(), registry.repository());
+    let mut expiring = Expiring::read_at(read_at);
+    for manifest in expired(GRACE, rules, &held) {
+        expiring
+            .expire(&manifests, &repository, manifest)
             .await
             .expect("the manifest is expired or kept");
     }
@@ -277,12 +282,12 @@ async fn keeps_a_platform_an_index_pushed_while_retention_runs_lists() {
         registry.backdate(digest, 3).await;
     }
     registry.pushed_manifest("newest").await;
-    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    let read = read_for_expiry(&registry).await;
     let (riscv, riscv_digest) = registry.pushed_manifest("riscv").await;
     let second = image_index(&[(&amd64, &amd64_digest), (&riscv, &riscv_digest)]);
     registry.pushed_index("second", &second).await;
 
-    expire(&registry, &expiring, read_at).await;
+    expired_since(&registry, "keep-last=1", read).await;
 
     assert!(is_held(&registry, &amd64_digest).await);
 }
@@ -294,10 +299,41 @@ async fn keeps_an_untagged_image_tagged_while_retention_runs() {
     let (old, old_digest) = registry.pushed_untagged_manifest().await;
     registry.backdate(&old_digest, 3).await;
     registry.pushed_manifest("newest").await;
-    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    let read = read_for_expiry(&registry).await;
     registry.pushed_again("rollback", &old).await;
 
-    expire(&registry, &expiring, read_at).await;
+    expired_since(&registry, "keep-last=1", read).await;
 
     assert!(is_held(&registry, &old_digest).await);
+}
+
+#[tokio::test]
+async fn keeps_what_is_attached_to_an_image_tagged_while_retention_runs() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (old, old_digest) = registry.pushed_untagged_manifest().await;
+    let (_, signature) = registry
+        .pushed_manifest(&format!("{}.sig", old_digest.replace(':', "-")))
+        .await;
+    let (_, sbom) = registry
+        .pushed_referrer(&old, &old_digest, "application/spdx+json")
+        .await;
+    let (_, sbom_signature) = registry
+        .pushed_manifest(&format!("{}.sig", sbom.replace(':', "-")))
+        .await;
+    let all = [&old_digest, &signature, &sbom, &sbom_signature];
+    for digest in all {
+        registry.backdate(digest, 3).await;
+    }
+    registry.pushed_manifest("newest").await;
+    let read = read_for_expiry(&registry).await;
+    registry.pushed_again("rollback", &old).await;
+
+    expired_since(&registry, "keep-last=1", read).await;
+
+    let mut answers = Vec::new();
+    for digest in all {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [true; 4]);
 }

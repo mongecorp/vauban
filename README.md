@@ -1087,7 +1087,8 @@ nothing tags or lists yet, as a platform pushed before its index, while it is yo
 an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
 and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
 left. An image's age is counted from when it was first pushed, however often it is tagged since. A
-manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
+manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
+what is attached to it.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
