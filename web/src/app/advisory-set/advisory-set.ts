@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Refusal } from '@shared/refusal';
@@ -6,7 +7,7 @@ import { AdvisorySetPage } from './advisory-set-page';
 /** Advisory set: what changed, and what it did to us. */
 @Component({
   selector: 'vb-advisory-set',
-  imports: [Refusal, RouterLink],
+  imports: [DecimalPipe, Refusal, RouterLink],
   providers: [AdvisorySetPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -68,6 +69,19 @@ import { AdvisorySetPage } from './advisory-set-page';
                     >{{ advisory.id }}</a
                   >
                   <span class="text-muted-foreground">{{ advisory.feed }}</span>
+                </li>
+              }
+              @if (page.unlistedAdvisories() > 0) {
+                <li
+                  class="text-muted-foreground p-3 text-sm"
+                  i18n="@@advisorySet.unlistedAdvisories"
+                >
+                  {page.unlistedAdvisories(), plural,
+                    =1 {and 1 more advisory, not listed here}
+                    other {
+                      and {{ page.unlistedAdvisories() | number }} more advisories, not listed here
+                    }
+                  }
                 </li>
               }
             </ul>
