@@ -208,9 +208,8 @@ impl CompositionRecords for PostgresCompositionRecords {
     ) -> Result<(), RecordsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let digest = digest.to_string();
-        let is_first_learnt = learn_in(&mut transaction, &digest, media_type, false).await?;
-        if is_first_learnt
-            && has_supply(&mut transaction, &digest).await?
+        learn_in(&mut transaction, &digest, media_type, false).await?;
+        if awaits_judging_on_supply(&mut transaction, &digest).await?
             && let Some(unknown) = unknown_of(&mut transaction, &digest, None).await?
         {
             undetermined_again(&mut transaction, Some(repository), &digest, unknown).await?;
@@ -384,17 +383,17 @@ impl SupplySettling for PostgresSupplySettling {
     }
 }
 
-/// Keeps whether anything composes `digest` held as `media_type`; false when already learnt.
+/// Keeps whether anything composes `digest` held as `media_type`, unless already learnt.
 async fn learn_in(
     transaction: &mut PgConnection,
     digest: &str,
     media_type: &str,
     is_composable: bool,
-) -> Result<bool, RecordsError> {
+) -> Result<(), RecordsError> {
     if !is_composable {
         lock_subject(transaction, digest).await?;
     }
-    let learnt = sqlx::query!(
+    sqlx::query!(
         "INSERT INTO artefact_composability (artefact_digest, media_type, is_composable)
          VALUES ($1, $2, $3) ON CONFLICT (artefact_digest, media_type) DO NOTHING",
         digest,
@@ -404,13 +403,20 @@ async fn learn_in(
     .execute(transaction)
     .await
     .map_err(unavailable)?;
-    Ok(learnt.rows_affected() == 1)
+    Ok(())
 }
 
-async fn has_supply(transaction: &mut PgConnection, digest: &str) -> Result<bool, RecordsError> {
+/// Whether an SBOM is supplied for `digest`, never announced yet: an artefact has facts from its
+/// first announcement on.
+async fn awaits_judging_on_supply(
+    transaction: &mut PgConnection,
+    digest: &str,
+) -> Result<bool, RecordsError> {
     sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM supplied_sbom
-                           WHERE artefact_digest = $1 AND deleted_at IS NULL) AS "has_supply!""#,
+                           WHERE artefact_digest = $1 AND deleted_at IS NULL)
+                  AND NOT EXISTS (SELECT 1 FROM artefact_facts WHERE digest = $1)
+                      AS "awaits_judging!""#,
         digest,
     )
     .fetch_one(transaction)
