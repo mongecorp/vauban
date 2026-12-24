@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use time::{Duration, OffsetDateTime};
+use time::{Date, Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::Finding;
@@ -226,6 +226,11 @@ impl Waiver {
 
     /// How long before its expiry a waiver is surfaced as expiring.
     pub const NOTICE: Duration = Duration::days(7);
+
+    /// The latest day a waiver granted at `now` may last to, ending as that day starts.
+    pub fn latest_expiry(now: OffsetDateTime) -> Date {
+        (now + Self::LONGEST).date()
+    }
 
     /// Refuses a waiver without a justification, or expiring past [`Self::LONGEST`] from `now`.
     pub fn grant(request: WaiverRequest, now: OffsetDateTime) -> Result<Self, InvalidWaiver> {

@@ -87,7 +87,7 @@
     - group:
       - text: Expires on (required)
       - textbox "Expires on (required)" [required]: <moment>
-      - paragraph: "A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there."
+      - paragraph: It ends at <n>:<n> UTC on that day, <moment> at the latest. If the finding is still there, the refusal returns.
     - status
     - button "Review"
   - region "Ended":

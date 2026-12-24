@@ -156,7 +156,9 @@ test('a person who may waive nowhere is told so where the grant form would be', 
   await expectAccessible(page, 'Waivers, may grant nowhere');
 });
 
-test('a waiver beyond the longest one may last is refused in the form', async ({ page }) => {
+test('an expiry the server refuses at Grant is said by its field, with no code', async ({
+  page,
+}) => {
   await signedIn(page);
   await page.goto('/supply/waivers');
   await page.getByLabel('Repository (required)').selectOption(REPOSITORY);
@@ -166,11 +168,14 @@ test('a waiver beyond the longest one may last is refused in the form', async ({
     .getByLabel('Component purl (required)')
     .fill('pkg:deb/debian/scenarios-waived-lib@2.0');
   await page.getByLabel('Justification (required)').fill('Accepted until the upstream fix ships.');
-  await page.getByLabel('Expires on (required)').fill('2099-01-01');
+  const expiry = page.getByLabel('Expires on (required)');
+  await expiry.fill('2026-01-01');
   await page.getByRole('button', { name: 'Review' }).click();
   await page.getByRole('button', { name: 'Grant waiver' }).click();
 
-  await expect(region(page, 'Grant a waiver').getByRole('alert')).not.toBeEmpty();
+  await expect(expiry).toBeFocused();
+  await expect(expiry).toHaveAccessibleDescription(/A waiver must expire in the future\./);
+  await expect(page.getByText('urn:vauban:problem')).toBeHidden();
   await expectAccessible(page, 'Waivers, a grant refused');
 });
 

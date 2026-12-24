@@ -493,6 +493,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                 @if (denial.links.waive && !page.isWaived()) {
                   <vb-grant-form
                     [prefill]="denial.links.waive.prefill"
+                    [latestExpiry]="denial.links.waive.latestExpiry"
                     [consequence]="page.consequence()"
                     [refusal]="page.waiverRefusal()"
                     [isReviewing]="page.isReviewing()"

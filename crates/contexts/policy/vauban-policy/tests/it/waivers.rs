@@ -1,4 +1,4 @@
-use time::macros::datetime;
+use time::macros::{date, datetime};
 use time::{Duration, OffsetDateTime};
 use vauban_intel::contract::Scoring;
 use vauban_policy::domain::{
@@ -202,6 +202,32 @@ fn a_waiver_may_last_exactly_the_cap() {
         ..request(the_finding())
     };
     assert!(Waiver::grant(longest, NOW).is_ok());
+}
+
+#[test]
+fn a_waiver_s_latest_expiry_is_the_day_the_cap_falls_on() {
+    assert_eq!(Waiver::latest_expiry(NOW), date!(2027 - 03 - 06));
+}
+
+#[test]
+fn a_waiver_may_last_until_its_latest_expiry() {
+    let until_the_latest_day = WaiverRequest {
+        expires_at: Waiver::latest_expiry(NOW).midnight().assume_utc(),
+        ..request(the_finding())
+    };
+    assert!(Waiver::grant(until_the_latest_day, NOW).is_ok());
+}
+
+#[test]
+fn refuses_a_waiver_that_lasts_to_the_day_after_its_latest_expiry() {
+    let a_day_too_long = WaiverRequest {
+        expires_at: Waiver::latest_expiry(NOW).midnight().assume_utc() + Duration::days(1),
+        ..request(the_finding())
+    };
+    assert_eq!(
+        Waiver::grant(a_day_too_long, NOW),
+        Err(InvalidWaiver::BeyondCap)
+    );
 }
 
 #[test]

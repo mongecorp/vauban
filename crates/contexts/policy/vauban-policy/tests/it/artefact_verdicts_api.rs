@@ -21,7 +21,7 @@ use vauban_policy::application::port::{
 };
 use vauban_policy::domain::{
     Denial, Finding, JudgedFinding, LicenceShortfall, RefusalKind, Severity, UnevaluableReason,
-    Verdict, VerdictKey,
+    Verdict, VerdictKey, Waiver,
 };
 use vauban_policy::infrastructure::http::{ArtefactVerdictsApi, artefact_verdicts_router};
 use vauban_provenance::contract::{SignatureShortfall, SignatureStanding};
@@ -750,6 +750,7 @@ async fn offers_whoever_may_waive_there_a_waiver_of_the_refusal_s_finding_prefil
             "waive": {
                 "method": "POST",
                 "href": "/api/waivers",
+                "latestExpiry": Waiver::latest_expiry(OffsetDateTime::now_utc()).to_string(),
                 "prefill": {
                     "advisory": "CVE-2026-1234",
                     "scope": {

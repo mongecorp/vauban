@@ -24,7 +24,7 @@ use crate::application::{
 use vauban_provenance::contract::SignatureShortfall;
 
 use crate::domain::{
-    Denial, DenialRef, LicenceShortfall, ProvenanceShortfall, RefusalKind, as_a_sentence,
+    Denial, DenialRef, LicenceShortfall, ProvenanceShortfall, RefusalKind, Waiver, as_a_sentence,
 };
 
 /// Where provenance answers whom a declared repository trusts.
@@ -90,11 +90,15 @@ fn trust_of(trusting: &str) -> Affordance {
 
 /// `POST` a waiver, prefilled with the finding the refusal names; the caller adds why and until when.
 #[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct WaiveAffordance {
     #[schema(example = "POST")]
     method: &'static str,
     #[schema(example = "/api/waivers")]
     href: &'static str,
+    /// The latest day the waiver may expire on.
+    #[schema(format = Date, example = "2027-01-05")]
+    latest_expiry: String,
     prefill: WaiverPrefill,
 }
 
@@ -107,11 +111,12 @@ pub struct WaiverPrefill {
     repository: String,
 }
 
-impl From<WaivableFinding> for WaiveAffordance {
-    fn from(finding: WaivableFinding) -> Self {
+impl WaiveAffordance {
+    pub(super) fn of(finding: WaivableFinding, now: OffsetDateTime) -> Self {
         Self {
             method: "POST",
             href: WAIVERS,
+            latest_expiry: Waiver::latest_expiry(now).to_string(),
             prefill: WaiverPrefill {
                 advisory: finding.advisory,
                 scope: ScopeView::Finding {
@@ -451,6 +456,7 @@ impl DenialView {
         }: ReadDenial,
         names: &AuthorNames,
         is_signed_in: bool,
+        now: OffsetDateTime,
     ) -> Self {
         let is_waivable = denial.is_waivable();
         let signer = denial
@@ -504,7 +510,7 @@ impl DenialView {
                     method: "POST",
                     href: CONSEQUENCES.to_owned(),
                 }),
-                waive: waivable.map(WaiveAffordance::from),
+                waive: waivable.map(|finding| WaiveAffordance::of(finding, now)),
                 trust: denial
                     .signature
                     .and(denial.trusted_by)
@@ -612,7 +618,8 @@ where
         }
     };
     let is_signed_in = caller.principal() != PrincipalId::ANONYMOUS;
-    Json(DenialView::of(denial, &names, is_signed_in)).into_response()
+    let now = OffsetDateTime::now_utc();
+    Json(DenialView::of(denial, &names, is_signed_in, now)).into_response()
 }
 
 /// Who the session names, or the anonymous principal without one: an address a CLI prints is

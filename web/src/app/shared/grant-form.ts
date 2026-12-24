@@ -3,6 +3,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   ElementRef,
   inject,
@@ -11,13 +12,14 @@ import {
   LOCALE_ID,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
-import { form, FormField, FormRoot, required } from '@angular/forms/signals';
+import { form, FormField, FormRoot, required, validate } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
 import { Sending } from '@shared/sending';
-import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
+import { WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -41,6 +43,11 @@ export interface Consequence {
 }
 
 const DAYS_BEFORE_EXPIRY = 30;
+
+const EXPIRY_REFUSED = [
+  'urn:vauban:problem:waiver-beyond-cap',
+  'urn:vauban:problem:waiver-already-expired',
+];
 
 /** Asks for a waiver: justified, expiring, and shown what it would suppress before it is granted. */
 @Component({
@@ -150,7 +157,13 @@ const DAYS_BEFORE_EXPIRY = 30;
           [formField]="grantForm.expiresOn"
           [aria-describedby]="'waiver-expiry-hint'"
         />
-        <p id="waiver-expiry-hint" class="text-muted-foreground text-sm">{{ whyItExpires }}</p>
+        <p id="waiver-expiry-hint" class="text-muted-foreground text-sm">
+          <ng-container i18n="@@waiver.endsOn"
+            >It ends at 00:00 UTC on that day, {{ latestExpiry() }} at the latest.</ng-container
+          >&ngsp;<ng-container i18n="@@waiver.refusalReturns"
+            >If the finding is still there, the refusal returns.</ng-container
+          >
+        </p>
         @if (grantForm.expiresOn().touched()) {
           @for (error of grantForm.expiresOn().errors(); track error) {
             <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
@@ -229,7 +242,9 @@ const DAYS_BEFORE_EXPIRY = 30;
         }
       </div>
       @if (refusal(); as refusal) {
-        <vb-refusal [problem]="refusal" />
+        @if (!isExpiryRefused(refusal)) {
+          <vb-refusal [problem]="refusal" />
+        }
       }
     </form>
   `,
@@ -244,6 +259,8 @@ export class GrantForm {
   public readonly grantable = input<string[]>([]);
   /** The waiver a denial offers: what it fixes is not asked again. */
   public readonly prefill = input<ConsiderWaiver | undefined>();
+  /** The latest day the server lets a waiver last to. */
+  public readonly latestExpiry = input.required<string>();
   public readonly consequence = input<Consequence | undefined>();
   public readonly refusal = input<Problem | undefined>();
   public readonly isReviewing = input(false);
@@ -255,8 +272,15 @@ export class GrantForm {
   public readonly change = output<void>();
 
   protected readonly whyMandatory = WHY_MANDATORY;
-  protected readonly whyItExpires = WHY_IT_EXPIRES;
   protected readonly breadth = signal<Breadth>('finding');
+
+  /** The expiry the server refused to grant, and why, until another refusal. */
+  private readonly refusedExpiry = computed(() => {
+    const refusal = this.refusal();
+    return refusal && this.isExpiryRefused(refusal)
+      ? { day: untracked(() => this.grantForm.expiresOn().value()), why: refusal.detail }
+      : undefined;
+  });
 
   public readonly grantForm = form(
     signal({
@@ -282,6 +306,7 @@ export class GrantForm {
       });
       required(schemaPath.justification, { message: $localize`A justification is required.` });
       required(schemaPath.expiresOn, { message: $localize`An expiry is required.` });
+      validate(schemaPath.expiresOn, ({ value }) => this.whyRefused(value()));
     },
     {
       submission: {
@@ -290,12 +315,35 @@ export class GrantForm {
             this.consider.emit(this.considered());
           }
         },
+        onInvalid: (field) => field().errorSummary()[0].fieldTree().focusBoundControl(),
       },
     },
   );
 
   constructor() {
     effect(() => this.grantButton()?.nativeElement.focus());
+    effect(() => {
+      if (this.refusedExpiry()) {
+        const expiry = untracked(this.grantForm.expiresOn);
+        expiry.markAsTouched();
+        expiry.focusBoundControl();
+      }
+    });
+  }
+
+  protected isExpiryRefused(refusal: Problem): boolean {
+    return EXPIRY_REFUSED.includes(refusal.type);
+  }
+
+  private whyRefused(day: string) {
+    if (day > this.latestExpiry()) {
+      return {
+        kind: 'beyond-latest',
+        message: $localize`:@@waiver.chooseEarlier:Choose ${this.latestExpiry()}:day: or earlier.`,
+      };
+    }
+    const refused = this.refusedExpiry();
+    return refused?.day === day ? { kind: 'refused', message: refused.why } : undefined;
   }
 
   /** A key still held from Review would grant what nobody has read yet. */

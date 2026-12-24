@@ -13,6 +13,7 @@ const OPENSSL = 'pkg:deb/debian/openssl@3.0.9-1';
 const WAIVE = {
   method: 'POST',
   href: '/api/waivers',
+  latestExpiry: '2099-03-24',
   prefill: {
     advisory: 'CVE-2026-1234',
     repository: 'team-a/api',
@@ -1042,7 +1043,7 @@ describe('Denial', () => {
       'Recorded in the audit trail and shown to whoever is refused.',
     );
     expect(hintOf('waiver-expiry')).toBe(
-      'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
+      'It ends at 00:00 UTC on that day, 2099-03-24 at the latest. If the finding is still there, the refusal returns.',
     );
   });
 

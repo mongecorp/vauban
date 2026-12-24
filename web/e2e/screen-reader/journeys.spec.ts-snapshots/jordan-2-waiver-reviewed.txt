@@ -84,9 +84,10 @@ end of paragraph
 end of group
 group
 Expires on (required)
-Expires on (required), <moment>, A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there.
+Expires on (required), <moment>, It ends at <n>:<n> UTC on that day, <moment> at the latest. If the finding is still there, the refusal returns.
 paragraph
-A waiver always ends: it lapses at <n>:<n> UTC that day, and the refusal returns if the finding is still there.
+It ends at <n>:<n> UTC on that day, <moment> at the latest.
+If the finding is still there, the refusal returns.
 end of paragraph
 end of group
 status
