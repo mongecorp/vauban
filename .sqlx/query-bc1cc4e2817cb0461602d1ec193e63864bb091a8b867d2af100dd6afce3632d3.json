@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tag.updated_at < now() - make_interval(secs => $3) AS \"is_due!\"\n                     FROM tag\n                     JOIN repository ON repository.id = tag.repository_id\n                    WHERE repository.name = $1 AND tag.name = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_due!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bc1cc4e2817cb0461602d1ec193e63864bb091a8b867d2af100dd6afce3632d3"
+}
