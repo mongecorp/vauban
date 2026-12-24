@@ -22,10 +22,10 @@ use vauban_provenance::application::take_over_trust;
 use vauban_provenance::infrastructure::PostgresTrustPolicies;
 use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
-    Retirements, as_below_a_remote, declare_repositories, retire_undeclared_repositories,
+    Retirements, declare_repositories, remote_above, retire_undeclared_repositories,
     unenforced_below_a_remote,
 };
-use vauban_registry::domain::{DeclaredKind, Repository, RepositoryDeclaration, RepositoryName};
+use vauban_registry::domain::{DeclaredKind, RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
@@ -73,10 +73,11 @@ pub async fn apply_repository_declaration(
     let install_holders = install_holders(access);
     refuse_service_accounts(pool, access, &install_holders).await?;
     let below = reached_below_a_remote(&repositories, declared).await?;
-    let new = new_below_a_remote(&repositories, declared).await?;
+    let new = not_kept_yet(&repositories, declared).await?;
     take_over_trusts(pool, audit, &repositories, &below).await?;
     declare_repositories(&repositories, &trail, declared).await?;
-    take_over_trusts(pool, audit, &repositories, &new).await?;
+    let fetched_alike = fetched_as_by_the_remote_above(&repositories, declared, &new).await?;
+    take_over_trusts(pool, audit, &repositories, &fetched_alike).await?;
     if !below.is_empty() {
         PostgresWaivers::new(pool.clone()).renew().await?;
     }
@@ -108,60 +109,72 @@ pub async fn apply_repository_declaration(
     Ok(())
 }
 
-/// Those of `declared` kept below a remote, which this declaration makes repositories of their own.
+/// Those of `declared` kept below a remote, which this declaration makes repositories of their
+/// own, each with that remote.
 async fn reached_below_a_remote(
     repositories: &PostgresRepositories,
     declared: &[RepositoryDeclaration],
-) -> Result<Vec<Repository>, RepositoriesError> {
+) -> Result<Vec<(RepositoryName, uuid::Uuid)>, RepositoriesError> {
     let mut below = Vec::new();
     for declaration in declared {
         let kept = repositories.find(&declaration.name).await?;
-        below.extend(kept.filter(|kept| kept.declared_by().is_some()));
+        let remote = kept.and_then(|kept| kept.declared_by());
+        below.extend(remote.map(|remote| (declaration.name.clone(), remote.as_uuid())));
     }
     Ok(below)
 }
 
-/// Those of `declared` not kept yet that fetch what the remote above them would, each as the
-/// repository it would become there.
-async fn new_below_a_remote(
+/// Those of `declared` not kept yet, each after the ones it is below.
+async fn not_kept_yet<'a>(
     repositories: &PostgresRepositories,
-    declared: &[RepositoryDeclaration],
-) -> Result<Vec<Repository>, RepositoriesError> {
+    declared: &'a [RepositoryDeclaration],
+) -> Result<Vec<&'a RepositoryDeclaration>, RepositoriesError> {
     let mut new = Vec::new();
     for declaration in declared {
-        let DeclaredKind::Remote(upstream) = &declaration.kind else {
-            continue;
-        };
-        if repositories.find(&declaration.name).await?.is_some() {
-            continue;
+        if repositories.find(&declaration.name).await?.is_none() {
+            new.push(declaration);
         }
-        let below = as_below_a_remote(repositories, &declaration.name).await?;
-        new.extend(
-            below
-                .map(|(below, _)| below)
-                .filter(|below| below.upstream() == Some(upstream)),
-        );
     }
+    new.sort_by_key(|declaration| declaration.name.to_string());
     Ok(new)
 }
 
-/// Has the repository kept under the name of each of `below` trust whom the remote above it does.
+/// Those of `new` that fetch what the remote above them would, each with that remote.
+async fn fetched_as_by_the_remote_above(
+    repositories: &PostgresRepositories,
+    declared: &[RepositoryDeclaration],
+    new: &[&RepositoryDeclaration],
+) -> Result<Vec<(RepositoryName, uuid::Uuid)>, Box<dyn std::error::Error>> {
+    let mut fetched_alike = Vec::new();
+    for declaration in new {
+        let above = remote_above(repositories, declared, &declaration.name).await?;
+        if let Some((remote, upstream)) = above
+            && declaration.kind == DeclaredKind::Remote(upstream)
+        {
+            let remote = kept_id(repositories, &remote.name).await?;
+            fetched_alike.push((declaration.name.clone(), remote));
+        }
+    }
+    Ok(fetched_alike)
+}
+
+/// Has each repository named in `below` trust whom the remote it comes with does.
 async fn take_over_trusts(
     pool: &PgPool,
     audit: &PostgresAudit,
     repositories: &PostgresRepositories,
-    below: &[Repository],
+    below: &[(RepositoryName, uuid::Uuid)],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let policies = PostgresTrustPolicies::new(pool.clone());
     let authorisation = LocalAuthorisation::new(PostgresGrants::new(pool.clone()));
-    for repository in below {
+    for (name, remote) in below {
         take_over_trust(
             &policies,
             &authorisation,
             audit,
-            repository.authority().as_uuid(),
-            kept_id(repositories, repository.name()).await?,
-            &repository.name().to_string(),
+            *remote,
+            kept_id(repositories, name).await?,
+            &name.to_string(),
         )
         .await?;
     }

@@ -27,6 +27,7 @@ mod read_package_versions;
 mod read_repositories;
 mod readable_placements;
 mod refresh_upstream_tags;
+mod remote_above;
 mod retire_undeclared_repositories;
 mod tag_package_versions;
 mod want_attachments;
@@ -63,7 +64,7 @@ pub use pull_through_maven_file::{
     MavenPullThrough, MavenPullThroughFailed, forget_artifacts_upstreams_lack,
 };
 pub use pull_through_package::{PackagePullThrough, PullThroughFailed, PulledThrough};
-pub use reached_repository::{as_below_a_remote, reached};
+pub use reached_repository::reached;
 pub use read_package_versions::{PackageReading, PackageReadingUnavailable};
 pub use read_repositories::{
     ListedRepository, ReadRepositoriesError, RepositorySettings, readable_repositories,
@@ -74,6 +75,7 @@ pub use readable_placements::{
     ReadablePlacements, VERDICT_SCAN_PAGES,
 };
 pub use refresh_upstream_tags::{UpstreamTagRefresh, ask_tag_refresh};
+pub use remote_above::remote_above;
 pub use retire_undeclared_repositories::{Retirements, retire_undeclared_repositories};
 pub use tag_package_versions::{PackageTagging, TaggingRefused};
 pub use want_attachments::{ASKED_AGAIN_AFTER, want_attachments};

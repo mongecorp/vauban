@@ -672,21 +672,59 @@ async fn a_line_silent_on_enforcement_leaves_a_repository_enforcing_policy_as_it
     );
 }
 
-#[tokio::test]
-async fn a_line_silent_on_enforcement_keeps_what_was_in_force_before_the_remote_s_line_changed() {
-    let repositories = repositories().await;
-    let (remote, name) = reached_below_a_remote(&repositories, ";enforce").await;
-
+/// Declares `remote` under `rules`, and `name` below it by a line silent on enforcement, in one list.
+async fn declare_both(
+    repositories: &PostgresRepositories,
+    trail: &RecordingTrail,
+    (remote, rules): (&RepositoryName, &str),
+    name: &RepositoryName,
+) {
     declare_repositories(
-        &repositories,
-        &RecordingTrail::default(),
+        repositories,
+        trail,
         &[
-            declared(&format!("{remote}=registry.example;enforce=off")),
+            declared(&format!("{remote}=registry.example{rules}")),
             declared(&format!("{name}=registry.example/app")),
         ],
     )
     .await
-    .unwrap();
+    .expect("the declaration is accepted");
+}
+
+#[tokio::test]
+async fn a_line_silent_on_enforcement_keeps_what_was_in_force_before_the_remote_s_line_changed() {
+    let repositories = repositories().await;
+    let (remote, name) = reached_below_a_remote(&repositories, ";enforce").await;
+    let trail = RecordingTrail::default();
+
+    declare_both(&repositories, &trail, (&remote, ";enforce=off"), &name).await;
+
+    assert!(is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn a_line_silent_on_enforcement_starts_it_as_the_remote_s_line_does_in_the_same_list() {
+    let repositories = repositories().await;
+    let (remote, name) = reached_below_a_remote(&repositories, "").await;
+    let trail = RecordingTrail::default();
+
+    declare_both(&repositories, &trail, (&remote, ";enforce"), &name).await;
+
+    assert!(is_enforcing(&repositories, &name).await);
+    assert!(trail.accounted().contains(&Accounted::EnforcementDeclared {
+        repository: name.to_string(),
+        is_enforced: true,
+    }));
+}
+
+#[tokio::test]
+async fn a_repository_declared_itself_keeps_its_enforcement_when_the_remote_s_line_changes_later() {
+    let repositories = repositories().await;
+    let (remote, name) = reached_below_a_remote(&repositories, ";enforce").await;
+    let trail = RecordingTrail::default();
+    declare_both(&repositories, &trail, (&remote, ";enforce"), &name).await;
+
+    declare_both(&repositories, &trail, (&remote, ";enforce=off"), &name).await;
 
     assert!(is_enforcing(&repositories, &name).await);
 }
@@ -700,15 +738,7 @@ async fn a_new_remote_below_one_that_enforces_policy_enforces_it_too_on_the_decl
     let trail = RecordingTrail::default();
     let name: RepositoryName = format!("{remote}/app").parse().unwrap();
 
-    declare_repositories(
-        &repositories,
-        &trail,
-        &[declared(&format!(
-            "{name}=registry.example/app;keep-last=5"
-        ))],
-    )
-    .await
-    .unwrap();
+    declare_both(&repositories, &trail, (&remote, ""), &name).await;
 
     assert_eq!(
         (is_enforcing(&repositories, &name).await, trail.accounted()),
@@ -743,17 +773,48 @@ async fn a_new_remote_enforces_policy_as_the_one_above_it_declared_in_the_same_l
 }
 
 #[tokio::test]
+async fn a_new_remote_enforces_policy_as_the_kept_one_above_it_starts_to_in_the_same_list() {
+    let repositories = repositories().await;
+    let remote = unique_name();
+    declare(&repositories, &format!("{remote}=registry.example")).await;
+    let name: RepositoryName = format!("{remote}/app").parse().unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_both(&repositories, &trail, (&remote, ";enforce"), &name).await;
+
+    assert!(is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn a_new_remote_enforces_nothing_as_the_kept_one_above_it_stops_to_in_the_same_list() {
+    let repositories = repositories().await;
+    let remote = unique_name();
+    declare(&repositories, &format!("{remote}=registry.example;enforce")).await;
+    let name: RepositoryName = format!("{remote}/app").parse().unwrap();
+    let trail = RecordingTrail::default();
+
+    declare_both(&repositories, &trail, (&remote, ";enforce=off"), &name).await;
+
+    assert!(!is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
 async fn a_new_remote_that_says_enforce_off_enforces_nothing_below_one_that_does() {
     let repositories = repositories().await;
     let remote = unique_name();
     declare(&repositories, &format!("{remote}=registry.example;enforce")).await;
     let name: RepositoryName = format!("{remote}/app").parse().unwrap();
 
-    declare(
+    declare_repositories(
         &repositories,
-        &format!("{name}=registry.example/app;enforce=off"),
+        &RecordingTrail::default(),
+        &[
+            declared(&format!("{remote}=registry.example;enforce")),
+            declared(&format!("{name}=registry.example/app;enforce=off")),
+        ],
     )
-    .await;
+    .await
+    .unwrap();
 
     assert!(!is_enforcing(&repositories, &name).await);
 }
@@ -765,7 +826,69 @@ async fn a_new_remote_of_another_upstream_enforces_policy_as_the_one_above_it() 
     declare(&repositories, &format!("{remote}=registry.example;enforce")).await;
     let name: RepositoryName = format!("{remote}/app").parse().unwrap();
 
-    declare(&repositories, &format!("{name}=ghcr.io/app")).await;
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[
+            declared(&format!("{remote}=registry.example")),
+            declared(&format!("{name}=ghcr.io/app")),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert!(is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn a_new_remote_takes_nothing_from_one_above_it_the_list_leaves_out() {
+    let repositories = repositories().await;
+    let remote = unique_name();
+    declare(&repositories, &format!("{remote}=registry.example;enforce")).await;
+    let name: RepositoryName = format!("{remote}/app").parse().unwrap();
+
+    declare(&repositories, &format!("{name}=registry.example/app")).await;
+
+    assert!(!is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn a_new_remote_takes_nothing_past_a_local_repository_between_it_and_the_one_above() {
+    let repositories = repositories().await;
+    let remote = unique_name();
+    let name: RepositoryName = format!("{remote}/team/app").parse().unwrap();
+
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[
+            declared(&format!("{remote}=registry.example;enforce")),
+            declared(&format!("{remote}/team")),
+            declared(&format!("{name}=registry.example/team/app")),
+        ],
+    )
+    .await
+    .unwrap();
+
+    assert!(!is_enforcing(&repositories, &name).await);
+}
+
+#[tokio::test]
+async fn a_new_remote_below_an_image_reached_there_enforces_policy_as_the_remote_does() {
+    let repositories = repositories().await;
+    let (remote, reached) = reached_below_a_remote(&repositories, ";enforce").await;
+    let name: RepositoryName = format!("{reached}/debug").parse().unwrap();
+
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[
+            declared(&format!("{remote}=registry.example;enforce")),
+            declared(&format!("{name}=registry.example/app/debug")),
+        ],
+    )
+    .await
+    .unwrap();
 
     assert!(is_enforcing(&repositories, &name).await);
 }
@@ -777,7 +900,16 @@ async fn a_new_local_repository_named_below_a_remote_takes_nothing_from_it() {
     declare(&repositories, &format!("{remote}=registry.example;enforce")).await;
     let name: RepositoryName = format!("{remote}/app").parse().unwrap();
 
-    declare(&repositories, &name.to_string()).await;
+    declare_repositories(
+        &repositories,
+        &RecordingTrail::default(),
+        &[
+            declared(&format!("{remote}=registry.example;enforce")),
+            declared(&name.to_string()),
+        ],
+    )
+    .await
+    .unwrap();
 
     assert!(!is_enforcing(&repositories, &name).await);
 }
@@ -795,9 +927,12 @@ async fn unenforced_below(repositories: &PostgresRepositories) -> (RepositoryNam
 async fn tells_a_remote_that_enforces_nothing_below_one_that_does_when_its_line_is_silent() {
     let repositories = repositories().await;
     let (remote, name) = unenforced_below(&repositories).await;
-    let line = declared(&format!("{name}=registry.example/app"));
+    let lines = [
+        declared(&format!("{remote}=registry.example;enforce")),
+        declared(&format!("{name}=registry.example/app")),
+    ];
 
-    let told = unenforced_below_a_remote(&repositories, &[line]).await;
+    let told = unenforced_below_a_remote(&repositories, &lines).await;
 
     assert_eq!(told.unwrap(), [(name, remote)]);
 }
@@ -805,10 +940,13 @@ async fn tells_a_remote_that_enforces_nothing_below_one_that_does_when_its_line_
 #[tokio::test]
 async fn tells_nothing_of_a_remote_whose_line_says_enforce_off() {
     let repositories = repositories().await;
-    let (_, name) = unenforced_below(&repositories).await;
-    let line = declared(&format!("{name}=registry.example/app;enforce=off"));
+    let (remote, name) = unenforced_below(&repositories).await;
+    let lines = [
+        declared(&format!("{remote}=registry.example;enforce")),
+        declared(&format!("{name}=registry.example/app;enforce=off")),
+    ];
 
-    let told = unenforced_below_a_remote(&repositories, &[line]).await;
+    let told = unenforced_below_a_remote(&repositories, &lines).await;
 
     assert_eq!(told.unwrap(), []);
 }

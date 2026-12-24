@@ -1,7 +1,7 @@
 use vauban_ecosystem::contract::Ecosystem;
 
 use super::port::{AuditTrail, Repositories, RepositoriesError};
-use super::reached_repository::as_below_a_remote;
+use super::remote_above::remote_above;
 use crate::domain::{
     DeclaredKind, Repository, RepositoryDeclaration, RepositoryKind, RepositoryName,
 };
@@ -35,8 +35,8 @@ pub enum DeclarationError {
 
 /// Makes every declared repository a repository of its ecosystem; one already kept takes the rules, the
 /// upstream and the members declared now, and is refused another kind. Enforcement declared is applied, on the
-/// declaration's account; left undeclared, it stays as it was before any of `declarations` applied, and
-/// a remote not kept yet starts with that of the remote it is below, if any.
+/// declaration's account; left undeclared, it stays as it is, save for a remote given its first line below
+/// another: a new one takes that one's, and one reached there before takes it only to enforce.
 pub async fn declare_repositories(
     repositories: &impl Repositories,
     trail: &impl AuditTrail,
@@ -46,8 +46,9 @@ pub async fn declare_repositories(
     from_the_top.sort_by_key(|declared| declared.name.to_string());
     for declared in from_the_top {
         same_ecosystem_as_members(repositories, declarations, declared).await?;
-        if !is_created(repositories, trail, declared).await? {
-            declare_itself(repositories, trail, declared).await?;
+        let enforcement = enforcement_at_first(repositories, declarations, declared).await?;
+        if !is_created(repositories, trail, declared, enforcement).await? {
+            declare_itself(repositories, trail, declared, enforcement).await?;
         }
     }
     for declared in declarations {
@@ -70,17 +71,44 @@ pub async fn unenforced_below_a_remote(
         if !is_silent || !matches!(declared.kind, DeclaredKind::Remote(_)) {
             continue;
         }
-        let kept = repositories.find(&declared.name).await?;
-        if kept.is_none_or(|kept| kept.is_enforcement_enabled()) {
+        let Some((remote, _)) = remote_above(repositories, declarations, &declared.name).await?
+        else {
             continue;
-        }
-        if let Some((below, remote)) = as_below_a_remote(repositories, &declared.name).await?
-            && below.is_enforcement_enabled()
+        };
+        if is_enforced(repositories, &remote.name).await?
+            && !is_enforced(repositories, &declared.name).await?
         {
-            unenforced.push((declared.name.clone(), remote));
+            unenforced.push((declared.name.clone(), remote.name.clone()));
         }
     }
     Ok(unenforced)
+}
+
+/// What `declared` says of enforcement; for a remote that says nothing below another, what that
+/// one's line says in `declarations`, or else what is kept of it.
+async fn enforcement_at_first(
+    repositories: &impl Repositories,
+    declarations: &[RepositoryDeclaration],
+    declared: &RepositoryDeclaration,
+) -> Result<Option<bool>, RepositoriesError> {
+    if declared.rules.enforcement.is_some() || !matches!(declared.kind, DeclaredKind::Remote(_)) {
+        return Ok(declared.rules.enforcement);
+    }
+    let Some((remote, _)) = remote_above(repositories, declarations, &declared.name).await? else {
+        return Ok(None);
+    };
+    match remote.rules.enforcement {
+        Some(said) => Ok(Some(said)),
+        None => is_enforced(repositories, &remote.name).await.map(Some),
+    }
+}
+
+async fn is_enforced(
+    repositories: &impl Repositories,
+    name: &RepositoryName,
+) -> Result<bool, RepositoriesError> {
+    let kept = repositories.find(name).await?;
+    Ok(kept.is_some_and(|kept| kept.is_enforcement_enabled()))
 }
 
 /// Creates the declared repository; answers whether its name was free.
@@ -88,16 +116,11 @@ async fn is_created(
     repositories: &impl Repositories,
     trail: &impl AuditTrail,
     declared: &RepositoryDeclaration,
+    enforcement: Option<bool>,
 ) -> Result<bool, DeclarationError> {
     if repositories.find(&declared.name).await?.is_some() {
         return Ok(false);
     }
-    let enforcement = match (declared.rules.enforcement, &declared.kind) {
-        (None, DeclaredKind::Remote(_)) => as_below_a_remote(repositories, &declared.name)
-            .await?
-            .map(|(below, _)| below.is_enforcement_enabled()),
-        (said, _) => said,
-    };
     let repository = declared_anew(declared);
     match repositories.create(&repository).await {
         Ok(()) => {
@@ -114,6 +137,7 @@ async fn declare_itself(
     repositories: &impl Repositories,
     trail: &impl AuditTrail,
     declared: &RepositoryDeclaration,
+    enforcement: Option<bool>,
 ) -> Result<(), DeclarationError> {
     let Some(kept) = repositories.find(&declared.name).await? else {
         return Ok(());
@@ -124,7 +148,11 @@ async fn declare_itself(
     same_kind(&kept, &declared.kind)?;
     same_ecosystem(&kept, declared.ecosystem)?;
     repositories.declare_itself(&declared.name).await?;
-    trail.declared_itself(&kept.with_declared_by(None)).await;
+    let itself = kept.with_declared_by(None);
+    trail.declared_itself(&itself).await;
+    if enforcement == Some(true) {
+        apply_enforcement(repositories, trail, &itself, enforcement).await?;
+    }
     Ok(())
 }
 
