@@ -4,7 +4,7 @@
 use uuid::Uuid;
 use vauban_identity_contract::{
     Action, Audit, AuditCode, AuditError, AuditEvent, Authorisation, AuthorisationError, Caller,
-    Decision, Outcome, Resource,
+    Decision, Outcome, PrincipalId, Resource,
 };
 
 use super::port::{
@@ -101,6 +101,38 @@ pub async fn declare_trust(
     policies.keep(&declared, name).await?;
     audit.record(&decision, declared_event(caller)).await?;
     Ok(declared.version)
+}
+
+/// Has `repository`, named `name`, trust whom `declaring` does, on the declaration's account: as a new
+/// version only if that changes whom it trusts.
+pub async fn take_over_trust(
+    policies: &impl TrustPolicies,
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    declaring: Uuid,
+    repository: Uuid,
+    name: &str,
+) -> Result<(), RepositoryTrustError> {
+    let own = policies.current(repository).await?;
+    let taken_over = TrustPolicy {
+        repository,
+        version: own.version + 1,
+        ..policies.current(declaring).await?
+    };
+    if taken_over.trusts_alike(&own) {
+        return Ok(());
+    }
+    let system = Caller::unscoped(PrincipalId::SYSTEM);
+    let decision = authorisation
+        .check(
+            system.principal(),
+            Action::SetPolicy,
+            Resource::repository(repository),
+        )
+        .await?;
+    policies.keep(&taken_over, name).await?;
+    audit.record(&decision, declared_event(&system)).await?;
+    Ok(())
 }
 
 /// The declared repository named `name`, if the caller may read it.

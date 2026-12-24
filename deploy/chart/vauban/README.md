@@ -28,6 +28,12 @@ The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag
 publishes chart `X.Y.Z`; every commit on `main` publishes `X.Y.Z-main.N`. The chart's version
 names the images it installs: install a chart version, never an image tag of your own.
 
+What runs says its version and the commit it was built from:
+
+```sh
+kubectl -n vauban exec deployment/vauban-serve -- vauban --version
+```
+
 ## Installing
 
 `examples/first-install.yaml` is a complete first install: the web interface, sign-in and the
@@ -108,9 +114,18 @@ The migrate hook runs first; if the preflight finds a gap, the install stops and
 what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run the same command
 again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
+`maintain` runs at the seventeenth minute of each hour, and its first run downloads the advisories. Until it ends
+nothing is found, so start it now rather than wait:
+
+```sh
+kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+```
+
 ## Advisory feeds
 
-`maintain.advisories.feeds` names the feeds each run brings up to date. With
+`maintain.advisories.feeds` names the feeds each run brings up to date. Vauban compares what artefacts
+hold with four of them today: `Debian`, `Alpine`, `npm` and `Maven`. Any other is imported, which takes
+time and room, and compared with nothing: leave it out. With
 `maintain.advisories.source`, a run first downloads all of them, whole, into scratch space of
 `maintain.advisories.downloadSize`. The default, `2Gi`, does not hold every distribution at once: a
 pod that needs more is evicted, and the run fails. Measured on 24 December 2026, on 4 CPUs, into an
@@ -186,12 +201,47 @@ beforehand what will be deleted: to decide later, take the rule out of the list 
 is deleted is a copy, fetched again when it is next asked for as long as its upstream still has it.
 Promote an image you can't fetch again first: what another repository holds of it is kept.
 
-A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
-`vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
-time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
-runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
-only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
-correct the list, or sync again once the cause is gone.
+A path below such a remote that has a line of its own in the list, as `dockerhub/library/alpine=…`
+below `dockerhub=…`, is a repository of its own from this release on, whether or not an image was held
+there first: its line decides everything about it, with its entry in `registry.access` if it has one.
+Before upgrading, look for such lines, and check that the two say all you mean for the path:
+
+- `anonymous-read` on its line, and every right on it, on its line or in `registry.access` but not in
+  both, as those on the remote don't count for it;
+- `enforce` or `enforce=off`: a line that says neither leaves enforcement as it was, and later changes
+  to the remote's don't reach the path;
+- its `keep-days`, `keep-last` and `quota`: a line without one sets no such limit, and what the path
+  holds leaves the remote's quota.
+
+Retiring the remote no longer retires the path.
+
+The path goes on trusting whom the remote trusts to sign at the time of the upgrade. From then on
+[its trust](https://github.com/mongecorp/vauban#naming-whom-a-repository-trusts) is its own: a signer
+or a key withdrawn from the remote is withdrawn from the path apart. After upgrading, grant again under
+the path the waivers it needs, and name the path beside the remote in a rule's `disabled_for` where
+that rule is to be left out for both. If you want none of this for a path, take its line out before
+upgrading: a path the remote held an image under before the line was added stays below it. Taken out
+later, the line retires the path, and nothing in this release puts it back below the remote: add the
+line again to return it to service.
+
+Who may do what on those repositories can be given in `registry.access` instead of on each line:
+`registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
+`waive` and `set-policy`, and `registry.access.groups.<name>` declares a group of people once, named
+`@<name>` there or on a line. A repository given rights on its line is given none there. An image
+that predates groups refuses an access file declaring one, and applies nothing; one applying a line
+that names `@<name>` takes it for a name nobody holds, and takes back what the group gave on that
+repository. The Job reads it as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
+when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
+older chart's Job or an older image applying the list, which reads the lines alone: roll back by
+putting them back on the lines first, or roll forward.
+
+A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
+the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
+reads them there: `helm upgrade` runs the Job every time, and Argo CD sees either ConfigMap change,
+starts a sync if the application syncs by itself, and runs the Job once the new list is in place.
+Sync the whole application: Argo CD runs no hook when only some of its resources are synced. If the
+Job fails, the ConfigMaps already match Git, so correct the list, or sync again once the cause is
+gone.
 
 ## Moving from an Ingress to a Gateway
 
@@ -245,6 +295,7 @@ spec:
   tls: { minVersion: "1.3" }
   headers:
     lateResponseHeaders:
+      # Add "; includeSubDomains" if your Ingress sent it, as ingress-nginx does by default.
       set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -290,8 +341,8 @@ imagePullSecrets:
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
-before the upgrade that declares the repository, since a grant to a name nobody holds yet is skipped;
-then an install administrator mints its token at `/api/service-accounts/cluster/tokens`:
+before or after the upgrade that declares the repository; then an install administrator mints its
+token at `/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \

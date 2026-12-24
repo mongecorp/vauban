@@ -1,6 +1,7 @@
 use std::future::Future;
 
 use serde::{Deserialize, Serialize};
+use vauban_storage::contract::Digest;
 
 use super::ReadModelError;
 
@@ -39,6 +40,15 @@ pub enum Divergence {
 pub enum CompositionSource {
     Extracted,
     Supplied { supplier: String },
+}
+
+/// The image an SBOM its publisher pushed as a referrer is about, read from the SBOM's manifest.
+pub trait SuppliedSbomSubjects: Send + Sync {
+    /// `None` for a manifest that is no such SBOM.
+    fn subject_of(
+        &self,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<Digest>, ReadModelError>> + Send;
 }
 
 /// The SBOMs supplied for an artefact, by manifest digest.

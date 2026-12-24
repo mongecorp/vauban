@@ -34,48 +34,22 @@ pub enum DeclarationError {
 
 /// Makes every declared repository a repository of its ecosystem; one already kept takes the rules, the
 /// upstream and the members declared now, and is refused another kind. Enforcement declared is applied, on the
-/// declaration's account; left undeclared, it stays as it is.
+/// declaration's account; left undeclared, it stays as it was before any of `declarations` applied.
 pub async fn declare_repositories(
     repositories: &impl Repositories,
     trail: &impl AuditTrail,
     declarations: &[RepositoryDeclaration],
 ) -> Result<(), DeclarationError> {
     for declared in declarations {
+        declare_itself(repositories, trail, declared).await?;
+    }
+    for declared in declarations {
         same_ecosystem_as_members(repositories, declarations, declared).await?;
         if let Some(kept) = repositories.find(&declared.name).await? {
-            same_kind(&kept, &declared.kind)?;
-            same_ecosystem(&kept, declared.ecosystem)?;
-            if let DeclaredKind::Remote(upstream) = &declared.kind
-                && kept.upstream() != Some(upstream)
-            {
-                repositories.set_upstream(&declared.name, upstream).await?;
-                trail.upstream_declared(&kept, upstream).await;
-            }
-            if let DeclaredKind::Virtual(members) = &declared.kind
-                && kept.members() != members.as_slice()
-            {
-                repositories.set_members(&declared.name, members).await?;
-                trail.members_declared(&kept, members).await;
-            }
-            if kept.rules() != declared.rules {
-                repositories
-                    .set_rules(&declared.name, declared.rules)
-                    .await?;
-            }
-            apply_enforcement(repositories, trail, &kept, declared.rules.enforcement).await?;
+            declare_again(repositories, trail, &kept, declared).await?;
             continue;
         }
-        let name = declared.name.clone();
-        let repository = match &declared.kind {
-            DeclaredKind::Local => Repository::local(name, declared.ecosystem),
-            DeclaredKind::Remote(upstream) => {
-                Repository::remote(name, declared.ecosystem, upstream.clone())
-            }
-            DeclaredKind::Virtual(members) => {
-                Repository::virtual_over(name, declared.ecosystem, members.clone())
-            }
-        };
-        let repository = repository.with_rules(declared.rules);
+        let repository = declared_anew(declared);
         match repositories.create(&repository).await {
             Ok(()) => {
                 apply_enforcement(repositories, trail, &repository, declared.rules.enforcement)
@@ -86,6 +60,68 @@ pub async fn declare_repositories(
         }
     }
     Ok(())
+}
+
+/// Has a repository reached below a declared one answer to its own declaration alone.
+async fn declare_itself(
+    repositories: &impl Repositories,
+    trail: &impl AuditTrail,
+    declared: &RepositoryDeclaration,
+) -> Result<(), DeclarationError> {
+    let Some(kept) = repositories.find(&declared.name).await? else {
+        return Ok(());
+    };
+    if kept.declared_by().is_none() {
+        return Ok(());
+    }
+    same_kind(&kept, &declared.kind)?;
+    same_ecosystem(&kept, declared.ecosystem)?;
+    repositories.declare_itself(&declared.name).await?;
+    trail.declared_itself(&kept.with_declared_by(None)).await;
+    Ok(())
+}
+
+async fn declare_again(
+    repositories: &impl Repositories,
+    trail: &impl AuditTrail,
+    kept: &Repository,
+    declared: &RepositoryDeclaration,
+) -> Result<(), DeclarationError> {
+    same_kind(kept, &declared.kind)?;
+    same_ecosystem(kept, declared.ecosystem)?;
+    if let DeclaredKind::Remote(upstream) = &declared.kind
+        && kept.upstream() != Some(upstream)
+    {
+        repositories.set_upstream(&declared.name, upstream).await?;
+        trail.upstream_declared(kept, upstream).await;
+    }
+    if let DeclaredKind::Virtual(members) = &declared.kind
+        && kept.members() != members.as_slice()
+    {
+        repositories.set_members(&declared.name, members).await?;
+        trail.members_declared(kept, members).await;
+    }
+    if kept.rules() != declared.rules {
+        repositories
+            .set_rules(&declared.name, declared.rules)
+            .await?;
+    }
+    apply_enforcement(repositories, trail, kept, declared.rules.enforcement).await?;
+    Ok(())
+}
+
+fn declared_anew(declared: &RepositoryDeclaration) -> Repository {
+    let name = declared.name.clone();
+    let repository = match &declared.kind {
+        DeclaredKind::Local => Repository::local(name, declared.ecosystem),
+        DeclaredKind::Remote(upstream) => {
+            Repository::remote(name, declared.ecosystem, upstream.clone())
+        }
+        DeclaredKind::Virtual(members) => {
+            Repository::virtual_over(name, declared.ecosystem, members.clone())
+        }
+    };
+    repository.with_rules(declared.rules)
 }
 
 /// Makes `repository` enforce policy, or stop, as declared, accounting for a change only.

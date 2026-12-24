@@ -31,9 +31,18 @@ In a repository that enforces policy, a manifest holding only signatures or atte
 image that repository holds is served beside it, recognised by what it holds: each layer one whole
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
-`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
-What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
-would refuse leaves it out.
+`sha256-<digest>.sbom`: attach it as a referrer of an image that repository holds, which is served
+beside it, recognised by what it holds too: no image's config and at most 64 layers, each one whole
+CycloneDX or SPDX JSON document of that media type, 64 MiB at most in all, as
+`oras attach --artifact-type application/vnd.cyclonedx+json <image> sbom.json:application/vnd.cyclonedx+json`
+pushes it; or attach it as an attestation. What is served so is shown as attached to its image, never as
+compliant, and what enforcing a policy would refuse leaves it out.
+
+The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
+OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
+composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
+whose composition is unknown is, and the composition, severity and licence rules judge nothing of
+it.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -136,8 +145,8 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `release-test` | `sign` and `release-verify` against a local registry and a throwaway key: what `sign` and `attest-provenance` publish verifies offline, and an unsigned, partly attested or foreign-signed artefact is refused; `release-images` builds what it pushes, with no candidate and no cache a pull request writes. Run by `ci` and before every promotion, with `version-tag`'s refusals |
 | `candidates` | CI on a pull request: push the images built from this tree, tagged `tree-<hash>`, then `web-check` the SPA's and walk the `scenarios` against both |
 | `version-tag <tag>` | refuse any name but `vX.Y.Z[-pre]`, before `release` puts it in a command |
-| `release-images <tag>` | CI on `main` and on a version tag: build this tree's images and push them under `tag`, with the Actions cache, which pull requests read but never write |
-| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
+| `release-images <tag> <version>` | CI on `main` and on a version tag: build this tree's images, told their version and commit, and push them under `tag`, with the Actions cache, which pull requests read but never write |
+| `publish` · `release <tag>` | CI on `main` and on a version tag: `release-images` under the commit or the version, refused unless binary, images and chart name the same version (`versions-agree`), the chart pushed to GHCR, then all three signed and verified offline. A pull request's candidate is never promoted. Argo CD rolls out `main`'s |
 | `prune-candidates` | nightly: delete candidate images nobody has pushed to for 14 days |
 | `secret-check [range]` | the commits in `range` scanned for a secret by gitleaks: every branch's by default, nightly; a pull request's own commits (`origin/main..HEAD`) in `ci` |
 | `secret-check-test` | what `secret-check` refuses and passes, against throwaway repositories. Run by `ci` |
@@ -548,7 +557,9 @@ curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|con
 ### Running the images without the chart
 
 Two images make an install: `vauban`, one binary whose command says what it runs, and `vauban-web`,
-the web interface. Both listen on port 8080 and run as an unprivileged user.
+the web interface. Both listen on port 8080 and run as an unprivileged user. Each names its version and
+its commit in its `org.opencontainers.image.version` and `org.opencontainers.image.revision` labels;
+`vauban --version` answers both.
 
 | Command | Runs | Listens |
 | --- | --- | --- |
@@ -802,7 +813,8 @@ rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"
 id = "known-licences"
 rule = { kind = "undetermined_licence" }
 
-# An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
+# An image, a package or a jar whose composition is unknown, and, with refuses_partial, one read
+# only in part.
 [[rules]]
 id = "complete-composition"
 rule = { kind = "composition_quality", refuses_partial = true }
@@ -1026,6 +1038,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_OCI_ENABLED` | `serve` | Turns the registry on — `/v2` for images, `/npm` and `/maven` — off by default. Every request is decided as the principal its bearer token names; requires `DATABASE_URL` and `VAUBAN_TOKEN_SIGNING_KEYS` |
 | `VAUBAN_TOKEN_SIGNING_KEYS` | `serve` | The keys `/v2/token` signs bearer tokens with, `id=base64` pairs comma-separated, 32 bytes each at least: the first signs, every one verifies, so a key is rotated by listing a new one first and dropping the old once five minutes have passed. From a Secret, never in values |
 | `VAUBAN_REPOSITORIES` | `serve` · `maintain --apply-declaration` | The repositories to declare, comma-separated — see below |
+| `VAUBAN_ACCESS_FILE` | `serve` · `maintain --apply-declaration` | A JSON file of who may do what on the repositories declared, applied with them — see below. `registry.access` in the chart |
 | `VAUBAN_UPSTREAM_CREDENTIALS` | `serve` · `work` | A Docker `config.json` whose credentials remote repositories sign in to their upstreams with; the chart mounts it from the Secret `registry.upstreamCredentialsSecret` names. Unset, every upstream is pulled from anonymously. An upstream that takes no connection for 10 seconds, or sends nothing for 30, or less than 1 KiB over 30 seconds of waiting for a layer, is given up on; a download that goes on faster has no limit |
 | `VAUBAN_UPSTREAM_DOWNLOADS` | `serve` | How many layers each `serve` downloads at once from one upstream registry, 8 by default, shared by every pull and promotion. Several upstreams share these too, but for one place kept for each, so a slow one never holds up another: each upstream beyond the first can add one, up to four in all. Each download takes about 20 MiB of memory on S3, so raise the memory limit with it. `registry.upstreamDownloads` in the chart |
 | `VAUBAN_TRUSTED_ROOT` | `work` · `maintain` | The Sigstore `trusted_root.json` signatures are checked against, in place of the one built in; neither command starts on one it cannot use. Unset, the one built in. `registry.trustedRootConfigMap` in the chart — see [Renewing the trusted root](#renewing-the-trusted-root) |
@@ -1096,15 +1109,29 @@ nothing tags or lists yet, as a platform pushed before its index, while it is yo
 an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
 and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
 left. An image's age is counted from when it was first pushed, however often it is tagged since. A
-manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
+manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
+what is attached to it.
 
 A remote of a whole registry, or of everything below a path, holds each image in a repository of its
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
 keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
 Its `quota` counts everything held below it together: once it is reached, an image not held yet is
-refused, and what is held is still served. An image below it that is declared too, with a retention or
-a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+refused, and what is held is still served. An image `maintain` deletes from a remote is fetched again
 when it is next asked for, as long as its upstream still has it.
+
+A path below such a remote may have a line of its own, as
+`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. Everything about it is
+then its own, whether or not an image was held there first: who may do what in it is what its line, or
+its entry in the access declared apart, says, and whether policy is enforced, its retention and its
+quota are what its line says. What they leave out isn't taken from the remote, with two exceptions,
+for a path an image was held in before: a line silent on `enforce` leaves enforcement as it was, and
+the path goes on trusting [whom the remote trusted](#naming-whom-a-repository-trusts), which the list
+can't say. Both are taken when the line is added, or at the upgrade for a line already there, and are
+the path's own from then on: the remote's may change later without it.
+
+The path counts in no quota but its own, and is covered by the waivers granted under it, not by the
+remote's. Retiring the remote leaves it in service. Taking its own line away retires it, as any other
+repository, and doesn't put it back below the remote: add the line again to return it to service.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1278,7 +1305,9 @@ an error naming it, since changing kind would touch what it holds.
 
 A repository left out of the list is retired when the list is applied, never deleted: it keeps what it
 holds and still serves pulls, but refuses pushes, deletions and promotions, and retention leaves it
-alone. Declaring it again returns it to service. Both are audited.
+alone. A remote one, and whatever is below it with no line of its own, asks its upstream nothing more:
+what it doesn't hold is not found. Declaring it again returns it to service, and it fetches as before.
+Both are audited.
 
 Only a repository declared `immutable` can be promoted into.
 Promoting a multi-arch image judges every image its index lists, for the target: one refused refuses
@@ -1297,14 +1326,48 @@ rest, each kind by digest. `serve` logs how many it left behind.
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
-what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
-holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it. Reading through a virtual repository takes the right to read both the virtual repository
-and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
+what is declared each time the list is applied: a grant no longer declared is taken back. A name
+nobody holds yet is logged, and whoever comes to hold it receives what the list last applied grants
+it, without applying it again: once their invitation is accepted, their request approved, at their
+first sign-in through the identity provider, or once the service account is created. The name must
+be the same, letter for letter. Through the identity provider it comes from the claim
+`VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
+change themselves. A grant on a remote or virtual repository covers everything reached
+below it, except a path with a line of its own. Reading through a virtual repository takes the right to
+read both the virtual repository and the member that answers: a grant on the virtual repository alone
+reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
 changes it. `administer=` is kept, and named when a person's access is ended, but opens nothing in
 this release: administering is a right on the install.
+
+Who may do what can be declared apart instead, in the file `VAUBAN_ACCESS_FILE` names, by each
+repository's name:
+
+```json
+{"repositories": {"releases": {"read": ["jordan", "ci"], "write": ["ci"], "promote": ["lead"]}}}
+```
+
+It takes `read`, `write`, `promote`, `waive` and `set-policy`, and is applied with the list, as
+the list's own grants are. A group of people is declared once there, and named with `@` wherever a
+principal can be, in the file or on a repository's line:
+
+```json
+{"groups": {"backend": ["ana", "ben"]},
+ "repositories": {"web": {"read": ["@backend", "ci"]}, "api": {"write": ["@backend"]}}}
+```
+
+Applying gives each member what its groups are granted, and takes back from whoever left a group
+what only the group gave them. A group holds names, not groups. A member nobody holds the name of
+yet receives what the group is granted once somebody does, as any name the list grants does, and a
+member named as no principal could be, or a group named but not declared, refuses the whole
+declaration.
+
+The list and the file are read whole before anything is written, and nothing is applied when
+either is wrong: a key the file does not know or names twice, rights on a repository the list does
+not declare, or a repository given rights both on its line and in the file, each refused by name.
+`anonymous-read` stays with the repository's rules. Wherever the list is applied, the file goes
+with it: a list applied without the file takes back every right the file gave.
 
 A registry client signs in with a token minted at `/api/tokens` (a person's own) or
 `/api/service-accounts/{name}/tokens` (a service account's, by an install administrator), sent as
@@ -1348,8 +1411,8 @@ rm session
 The install's administrator is a person: a service account never administers the install nor sets
 its policy, whatever it is granted. The account may do nothing until a repository's declaration
 grants it something, such as `released;read=ci-releases;write=ci-releases`. Apply that declaration
-between the last two steps: a grant to a name nobody holds yet is skipped, and a token's scope names
-declared repositories only.
+before the last step, since a token's scope names declared repositories only; whether the account
+exists yet doesn't matter.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
@@ -1375,13 +1438,14 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
 
 `GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
 `/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
-pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
-it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
-out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
-whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while it
+is still being judged, or another state the API names. An index is judged image by image. `images`
+lists each image it lists, its attestations left out, with its platform, its verdict and, in
+`affordances.read`, where to read that image's verdict whole. Where the index has no verdict of its
+own, `verdict` reads `judged-by-image`.
 
-A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
-refused:
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one
+is refused:
 
 ```sh
 while :; do
@@ -1593,6 +1657,7 @@ deploy/
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
+osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script

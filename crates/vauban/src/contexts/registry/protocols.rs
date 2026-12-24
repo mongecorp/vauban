@@ -44,7 +44,7 @@ use crate::contexts::identity::signing_keys;
 use crate::contexts::policy::{
     Judging, VerdictKeys, artefact_judging, read_attachments, verdict_keys,
 };
-use crate::contexts::registry::declaration::apply_repository_declaration;
+use crate::contexts::registry::declaration::{access_in, apply_repository_declaration};
 use crate::contexts::registry::{RegistrySettings, required};
 use crate::contexts::storage::{DurableStore, InstalledManifests};
 use crate::contexts::{Authorising, authorising};
@@ -122,9 +122,10 @@ pub async fn protocols(
     let pool = settings.durable.pool().await?;
     let manifests = settings.durable.manifests();
     let names = declarations(&settings.repositories).map_err(|error| error.to_string())?;
+    let access = access_in(settings.access_file.as_deref())?;
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
-    apply_repository_declaration(&pool, &audit, &names).await?;
+    apply_repository_declaration(&pool, &audit, &names, &access).await?;
     let listed = required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?;
     let keys = signing_keys(&listed)?;
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
@@ -172,7 +173,7 @@ pub async fn protocols(
     };
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
-    let promotions = promotions(&shared, manifests, downloads.clone(), lifetime);
+    let promotions = promotions(&shared, manifests.clone(), downloads.clone(), lifetime);
     let oci = Oci::new(
         PostgresRepositories::new(shared.pool.clone()),
         PostgresManifests::new(shared.pool.clone()),
@@ -190,7 +191,7 @@ pub async fn protocols(
     };
     let (observed, judged) = (shared.cache.clone(), shared.enforcement.clone());
     let unavailable = shared.enforcement.unavailable();
-    let attachments = read_attachments(&shared.pool);
+    let attachments = read_attachments(&shared.pool, manifests.clone());
     let enforcement = AttachmentsBeside::new(attachments, shared.enforcement, unavailable);
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {

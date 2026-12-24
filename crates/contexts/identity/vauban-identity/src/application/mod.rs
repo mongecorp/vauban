@@ -1,4 +1,5 @@
 mod access;
+mod arrivals;
 mod audit_reading;
 mod authorise;
 mod due_enrolment;
@@ -29,11 +30,13 @@ pub use access::{
     AccessAtStake, AccessError, HeldAccess, RestoredAccess, access_at_stake, end_access,
     restore_access,
 };
+pub use arrivals::Arrival;
 pub use audit_reading::{
     AUDIT_PAGE, AuditPage, AuditQuery, AuditReading, AuditReadingError, NamedRecord,
 };
 pub use authorise::{
     Holder, LocalAuthorisation, appoint_install_administrator, declare_repository_grants,
+    declared_access, expanded, undeclared_groups,
 };
 pub use due_enrolment::{
     DueEnrolmentError, DueTotpConfirmation, EnrolledSession, begin_due_passkey_enrolment,

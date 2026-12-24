@@ -601,6 +601,25 @@ async fn requesting_approving_and_declining_are_each_audited() {
 }
 
 #[tokio::test]
+async fn what_an_approved_person_receives_as_declared_is_audited() {
+    let _switch = SWITCH.lock().await;
+    let install = install().await;
+    let cookie = install.opened().await;
+    let name = a_name();
+    crate::newcomers::declares_a_grant_to(&install.pool, &name).await;
+    install.request(&name, CHOSEN).await;
+
+    install.approve(&cookie, &name).await;
+
+    let audited = install.audited(install.principal_named(&name).await).await;
+    let received = (
+        "declared_grants_received".to_owned(),
+        "permitted".to_owned(),
+    );
+    assert_eq!(audited.last(), Some(&received));
+}
+
+#[tokio::test]
 async fn at_the_ceiling_a_request_files_nothing() {
     let install = install().await;
     let name = a_name();

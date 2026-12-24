@@ -56,33 +56,9 @@ type PromotionTargetView = components['schemas']['PromotionTargetView'];
               </button>
             }
           </div>
-          <p role="status">
-            @if (promoted()[target.repository]; as tag) {
-              <ng-container i18n>Promoted into {{ target.repository }} as {{ tag }}.</ng-container>
-            }
-          </p>
-          <p role="status">
-            @if (previews()[target.repository]; as foreseen) {
-              @if (foreseen.missing; as missing) {
-                <ng-container i18n
-                  >Promotion into {{ foreseen.to }} would be refused:
-                  {missing.length, plural,
-                    =1 {it lists an image that {{ foreseen.from }} does not hold.}
-                    other {it lists images that {{ foreseen.from }} does not hold.}
-                  }</ng-container
-                >
-                {{ missingImagesSaid(missing) }}
-              } @else {
-                {{ foreseenSaid(foreseen) }}
-              }
-              @if (foreseen.image; as image) {
-                <span [title]="image.digest">{{
-                  listedImageSaid(image, foreseen.unevaluable, foreseen.readAtMost)
-                }}</span>
-              } @else if (foreseen.readAtMost; as readAtMost) {
-                {{ attestationsLimitSaid(readAtMost) }}
-              }
-            }
+          <p role="status">{{ promotedSaid(target.repository) }}</p>
+          <p role="status" [attr.title]="previews()[target.repository]?.image?.digest">
+            {{ previewSaid(target.repository) }}
           </p>
         </div>
       } @empty {
@@ -107,10 +83,15 @@ export class ArtefactPromotion {
   public readonly preview = output<PromotionTargetView>();
   public readonly promote = output<PromotionTargetView>();
 
-  protected readonly attestationsLimitSaid = attestationsLimitSaid;
-  protected readonly listedImageSaid = listedImageSaid;
-  protected readonly missingImagesSaid = missingImagesSaid;
   private readonly locale = inject(LOCALE_ID);
+
+  /** That a promotion into `repository` was made, and as what tag; nothing before it is. */
+  protected promotedSaid(repository: string): string {
+    const tag = this.promoted()[repository];
+    return tag
+      ? $localize`:@@promotion.made:Promoted into ${repository}:repository: as ${tag}:tag:.`
+      : '';
+  }
 
   protected previewInto(repository: string): string {
     return $localize`Preview promotion into ${repository}:repository:`;
@@ -121,6 +102,32 @@ export class ArtefactPromotion {
   }
 
   /** What policy would say of a promotion, as one sentence. */
+  /** What a preview of a promotion into `repository` foresees, in one sentence; nothing before one. */
+  protected previewSaid(repository: string): string {
+    const foreseen = this.previews()[repository];
+    if (!foreseen) {
+      return '';
+    }
+    const said = foreseen.missing
+      ? followedBy(this.missingSaid(foreseen), missingImagesSaid(foreseen.missing))
+      : this.foreseenSaid(foreseen);
+    if (foreseen.image) {
+      return followedBy(
+        said,
+        listedImageSaid(foreseen.image, foreseen.unevaluable, foreseen.readAtMost),
+      );
+    }
+    return foreseen.readAtMost
+      ? followedBy(said, attestationsLimitSaid(foreseen.readAtMost))
+      : said;
+  }
+
+  private missingSaid({ to, from, missing }: PromotionPreviewView): string {
+    return missing?.length === 1
+      ? $localize`:@@promotion.missing-one:Promotion into ${to}:to: would be refused: it lists an image that ${from}:from: does not hold.`
+      : $localize`:@@promotion.missing-several:Promotion into ${to}:to: would be refused: it lists images that ${from}:from: does not hold.`;
+  }
+
   protected foreseenSaid(foreseen: PromotionPreviewView): string {
     const to = foreseen.to;
     if (foreseen.decision === 'promotable') {
@@ -150,4 +157,9 @@ export class ArtefactPromotion {
     }
     return $localize`Promotion into ${to}:to: would be refused.`;
   }
+}
+
+/** One sentence, then the next, as a reader says them. */
+function followedBy(sentence: string, next: string): string {
+  return $localize`:@@sentence.then:${sentence}:sentence: ${next}:next:`;
 }

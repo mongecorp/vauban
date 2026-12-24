@@ -8,7 +8,8 @@ use time::OffsetDateTime;
 use super::holdings_changes::publish_holdings_changed;
 use super::usage::{quota_held, usage_of};
 use crate::application::port::{
-    Manifests, ManifestsError, RemovedFetches, RepositoryUsage, UncomposedManifests, UsageError,
+    Expiry, Manifests, ManifestsError, RemovedFetches, RepositoryUsage, UncomposedManifests,
+    UsageError,
 };
 use crate::contract::{
     ARTEFACT_INGESTED, ATTACHMENTS_WANTED, ArtefactIngested, AttachmentsWanted, UPSTREAM_TAG_STALE,
@@ -126,7 +127,7 @@ impl Manifests for PostgresManifests {
         repository: &RepositoryName,
         digest: &Digest,
         read_at: time::OffsetDateTime,
-    ) -> Result<bool, ManifestsError> {
+    ) -> Result<Expiry, ManifestsError> {
         let mut transaction = self.pool.begin().await.map_err(unavailable)?;
         let is_still_expired = sqlx::query_scalar!(
             r#"SELECT NOT EXISTS (SELECT 1
@@ -155,12 +156,18 @@ impl Manifests for PostgresManifests {
         .fetch_optional(&mut *transaction)
         .await
         .map_err(unavailable)?;
-        if is_still_expired != Some(true) {
-            return Ok(false);
+        match is_still_expired {
+            None => return Ok(Expiry::NotHeld),
+            Some(false) => return Ok(Expiry::Kept),
+            Some(true) => {}
         }
-        let deleted = delete(&mut transaction, repository, digest).await?;
+        let is_deleted = delete(&mut transaction, repository, digest).await?;
         transaction.commit().await.map_err(unavailable)?;
-        Ok(deleted)
+        Ok(if is_deleted {
+            Expiry::Expired
+        } else {
+            Expiry::NotHeld
+        })
     }
 
     async fn held(&self, repository: &RepositoryName) -> Result<Vec<HeldManifest>, ManifestsError> {

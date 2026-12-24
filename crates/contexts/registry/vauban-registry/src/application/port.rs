@@ -37,8 +37,8 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
     ) -> impl Future<Output = Result<Option<Repository>, RepositoriesError>> + Send;
 
-    /// Every repository a retention rule applies to, under it: its own, else that of the declared
-    /// one it was reached below.
+    /// Every repository a retention rule applies to, under it: its own, or that of the declared one
+    /// it was reached below.
     fn retained(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
 
     /// Replaces the rules of a repository already kept.
@@ -89,6 +89,13 @@ pub trait Repositories: Send + Sync {
 
     /// Returns a retired repository to service, declared again.
     fn unretire(
+        &self,
+        name: &RepositoryName,
+    ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
+
+    /// Makes a repository reached below a declared one answer to a declaration of its own, in
+    /// service and enforcing policy as that one does; any other is left as it is.
+    fn declare_itself(
         &self,
         name: &RepositoryName,
     ) -> impl Future<Output = Result<(), RepositoriesError>> + Send;
@@ -307,6 +314,9 @@ pub trait AuditTrail: Send + Sync {
         is_enforced: bool,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `repository`, reached below a declared one, was declared itself.
+    fn declared_itself(&self, repository: &Repository) -> impl Future<Output = ()> + Send;
+
     /// `repository` left the declaration and was retired, or came back to it.
     fn retirement_declared(
         &self,
@@ -515,6 +525,15 @@ pub enum PromotedImagesError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+/// What became of a manifest retention no longer keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expiry {
+    Expired,
+    /// It came to matter since retention read the repository.
+    Kept,
+    NotHeld,
+}
+
 /// Where pushed manifests and their tags are recorded.
 pub trait Manifests: Send + Sync {
     /// Records the manifest, its tag if it has one, and `artefact.ingested`: all of them or none.
@@ -545,13 +564,13 @@ pub trait Manifests: Send + Sync {
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
     /// Removes the manifest as `delete` does, unless a manifest still held lists it or a tag was
-    /// moved onto it after `read_at`; false when it is kept or was never there.
+    /// moved onto it after `read_at`.
     fn expire(
         &self,
         repository: &RepositoryName,
         digest: &Digest,
         read_at: OffsetDateTime,
-    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+    ) -> impl Future<Output = Result<Expiry, ManifestsError>> + Send;
 
     /// Every manifest the repository holds, as retention weighs it.
     fn held(

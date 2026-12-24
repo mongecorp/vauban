@@ -32,7 +32,7 @@ mod tag_package_versions;
 mod want_attachments;
 
 pub use account_for_refused_pull::OncePerReader;
-pub use apply_retention::{RetentionError, apply_retention};
+pub use apply_retention::{Expiring, RetentionError, apply_retention};
 pub use attach_referrer::ReferrerAttachment;
 pub use declare_repositories::{DeclarationError, declare_repositories};
 pub use deploy_maven_file::{

@@ -1,30 +1,59 @@
 //! The repository declaration, applied by `serve` at start and by `maintain --apply-declaration`.
 
+use std::path::Path;
+
 use sqlx::PgPool;
-use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
+use vauban_identity::application::{
+    Grants, Holder, LocalAuthorisation, declare_repository_grants, declared_access, expanded,
+    undeclared_groups,
+};
+use vauban_identity::domain::AccessDeclaration;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Resource};
-use vauban_registry::application::port::{DeclarationTurns, Repositories};
+use vauban_policy::application::port::WaiverSet;
+use vauban_policy::infrastructure::postgres::PostgresWaivers;
+use vauban_provenance::application::{RepositoryTrustError, take_over_trust};
+use vauban_provenance::infrastructure::PostgresTrustPolicies;
+use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     Retirements, declare_repositories, retire_undeclared_repositories,
 };
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
+use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
-/// Applies the repository declaration in one turn: declares each repository, retires those it no
-/// longer names, and declares their grants. A declaration naming no repository applies nothing.
+/// The access declaration in `file`, if one is named; none gives no right beyond the repositories'
+/// own lines.
+pub fn access_in(file: Option<&Path>) -> Result<AccessDeclaration, Box<dyn std::error::Error>> {
+    let Some(file) = file else {
+        return Ok(AccessDeclaration::default());
+    };
+    let text = std::fs::read_to_string(file).map_err(|error| {
+        format!(
+            "the access declaration `{}` cannot be read: {error}; nothing applied",
+            file.display()
+        )
+    })?;
+    Ok(declared_access(&text).map_err(|error| format!("{error}; nothing applied"))?)
+}
+
+/// Applies the repository declaration in one turn: declares each repository, one reached below a
+/// remote keeping whom that remote trusts, retires those it no longer names, and declares their
+/// grants, from their lines and from `access`. A declaration naming no repository applies nothing,
+/// and neither does one `access` does not match.
 pub async fn apply_repository_declaration(
     pool: &PgPool,
     audit: &PostgresAudit,
     declared: &[RepositoryDeclaration],
+    access: &AccessDeclaration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if declared.is_empty() {
         eprintln!("vauban: the repository declaration names no repository; nothing applied");
         return Ok(());
     }
+    matched(declared, access)?;
     let repositories = PostgresRepositories::new(pool.clone());
     let grants = PostgresGrants::new(pool.clone());
     let trail = AuditedTrail::new(
@@ -34,14 +63,116 @@ pub async fn apply_repository_declaration(
     let turn = PostgresDeclarationTurns::new(pool.clone())
         .exclusive()
         .await?;
+    let below = reached_below_a_remote(&repositories, declared).await?;
+    take_over_trusts(pool, audit, &below).await?;
     declare_repositories(&repositories, &trail, declared).await?;
+    if !below.is_empty() {
+        PostgresWaivers::new(pool.clone()).renew().await?;
+    }
     let retirements = retire_undeclared_repositories(&repositories, &trail, declared).await?;
     say_applied(declared, &retirements);
-    let principals = PostgresPrincipals::new(pool.clone());
+    let mut ids = Vec::with_capacity(declared.len());
     for repository in declared {
-        declare_grants(&repositories, &principals, &grants, repository).await?;
+        ids.push(kept_id(&repositories, &repository.name).await?);
+    }
+    grants.forget_awaited_beyond(&ids).await?;
+    for (repository, id) in declared.iter().zip(ids) {
+        declare_grants(&grants, Resource::repository(id), repository, access).await?;
     }
     drop(turn);
+    Ok(())
+}
+
+/// Those of `declared` kept below a remote, which this declaration makes repositories of their own.
+async fn reached_below_a_remote(
+    repositories: &PostgresRepositories,
+    declared: &[RepositoryDeclaration],
+) -> Result<Vec<Repository>, RepositoriesError> {
+    let mut below = Vec::new();
+    for declaration in declared {
+        let kept = repositories.find(&declaration.name).await?;
+        below.extend(kept.filter(|kept| kept.declared_by().is_some()));
+    }
+    Ok(below)
+}
+
+/// Has each of `below` trust whom the remote it was reached below does.
+async fn take_over_trusts(
+    pool: &PgPool,
+    audit: &PostgresAudit,
+    below: &[Repository],
+) -> Result<(), RepositoryTrustError> {
+    let policies = PostgresTrustPolicies::new(pool.clone());
+    let authorisation = LocalAuthorisation::new(PostgresGrants::new(pool.clone()));
+    for repository in below {
+        take_over_trust(
+            &policies,
+            &authorisation,
+            audit,
+            repository.authority().as_uuid(),
+            repository.id().as_uuid(),
+            &repository.name().to_string(),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Whether `access` gives rights only on repositories declared, and none on a repository whose
+/// line gives some.
+fn matched(
+    declared: &[RepositoryDeclaration],
+    access: &AccessDeclaration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let names: Vec<String> = declared
+        .iter()
+        .map(|repository| repository.name.to_string())
+        .collect();
+    if let Some(undeclared) = access
+        .repositories()
+        .find(|name| !names.iter().any(|declared| declared == name))
+    {
+        return Err(format!(
+            "the access declaration gives rights on `{undeclared}`, which no repository \
+             declaration names; nothing applied"
+        )
+        .into());
+    }
+    if let Some(twice) = declared.iter().find(|repository| {
+        !repository.grants.is_empty() && !access.rights_on(&repository.name.to_string()).is_empty()
+    }) {
+        return Err(format!(
+            "`{}` is given rights on its line and in the access declaration; nothing applied",
+            twice.name
+        )
+        .into());
+    }
+    let named: Vec<Holder> = declared
+        .iter()
+        .flat_map(|repository| {
+            let rights = access.rights_on(&repository.name.to_string()).to_vec();
+            repository
+                .grants
+                .iter()
+                .cloned()
+                .chain(rights)
+                .collect::<Vec<_>>()
+        })
+        .flat_map(|(_, names)| names.into_iter().map(Holder::Named))
+        .collect();
+    let undeclared = undeclared_groups(access, &named);
+    if !undeclared.is_empty() {
+        return Err(format!(
+            "the declaration grants to {}, which the access declaration does not declare; \
+             nothing applied",
+            undeclared
+                .iter()
+                .map(|group| format!("`{group}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -67,20 +198,29 @@ fn listed<'a>(names: impl IntoIterator<Item = &'a RepositoryName>) -> String {
     quoted.join(", ")
 }
 
-/// Makes a declared repository's grants what its declaration says, naming whom it skipped.
-async fn declare_grants(
+async fn kept_id(
     repositories: &PostgresRepositories,
-    principals: &PostgresPrincipals,
-    grants: &PostgresGrants,
-    declared: &RepositoryDeclaration,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let repository = repositories
-        .find(&declared.name)
+    declared: &RepositoryName,
+) -> Result<uuid::Uuid, Box<dyn std::error::Error>> {
+    let kept = repositories
+        .find(declared)
         .await?
         .ok_or("a repository just declared is kept")?;
+    Ok(kept.id().as_uuid())
+}
+
+/// Makes a declared repository's grants what its declaration says, naming those nobody holds yet.
+async fn declare_grants(
+    grants: &PostgresGrants,
+    repository: Resource,
+    declared: &RepositoryDeclaration,
+    access: &AccessDeclaration,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rights = access.rights_on(&declared.name.to_string());
     let mut holders: Vec<(Action, Holder)> = declared
         .grants
         .iter()
+        .chain(rights)
         .flat_map(|(action, names)| {
             names
                 .iter()
@@ -90,11 +230,11 @@ async fn declare_grants(
     if declared.is_anonymous_readable {
         holders.push((Action::Read, Holder::Anyone));
     }
-    let resource = Resource::repository(repository.id().as_uuid());
-    let skipped = declare_repository_grants(principals, grants, resource, &holders).await?;
-    for name in skipped {
+    let holders = expanded(access, &holders);
+    let unheld = declare_repository_grants(grants, repository, &holders).await?;
+    for name in unheld {
         eprintln!(
-            "vauban: `{}` grants to `{name}`, whom no principal is named; skipped",
+            "vauban: `{}` grants to `{name}`, a name nobody holds yet; given once somebody does",
             declared.name
         );
     }

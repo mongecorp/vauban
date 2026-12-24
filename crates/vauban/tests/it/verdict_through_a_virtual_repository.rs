@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vauban_identity::application::{Holder, declare_repository_grants};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Resource};
 
 use crate::served_registry::{Answer, ServedRegistry};
@@ -74,7 +74,6 @@ async fn grouped() -> ServedRegistry {
     .await
     .expect("the virtual repository is kept");
     declare_repository_grants(
-        &PostgresPrincipals::new(pool.clone()),
         &PostgresGrants::new(pool.clone()),
         Resource::repository(group),
         &[(Action::Read, Holder::Named("holder".to_owned()))],

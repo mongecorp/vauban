@@ -56,11 +56,15 @@ export class RepositorySettings {
     }
   }
 
+  /** Whether the repository was just made to enforce policy, or to stop, until asked again. */
+  readonly switched = signal<'enforcing' | 'stopped' | undefined>(undefined);
+
   /** What enforcing policy would refuse, while the person decides whether to enforce it. */
   readonly impact = signal<EnforcementImpactView | undefined>(undefined);
   readonly enforcementRefusal = signal<Problem | undefined>(undefined);
 
   async previewEnforcement(): Promise<void> {
+    this.switched.set(undefined);
     const offered = this.repository()?.links.enforcementImpact;
     if (!offered) {
       return;
@@ -82,6 +86,7 @@ export class RepositorySettings {
       await firstValueFrom(this.server.enableEnforcement(offered));
       this.dismissEnforcement();
       this.repository.set(await firstValueFrom(this.server.read(repository.links.self)));
+      this.switched.set('enforcing');
     } catch (refusal) {
       this.enforcementRefusal.set(problemOf(refusal));
     }
@@ -98,6 +103,7 @@ export class RepositorySettings {
 
   askToStopEnforcing(): void {
     if (this.repository()?.links.disableEnforcement) {
+      this.switched.set(undefined);
       this.isStopping.set(true);
     }
   }
@@ -112,6 +118,7 @@ export class RepositorySettings {
       await firstValueFrom(this.server.disableEnforcement(offered));
       this.dismissStopping();
       this.repository.set(await firstValueFrom(this.server.read(repository.links.self)));
+      this.switched.set('stopped');
     } catch (refusal) {
       this.stopRefusal.set(problemOf(refusal));
     }

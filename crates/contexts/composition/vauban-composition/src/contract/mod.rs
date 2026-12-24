@@ -21,4 +21,6 @@ pub use read_model::{
     PackageKinds, PackageName, PackageOccurrences, ReadModelError, RecordedCompositions,
     Uncomposed, UndeterminedCompositions,
 };
-pub use supplied_sbom::{CompositionSource, Divergence, SuppliedSbom, SuppliedSboms};
+pub use supplied_sbom::{
+    CompositionSource, Divergence, SuppliedSbom, SuppliedSbomSubjects, SuppliedSboms,
+};

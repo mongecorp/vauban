@@ -10,6 +10,7 @@ use crate::{Decision, PrincipalId};
 pub enum AuditCode {
     AccessEnded,
     AccessRestored,
+    DeclaredGrantsReceived,
     EnforcementDisabled,
     EnforcementEnabled,
     FreshProofRequired,
@@ -35,6 +36,7 @@ pub enum AuditCode {
     Promoted,
     PromotionRefused,
     PullRefused,
+    RepositoryDeclaredItself,
     RepositoryRetired,
     RepositoryUnretired,
     ProviderPrincipalCreated,
@@ -67,6 +69,7 @@ impl AuditCode {
         match self {
             Self::AccessEnded => "access_ended",
             Self::AccessRestored => "access_restored",
+            Self::DeclaredGrantsReceived => "declared_grants_received",
             Self::EnforcementDisabled => "enforcement_disabled",
             Self::EnforcementEnabled => "enforcement_enabled",
             Self::FreshProofRequired => "fresh_proof_required",
@@ -92,6 +95,7 @@ impl AuditCode {
             Self::Promoted => "promoted",
             Self::PromotionRefused => "promotion_refused",
             Self::PullRefused => "pull_refused",
+            Self::RepositoryDeclaredItself => "repository_declared_itself",
             Self::RepositoryRetired => "repository_retired",
             Self::RepositoryUnretired => "repository_unretired",
             Self::ProviderPrincipalCreated => "provider_principal_created",

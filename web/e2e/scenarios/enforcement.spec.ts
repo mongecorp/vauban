@@ -2,9 +2,11 @@ import { Page } from '@playwright/test';
 import { pulledManifest, pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
 import {
+  announced,
   applyDeclaration,
   expect,
   expectAccessible,
+  listenForAnnouncements,
   openedUntilShown,
   test,
   untilVerdictInputChangesAreJudged,
@@ -91,6 +93,37 @@ test('turning enforcement on refuses a pull of an artefact the repository alread
     })
     .toBe(403);
   await expectAccessible(page, 'a repository enforcing policy');
+});
+
+test('turning enforcement on, then off, is said once each, with focus on what switches it back', async ({
+  page,
+}) => {
+  const switched = `scenarios/switched-${Date.now()}`;
+  await page.goto('/login');
+  await signInAsOperator(page);
+  await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+  applyDeclaration(`${switched};read=${OPERATOR};set-policy=${OPERATOR}`);
+  await page.goto(`/supply/repositories/${switched}`);
+
+  await page.getByRole('button', { name: 'Enforce policy…' }).click();
+  await listenForAnnouncements(page);
+  await page
+    .getByRole('dialog', { name: `Enforce policy on ${switched}?` })
+    .getByRole('button', { name: 'Enforce policy' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Stop enforcing…' })).toBeFocused();
+  await expect.poll(() => announced(page)).toBe(`${switched} now enforces policy.`);
+
+  await page.getByRole('button', { name: 'Stop enforcing…' }).click();
+  await page
+    .getByRole('dialog', { name: `Stop enforcing policy on ${switched}?` })
+    .getByRole('button', { name: 'Stop enforcing' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Enforce policy…' })).toBeFocused();
+  await expect
+    .poll(() => announced(page))
+    .toBe(`${switched} now enforces policy. ${switched} no longer enforces policy.`);
+  await expectAccessible(page, 'a repository that no longer enforces policy');
 });
 
 /** The artefact's holding in the repository that enforces, as the artefact page lists it. */

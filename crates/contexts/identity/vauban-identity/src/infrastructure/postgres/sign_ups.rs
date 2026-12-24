@@ -3,8 +3,11 @@ use std::time::{Duration, SystemTime};
 use sqlx::PgPool;
 use vauban_identity_contract::PrincipalId;
 
+use super::awaited_grants::arrived;
 use super::store_error;
-use crate::application::{Filing, IdentityStoreError, PendingRequest, SignUpSwitch, SignUps};
+use crate::application::{
+    Arrival, Filing, IdentityStoreError, PendingRequest, SignUpSwitch, SignUps,
+};
 use crate::domain::{PasswordHash, PrincipalName};
 
 #[derive(Clone)]
@@ -113,10 +116,8 @@ impl SignUps for PostgresSignUps {
             .collect()
     }
 
-    async fn approve(
-        &self,
-        name: &PrincipalName,
-    ) -> Result<Option<PrincipalId>, IdentityStoreError> {
+    async fn approve(&self, name: &PrincipalName) -> Result<Option<Arrival>, IdentityStoreError> {
+        let mut transaction = self.pool.begin().await.map_err(store_error)?;
         let approved = sqlx::query_scalar!(
             "WITH reviewed AS (
                  DELETE FROM sign_up_request
@@ -128,10 +129,13 @@ impl SignUps for PostgresSignUps {
              RETURNING id",
             name.to_string()
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(store_error)?;
-        Ok(approved.map(PrincipalId::from_uuid))
+        match approved {
+            Some(principal) => Ok(Some(arrived(transaction, principal).await?)),
+            None => Ok(None),
+        }
     }
 
     async fn decline(
