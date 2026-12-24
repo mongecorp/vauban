@@ -1101,10 +1101,11 @@ only when its Sigstore bundle verifies against the trusted root, offline, and it
 trust policy of the repository holding the image names. The signer states the builder and the source,
 so that trust policy decides whose word counts. A provenance signed with a key never counts, whatever
 keys the trust policy declares: they vouch for an image's signature, not its provenance. One with no
-transparency log entry is refused as not proved to be in the transparency log. A refusal names the attestation that came closest and
-why it did not count: none attached, its signature not holding, its signer not trusted, or another
-builder or source than required. Vauban reads provenance for images only, so the rule refuses every
-npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+transparency log entry is refused as not proved to be in the transparency log. A refusal names the
+attestation that came closest and why it did not count: none attached, its signature not holding,
+its signer not trusted, or another builder or source than required. Vauban reads provenance for
+images only, so the rule refuses every npm and Maven package, saying so: a policy an npm or Maven
+repository inherits should not carry it.
 
 In a repository holding an index, a provenance attached to the index that names the required builder
 and source counts for every image the index lists, whoever built that image. It counts where none of
