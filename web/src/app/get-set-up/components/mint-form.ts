@@ -2,7 +2,10 @@ import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angu
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { refusedBy } from '@shared/refused-field';
 import { isSameEntry, ScopeChoices } from '@shared/scope-choices';
+import { Sending } from '@shared/sending';
+import { isTokenNameRefused } from '@shared/token-name';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -27,6 +30,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
     HlmInputImports,
     Refusal,
     ScopeChoices,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -84,7 +88,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       }
       <p class="font-medium" i18n>This token is shown once and never again.</p>
       <div>
-        <button hlmBtn type="submit" [disabled]="mintForm().submitting()">
+        <button hlmBtn type="submit" [vbSending]="mintForm().submitting()">
           @if (mintForm().submitting()) {
             <ng-container i18n>Creating…</ng-container>
           } @else {
@@ -123,7 +127,9 @@ export class MintForm {
             expiresInDays: Number(expiresInDays),
             ...(scope.length > 0 ? { scope } : {}),
           });
-          this.refusal.set(refusal);
+          const isAboutTheName = isTokenNameRefused(refusal);
+          this.refusal.set(isAboutTheName ? undefined : refusal);
+          return isAboutTheName ? refusedBy(field.name, refusal) : undefined;
         },
       },
     },

@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Session } from '@core/session/session';
 import { GetSetUp } from './get-set-up';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 const TOKENS = { method: 'GET', href: '/api/tokens/offered' };
 const MINT = { method: 'POST', href: '/api/tokens/offered/mint' };
@@ -307,6 +308,21 @@ describe('GetSetUp', () => {
     const body = await minted(fixture);
 
     expect(body).toEqual({ name: 'build-box', expiresInDays: 30 });
+  });
+
+  it('keeps the focus on a busy button while creating a token, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+    const sending = control('Create token')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: MINT.href });
+    expectFocusedAndBusy(sending);
   });
 
   it('narrows a token to the reach the person ticks', async () => {
@@ -977,6 +993,68 @@ describe('GetSetUp', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('build-box — shown once, here, now');
+  });
+
+  /** What describes `described`, as a screen reader reads it. */
+  function description(described: HTMLElement) {
+    return (described.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+  }
+
+  it('says a name already taken by the name field, which is invalid and holds the focus', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+
+    control('Create token')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(
+      {
+        type: 'urn:vauban:problem:token-name-taken',
+        detail: 'A token of that name is already held, or was.',
+        status: 409,
+      },
+      { status: 409, statusText: 'Refused' },
+    );
+    await settled(fixture);
+
+    const name = field('Name (required)');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(description(name)).toContain('A token of that name is already held, or was.');
+    expect(document.activeElement).toBe(name);
+    expect(control('Copy error code')).toBeUndefined();
+  });
+
+  it('says a name that breaks the rule by the name field, which is invalid and holds the focus', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'Dogfood laptop');
+
+    control('Create token')!.click();
+    await settled(fixture);
+    server.expectOne({ method: 'POST', url: MINT.href }).flush(
+      {
+        type: 'urn:vauban:problem:token-name-invalid',
+        detail: 'A token is named in lowercase.',
+        status: 422,
+      },
+      { status: 422, statusText: 'Refused' },
+    );
+    await settled(fixture);
+
+    const name = field('Name (required)');
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(description(name)).toContain('A token is named in lowercase.');
+    expect(document.activeElement).toBe(name);
+    expect(control('Copy error code')).toBeUndefined();
+  });
+
+  it('puts focus on what is said of the token once it is created', async () => {
+    const fixture = await opened();
+
+    await minted(fixture);
+
+    expect(document.activeElement?.textContent?.trim()).toBe('build-box — shown once, here, now');
   });
 
   it('shows a refused mint in place, with the server’s detail', async () => {

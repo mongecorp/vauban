@@ -1,3 +1,4 @@
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -15,6 +16,7 @@ import {
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { Sending } from '@shared/sending';
 import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -33,6 +35,8 @@ type Breadth = 'finding' | 'artefact';
 export interface Consequence {
   readonly waiver: ConsiderWaiver;
   readonly covers: CoveredRecordView[];
+  readonly moreCovered: ConsequenceView['moreCovered'];
+  readonly leavesOut: ConsequenceView['leavesOut'];
   readonly suppressedFindings: ConsequenceView['suppressedFindings'];
 }
 
@@ -41,7 +45,17 @@ const DAYS_BEFORE_EXPIRY = 30;
 /** Asks for a waiver: justified, expiring, and shown what it would suppress before it is granted. */
 @Component({
   selector: 'vb-grant-form',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
+  imports: [
+    DecimalPipe,
+    FormRoot,
+    FormField,
+    HlmButtonImports,
+    HlmFieldImports,
+    HlmInputImports,
+    NgTemplateOutlet,
+    Refusal,
+    Sending,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="grantForm" class="flex flex-col gap-4">
@@ -154,6 +168,28 @@ const DAYS_BEFORE_EXPIRY = 30;
             @for (covered of shown.covers; track covered.record) {
               <p class="text-sm break-all">{{ covering(covered) }}</p>
             }
+            @if (shown.moreCovered > 0) {
+              <!-- prettier-ignore -->
+              <p class="text-sm" i18n="@@waiver.moreCovered">{shown.moreCovered, plural, =1 {Covers 1 more advisory, not found in what it waives.} other {Covers {{ shown.moreCovered | number }} more advisories, none found in what it waives.}}</p>
+            }
+            <p class="text-sm break-words" i18n="@@waiver.coversUpstream">
+              It also covers any other advisory that comes from
+              <code class="font-mono">{{ shown.waiver.advisory }}</code> alone, even one published
+              after it is granted, until it expires.
+            </p>
+            @if (shown.leavesOut?.length === 1) {
+              <p class="text-sm break-words" i18n="@@waiver.leavesOutOne">
+                It doesn’t cover <code class="font-mono">{{ shown.leavesOut![0] }}</code>, which
+                also concerns other CVEs: waive that one by its own id.
+              </p>
+            } @else if (shown.leavesOut && shown.leavesOut.length > 1) {
+              <p class="text-sm break-words" i18n="@@waiver.leavesOutSeveral">
+                It doesn’t cover <ng-container [ngTemplateOutlet]="leftOut" />, which also concern
+                other CVEs: waive each by its own id.
+              </p>
+              <!-- prettier-ignore -->
+              <ng-template #leftOut>@for (part of eitherOf(shown.leavesOut); track $index) {@if (part.type === 'element') {<code class="font-mono">{{ part.value }}</code>} @else {{{ part.value }}}}</ng-template>
+            }
             <p i18n>It expires on {{ grantForm.expiresOn().value() }} at 00:00 UTC.</p>
             <p class="text-muted-foreground text-sm" i18n>
               Revoking it ends it at once; either way it stays registered for audit.
@@ -166,7 +202,7 @@ const DAYS_BEFORE_EXPIRY = 30;
               #grantButton
               hlmBtn
               type="button"
-              [disabled]="isGranting()"
+              [vbSending]="isGranting()"
               (keydown)="ignoreHeld($event)"
               (click)="granted(shown)"
             >
@@ -182,7 +218,7 @@ const DAYS_BEFORE_EXPIRY = 30;
           </div>
         } @else {
           <div>
-            <button #reviewButton hlmBtn type="submit" [disabled]="isReviewing()">
+            <button #reviewButton hlmBtn type="submit" [vbSending]="isReviewing()">
               @if (isReviewing()) {
                 <ng-container i18n>Reviewing…</ng-container>
               } @else {
@@ -250,7 +286,9 @@ export class GrantForm {
     {
       submission: {
         action: async () => {
-          this.consider.emit(this.considered());
+          if (!this.isReviewing()) {
+            this.consider.emit(this.considered());
+          }
         },
       },
     },
@@ -303,7 +341,14 @@ export class GrantForm {
     return $localize`Covers ${covered.record}:record:, also known as ${aliases}:aliases:.`;
   }
 
+  protected eitherOf(advisories: string[]) {
+    return new Intl.ListFormat(this.locale, { type: 'disjunction' }).formatToParts(advisories);
+  }
+
   protected granted(consequence: Consequence) {
+    if (this.isGranting()) {
+      return;
+    }
     const { justification, expiresOn } = this.grantForm().value();
     this.grant.emit({
       ...consequence.waiver,

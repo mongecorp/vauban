@@ -42,8 +42,8 @@ x-vauban: &vauban
     VAUBAN_BOOTSTRAP_PRINCIPAL: operator
     # The repository Get started names, which operator reads, writes and sets the policy of.
     VAUBAN_REPOSITORIES: released;read=operator;write=operator;set-policy=operator
-    # The advisories images are compared with, downloaded from OSV.
-    VAUBAN_ADVISORY_FEEDS: Alpine
+    # The advisories artefacts are compared with, downloaded from OSV.
+    VAUBAN_ADVISORY_FEEDS: ${VAUBAN_ADVISORY_FEEDS:-Alpine}
     VAUBAN_ADVISORY_SOURCE: https://osv-vulnerabilities.storage.googleapis.com
     VAUBAN_ADVISORY_MIRROR: /advisories
   volumes: ["secrets:/secrets:ro"]

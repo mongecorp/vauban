@@ -3,12 +3,13 @@
 
 use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
-use vauban_intel::contract::{ArtefactFindings, FindingsUnavailable};
+use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings, FindingsUnavailable};
 use vauban_registry::contract::{ArtefactPlacements, Placement, PlacementsError};
 use vauban_storage::contract::Digest;
 
 use super::artefact_judging::judged_finding;
 use super::port::{Waivers, WaiversError};
+use super::reaching_waivers::reaching;
 use crate::domain::{Finding, Waiver};
 
 #[derive(Debug, thiserror::Error)]
@@ -39,7 +40,7 @@ pub struct CoveringWaiver {
 /// read none of them and when none holds it.
 pub async fn artefact_waivers(
     placements: &impl ArtefactPlacements,
-    findings: &impl ArtefactFindings,
+    findings: &(impl ArtefactFindings + AdvisoryRecords),
     waivers: &impl Waivers,
     caller: &Caller,
     digest: &Digest,
@@ -56,7 +57,11 @@ pub async fn artefact_waivers(
         .into_iter()
         .map(judged_finding)
         .collect();
-    let live = waivers.live(now).await?;
+    let advisories: Vec<String> = found
+        .iter()
+        .map(|finding| finding.advisory.clone())
+        .collect();
+    let live = reaching(waivers.live(now).await?, findings, &advisories).await?;
     Ok(Some(
         readable
             .into_iter()

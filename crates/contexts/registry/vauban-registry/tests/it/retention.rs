@@ -1,10 +1,19 @@
 //! Retention: `vauban maintain` expires what no rule keeps, and accounts for each one.
 
+use std::time::Duration;
+
+use time::OffsetDateTime;
+use vauban_registry::application::port::Manifests;
+use vauban_registry::domain::expired;
+use vauban_storage::contract::Digest;
+
 use crate::oci;
 
 use axum::http::StatusCode;
-use oci::{Accounted, Registry};
+use oci::{Accounted, Registry, image_index};
 use tokio::sync::Mutex;
+
+const GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Retention runs over every repository, so these tests take turns rather than expire each
 /// other's manifests.
@@ -94,4 +103,201 @@ async fn expires_nothing_from_a_retired_repository() {
     registry.apply_retention().await;
 
     assert_eq!(expired_here(&registry), Vec::<String>::new());
+}
+
+async fn is_held(registry: &Registry, digest: &str) -> bool {
+    registry.manifest(digest).await.status == StatusCode::OK
+}
+
+/// An image pushed under `tag` with a referrer attached to it, as Vauban attaches its SBOM;
+/// answers the image's digest and the referrer's.
+async fn image_with_a_referrer(registry: &Registry, tag: &str) -> (String, String) {
+    let (image, digest) = registry.pushed_manifest(tag).await;
+    let (_, referrer) = registry
+        .pushed_referrer(&image, &digest, "application/spdx+json")
+        .await;
+    (digest, referrer)
+}
+
+#[tokio::test]
+async fn counts_an_image_and_what_is_attached_to_it_as_one() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=2").await;
+    let oldest = image_with_a_referrer(&registry, "1").await;
+    let older = image_with_a_referrer(&registry, "2").await;
+    let newest = image_with_a_referrer(&registry, "3").await;
+
+    registry.apply_retention().await;
+
+    let held = [
+        &oldest.0, &oldest.1, &older.0, &older.1, &newest.0, &newest.1,
+    ];
+    let mut answers = Vec::new();
+    for digest in held {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [false, false, true, true, true, true]);
+}
+
+#[tokio::test]
+async fn counts_an_index_and_its_platforms_as_one_image_and_expires_them_together() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (amd64, amd64_digest) = registry.pushed_manifest("amd64").await;
+    let (arm64, arm64_digest) = registry.pushed_manifest("arm64").await;
+    let index = image_index(&[(&amd64, &amd64_digest), (&arm64, &arm64_digest)]);
+    registry.pushed_index("multi", &index).await;
+    let index_digest = oci::blob_digest(&index);
+    let (_, newest) = registry.pushed_manifest("newest").await;
+
+    registry.apply_retention().await;
+
+    let mut answers = Vec::new();
+    for digest in [&index_digest, &amd64_digest, &arm64_digest, &newest] {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [false, false, false, true]);
+}
+
+#[tokio::test]
+async fn keeps_an_index_of_indexes_whole_while_it_is_kept() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (platform, platform_digest) = registry.pushed_manifest("platform").await;
+    let inner = image_index(&[(&platform, &platform_digest)]);
+    registry.pushed_index("inner", &inner).await;
+    let inner_digest = oci::blob_digest(&inner);
+    let outer = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": [{
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": inner_digest,
+            "size": inner.len(),
+        }],
+    }))
+    .expect("an index serialises");
+    registry.pushed_index("outer", &outer).await;
+
+    registry.apply_retention().await;
+
+    let mut answers = Vec::new();
+    for digest in [&oci::blob_digest(&outer), &inner_digest, &platform_digest] {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [true, true, true]);
+}
+
+#[tokio::test]
+async fn expires_a_signature_tagged_after_its_image_with_that_image() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (_, old) = registry.pushed_manifest("old").await;
+    let (_, old_signature) = registry
+        .pushed_manifest(&format!("{}.sig", old.replace(':', "-")))
+        .await;
+    let (_, new) = registry.pushed_manifest("new").await;
+    let (_, new_signature) = registry
+        .pushed_manifest(&format!("{}.sig", new.replace(':', "-")))
+        .await;
+
+    registry.apply_retention().await;
+
+    let mut answers = Vec::new();
+    for digest in [&old, &old_signature, &new, &new_signature] {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [false, false, true, true]);
+}
+
+#[tokio::test]
+async fn keeps_the_last_image_while_the_platforms_of_one_being_pushed_wait_for_their_index() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=2").await;
+    let (_, image) = registry.pushed_manifest("1").await;
+    let (_, amd64) = registry.pushed_untagged_manifest().await;
+    let (_, arm64) = registry.pushed_untagged_manifest().await;
+
+    registry.apply_retention().await;
+
+    let mut answers = Vec::new();
+    for digest in [&image, &amd64, &arm64] {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [true, true, true]);
+}
+
+#[tokio::test]
+async fn keeps_a_tagged_image_over_the_platform_of_a_push_that_never_finished() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (_, image) = registry.pushed_manifest("1").await;
+    registry.backdate(&image, 3).await;
+    let (_, abandoned) = registry.pushed_untagged_manifest().await;
+    registry.backdate(&abandoned, 2).await;
+
+    registry.apply_retention().await;
+
+    assert!(!is_held(&registry, &abandoned).await);
+    assert!(is_held(&registry, &image).await);
+}
+
+/// What retention would expire in `registry` under `rules`, as read now; answers when it read.
+async fn read_for_expiry(registry: &Registry, rules: &str) -> (OffsetDateTime, Vec<Digest>) {
+    let read_at = OffsetDateTime::now_utc();
+    let held = registry
+        .manifests()
+        .held(&registry.repository())
+        .await
+        .expect("what the repository holds is read");
+    let rules = rules.parse().expect("retention rules");
+    (read_at, expired(GRACE, rules, held))
+}
+
+/// Expires each of `digests`, read at `read_at`, as retention does.
+async fn expire(registry: &Registry, digests: &[Digest], read_at: OffsetDateTime) {
+    for digest in digests {
+        registry
+            .manifests()
+            .expire(&registry.repository(), digest, read_at)
+            .await
+            .expect("the manifest is expired or kept");
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_platform_an_index_pushed_while_retention_runs_lists() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (amd64, amd64_digest) = registry.pushed_manifest("amd64").await;
+    let (arm64, arm64_digest) = registry.pushed_manifest("arm64").await;
+    let first = image_index(&[(&amd64, &amd64_digest), (&arm64, &arm64_digest)]);
+    registry.pushed_index("first", &first).await;
+    for digest in [&amd64_digest, &arm64_digest, &oci::blob_digest(&first)] {
+        registry.backdate(digest, 3).await;
+    }
+    registry.pushed_manifest("newest").await;
+    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    let (riscv, riscv_digest) = registry.pushed_manifest("riscv").await;
+    let second = image_index(&[(&amd64, &amd64_digest), (&riscv, &riscv_digest)]);
+    registry.pushed_index("second", &second).await;
+
+    expire(&registry, &expiring, read_at).await;
+
+    assert!(is_held(&registry, &amd64_digest).await);
+}
+
+#[tokio::test]
+async fn keeps_an_untagged_image_tagged_while_retention_runs() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (old, old_digest) = registry.pushed_untagged_manifest().await;
+    registry.backdate(&old_digest, 3).await;
+    registry.pushed_manifest("newest").await;
+    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    registry.pushed_again("rollback", &old).await;
+
+    expire(&registry, &expiring, read_at).await;
+
+    assert!(is_held(&registry, &old_digest).await);
 }

@@ -49,7 +49,7 @@ impl Upkeep {
         steps.run("the sign-in clean-up", step).await;
         let step = identity::upkeep::reseal_totp(&durable, &totp);
         steps.run("the resealing of TOTP secrets", step).await;
-        let step = registry::upkeep::apply_repository_retention(&durable, &audit);
+        let step = registry::upkeep::apply_repository_retention(&durable, &audit, gc_grace);
         steps.run("retention", step).await;
         let step = policy::upkeep::lapse_expired_waivers(&durable, &audit);
         steps.run("the lapse of waivers", step).await;

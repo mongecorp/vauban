@@ -26,9 +26,15 @@ pub trait AdvisorySetChanges: Send + Sync {
 pub struct SetChanges {
     /// The set committed before it: 0 before the first.
     pub previous: i64,
-    /// The advisories it added or changed that no later set changed again.
+    /// The first [`CHANGED_ADVISORIES_LISTED`] advisories it added or changed that no later set
+    /// changed again, by feed and id.
     pub changed: Vec<ChangedAdvisory>,
+    /// How many advisories it changed in all.
+    pub changed_count: u64,
 }
+
+/// How many of the advisories a set changed are listed with it.
+pub const CHANGED_ADVISORIES_LISTED: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangedAdvisory {

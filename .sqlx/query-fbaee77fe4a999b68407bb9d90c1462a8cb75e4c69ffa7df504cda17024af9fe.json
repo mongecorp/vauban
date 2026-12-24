@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT artefact.digest AS \"manifest!\", listed.digest AS \"listed!\"\n               FROM (SELECT repository_id, artefact_id, digest FROM listed_manifest\n                     UNION\n                     SELECT repository_id, artefact_id, blob_digest FROM manifest_reference) AS listed\n               JOIN repository ON repository.id = listed.repository_id\n               JOIN artefact ON artefact.id = listed.artefact_id\n               JOIN artefact AS listed_artefact ON listed_artefact.digest = listed.digest\n               JOIN manifest AS held\n                 ON held.repository_id = listed.repository_id\n                AND held.artefact_id = listed_artefact.id\n               WHERE repository.name = $1 AND listed.digest <> artefact.digest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "manifest!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artefact",
+            "name": "digest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "listed!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "fbaee77fe4a999b68407bb9d90c1462a8cb75e4c69ffa7df504cda17024af9fe"
+}

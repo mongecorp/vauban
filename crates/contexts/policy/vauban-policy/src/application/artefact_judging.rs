@@ -3,7 +3,9 @@ use uuid::Uuid;
 use vauban_composition::contract::{
     ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
 };
-use vauban_intel::contract::{ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding};
+use vauban_intel::contract::{
+    AdvisoryRecords, ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding,
+};
 use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::Holding;
 use vauban_storage::contract::Digest;
@@ -15,6 +17,7 @@ use super::port::{
     VerdictKeys, Waivers, one_at_a_time,
 };
 use super::pull_enforcement::refusal;
+use super::reaching_waivers::with_waivers_reaching;
 use crate::domain::{
     ArtefactFacts, Decision, Finding, InheritedPolicy, Judged, JudgedFinding, Policy, Severity,
     SupplyStanding, UnevaluableReason, Verdict, VerdictKey, Waiver,
@@ -59,7 +62,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -236,6 +239,9 @@ where
             advisory_set_version: claims_read_in.unwrap_or(key.advisory_set_version),
             ..key
         };
+        let facts = with_waivers_reaching(facts, &self.findings)
+            .await
+            .map_err(failed)?;
         let verdict = inherited.judge(key, &facts, now);
         Ok(Reached {
             valid_until: inherited.holds_until(&verdict, &facts, now),
@@ -411,7 +417,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -454,7 +460,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -472,7 +478,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -510,7 +516,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -572,7 +578,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -637,6 +643,9 @@ where
             let (facts, claims_read_in) = self
                 .on_signed_supply(&inherited, facts, &holding.digest, holding.authority)
                 .await?;
+            let facts = with_waivers_reaching(facts, &self.findings)
+                .await
+                .map_err(failed)?;
             let judged = Judged {
                 repository: holding.repository.clone(),
                 artefact,
@@ -654,7 +663,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,
@@ -690,7 +699,7 @@ where
     C: VerdictCache,
     O: ArtefactCompositions,
     N: AwaitedCompositions,
-    F: ArtefactFindings,
+    F: ArtefactFindings + AdvisoryRecords,
     A: CurrentAdvisorySet,
     P: InheritedPolicies,
     W: Waivers,

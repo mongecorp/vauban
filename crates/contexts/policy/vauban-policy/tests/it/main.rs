@@ -19,6 +19,7 @@ mod hourly_pull_logs;
 mod hourly_pulls;
 mod judge_among;
 mod judged_later;
+mod judged_on_claims;
 mod judging;
 mod judging_after_matching;
 mod kept_refusals;

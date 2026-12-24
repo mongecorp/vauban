@@ -1,6 +1,7 @@
 import { clearTranslations, loadTranslations } from '@angular/localize';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import type { GrantForm as Form } from './grant-form';
+import { expectFocusedAndBusy } from './sending.testing';
 
 const WAIVER = {
   advisory: 'CVE-2026-1234',
@@ -23,7 +24,13 @@ describe('GrantForm, translated', () => {
 
   function shown(suppressedFindings: number): string {
     const fixture = TestBed.createComponent(GrantForm);
-    fixture.componentRef.setInput('consequence', { waiver: WAIVER, suppressedFindings });
+    fixture.componentRef.setInput('consequence', {
+      waiver: WAIVER,
+      covers: [],
+      moreCovered: 0,
+      leavesOut: [],
+      suppressedFindings,
+    });
     fixture.detectChanges();
     return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
   }
@@ -49,12 +56,68 @@ describe('GrantForm', () => {
     ({ GrantForm } = await import('./grant-form'));
   });
 
-  function reached(waiver: object): string {
+  function considered(consequence: object): HTMLElement {
     const fixture = TestBed.createComponent(GrantForm);
-    fixture.componentRef.setInput('consequence', { waiver, covers: [], suppressedFindings: 0 });
+    fixture.componentRef.setInput('consequence', {
+      waiver: WAIVER,
+      covers: [],
+      moreCovered: 0,
+      leavesOut: [],
+      suppressedFindings: 0,
+      ...consequence,
+    });
     fixture.detectChanges();
-    return ((fixture.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+    return fixture.nativeElement as HTMLElement;
   }
+
+  function read(page: HTMLElement): string {
+    return (page.textContent ?? '').replace(/\s+/g, ' ');
+  }
+
+  function codes(page: HTMLElement): (string | null)[] {
+    return Array.from(page.querySelectorAll('code')).map((code) => code.textContent);
+  }
+
+  function reached(waiver: object): string {
+    return read(considered({ waiver }));
+  }
+
+  it('says it covers what comes from its advisory alone, published later too', () => {
+    expect(read(considered({}))).toContain(
+      'It also covers any other advisory that comes from CVE-2026-1234 alone, even one published after it is granted, until it expires.',
+    );
+  });
+
+  it('names the advisory it leaves out, which concerns other CVEs too', () => {
+    const page = considered({ leavesOut: ['DSA-5000-1'] });
+
+    expect(read(page)).toContain(
+      'It doesn’t cover DSA-5000-1, which also concerns other CVEs: waive that one by its own id.',
+    );
+    expect(codes(page)).toContain('DSA-5000-1');
+  });
+
+  it('names each advisory it leaves out when there are several', () => {
+    const page = considered({ leavesOut: ['DSA-5000-1', 'DSA-5001-1', 'DSA-5002-1'] });
+
+    expect(read(page)).toContain(
+      'It doesn’t cover DSA-5000-1, DSA-5001-1, or DSA-5002-1, which also concern other CVEs: waive each by its own id.',
+    );
+    expect(codes(page).slice(-3)).toEqual(['DSA-5000-1', 'DSA-5001-1', 'DSA-5002-1']);
+  });
+
+  it('says nothing of leaving out when it leaves out none', () => {
+    expect(read(considered({ leavesOut: [] }))).not.toContain('It doesn’t cover');
+  });
+
+  it('counts the advisories it covers beyond those it names', () => {
+    expect(read(considered({ moreCovered: 3989 }))).toContain(
+      'Covers 3,989 more advisories, none found in what it waives.',
+    );
+    expect(read(considered({ moreCovered: 1 }))).toContain(
+      'Covers 1 more advisory, not found in what it waives.',
+    );
+  });
 
   it('names the repository a waiver on everything a repository holds reaches', () => {
     expect(
@@ -76,5 +139,52 @@ describe('GrantForm', () => {
     ).toContain(
       'It would waive CVE-2026-1234 for everything team-a/api holds, under team-a/all’s policy.',
     );
+  });
+
+  /** The form of a waiver a denial offers, justified, with `inputs` set by whoever shows it. */
+  async function justified(inputs: Record<string, unknown>) {
+    const fixture = TestBed.createComponent(GrantForm);
+    fixture.componentRef.setInput('prefill', WAIVER);
+    for (const [name, value] of Object.entries(inputs)) {
+      fixture.componentRef.setInput(name, value);
+    }
+    fixture.componentInstance.grantForm.justification().value.set('Accepted until the upgrade.');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture;
+  }
+
+  function button(fixture: ComponentFixture<Form>, name: string) {
+    return Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('button'),
+    ).find((candidate) => candidate.textContent?.trim() === name)!;
+  }
+
+  it('keeps the focus on a busy button while reviewing a waiver, and sends nothing more when pressed again', async () => {
+    const fixture = await justified({ isReviewing: true });
+    const considered = vi.fn();
+    fixture.componentInstance.consider.subscribe(considered);
+    const sending = button(fixture, 'Reviewing…');
+    sending.focus();
+
+    sending.click();
+    await fixture.whenStable();
+
+    expect(considered).not.toHaveBeenCalled();
+    expectFocusedAndBusy(sending);
+  });
+
+  it('keeps the focus on a busy button while granting a waiver, and sends nothing more when pressed again', async () => {
+    const consequence = { waiver: WAIVER, covers: [], suppressedFindings: 0 };
+    const fixture = await justified({ consequence, isGranting: true });
+    const granted = vi.fn();
+    fixture.componentInstance.grant.subscribe(granted);
+    const sending = button(fixture, 'Granting…');
+    sending.focus();
+
+    sending.click();
+
+    expect(granted).not.toHaveBeenCalled();
+    expectFocusedAndBusy(sending);
   });
 });

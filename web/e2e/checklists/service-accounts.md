@@ -23,6 +23,7 @@ does yet.
 | Token revoked         | "Revoked {token}." and "revoked {day} · kept for audit"             | the same                                                                                          |
 | Granted nothing       | "{account} is granted nothing yet, so a token would reach nothing." | `scenarios/service-account-granted-nothing.spec.ts` › "a token for a service account…"            |
 | Name taken            | "That name is taken."                                               | `scenarios/service-account-states.spec.ts` › "a service account’s name already held…"             |
+| Token's name taken    | the server's words beside the name, which holds the focus           | `service-accounts.spec.ts`                                                                        |
 | Proof asked           | "Prove it is you"                                                   | `scenarios/service-account-states.spec.ts` › "creating a service account more than five minutes…" |
 | Unavailable           | "The service accounts cannot be read for now…"                      | `scenarios/service-account-states.spec.ts` › "service accounts that cannot be read…"              |
 | Not offered           | "There are no service accounts for you to administer."              | `scenarios/administer-nothing.spec.ts` › "…no service accounts to administer"                     |
@@ -34,7 +35,7 @@ does yet.
 | Every check in `TEMPLATE.md`, in each state above                         |        |      |
 | Each account is a heading, and its tokens are read under it               |        |      |
 | A refused name is announced, read with its field, and stays as typed      |        |      |
-| Focus goes to the token's name, back when cancelled, then to its copy     |        |      |
+| Focus goes to the token's name, back when cancelled, then to its sentence |        |      |
 | The secret shown once can be copied by keyboard, and copying is announced |        |      |
 | Revoking is announced, and focus is not lost when the button leaves       |        |      |
 
