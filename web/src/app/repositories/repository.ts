@@ -229,7 +229,7 @@ const QUOTA_WARNING_SHARE = 0.9;
             }
           </section>
         }
-        <p role="status" class="text-sm" data-of="enforcement">{{ switchedSaid() }}</p>
+        <p role="status" class="text-sm" id="enforcement-switched">{{ switchedSaid() }}</p>
         <vb-enforcement-dialog
           [repository]="repository.name"
           [impact]="settings.impact()"

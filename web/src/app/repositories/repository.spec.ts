@@ -532,7 +532,7 @@ describe('Repository', () => {
 
   /** What the page announces of a change to its enforcement. */
   function switched(fixture: ComponentFixture<Repository>): string {
-    const said = (fixture.nativeElement as HTMLElement).querySelector('[data-of="enforcement"]');
+    const said = (fixture.nativeElement as HTMLElement).querySelector('#enforcement-switched');
     return (said?.textContent ?? '').trim();
   }
 
