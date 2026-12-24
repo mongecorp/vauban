@@ -13,7 +13,9 @@ use vauban_intel::application::port::{
     AffectedComponent, FeedsAccessError, FindingsAccess, FindingsRegister, FoundAdvisory,
     RegisterCursor, RegisterFilter, RegisterScope, RegisterTotal,
 };
-use vauban_intel::contract::{AdvisorySetUnavailable, CurrentAdvisorySet, FindingsUnavailable};
+use vauban_intel::contract::{
+    AdvisorySetUnavailable, BaseScore, CurrentAdvisorySet, FindingsUnavailable, Scoring,
+};
 use vauban_intel::infrastructure::http::{FindingsRegisterApi, findings_register_router};
 use vauban_policy_contract::{HeldFinding, WaiversInForce, WaiversInForceUnavailable};
 use vauban_registry::contract::{
@@ -33,6 +35,7 @@ fn found(advisory: &str, severity: Option<&str>) -> FoundAdvisory {
         affected: 3,
         released: 2,
         first_found_in: Some(12),
+        scoring: Scoring::NotScoredYet,
     }
 }
 
@@ -252,6 +255,59 @@ async fn states_no_severity_where_the_feed_states_none() {
     let body = read(vec![found("GHSA-7fh5-64p2-3v2j", None)], "/api/findings").await;
 
     assert_eq!(body["advisories"][0].get("severity"), None);
+}
+
+#[tokio::test]
+async fn gives_the_score_an_advisory_states_beside_its_severity() {
+    let register = vec![FoundAdvisory {
+        scoring: Scoring::Stated(BaseScore::new(7.5).expect("a base score")),
+        ..found("GHSA-7fh5-64p2-3v2j", Some("HIGH"))
+    }];
+
+    let body = read(register, "/api/findings").await;
+
+    assert_eq!(
+        (
+            body["advisories"][0]["score"].clone(),
+            body["advisories"][0]["isScoreStated"].clone()
+        ),
+        (json!(7.5), json!(true))
+    );
+}
+
+#[tokio::test]
+async fn states_no_score_where_the_advisory_states_none() {
+    let register = vec![FoundAdvisory {
+        scoring: Scoring::NoneStated,
+        ..found("GHSA-7fh5-64p2-3v2j", Some("HIGH"))
+    }];
+
+    let body = read(register, "/api/findings").await;
+
+    assert_eq!(
+        (
+            body["advisories"][0].get("score"),
+            body["advisories"][0].get("isScoreStated")
+        ),
+        (None, Some(&json!(false)))
+    );
+}
+
+#[tokio::test]
+async fn claims_nothing_of_a_score_not_read_yet() {
+    let body = read(
+        vec![found("GHSA-7fh5-64p2-3v2j", Some("HIGH"))],
+        "/api/findings",
+    )
+    .await;
+
+    assert_eq!(
+        (
+            body["advisories"][0].get("score"),
+            body["advisories"][0].get("isScoreStated")
+        ),
+        (None, None)
+    );
 }
 
 #[tokio::test]

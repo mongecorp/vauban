@@ -410,19 +410,21 @@ impl<S, P, X, Z, A> SecondFactorResetApi<S, P, X, Z, A> {
 }
 
 /// What ending and restoring a person's access needs: whose session asks, where access is kept,
-/// what hashes the password a restored person is left with, and who administers the install.
-pub struct AccessApi<S, X, H, Z, A> {
+/// what hashes the password a restored person is left with, who administers the install, and which
+/// repositories are declared.
+pub struct AccessApi<S, X, H, Z, A, D> {
     sessions: S,
     lifetime: SessionLifetime,
     access: X,
     passwords: H,
     authorisation: Z,
     audit: A,
+    directory: D,
     /// Where people reach Vauban, under which a reset link leads.
     public_url: Option<String>,
 }
 
-impl<S, X, H, Z, A> AccessApi<S, X, H, Z, A> {
+impl<S, X, H, Z, A, D> AccessApi<S, X, H, Z, A, D> {
     pub fn new(
         sessions: S,
         lifetime: SessionLifetime,
@@ -430,6 +432,7 @@ impl<S, X, H, Z, A> AccessApi<S, X, H, Z, A> {
         passwords: H,
         authorisation: Z,
         audit: A,
+        directory: D,
     ) -> Self {
         Self {
             sessions,
@@ -438,6 +441,7 @@ impl<S, X, H, Z, A> AccessApi<S, X, H, Z, A> {
             passwords,
             authorisation,
             audit,
+            directory,
             public_url: None,
         }
     }
@@ -452,18 +456,21 @@ impl<S, X, H, Z, A> AccessApi<S, X, H, Z, A> {
 }
 
 /// The routes an administrator ends and restores a person's access by.
-pub fn access_router<S, X, H, Z, A>(api: AccessApi<S, X, H, Z, A>) -> Router
+pub fn access_router<S, X, H, Z, A, D>(api: AccessApi<S, X, H, Z, A, D>) -> Router
 where
     S: Sessions + 'static,
     X: PersonAccess + 'static,
     H: Passwords + 'static,
-    Z: Authorisation + 'static,
+    Z: Authorisation + Reach + 'static,
     A: Audit + 'static,
+    D: RepositoryDirectory + 'static,
 {
     Router::new()
         .route(
             access::PATH,
-            delete(access::end::<S, X, H, Z, A>).put(access::restore::<S, X, H, Z, A>),
+            get(access::read::<S, X, H, Z, A, D>)
+                .delete(access::end::<S, X, H, Z, A, D>)
+                .put(access::restore::<S, X, H, Z, A, D>),
         )
         .with_state(Arc::new(api))
 }
@@ -1489,6 +1496,7 @@ where
         second_factors::prove_with_passkey,
         session_proof::prove,
         principals::list,
+        access::read,
         access::end,
         access::restore,
         second_factor_reset::reset,
