@@ -216,6 +216,9 @@ fn unavailable(failed: &MavenDownloadsUnavailable) -> Response {
         MavenDownloadsUnavailable::UpstreamFailed(_) => {
             plain(StatusCode::BAD_GATEWAY, "Bad gateway")
         }
+        MavenDownloadsUnavailable::UpstreamLimited { retry_after } => {
+            undecided("The upstream limits requests; retry later", *retry_after)
+        }
         MavenDownloadsUnavailable::Unavailable(_) => {
             plain(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable")
         }
@@ -231,5 +234,12 @@ mod tests {
         let refused = undecided("The release could not be evaluated", None);
 
         assert!(refused.extensions().get::<RefusedOnPurpose>().is_some());
+    }
+
+    #[test]
+    fn an_upstream_limiting_requests_is_a_meant_answer_even_with_no_wait() {
+        let limited =
+            unavailable(&MavenDownloadsUnavailable::UpstreamLimited { retry_after: None });
+        assert!(limited.extensions().get::<RefusedOnPurpose>().is_some());
     }
 }
