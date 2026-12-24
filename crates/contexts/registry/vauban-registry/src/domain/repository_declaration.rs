@@ -396,6 +396,16 @@ mod tests {
     }
 
     #[test]
+    fn a_remote_covering_an_npm_scope_keeps_the_group_its_grant_names() {
+        assert_eq!(
+            declarations(&["acme=https://registry.example/npm/@acme;ecosystem=npm;read=@backend"])
+                .unwrap()[0]
+                .grants,
+            [(Action::Read, vec!["@backend".to_owned()])]
+        );
+    }
+
+    #[test]
     fn a_grant_may_name_a_principal_holding_an_at_sign() {
         assert_eq!(
             declarations(&["team/app;read=jordan@corp.example"]).unwrap()[0].grants,

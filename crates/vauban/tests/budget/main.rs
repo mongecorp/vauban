@@ -17,6 +17,7 @@ mod outbox_backlog;
 mod own_database;
 mod page_judging;
 mod percentile;
+mod principal_groups;
 mod pull_enforcement;
 mod round_trips;
 #[allow(dead_code, reason = "shared with the specs, which use all of it")]

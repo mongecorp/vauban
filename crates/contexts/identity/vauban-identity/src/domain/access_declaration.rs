@@ -1,24 +1,67 @@
 use std::collections::BTreeMap;
 
+use std::fmt;
+use std::marker::PhantomData;
+
 use serde::Deserialize;
+use serde::de::{Deserializer, Error as _, MapAccess, Visitor};
 use vauban_identity_contract::Action;
+
+use super::{InvalidPrincipalGroup, PrincipalGroups};
 
 /// Who may do what on each repository, by the repository's name and by principal name, as a
 /// declaration of its own beside the repositories.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AccessDeclaration {
+    groups: PrincipalGroups,
     repositories: BTreeMap<String, Vec<(Action, Vec<String>)>>,
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the access declaration cannot be read: {0}")]
-pub struct InvalidAccess(#[from] serde_json::Error);
+pub enum InvalidAccess {
+    #[error("the access declaration cannot be read: {0}")]
+    Unreadable(#[from] serde_json::Error),
+    #[error("the access declaration cannot be read: {0}")]
+    Group(#[from] InvalidPrincipalGroup),
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Declared {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "each_once")]
+    groups: BTreeMap<String, Vec<String>>,
+    #[serde(default, deserialize_with = "each_once")]
     repositories: BTreeMap<String, DeclaredRights>,
+}
+
+/// A map in which a key given twice is refused by its name, where JSON would keep the last.
+fn each_once<'de, D, V>(deserializer: D) -> Result<BTreeMap<String, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    struct EachOnce<V>(PhantomData<V>);
+
+    impl<'de, V: Deserialize<'de>> Visitor<'de> for EachOnce<V> {
+        type Value = BTreeMap<String, V>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("an object naming each key once")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut kept = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry::<String, V>()? {
+                if kept.contains_key(&key) {
+                    return Err(A::Error::custom(format!("`{key}` is named twice")));
+                }
+                kept.insert(key, value);
+            }
+            Ok(kept)
+        }
+    }
+
+    deserializer.deserialize_map(EachOnce(PhantomData))
 }
 
 #[derive(Deserialize)]
@@ -52,7 +95,8 @@ impl DeclaredRights {
 }
 
 impl AccessDeclaration {
-    /// The declaration `text` holds, as JSON: `{"repositories": {"<name>": {"read": [...]}}}`.
+    /// The declaration `text` holds, as JSON: `{"groups": {"<name>": [...]}, "repositories":
+    /// {"<name>": {"read": [...]}}}`.
     pub fn read(text: &str) -> Result<Self, InvalidAccess> {
         let declared: Declared = serde_json::from_str(text)?;
         let repositories = declared
@@ -60,7 +104,15 @@ impl AccessDeclaration {
             .into_iter()
             .map(|(name, rights)| (name, rights.granted()))
             .collect();
-        Ok(Self { repositories })
+        Ok(Self {
+            groups: PrincipalGroups::of(declared.groups)?,
+            repositories,
+        })
+    }
+
+    /// The groups it declares.
+    pub fn groups(&self) -> &PrincipalGroups {
+        &self.groups
     }
 
     /// The names of the repositories it gives rights on, in order.
@@ -110,6 +162,32 @@ mod tests {
         let refused = AccessDeclaration::read(r#"{"repos": {}}"#);
 
         assert!(refused.unwrap_err().to_string().contains("repos"));
+    }
+
+    #[test]
+    fn refuses_a_repository_named_twice_naming_it() {
+        let refused = AccessDeclaration::read(
+            r#"{"repositories": {"web": {"read": ["ana"]}, "web": {"read": ["ben"]}}}"#,
+        );
+
+        assert!(refused.unwrap_err().to_string().contains("`web`"));
+    }
+
+    #[test]
+    fn refuses_a_group_declared_twice_naming_it() {
+        let refused =
+            AccessDeclaration::read(r#"{"groups": {"backend": ["ana"], "backend": ["ben"]}}"#);
+
+        assert!(refused.unwrap_err().to_string().contains("`backend`"));
+    }
+
+    #[test]
+    fn refuses_a_right_given_twice_on_one_repository_naming_it() {
+        let refused = AccessDeclaration::read(
+            r#"{"repositories": {"web": {"read": ["ana"], "read": ["ben"]}}}"#,
+        );
+
+        assert!(refused.unwrap_err().to_string().contains("read"));
     }
 
     #[test]

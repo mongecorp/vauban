@@ -7,6 +7,7 @@ mod invitation;
 mod passkey_relying_party;
 mod password;
 mod password_reset;
+mod principal_group;
 mod principal_name;
 mod provider_identity;
 mod recovery_code;
@@ -35,6 +36,7 @@ pub use passkey_relying_party::{
 };
 pub use password::{Password, PasswordHash};
 pub use password_reset::{RESET_LINK_LIFETIME, ResetHash, ResetSecret};
+pub use principal_group::{GROUP_MARK, InvalidPrincipalGroup, PrincipalGroups};
 pub use principal_name::{InvalidPrincipalName, PrincipalName};
 pub use provider_identity::{ExternalIdentity, ProviderClaims, ProviderSignIn, ProviderStateHash};
 pub use recovery_code::{RECOVERY_CODES_ISSUED, RecoveryCode, RecoveryCodeHash};
