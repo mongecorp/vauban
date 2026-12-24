@@ -1,0 +1,14 @@
+{{- if and .Values.registry.enabled .Values.registry.access }}
+{{- if not .Values.registry.repositories }}
+{{- fail "registry.access gives rights on repositories, but registry.repositories declares none" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-access
+  labels:
+    {{- include "vauban.labels" . | nindent 4 }}
+    app.kubernetes.io/component: declare
+data:
+  access.json: {{ toJson .Values.registry.access | quote }}
+{{- end }}

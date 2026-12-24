@@ -3,9 +3,10 @@
 use std::time::Duration;
 
 use time::OffsetDateTime;
+use vauban_policy_contract::PromotionDecision;
+use vauban_registry::application::Expiring;
 use vauban_registry::application::port::Manifests;
-use vauban_registry::domain::expired;
-use vauban_storage::contract::Digest;
+use vauban_registry::domain::{HeldManifest, expired};
 
 use crate::oci;
 
@@ -26,13 +27,16 @@ async fn retaining(rules: &str) -> Registry {
 
 /// What the trail heard about this registry's own repository.
 fn expired_here(registry: &Registry) -> Vec<String> {
+    expired_in(registry, &registry.name)
+}
+
+/// What the trail heard about the repository named.
+fn expired_in(registry: &Registry, name: &str) -> Vec<String> {
     registry
         .accounted()
         .into_iter()
         .filter_map(|accounted| match accounted {
-            Accounted::ManifestExpired { repository, digest } if repository == registry.name => {
-                Some(digest)
-            }
+            Accounted::ManifestExpired { repository, digest } if repository == name => Some(digest),
             _ => None,
         })
         .collect()
@@ -103,6 +107,155 @@ async fn expires_nothing_from_a_retired_repository() {
     registry.apply_retention().await;
 
     assert_eq!(expired_here(&registry), Vec::<String>::new());
+}
+
+/// A registry of two images, and a remote of all it holds, declared with `rules`.
+struct Mirrored {
+    origin: Registry,
+    served: oci::Served,
+    mirror: Registry,
+    images: [String; 2],
+}
+
+impl Mirrored {
+    async fn ruled(rules: &str) -> Self {
+        let unique = uuid::Uuid::now_v7().simple();
+        let images = ["app", "base"].map(|image| format!("origin/{unique}/{image}"));
+        let origin = Registry::declaring_all(&images).await;
+        let served = origin.serve().await;
+        let declaration = format!("mirror/{unique}={};{rules}", served.registry_url());
+        let mirror = Registry::declaring_all(&[declaration]).await;
+        Self {
+            origin,
+            served,
+            mirror,
+            images,
+        }
+    }
+
+    /// Pushes an image to the registry and pulls it through the remote; answers its digest.
+    async fn fetched(&self, image: &str, tag: &str) -> String {
+        let (_, digest) = self.origin.pushed_manifest_into(image, tag).await;
+        let response = self.mirror.manifest_below(image, tag).await;
+        assert_eq!(response.status, StatusCode::OK);
+        digest
+    }
+
+    /// The repository `image` is held in, below the remote.
+    fn below(&self, image: &str) -> String {
+        format!("{}/{image}", self.mirror.name)
+    }
+
+    fn expired(&self, image: &str) -> Vec<String> {
+        expired_in(&self.mirror, &self.below(image))
+    }
+}
+
+#[tokio::test]
+async fn keeps_the_images_fetched_last_of_each_path_below_a_remote() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mirrored = Mirrored::ruled("keep-last=1").await;
+    let [app, base] = &mirrored.images;
+    let first = mirrored.fetched(app, "1").await;
+    mirrored.fetched(app, "2").await;
+    mirrored.fetched(base, "1").await;
+
+    mirrored.mirror.apply_retention().await;
+
+    assert_eq!(
+        (mirrored.expired(app), mirrored.expired(base)),
+        (vec![first], vec![])
+    );
+}
+
+#[tokio::test]
+async fn expires_below_a_remote_what_was_fetched_before_the_days_it_keeps() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mirrored = Mirrored::ruled("keep-days=30").await;
+    let [app, _] = &mirrored.images;
+    let stale = mirrored.fetched(app, "old").await;
+    let below = mirrored.below(app);
+    mirrored.mirror.backdate_in(&below, &stale, 40).await;
+    mirrored.fetched(app, "new").await;
+
+    mirrored.mirror.apply_retention().await;
+
+    assert_eq!(mirrored.expired(app), [stale]);
+}
+
+#[tokio::test]
+async fn fetches_again_an_image_expired_below_a_remote_once_it_is_asked_for() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mirrored = Mirrored::ruled("keep-last=1").await;
+    let [app, _] = &mirrored.images;
+    let first = mirrored.fetched(app, "1").await;
+    mirrored.fetched(app, "2").await;
+    mirrored.mirror.apply_retention().await;
+
+    let response = mirrored.mirror.manifest_below(app, "1").await;
+
+    assert_eq!(
+        (mirrored.expired(app), response.status),
+        (vec![first], StatusCode::OK)
+    );
+}
+
+#[tokio::test]
+async fn an_image_below_a_remote_declared_with_retention_of_its_own_is_kept_by_that() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mirrored = Mirrored::ruled("keep-last=1").await;
+    let [app, _] = &mirrored.images;
+    let first = mirrored.fetched(app, "1").await;
+    mirrored.fetched(app, "2").await;
+    mirrored.fetched(app, "3").await;
+    let upstream = mirrored.served.repository_url(app);
+    let declaration = format!("{}={upstream};keep-last=2", mirrored.below(app));
+    Registry::declaring_all(&[declaration]).await;
+
+    mirrored.mirror.apply_retention().await;
+
+    assert_eq!(mirrored.expired(app), [first]);
+}
+
+#[tokio::test]
+async fn keeps_whole_where_it_was_promoted_an_image_expired_below_a_remote() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mut mirrored = Mirrored::ruled("keep-last=1").await;
+    let gate = oci::AskedGate::deciding(PromotionDecision::Promote);
+    mirrored.mirror = mirrored.mirror.promoting(gate);
+    let [app, _] = &mirrored.images;
+    let first = mirrored.fetched(app, "1").await;
+    let target = Registry::start().await.name;
+    let promoted = mirrored
+        .mirror
+        .promote_from(&mirrored.below(app), &target, &first, "1")
+        .await;
+    mirrored.fetched(app, "2").await;
+
+    mirrored.mirror.apply_retention().await;
+
+    let served = mirrored.mirror.manifest_in(&target, "1").await;
+    let config = served.json()["config"]["digest"].clone();
+    let config = config.as_str().expect("an image has a config");
+    assert_eq!(
+        (promoted.status, mirrored.expired(app), served.status),
+        (StatusCode::CREATED, vec![first], StatusCode::OK)
+    );
+    assert!(!mirrored.mirror.is_unreferenced(config).await);
+}
+
+#[tokio::test]
+async fn expires_nothing_below_a_retired_remote() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let mirrored = Mirrored::ruled("keep-last=1").await;
+    let [app, _] = &mirrored.images;
+    mirrored.fetched(app, "1").await;
+    mirrored.fetched(app, "2").await;
+    mirrored.mirror.retire().await;
+
+    mirrored.mirror.apply_retention().await;
+
+    assert_eq!(mirrored.expired(app), Vec::<String>::new());
 }
 
 async fn is_held(registry: &Registry, digest: &str) -> bool {
@@ -242,24 +395,29 @@ async fn keeps_a_tagged_image_over_the_platform_of_a_push_that_never_finished() 
     assert!(is_held(&registry, &image).await);
 }
 
-/// What retention would expire in `registry` under `rules`, as read now; answers when it read.
-async fn read_for_expiry(registry: &Registry, rules: &str) -> (OffsetDateTime, Vec<Digest>) {
+/// What `registry` holds as retention reads it now, and when it read.
+async fn read_for_expiry(registry: &Registry) -> (OffsetDateTime, Vec<HeldManifest>) {
     let read_at = OffsetDateTime::now_utc();
     let held = registry
         .manifests()
         .held(&registry.repository())
         .await
         .expect("what the repository holds is read");
-    let rules = rules.parse().expect("retention rules");
-    (read_at, expired(GRACE, rules, held))
+    (read_at, held)
 }
 
-/// Expires each of `digests`, read at `read_at`, as retention does.
-async fn expire(registry: &Registry, digests: &[Digest], read_at: OffsetDateTime) {
-    for digest in digests {
-        registry
-            .manifests()
-            .expire(&registry.repository(), digest, read_at)
+/// Expires what `rules` no longer keep of `held`, read at `read_at`, as retention does.
+async fn expired_since(
+    registry: &Registry,
+    rules: &str,
+    (read_at, held): (OffsetDateTime, Vec<HeldManifest>),
+) {
+    let rules = rules.parse().expect("retention rules");
+    let (manifests, repository) = (registry.manifests(), registry.repository());
+    let mut expiring = Expiring::read_at(read_at);
+    for manifest in expired(GRACE, rules, &held) {
+        expiring
+            .expire(&manifests, &repository, manifest)
             .await
             .expect("the manifest is expired or kept");
     }
@@ -277,12 +435,12 @@ async fn keeps_a_platform_an_index_pushed_while_retention_runs_lists() {
         registry.backdate(digest, 3).await;
     }
     registry.pushed_manifest("newest").await;
-    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    let read = read_for_expiry(&registry).await;
     let (riscv, riscv_digest) = registry.pushed_manifest("riscv").await;
     let second = image_index(&[(&amd64, &amd64_digest), (&riscv, &riscv_digest)]);
     registry.pushed_index("second", &second).await;
 
-    expire(&registry, &expiring, read_at).await;
+    expired_since(&registry, "keep-last=1", read).await;
 
     assert!(is_held(&registry, &amd64_digest).await);
 }
@@ -294,10 +452,41 @@ async fn keeps_an_untagged_image_tagged_while_retention_runs() {
     let (old, old_digest) = registry.pushed_untagged_manifest().await;
     registry.backdate(&old_digest, 3).await;
     registry.pushed_manifest("newest").await;
-    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    let read = read_for_expiry(&registry).await;
     registry.pushed_again("rollback", &old).await;
 
-    expire(&registry, &expiring, read_at).await;
+    expired_since(&registry, "keep-last=1", read).await;
 
     assert!(is_held(&registry, &old_digest).await);
+}
+
+#[tokio::test]
+async fn keeps_what_is_attached_to_an_image_tagged_while_retention_runs() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (old, old_digest) = registry.pushed_untagged_manifest().await;
+    let (_, signature) = registry
+        .pushed_manifest(&format!("{}.sig", old_digest.replace(':', "-")))
+        .await;
+    let (_, sbom) = registry
+        .pushed_referrer(&old, &old_digest, "application/spdx+json")
+        .await;
+    let (_, sbom_signature) = registry
+        .pushed_manifest(&format!("{}.sig", sbom.replace(':', "-")))
+        .await;
+    let all = [&old_digest, &signature, &sbom, &sbom_signature];
+    for digest in all {
+        registry.backdate(digest, 3).await;
+    }
+    registry.pushed_manifest("newest").await;
+    let read = read_for_expiry(&registry).await;
+    registry.pushed_again("rollback", &old).await;
+
+    expired_since(&registry, "keep-last=1", read).await;
+
+    let mut answers = Vec::new();
+    for digest in all {
+        answers.push(is_held(&registry, digest).await);
+    }
+    assert_eq!(answers, [true; 4]);
 }

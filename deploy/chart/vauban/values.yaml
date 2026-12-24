@@ -48,7 +48,8 @@ serve:
     name: ""
     key: uri
   # The operator's principal, created at first start and never overwritten: keys `name` and
-  # `password`. Requires databaseSecret.
+  # `password`. Leave `password` out for a person who signs in through the identity provider, and
+  # name this Secret once they have signed in. Requires databaseSecret.
   bootstrapSecret:
     name: ""
   # The proxies in front of serve whose X-Forwarded-For names the client sign-in throttles by:
@@ -95,6 +96,14 @@ registry:
   # policy; left out, the screen decides. A repository dropped from the list is retired, never
   # deleted.
   repositories: []
+  # Who may do what on the repositories the list declares, by name, applied with it, e.g.
+  #   repositories:
+  #     team/app:
+  #       read: [jordan, ci]
+  #       write: [ci]
+  # Each of `read`, `write`, `promote`, `waive` and `set-policy` lists principals or service
+  # accounts. A repository given rights on its line in `repositories` is given none here.
+  access: {}
   # The keys /v2/token signs bearer tokens with: `id=base64` pairs, comma-separated.
   signingKeysSecret:
     name: ""

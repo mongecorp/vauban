@@ -3478,7 +3478,7 @@
             }
           },
           "401": {
-            "description": "A bearer token that names nobody, or no session",
+            "description": "A bearer token that names nobody, a token's secret sent as one (`token-not-exchanged`: exchange it at /v2/token), or no session",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7899,7 +7899,7 @@
             }
           },
           "401": {
-            "description": "A bearer token that names nobody",
+            "description": "A bearer token that names nobody, or a token's secret sent as one: `token-not-exchanged` says to exchange it at /v2/token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10393,6 +10393,31 @@
           },
           "steps": {
             "$ref": "#/components/schemas/GettingStartedSteps"
+          }
+        }
+      },
+      "GrantAffordance": {
+        "type": "object",
+        "description": "`POST` a waiver, expiring by the latest day one may last to.",
+        "required": [
+          "method",
+          "href",
+          "latestExpiry"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "/api/waivers"
+          },
+          "latestExpiry": {
+            "type": "string",
+            "format": "date",
+            "description": "The latest day the waiver may expire on.",
+            "example": "2027-01-05"
+          },
+          "method": {
+            "type": "string",
+            "example": "POST"
           }
         }
       },
@@ -14966,12 +14991,19 @@
         "required": [
           "method",
           "href",
+          "latestExpiry",
           "prefill"
         ],
         "properties": {
           "href": {
             "type": "string",
             "example": "/api/waivers"
+          },
+          "latestExpiry": {
+            "type": "string",
+            "format": "date",
+            "description": "The latest day the waiver may expire on.",
+            "example": "2027-01-05"
           },
           "method": {
             "type": "string",
@@ -15098,7 +15130,7 @@
           "grant": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Affordance",
+                "$ref": "#/components/schemas/GrantAffordance",
                 "description": "Present when the caller may waive in some repository."
               },
               {

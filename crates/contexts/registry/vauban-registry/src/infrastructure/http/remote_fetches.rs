@@ -18,7 +18,8 @@ pub const FETCHED_AT_ONCE: usize = 4;
 /// How many more may wait for their turn.
 pub const MOST_WAITING: usize = 64;
 
-/// Fetches from upstreams, each in a task of its own that whoever asks for the same manifest joins.
+/// Fetches from upstreams, each in a task of its own that whoever asks for the same manifest joins;
+/// one that finds the manifest held by its turn asks the upstream nothing.
 pub struct RemoteFetches<R, M, S> {
     remote: Arc<PullThrough<R, M, S>>,
     running: Joined<(String, String), Result<(), NotFetched>>,
@@ -127,6 +128,13 @@ where
     else {
         return Err(NotFetched::NoUpstream);
     };
+    let held = remote.manifests.media_type(repository.name(), digest).await;
+    if held
+        .map_err(|error| not_fetched(repository.name(), digest, &error))?
+        .is_some()
+    {
+        return Ok(());
+    }
     let pulled = remote.pull(repository, upstream, &digest.to_string()).await;
     pulled
         .map(|_| ())

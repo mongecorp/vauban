@@ -12,6 +12,10 @@ export VAUBAN_MIGRATION_DATABASE_URL := env_var_or_default("VAUBAN_MIGRATION_DAT
 
 export VAUBAN_AUDIT_DATABASE_URL := env_var_or_default("VAUBAN_AUDIT_DATABASE_URL", \
   "postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban")
+# What every connection to PostgreSQL checks, `psql`'s too, unless its URL says otherwise.
+export PGSSLMODE := env_var_or_default("PGSSLMODE", "verify-full")
+export PGSSLROOTCERT := env_var_or_default("PGSSLROOTCERT", \
+  justfile_directory() / "deploy/local/postgres/tls/ca.crt")
 
 # Garage from `just up`; development values only.
 export VAUBAN_S3_ENDPOINT := env_var_or_default("VAUBAN_S3_ENDPOINT", "http://localhost:9000")
@@ -292,6 +296,10 @@ gradle-clients:
 maven-clients: gradle-clients
     ./tests/maven-clients/run.sh
 
+# podman and Helm push to Vauban and pull from it, unmodified; podman is refused an unsigned image.
+oci-clients: empty-outbox
+    ./tests/oci-clients/run.sh
+
 # A refused pull reads as DENIED to docker and crane, an outage as a served pull.
 enforcement:
     ./tests/enforcement/run.sh
@@ -548,7 +556,7 @@ ci-static: (disk "before ci-static") lint shell-check workflow-check secret-chec
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance oci-clients npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
@@ -592,6 +600,7 @@ hooks:
     @echo "core.hooksPath = $(git config core.hooksPath)"
 
 up: hooks && migrate
+    ./deploy/local/postgres/certificates.sh
     docker compose -f deploy/local/compose.yaml up -d --wait
     ./deploy/local/garage-bootstrap.sh
 

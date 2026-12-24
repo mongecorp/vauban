@@ -29,7 +29,7 @@ use crate::{database_pool, outbound};
 /// Where custody lives: the database that counts references, and the S3 durable store.
 #[derive(clap::Args)]
 pub struct DurableSettings {
-    #[arg(long, env = "DATABASE_URL")]
+    #[arg(long, env = "DATABASE_URL", hide_env_values = true)]
     pub database_url: Option<String>,
     #[command(flatten)]
     pub store: StoreSettings,

@@ -34,9 +34,9 @@ jobs:
 
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
         with: { just-version: 1.59.0 }
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with: { tool: cargo-deny, checksum: true }
-      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with: { tool: sqlx-cli@0.9.0 }
 
       - name: install oasdiff
@@ -88,9 +88,11 @@ jobs:
 
       - name: postgres at the floor
         run: |
-          docker run -d --name vauban-pg \
+          ./deploy/local/postgres/certificates.sh
+          docker run -d --name vauban-pg --entrypoint /vauban/start.sh \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=vauban \
             -v "${PWD}/deploy/local/initdb:/docker-entrypoint-initdb.d:ro" \
+            -v "${PWD}/deploy/local/postgres:/vauban:ro" \
             -p 5432:5432 "$(just image postgres-floor)"
           for _ in $(seq 60); do
             docker exec vauban-pg pg_isready -U postgres -d vauban && break

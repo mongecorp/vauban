@@ -3,7 +3,7 @@ use vauban_identity_contract::{
 };
 
 use super::{Grants, IdentityStoreError, Principals};
-use crate::domain::{Grant, PrincipalName};
+use crate::domain::{AccessDeclaration, Grant, InvalidAccess, PrincipalName};
 
 /// Authorisation standalone: a check is permitted when a grant says so, and denied otherwise
 ///. What anyone may read, every principal may read; the system does its housekeeping
@@ -43,10 +43,11 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
             .iter()
             .map(|resource| is_permitted_by_rule(actor, action, *resource))
             .collect();
+        let is_denied_by_rule = self.denied_by_rule(actor, action, resources).await?;
         let asked: Vec<(usize, Grant)> = resources
             .iter()
             .enumerate()
-            .filter(|(at, _)| !is_permitted[*at])
+            .filter(|(at, _)| !is_permitted[*at] && !is_denied_by_rule[*at])
             .flat_map(|(at, resource)| {
                 [actor, PrincipalId::ANONYMOUS]
                     .into_iter()
@@ -75,6 +76,32 @@ impl<G: Grants> Authorisation for LocalAuthorisation<G> {
                     Decision::denied(actor, action, *resource)
                 }
             })
+            .collect())
+    }
+}
+
+impl<G: Grants> LocalAuthorisation<G> {
+    /// Whether each resource is denied whatever is held: the install's administration and its
+    /// policy are a person's, never a service account's.
+    async fn denied_by_rule(
+        &self,
+        actor: PrincipalId,
+        action: Action,
+        resources: &[Resource],
+    ) -> Result<Vec<bool>, AuthorisationError> {
+        let is_a_person_s = |resource: &Resource| {
+            matches!(action, Action::Administer | Action::SetPolicy)
+                && *resource == Resource::install()
+        };
+        let is_service_account = resources.iter().any(is_a_person_s)
+            && self
+                .grants
+                .is_service_account(actor)
+                .await
+                .map_err(|error| AuthorisationError::Unavailable(Box::new(error)))?;
+        Ok(resources
+            .iter()
+            .map(|resource| is_service_account && is_a_person_s(resource))
             .collect())
     }
 }
@@ -120,26 +147,27 @@ fn is_own_credentials(actor: PrincipalId, action: Action, resource: Resource) ->
         && actor != PrincipalId::SYSTEM
 }
 
-/// Makes the principal named the install's administrator: it administers the install and sets
-/// its policy, each by a grant of its own, and by that alone reads no repository.
+/// Makes the person named the install's administrator: they administer the install and set its
+/// policy, each by a grant of their own, and by that alone read no repository.
 pub async fn appoint_install_administrator(
     principals: &impl Principals,
     grants: &impl Grants,
     name: &PrincipalName,
 ) -> Result<(), IdentityStoreError> {
-    let Some(credential) = principals.credential(name).await? else {
+    if principals.service_named(name).await?.is_some() {
+        return Err(IdentityStoreError(format!(
+            "`{name}` is a service account, and the install's administrator is a person"
+        )));
+    }
+    let Some(principal) = principals.named(name).await? else {
         return Err(IdentityStoreError(format!(
             "no principal is named `{name}`"
         )));
     };
-    let administrator = Grant::new(
-        credential.principal,
-        Action::Administer,
-        Resource::install(),
-    )
-    .expect("a principal can be granted administering the install");
+    let administrator = Grant::new(principal, Action::Administer, Resource::install())
+        .expect("a principal can be granted administering the install");
     grants.give(&administrator).await?;
-    let policy_setter = Grant::new(credential.principal, Action::SetPolicy, Resource::install())
+    let policy_setter = Grant::new(principal, Action::SetPolicy, Resource::install())
         .expect("a principal can be granted setting the install's policy");
     grants.give(&policy_setter).await
 }
@@ -149,6 +177,11 @@ pub async fn appoint_install_administrator(
 pub enum Holder {
     Anyone,
     Named(String),
+}
+
+/// Who may do what on the repositories, as the access declaration `text` says it.
+pub fn declared_access(text: &str) -> Result<AccessDeclaration, InvalidAccess> {
+    AccessDeclaration::read(text)
 }
 
 /// Makes the grants held on `repository` exactly those declared: gives what is new, takes back

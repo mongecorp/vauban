@@ -3,7 +3,7 @@
 use axum::Router;
 use sqlx::PgPool;
 use vauban_identity::application::{
-    PersonAccess, appoint_install_administrator, bootstrap_principal,
+    PersonAccess, Principals, appoint_install_administrator, bootstrap_principal,
     require_second_factors_from_install,
 };
 use vauban_identity::domain::{
@@ -101,22 +101,31 @@ impl SignIn {
     }
 }
 
-/// Creates the operator's principal unless it exists, and has it administer the install.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "VAUBAN_BOOTSTRAP_PRINCIPAL names `{0}`, an account nobody holds: this person signs in first, \
+     with the setting left out until then, or VAUBAN_BOOTSTRAP_PASSWORD creates the account"
+)]
+struct OperatorHeldByNobody(PrincipalName);
+
+/// Creates the operator's principal unless it exists or no password is given, and has it
+/// administer the install.
 async fn bootstrap(
     pool: &PgPool,
     settings: &IdentitySettings,
     passwords: &Argon2Passwords,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let (Some(name), Some(password)) = (
-        &settings.bootstrap_principal,
-        settings.bootstrap_password.clone(),
-    ) else {
+    let Some(name) = &settings.bootstrap_principal else {
         return Ok(());
     };
     let principals = PostgresPrincipals::new(pool.clone());
     let name: PrincipalName = name.parse()?;
-    let created =
-        bootstrap_principal(&principals, passwords, &name, &Password::new(password)).await?;
+    let created = match settings.bootstrap_password.clone() {
+        Some(password) => {
+            bootstrap_principal(&principals, passwords, &name, &Password::new(password)).await?
+        }
+        None => false,
+    };
     if PostgresPersonAccess::new(pool.clone())
         .has_ended(&name)
         .await?
@@ -125,6 +134,9 @@ async fn bootstrap(
             "vauban serve: the operator's principal `{name}` has had its access ended, left so"
         );
         return Ok(());
+    }
+    if principals.named(&name).await?.is_none() {
+        return Err(OperatorHeldByNobody(name).into());
     }
     let outcome = if created {
         "created"

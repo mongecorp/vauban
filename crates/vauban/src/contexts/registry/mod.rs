@@ -90,7 +90,7 @@ pub struct RegistrySettings {
     #[command(flatten)]
     pub durable: DurableSettings,
     /// The audit record, connected as the role that can only insert and read it.
-    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL", hide_env_values = true)]
     pub audit_database_url: Option<String>,
     /// The OCI repositories to declare, comma-separated: `name` for a local one,
     /// `name=registry[/path]` for a remote one, `name=[member+member]` for a virtual one; each
@@ -100,6 +100,11 @@ pub struct RegistrySettings {
     /// principals joined by `+`.
     #[arg(long, env = "VAUBAN_REPOSITORIES", value_delimiter = ',')]
     pub repositories: Vec<String>,
+    /// A JSON file of who may do what on the repositories declared, by repository name:
+    /// `{"repositories": {"name": {"read": [...], "write": [...], "promote": [...], "waive": [...],
+    /// "set-policy": [...]}}}`. A repository whose line grants rights is given none here.
+    #[arg(long, env = "VAUBAN_ACCESS_FILE")]
+    pub access_file: Option<std::path::PathBuf>,
     /// The keys bearer tokens are signed with, as `id=base64`, comma-separated: the first signs,
     /// every one verifies, so a key is rotated by listing a new one first.
     #[arg(long, env = "VAUBAN_TOKEN_SIGNING_KEYS", hide_env_values = true)]

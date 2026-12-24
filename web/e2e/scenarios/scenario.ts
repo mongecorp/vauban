@@ -122,13 +122,14 @@ export function applyDeclaration(declaration: string): void {
 }
 
 /**
- * Publishes `record` on the scenarios' advisory feed, beside every record published before it, then
- * syncs the feed as maintain's schedule does.
+ * Publishes `records` on the scenarios' advisory feed, beside every record published before them,
+ * then syncs the feed as maintain's schedule does.
  */
-export function syncAdvisory(record: { id: string }): void {
-  const file = join(mkdtempSync(join(tmpdir(), 'scenarios-advisory-')), `${record.id}.json`);
-  writeFileSync(file, JSON.stringify(record));
-  execFileSync('zip', ['-qj', scenariosFeed(), file]);
+export function syncAdvisory(...records: { id: string }[]): void {
+  const directory = mkdtempSync(join(tmpdir(), 'scenarios-advisory-'));
+  const files = records.map((record) => join(directory, `${record.id}.json`));
+  records.forEach((record, at) => writeFileSync(files[at], JSON.stringify(record)));
+  execFileSync('zip', ['-qj', scenariosFeed(), ...files]);
   syncScenariosFeed();
 }
 
@@ -153,6 +154,50 @@ function syncScenariosFeed(): void {
     '/usr/local/bin/vauban',
     'maintain',
   ]);
+}
+
+/** Runs `statement` as the migration role, as only seeding a state needs; answers what it reads. */
+function seeded(statement: string): string {
+  return execFileSync('psql', [
+    process.env['VAUBAN_MIGRATION_DATABASE_URL'] ?? '',
+    '-qtAc',
+    statement,
+  ]).toString();
+}
+
+/** Runs `act` as on an install whose feeds never synced, then gives the feeds back. */
+export async function whileNoFeedHasSynced(act: () => Promise<void>): Promise<void> {
+  const kept = seeded("SELECT coalesce(json_agg(feed), '[]') FROM feed").trim();
+  seeded('DELETE FROM feed');
+  try {
+    await act();
+  } finally {
+    seeded(
+      `INSERT INTO feed SELECT * FROM json_populate_recordset(NULL::feed, '${kept}') ON CONFLICT DO NOTHING`,
+    );
+  }
+}
+
+/** Runs `act` with every feed last refreshed more than a day ago, then refreshes them again. */
+export async function whileTheFeedsAreADayOld(act: () => Promise<void>): Promise<void> {
+  seeded("UPDATE feed SET last_refreshed_at = now() - interval '25 hours'");
+  try {
+    await act();
+  } finally {
+    seeded('UPDATE feed SET last_refreshed_at = now()');
+  }
+}
+
+/** Has `administrator` invite a person as `name`, who joins by the link and is signed in on `page`. */
+export async function joined(administrator: Page, page: Page, name: string): Promise<void> {
+  await administrator.goto('/supply/settings/principals');
+  await administrator.getByLabel('Name of the person to invite').fill(name);
+  await administrator.getByRole('button', { name: 'Invite', exact: true }).click();
+  const link = await administrator.getByText(/\/join#/).textContent();
+  await page.goto(link!.trim());
+  await page.getByLabel('Choose a password (required)').fill('violet tractor mumbles quietly');
+  await page.getByRole('button', { name: 'Join' }).click();
+  await expect(page.getByRole('button', { name: `Signed in as ${name}` })).toBeVisible();
 }
 
 /** Leaves sign-up open or closed, whatever an earlier scenario left, as an administrator does. */
@@ -199,6 +244,8 @@ export async function whileServeRunsWithout(left: RegExp, act: () => Promise<voi
       'scenarios-serve-unset',
       '--network',
       'host',
+      '--volumes-from',
+      'scenarios-serve',
       ...settings.flatMap((setting) => ['--env', setting]),
       inspected('{{.Config.Image}}'),
       'serve',

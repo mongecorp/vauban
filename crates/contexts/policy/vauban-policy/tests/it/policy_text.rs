@@ -218,6 +218,18 @@ fn the_readme_s_first_policy_example_refuses_on_the_severity_of_an_advisory() {
     assert_eq!(kind_of(&imported.rules()[0]), "severity_threshold");
 }
 
+#[test]
+fn refuses_a_kept_text_whose_rule_names_no_author_naming_the_rule() {
+    let kept = policy().to_text().replacen("author = \"alice\"\n", "", 1);
+
+    assert_eq!(
+        Policy::from_kept_text(&kept).map(|_| ()),
+        Err(InvalidPolicy::Unreadable(
+            "the kept rule `worst-findings` names no author or date".to_owned()
+        ))
+    );
+}
+
 const COMPOSITION_RULE: &str = r#"[[rules]]
 id = "complete-composition"
 author = "alice"

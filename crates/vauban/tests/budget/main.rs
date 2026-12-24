@@ -8,6 +8,7 @@ mod audit_record;
 mod draft_preview;
 mod findings_register;
 mod images_by_artefact;
+mod judged_after_push;
 mod matching;
 mod npm_remote;
 mod outbox_backlog;
@@ -18,6 +19,9 @@ mod page_judging;
 mod percentile;
 mod pull_enforcement;
 mod round_trips;
+#[allow(dead_code, reason = "shared with the specs, which use all of it")]
+#[path = "../it/served_registry.rs"]
+mod served_registry;
 #[path = "../it/unaccounted.rs"]
 mod unaccounted;
 mod waiver_register;

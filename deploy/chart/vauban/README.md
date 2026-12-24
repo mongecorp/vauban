@@ -14,12 +14,13 @@ path. This chart installs one release of it:
 The chart ships no database and no object store. It needs:
 
 - Kubernetes serving `apps/v1`, `batch/v1`, `autoscaling/v2`, `policy/v1` and `networking.k8s.io/v1`
-  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) only with `gateway.enabled`;
-  the Prometheus Operator's CRDs only with `monitoring.*`.
+  (1.23 or later); the Gateway API (`gateway.networking.k8s.io/v1`) with `gateway.enabled`; the
+  Prometheus Operator's CRDs only with `monitoring.*`.
 - PostgreSQL 14 or later, prepared once with three roles and a schema.
 - An S3-compatible store and its bucket, for the registry. It must be read-after-write consistent,
   as Garage and S3 are: an object just written is read back.
-- An ingress controller or a Gateway that terminates TLS in front of it.
+- A Gateway API controller, or an ingress controller on a cluster without one, that terminates TLS in
+  front of it.
 
 ## Versions
 
@@ -30,7 +31,10 @@ names the images it installs: install a chart version, never an image tag of you
 ## Installing
 
 `examples/first-install.yaml` is a complete first install: the web interface, sign-in and the
-registry behind ingress-nginx. The steps below create everything it names.
+registry behind a Gateway of the chart's own. The steps below create everything it names, but the
+GatewayClass, which the cluster's Gateway controller brings: name yours in `gateway.className`. To use a
+Gateway you already run, name it in `gateway.parentRef` instead; on a cluster without the Gateway API,
+replace `gateway` by `ingress`, with the same `className`, `host` and `tlsSecret`.
 
 **1. Prepare PostgreSQL.** Create the three roles and the schema, as the repository's README
 shows under [Installing](https://github.com/mongecorp/vauban#installing). The migrate hook's
@@ -63,7 +67,7 @@ kubectl -n vauban create secret generic vauban-token-signing \
 kubectl -n vauban create secret generic vauban-s3 \
   --from-literal=access-key-id=… --from-literal=secret-access-key=…
 
-# The certificate the Ingress presents, unless cert-manager issues it.
+# The certificate the Gateway presents, unless a cert-manager Certificate writes this Secret.
 kubectl -n vauban create secret tls vauban-tls --cert=tls.crt --key=tls.key
 ```
 
@@ -102,7 +106,7 @@ helm upgrade --install vauban oci://ghcr.io/mongecorp/charts/vauban --version <v
 
 The migrate hook runs first; if the preflight finds a gap, the install stops and its log says
 what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run the same command
-again. Once the pods are ready, sign in at `https://<ingress.host>` as the operator's principal.
+again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
 ## Advisory feeds
 
@@ -149,12 +153,9 @@ during a rollout.
 
 Back up first, as the repository's README shows under
 [Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring). To go back to
-the release before, use `helm rollback`: the schema stays as it is. Each release's migrations keep the
-release just before it working, `maintain` included, and none earlier: going back further means restoring.
-
-Installing the earlier chart instead is refused by its migrate hook, while the running release keeps
-serving. A GitOps tool goes back that way, by a revert in Git or by Argo CD's own rollback: put the newer
-version back in Git.
+the release before, use `helm rollback`, or install its chart again, as a revert in Git does: the schema
+stays as it is. Each release's migrations keep the release just before it working, `maintain` included, and
+none earlier: going back further means restoring.
 
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
@@ -170,12 +171,117 @@ old pods keep serving meanwhile.
 psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
 ```
 
-A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
-`vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
-time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and
-runs the Job once the new list is in place. Sync the whole application: Argo CD runs no hook when
-only some of its resources are synced. If the Job fails, the ConfigMap already matches Git, so
-correct the list, or sync again once the cause is gone.
+The install's administrator is a person. Before upgrading, have `bootstrapSecret` name one, who holds
+a password or has signed in through the identity provider: a `serve` naming a service account there
+stops at startup, saying so, while the old pods keep serving. A service account named there before
+no longer administers the install nor sets its policy. If it is used for nothing else, revoke its
+tokens: `GET /api/service-accounts/<name>/tokens` lists them, each live one offers its `revoke`
+address, and a registry client using one is refused two seconds later at most.
+
+A remote repository that covers a whole registry, declared with `keep-days`, `keep-last` or `quota`,
+used to leave the images held below it out of them. They now apply, though nothing in the list
+changed: the first `maintain` after the upgrade deletes what the two retention rules don't keep, and
+a remote already past its quota refuses an image it doesn't hold until there is room. Nothing lists
+beforehand what will be deleted: to decide later, take the rule out of the list before upgrading. What
+is deleted is a copy, fetched again when it is next asked for as long as its upstream still has it.
+Promote an image you can't fetch again first: what another repository holds of it is kept.
+
+Who may do what on those repositories can be given in `registry.access` instead of on each line:
+`registry.access.repositories.<name>` lists the principals for each of `read`, `write`, `promote`,
+`waive` and `set-policy`. A repository given rights on its line is given none there. The Job reads it
+as a file, from the ConfigMap `vauban-access`, and refuses the whole declaration, applying nothing,
+when the two do not match. Rights moved from the lines into `registry.access` are taken back by an
+older chart's Job or an older image applying the list, which reads the lines alone: roll back by
+putting them back on the lines first, or roll forward.
+
+A change of `registry.repositories` or `registry.access` alone restarts no pod. The list is kept in
+the ConfigMap `vauban-repositories` and the access in `vauban-access`, and the declare hook Job
+reads them there: `helm upgrade` runs the Job every time, and Argo CD sees either ConfigMap change,
+starts a sync if the application syncs by itself, and runs the Job once the new list is in place.
+Sync the whole application: Argo CD runs no hook when only some of its resources are synced. If the
+Job fails, the ConfigMaps already match Git, so correct the list, or sync again once the cause is
+gone.
+
+## Moving from an Ingress to a Gateway
+
+The chart routes through one of the two at a time, so a Gateway and a route of your own answer beside the
+Ingress while you switch. For a release named `vauban`, on Envoy Gateway and with cert-manager:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: { name: vauban-gateway, namespace: vauban }
+spec:
+  # Not the Ingress's Secret: a second Certificate written there is never ready.
+  secretName: vauban-gateway-tls
+  dnsNames: [vauban.example.com]
+  issuerRef: { kind: ClusterIssuer, name: letsencrypt }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: { name: edge, namespace: vauban }
+spec:
+  gatewayClassName: eg
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: vauban.example.com
+      tls: { certificateRefs: [{ name: vauban-gateway-tls }] }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: vauban-switch, namespace: vauban }
+spec:
+  parentRefs: [{ name: edge }]
+  hostnames: [vauban.example.com]
+  rules:
+    # serve.pathPrefixes
+    - matches:
+        - path: { type: PathPrefix, value: /api }
+        - path: { type: PathPrefix, value: /v2 }
+        - path: { type: PathPrefix, value: /npm }
+        - path: { type: PathPrefix, value: /maven }
+      timeouts: { request: 0s }
+      backendRefs: [{ name: vauban-serve, port: 80 }]
+    - backendRefs: [{ name: vauban-web, port: 80 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: edge, namespace: vauban }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: edge }]
+  tls: { minVersion: "1.3" }
+  headers:
+    lateResponseHeaders:
+      set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: vauban, namespace: vauban }
+spec:
+  # This route, and the chart's own from step 3.
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: vauban-switch }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: vauban }
+  timeout: { http: { connectionIdleTimeout: 60s } }
+```
+
+1. Apply it with your own host, issuer and GatewayClass. Once the Certificate and the Gateway are ready,
+   check the host through the Gateway's address while everyone still goes through the Ingress. An issuer
+   that answers HTTP-01 through the Ingress controller needs port 80 of the host to keep reaching that
+   controller, at every renewal too: else give it a Gateway API solver, or DNS-01.
+2. Send the host's traffic to the Gateway: change its DNS record, the load balancer's backend or the
+   CDN's origin. Both ways in answer meanwhile, so a slow DNS change breaks nothing. While the Ingress
+   controller holds the nodes' ports 80 and 443, the Gateway needs an address or a port of its own.
+3. Upgrade with `ingress.enabled: false`, `gateway.enabled: true`, the same `gateway.host`, and
+   `gateway.parentRef.name: edge`. Delete the `vauban-switch` route once you are sure to stay.
+
+To return before step 3, send the traffic back. After it, while `vauban-switch` is there, upgrade with
+the Ingress's values, then send the traffic back.
+
+Where Git declares the install, declare these objects there too: nothing else would put them back. If the
+proxies in `serve.trustedProxies` change with the edge, name both the old and the new while you switch.
 
 ## Pulling Vauban through Vauban
 
