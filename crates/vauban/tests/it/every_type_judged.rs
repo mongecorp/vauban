@@ -180,6 +180,92 @@ async fn a_chart_no_rule_refuses_is_served_with_its_composition_unknown() {
 }
 
 #[tokio::test]
+async fn a_chart_is_refused_under_the_default_policy_saying_what_clears_it() {
+    let registry = enforcing().await;
+    let chart = chart(&registry);
+
+    let answer = pulled(&registry, &chart, IMAGE);
+
+    assert_eq!(
+        (answer.status, answer.body.contains("known-components")),
+        (403, true),
+        "{}",
+        answer.body
+    );
+    assert!(answer.body.contains("An SBOM of it"), "{}", answer.body);
+}
+
+#[tokio::test]
+async fn an_attachment_whose_subject_is_not_held_is_refused_under_the_default_policy() {
+    let registry = enforcing().await;
+    let elsewhere = format!("sha256:{}", "ab".repeat(32));
+    let document = json!({ "bomFormat": "CycloneDX", "specVersion": "1.6", "components": [] });
+    let manifest = manifest_of(
+        &registry,
+        "application/vnd.oci.empty.v1+json",
+        b"{}",
+        CYCLONEDX,
+        document.to_string().as_bytes(),
+        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": elsewhere, "size": 1 } }),
+    );
+
+    let alone = registry.pushes(CHARTS, IMAGE, &manifest);
+
+    assert_eq!(pulled(&registry, &alone, IMAGE).status, 403);
+}
+
+#[tokio::test]
+async fn an_sbom_pushed_as_a_referrer_of_a_chart_is_served_under_the_default_policy() {
+    let registry = enforcing().await;
+    let chart = chart(&registry);
+    let document = json!({ "bomFormat": "CycloneDX", "specVersion": "1.6", "components": [] });
+    let manifest = manifest_of(
+        &registry,
+        "application/vnd.oci.empty.v1+json",
+        b"{}",
+        CYCLONEDX,
+        document.to_string().as_bytes(),
+        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": chart, "size": 1 } }),
+    );
+
+    let sbom = registry.pushes(CHARTS, IMAGE, &manifest);
+
+    assert_eq!(pulled(&registry, &sbom, IMAGE).status, 200);
+}
+
+/// An index listing `artefact` alone, as for one platform.
+fn index_of(registry: &ServedRegistry, artefact: &str) -> String {
+    let index = json!({
+        "schemaVersion": 2, "mediaType": INDEX,
+        "manifests": [{ "mediaType": IMAGE, "digest": artefact, "size": 1,
+                        "platform": { "architecture": "amd64", "os": "linux" } }],
+    });
+    registry.pushes(CHARTS, INDEX, &index.to_string())
+}
+
+#[tokio::test]
+async fn an_index_of_an_image_is_served_where_components_must_be_known() {
+    let registry = enforcing().await;
+    in_force(&registry, Rule::ComponentsKnown).await;
+    let image = image(&registry);
+
+    let index = index_of(&registry, &image);
+
+    assert_eq!(pulled(&registry, &index, INDEX).status, 200);
+}
+
+#[tokio::test]
+async fn a_chart_an_index_lists_is_refused_where_components_must_be_known() {
+    let registry = enforcing().await;
+    in_force(&registry, Rule::ComponentsKnown).await;
+    let chart = chart(&registry);
+
+    index_of(&registry, &chart);
+
+    assert_eq!(pulled(&registry, &chart, IMAGE).status, 403);
+}
+
+#[tokio::test]
 async fn an_image_index_is_served_where_a_signature_is_required() {
     let registry = enforcing().await;
     let image = image(&registry);

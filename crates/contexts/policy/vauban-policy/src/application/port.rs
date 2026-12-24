@@ -408,14 +408,25 @@ pub enum ProvenanceEvidenceError {
     Unavailable(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
-/// What a signed SBOM supplied for an artefact Vauban could not read holds, where one stands in.
+/// What an SBOM must claim to stand in for a composition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claiming {
+    /// A component Vauban compares, for an artefact it could not read.
+    SomethingCompared,
+    /// A component beside the artefact itself, compared or not, for one of a type nothing composes.
+    SomethingInside,
+}
+
+/// What a signed SBOM supplied for an artefact Vauban does not know the components of holds, where
+/// one stands in.
 pub trait SignedSupply: Send + Sync {
-    /// The first SBOM recorded for `digest` that `authority` trusts the signer of and that names a
-    /// component Vauban compares; none where no SBOM does.
+    /// The first SBOM recorded for `digest` that `authority` trusts the signer of and that claims
+    /// what is asked; none where no SBOM does.
     fn stand_in(
         &self,
         digest: &Digest,
         authority: Uuid,
+        claiming: Claiming,
     ) -> impl Future<Output = Result<Option<StandIn>, SignedSupplyError>> + Send;
 }
 

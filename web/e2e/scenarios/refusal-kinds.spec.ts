@@ -7,6 +7,7 @@ import {
   SCENARIO_BUILD,
   SCENARIO_SIGNER,
   pulledManifest,
+  pushedChart,
   pushedImage,
   pushedSigned,
 } from '../fixtures/registry';
@@ -35,6 +36,7 @@ const REPOSITORIES = [
   'algorithm',
   'provenance',
   'licence',
+  'components',
   'age',
   'advisory-data',
 ].map((name) => `scenarios/refusal-${name}`);
@@ -323,6 +325,21 @@ test('a refusal on a licence names the package whose licence could not be determ
       `Vauban could not determine the licence of pkg:deb/debian/${UNAFFECTED[0]!.name}@1.0`,
     );
     await expectAccessible(page, 'a denial for a licence not determined');
+  });
+});
+
+test('a refusal of a chart says its components are not known, and what would clear it', async ({
+  page,
+}) => {
+  const repository = 'scenarios/refusal-components';
+  const digest = await pushedChart(page.request, OPERATOR, repository, '1.0.0');
+
+  await whileInForce(page, 'kind = "components_known"', async () => {
+    await openedDenialOf(page, repository, digest);
+    const main = page.getByRole('main');
+    await expect(main).toContainText('Vauban does not know its components.');
+    await expect(main).toContainText(`signed by a signer ${repository} trusts`);
+    await expectAccessible(page, 'a denial of a chart whose components are not known');
   });
 });
 

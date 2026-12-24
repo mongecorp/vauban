@@ -258,6 +258,48 @@ export async function pushedSbomAbout(
   return digest;
 }
 
+/** Pushes a Helm chart to `repository`, as `helm push` stores it; answers its manifest's digest. */
+export async function pushedChart(
+  app: APIRequestContext,
+  principal: string,
+  repository: string,
+  version: string,
+): Promise<string> {
+  const request = await requests.newContext({ baseURL: REGISTRY });
+  const bearer = await bearerFor(app, request, principal, repository);
+  const config = Buffer.from(JSON.stringify({ apiVersion: 'v2', name: 'scenarios', version }));
+  const chart = Buffer.from(`a chart ${version}`);
+  const [configDigest, chartDigest] = [
+    await pushedBlob(request, bearer, repository, config),
+    await pushedBlob(request, bearer, repository, chart),
+  ];
+  const manifest = Buffer.from(
+    JSON.stringify({
+      schemaVersion: 2,
+      mediaType: OCI_MANIFEST,
+      config: {
+        mediaType: 'application/vnd.cncf.helm.config.v1+json',
+        digest: configDigest,
+        size: config.length,
+      },
+      layers: [
+        {
+          mediaType: 'application/vnd.cncf.helm.chart.content.v1.tar+gzip',
+          digest: chartDigest,
+          size: chart.length,
+        },
+      ],
+    }),
+  );
+  const put = await request.put(`/v2/${repository}/manifests/${version}`, {
+    headers: { authorization: `Bearer ${bearer}`, 'content-type': OCI_MANIFEST },
+    data: manifest,
+  });
+  expect(put.status(), await put.text()).toBe(201);
+  await request.dispose();
+  return digestOf(manifest);
+}
+
 /**
  * Pushes, as `pushedImage` does, a multi-arch image that lists `images`, each a digest already
  * pushed there by its platform's architecture; answers its digest.

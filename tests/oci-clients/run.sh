@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # podman and Helm, unmodified, against `serve` with `work` beside it: each signs in with a token and
-# pushes, then pulls back what it pushed; and where a signature is required, podman is refused an
-# unsigned image and Helm an unsigned chart, each printing why and the page to open. Real installs
-# use TLS: the plain HTTP both are let use here is the test's alone.
+# pushes, then pulls back what it pushed; where components must be known, Helm pushes a chart once its
+# SBOM is attached and signed; and where a signature is required, podman is refused an unsigned image
+# and Helm an unsigned chart, each printing why and the page to open. Real installs use TLS: the plain
+# HTTP both are let use here is the test's alone.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
 PODMAN_IMAGE="$(just image podman)"
+ORAS_IMAGE="$(just image oras)"
+COSIGN_IMAGE="$(just image cosign-2)"
 PORT="${VAUBAN_OCI_CLIENTS_PORT:-18086}"
 STAMP="$(date +%s)"
 PRINCIPAL="oci-clients-${STAMP}"
@@ -19,7 +22,7 @@ GUARDED="clients/guarded-${STAMP}"
 GUARDED_CHARTS="clients/guarded-charts-${STAMP}/hello"
 PODMAN="vauban-oci-clients-${STAMP}"
 RULE="oci-clients-signed-${STAMP}"
-REGISTRY="127.0.0.1:${PORT}"
+REGISTRY="localhost:${PORT}"
 WORK="$(mktemp -d)"
 started=$(date +%s)
 source tests/support/serve.sh
@@ -31,6 +34,13 @@ podman() { docker exec -i -w /work "${PODMAN}" podman "$@"; }
 
 helm() {
   HELM_CONFIG_HOME="${WORK}/helm" HELM_CACHE_HOME="${WORK}/helm" HELM_DATA_HOME="${WORK}/helm" command helm "$@"
+}
+
+# cosign's and oras's own images, signed in to the registry and working among the files they share.
+signing() {
+  local -A images=([cosign]="${COSIGN_IMAGE}" [oras]="${ORAS_IMAGE}")
+  docker run --rm --network host -u "$(id -u):$(id -g)" -v "${WORK}/signing:/signing" -w /signing \
+    -e HOME=/signing -e DOCKER_CONFIG=/signing -e COSIGN_PASSWORD= "${images[$1]}" "${@:2}"
 }
 
 api() { curl -s -H "cookie: ${session}" -H 'sec-fetch-site: same-origin' "$@"; }
@@ -61,12 +71,12 @@ podman --version
 echo "helm $(helm version --short)"
 
 echo "→ serving on ${REGISTRY}, with work beside it"
-export VAUBAN_PUBLIC_URL="http://localhost:${PORT}"
+export VAUBAN_PUBLIC_URL="http://${REGISTRY}"
 serve_vauban "${PORT}" "$(printf '%s,%s,%s,%s' \
   "${IMAGES};read=${PRINCIPAL};write=${PRINCIPAL}" \
   "${CHARTS};read=${PRINCIPAL};write=${PRINCIPAL}" \
-  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce" \
-  "${GUARDED_CHARTS};read=${PRINCIPAL};write=${PRINCIPAL};enforce")"
+  "${GUARDED_CHARTS};read=${PRINCIPAL};write=${PRINCIPAL};set-policy=${PRINCIPAL};enforce" \
+  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce")"
 ./target/debug/vauban work --listen 127.0.0.1:0 > "${WORK}/work.log" 2>&1 &
 WORK_PID=$!
 TOKEN="$(mint_token)"
@@ -93,14 +103,42 @@ helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${CHARTS%/*}
 helm pull --plain-http --version 1.0.0 --destination "${WORK}/pulled" "oci://${REGISTRY}/${CHARTS}" 2>/dev/null
 cmp "${WORK}/hello-1.0.0.tgz" "${WORK}/pulled/hello-1.0.0.tgz" ||
   fail "Helm pulled another chart than the one it pushed"
-# Pushed before a signature is required: Helm reads a chart back as it pushes it.
-helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${GUARDED_CHARTS%/*}" 2>/dev/null
 
-echo "→ where a signature is required, podman is refused an unsigned image, told why and where to look"
+echo "→ where components must be known, Helm pushes a chart once its SBOM is attached and signed"
 session="$(curl -sf -i -H 'content-type: application/json' -H 'sec-fetch-site: same-origin' \
   -d "{\"name\":\"${PRINCIPAL}\",\"password\":\"${PASSWORD}\"}" "${BASE}/api/session" |
   sed -n 's/^set-cookie: \([^;]*\).*/\1/Ip' | tr -d '\r')"
 api "${BASE}/api/policy" > "${WORK}/policy.json"
+printf '[[rules]]\nid = "%s-components"\nrule = { kind = "components_known" }\n' "${RULE}" | put_policy
+mkdir "${WORK}/signing"
+chmod 0777 "${WORK}/signing"
+jq -n --arg registry "${REGISTRY}" --arg auth "$(printf '%s:%s' "${PRINCIPAL}" "${TOKEN}" | base64 -w0)" \
+  '{auths: {($registry): {auth: $auth}}}' > "${WORK}/signing/config.json"
+chmod 0644 "${WORK}/signing/config.json"
+signing cosign generate-key-pair 2>/dev/null
+trust="${BASE}/api/repository-trust/${GUARDED_CHARTS}"
+version="$(api "${trust}" | jq .version)"
+jq -n --rawfile key "${WORK}/signing/cosign.pub" '{signers: [], keys: [$key]}' |
+  api -f -X PUT -H "if-match: \"${version}\"" -H 'content-type: application/json' -d @- "${trust}" >/dev/null
+guarded_push() { helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${GUARDED_CHARTS%/*}" 2>&1; }
+! guarded_push > "${WORK}/chart-refused" || fail "Helm pushed a chart whose components are not known"
+grep -qF "rule \`${RULE}-components\`" "${WORK}/chart-refused" ||
+  { cat "${WORK}/chart-refused" >&2; fail "Helm did not print the rule that refused the chart"; }
+chart="${REGISTRY}/${GUARDED_CHARTS}@$(grep -om1 'sha256:[0-9a-f]\{64\}' "${WORK}/chart-refused" | head -n 1)"
+echo '{"bomFormat":"CycloneDX","specVersion":"1.6","components":[{"type":"library","name":"zlib1g","purl":"pkg:deb/debian/zlib1g@1.3?distro=debian-12"}]}' \
+  > "${WORK}/signing/sbom.json"
+sbom="$(signing oras attach --plain-http --registry-config config.json --no-tty --format go-template='{{.digest}}' \
+  --artifact-type application/vnd.cyclonedx+json "${chart}" sbom.json:application/vnd.cyclonedx+json)"
+signing cosign sign --key cosign.key --tlog-upload=false --allow-http-registry --yes "${chart%@*}@${sbom}" 2>/dev/null
+# Until `work` has read the signature, the chart is still refused.
+for _ in $(seq 60); do
+  ! guarded_push > "${WORK}/chart-pushed" || break
+  sleep 1
+done
+helm pull --plain-http --version 1.0.0 --destination "${WORK}/pulled" "oci://${REGISTRY}/${GUARDED_CHARTS}" 2>/dev/null ||
+  { cat "${WORK}/chart-pushed" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "Helm could not push the chart once its SBOM was signed"; }
+
+echo "→ where a signature is required, podman is refused an unsigned image, told why and where to look"
 printf '[[rules]]\nid = "%s"\nauthor = "%s"\nmodified_at = "2026-12-24T00:00:00Z"\nrule = { kind = "signature_required" }\n' \
   "${RULE}" "${PRINCIPAL}" | put_policy
 unsigned="${REGISTRY}/${GUARDED}:v1"

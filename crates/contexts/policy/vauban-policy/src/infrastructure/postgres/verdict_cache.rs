@@ -308,7 +308,8 @@ async fn held_among(
         r#"SELECT k.n AS "n!",
                   (v.valid_until IS NULL OR v.valid_until > now())
                   AND (NOT v.is_judged_on_claims OR v.advisory_set_version = k.advisory)
-                  AND v.reason IS DISTINCT FROM 'composition_unknown'
+                  AND (v.reason IS NULL OR v.reason NOT IN ('composition_unknown',
+                                                            'composition_unknown_judged'))
                       AS "is_held!"
              FROM unnest($1::text[], $2::text[], $3::bigint[], $4::bigint[], $5::bigint[],
                          $6::bigint[], $7::bigint[], $8::text[], $9::bigint[])
@@ -433,7 +434,7 @@ async fn keep_verdicts(
              OR verdict.signing_indexes <> excluded.signing_indexes
              OR verdict.is_judged_on_claims
                 AND verdict.advisory_set_version <> excluded.advisory_set_version
-             OR verdict.reason = 'composition_unknown'",
+             OR verdict.reason IN ('composition_unknown', 'composition_unknown_judged')",
         &columns.repositories,
         &columns.digests,
         &columns.facts,
@@ -576,7 +577,7 @@ fn reason(verdict: &Verdict) -> Option<UnevaluableReason> {
 
 fn reason_text(reason: UnevaluableReason) -> &'static str {
     match reason {
-        UnevaluableReason::CompositionUnknown => "composition_unknown_judged",
+        UnevaluableReason::CompositionUnknown => "composition_unknown_allowed",
         UnevaluableReason::CompositionNotRecorded => "composition_not_recorded",
         UnevaluableReason::FindingsNotMatched => "findings_not_matched",
         UnevaluableReason::AttachmentsNotRead => "attachments_not_read",
@@ -590,7 +591,7 @@ fn reason_text(reason: UnevaluableReason) -> &'static str {
 
 fn reason_of(text: &str) -> Option<UnevaluableReason> {
     match text {
-        "composition_unknown_judged" => Some(UnevaluableReason::CompositionUnknown),
+        "composition_unknown_allowed" => Some(UnevaluableReason::CompositionUnknown),
         "composition_partial" => Some(UnevaluableReason::CompositionPartial),
         "provenance_unverifiable" => Some(UnevaluableReason::ProvenanceUnverifiable),
         "policy_inputs_unavailable" => Some(UnevaluableReason::PolicyInputsUnavailable),

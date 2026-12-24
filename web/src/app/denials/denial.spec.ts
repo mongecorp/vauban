@@ -660,6 +660,14 @@ describe('Denial', () => {
     expect(remedy).not.toContain('composition');
   });
 
+  it('says an artefact whose components are not known is not a vulnerability, and what clears it', async () => {
+    const fixture = await opened(refused('components'));
+
+    expect(region(fixture, 'What you can do')).toContain(
+      'Vauban does not know its components. It reads none in an artefact of this type. That is not a known vulnerability. An SBOM of it, pushed as its referrer and signed by a signer team-a/api trusts, clears it unless a licence rule applies there; so does team-a/api’s policy disabling this rule.',
+    );
+  });
+
   it('says an artefact too old for the repository is not a vulnerability, and what clears it', async () => {
     const fixture = await opened(refused('age'));
 

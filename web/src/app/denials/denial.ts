@@ -302,6 +302,15 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
                     }
                   }
                 }
+                @case ('components') {
+                  <p class="font-semibold" i18n>Vauban does not know its components.</p>
+                  <p i18n>
+                    It reads none in an artefact of this type. That is not a known vulnerability. An
+                    SBOM of it, pushed as its referrer and signed by a signer
+                    {{ denial.repository }} trusts, clears it unless a licence rule applies there;
+                    so does {{ denial.repository }}’s policy disabling this rule.
+                  </p>
+                }
                 @case ('age') {
                   @if (denial.ageCountedFrom; as countedFrom) {
                     <p class="font-semibold" i18n>

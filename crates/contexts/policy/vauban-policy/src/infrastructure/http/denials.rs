@@ -138,8 +138,8 @@ pub struct DenialView {
     reference: String,
     #[schema(example = "no-critical")]
     rule: String,
-    /// The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
-    /// `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
+    /// The kind of rule that refused: `finding`, `licence`, `composition`, `components`,
+    /// `age`, `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
     /// was recorded whose kind nothing it holds tells.
     #[schema(example = "provenance")]
     kind: &'static str,

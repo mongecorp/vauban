@@ -488,6 +488,66 @@ fn the_composition_rule_judges_nothing_of_an_artefact_of_a_type_nothing_composes
 }
 
 #[test]
+fn an_artefact_of_a_type_nothing_composes_is_refused_where_its_components_must_be_known() {
+    let verdict = only(Rule::ComponentsKnown).judge(key(), &of_a_type_nothing_composes(), NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("it is refused: {verdict:?}");
+    };
+    assert_eq!(denial.refusal_kind(), Some(RefusalKind::Components));
+}
+
+#[test]
+fn an_image_vauban_could_not_read_is_left_to_the_composition_rule() {
+    let facts = ArtefactFacts {
+        composition: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+        ..clean_facts()
+    };
+    let verdict = only(Rule::ComponentsKnown).judge(key(), &facts, NOW);
+    assert!(
+        matches!(verdict, Verdict::Unevaluable { .. }),
+        "{verdict:?}"
+    );
+}
+
+#[test]
+fn an_image_whose_components_are_known_is_no_concern_of_the_components_rule() {
+    let verdict = only(Rule::ComponentsKnown).judge(key(), &clean_facts(), NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_signed_sbom_makes_the_components_of_an_artefact_nothing_composes_known() {
+    let facts = ArtefactFacts {
+        is_composed: false,
+        ..supplied(3, 0)
+    };
+    assert!(is_compliant(only(Rule::ComponentsKnown).judge(
+        key(),
+        &facts,
+        NOW
+    )));
+}
+
+#[test]
+fn a_refusal_for_unknown_components_says_what_clears_it() {
+    let verdict = only(Rule::ComponentsKnown).judge(key(), &of_a_type_nothing_composes(), NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("it is refused: {verdict:?}");
+    };
+    assert_eq!(
+        denial.explanation().as_deref(),
+        Some(
+            "Vauban does not know its components: it reads none in an artefact of this type. That is \
+             not a known vulnerability. An SBOM of it, pushed as its referrer and signed by a signer \
+             team/app trusts, clears it unless a licence rule applies there; so does team/app's \
+             policy disabling this rule."
+        )
+    );
+}
+
+#[test]
 fn the_signature_rule_refuses_an_unsigned_artefact_of_a_type_nothing_composes() {
     let facts = ArtefactFacts {
         signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
@@ -1963,6 +2023,24 @@ fn a_refusal_whose_signed_sbom_states_no_licence_says_so_in_words() {
     let explanation = denial.explanation().unwrap_or_default();
     assert!(
         explanation.contains(SBOM) && explanation.contains("states no licences"),
+        "{explanation}"
+    );
+}
+
+#[test]
+fn a_refusal_for_unknown_components_says_a_licence_rule_keeps_the_sbom_from_standing_in() {
+    let facts = ArtefactFacts {
+        is_composed: false,
+        ..supplied_without_licences()
+    };
+    let verdict = only(Rule::ComponentsKnown).judge(key(), &facts, NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        panic!("refused");
+    };
+    let explanation = denial.explanation().unwrap_or_default();
+    assert!(
+        explanation.contains(SBOM)
+            && explanation.contains("by judging no licence, or by disabling this rule"),
         "{explanation}"
     );
 }

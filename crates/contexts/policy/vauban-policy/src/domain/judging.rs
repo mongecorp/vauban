@@ -350,6 +350,9 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             }
             (CompositionQuality::Unknown { .. }, _) => true,
         },
+        Rule::ComponentsKnown => {
+            !facts.is_composed && !matches!(facts.supplied, Some(SupplyStanding::JudgedOn(_)))
+        }
         Rule::AdvisoryDataStaleness { maximum_age_hours } => {
             now - facts.advisories_refreshed_at > Duration::hours(i64::from(*maximum_age_hours))
         }

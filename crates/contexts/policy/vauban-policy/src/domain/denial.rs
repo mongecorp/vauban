@@ -86,6 +86,8 @@ pub enum RefusalKind {
     Finding,
     Licence,
     Composition,
+    /// The components of an artefact of a type nothing composes.
+    Components,
     /// The artefact's own age.
     Age,
     /// How old the advisory data it was judged against was.
@@ -104,6 +106,7 @@ impl RefusalKind {
                 Self::Licence
             }
             Rule::CompositionQuality { .. } => Self::Composition,
+            Rule::ComponentsKnown => Self::Components,
             Rule::ArtefactStaleness { .. } => Self::Age,
             Rule::AdvisoryDataStaleness { .. } => Self::AdvisoryData,
             Rule::SignatureRequired => Self::Signature,
@@ -116,6 +119,7 @@ impl RefusalKind {
             Self::Finding => "finding",
             Self::Licence => "licence",
             Self::Composition => "composition",
+            Self::Components => "components",
             Self::Age => "age",
             Self::AdvisoryData => "advisory-data",
             Self::Signature => "signature",
@@ -129,6 +133,7 @@ impl RefusalKind {
             Self::Finding,
             Self::Licence,
             Self::Composition,
+            Self::Components,
             Self::Age,
             Self::AdvisoryData,
             Self::Signature,
@@ -290,10 +295,19 @@ impl Denial {
         if let Some(shortfall) = &self.provenance {
             return Some(provenance_explanation(shortfall, refusing));
         }
-        if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied
-            && self.refusal_kind() == Some(RefusalKind::Composition)
-        {
-            return Some(licences_unstated_explanation(&supplied.sbom, refusing));
+        if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied {
+            match self.refusal_kind() {
+                Some(RefusalKind::Composition) => {
+                    return Some(licences_unstated_explanation(&supplied.sbom, refusing));
+                }
+                Some(RefusalKind::Components) => {
+                    return Some(components_unlicensed_explanation(&supplied.sbom, refusing));
+                }
+                _ => {}
+            }
+        }
+        if self.refusal_kind() == Some(RefusalKind::Components) {
+            return Some(components_explanation(refusing));
         }
         if self.is_version_compared == Some(false) {
             return self.uncompared_explanation(refusing);
@@ -388,6 +402,25 @@ fn licences_unstated_explanation(sbom: &str, refusing: &str) -> String {
          signer {refusing} trusts, but it states no licences here, and a licence rule of \
          {refusing}'s policy applies, so it does not stand in. {NOT_A_VULNERABILITY} A build \
          whose packages Vauban reads clears it, as does {refusing}'s policy judging no licence."
+    )
+}
+
+fn components_explanation(refusing: &str) -> String {
+    format!(
+        "Vauban does not know its components: it reads none in an artefact of this type. \
+         {NOT_A_VULNERABILITY} An SBOM of it, pushed as its referrer and signed by a signer \
+         {refusing} trusts, clears it unless a licence rule applies there; so does {refusing}'s \
+         policy disabling this rule."
+    )
+}
+
+fn components_unlicensed_explanation(sbom: &str, refusing: &str) -> String {
+    format!(
+        "Vauban does not know its components: it reads none in an artefact of this type. The SBOM \
+         {sbom} was supplied for it and signed by a signer {refusing} trusts, but it states no \
+         licences here, and a licence rule of {refusing}'s policy applies, so it does not stand \
+         in. {NOT_A_VULNERABILITY} {refusing}'s policy clears it by judging no licence, or by \
+         disabling this rule."
     )
 }
 
@@ -1357,6 +1390,7 @@ mod tests {
             RefusalKind::Finding,
             RefusalKind::Licence,
             RefusalKind::Composition,
+            RefusalKind::Components,
             RefusalKind::Age,
             RefusalKind::AdvisoryData,
             RefusalKind::Signature,
