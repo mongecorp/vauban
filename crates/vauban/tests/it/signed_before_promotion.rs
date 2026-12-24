@@ -21,6 +21,7 @@ use crate::served_registry::{Answer, ServedRegistry};
 const BUILT: &str = "team/built";
 const RELEASED: &str = "team/released";
 const IMAGE: &str = "application/vnd.oci.image.manifest.v1+json";
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
 /// One Debian package, installed: a composition Vauban reads whole.
 const INSTALLED: &str = "Package: left-pad\nStatus: install ok installed\nArchitecture: all\nVersion: 1.0\nMaintainer: a\nDescription: b\n\n";
 const DEBIAN: &str = "ID=debian\nVERSION_ID=\"12\"\n";
@@ -328,9 +329,8 @@ async fn an_unsigned_chart_is_not_promoted_where_a_signature_is_required() {
     );
 }
 
-#[tokio::test]
-async fn a_signed_chart_is_not_promoted_where_its_components_must_be_known_and_none_are() {
-    let signing = requiring_a_signature_in_released().await;
+/// Adds to the policy in force a rule that wants an artefact's components known, but in [`BUILT`].
+async fn wanting_components_known_in_released(signing: &RequiringASignature) {
     let pool = signing.registry.database.pool().await;
     let policies = PostgresPolicies::new(pool);
     let (version, in_force) = policies.current().await.expect("the policy is readable");
@@ -346,6 +346,12 @@ async fn a_signed_chart_is_not_promoted_where_its_components_must_be_known_and_n
         .supersede(version, &Policy::new(rules).expect("two rules"))
         .await
         .expect("the policy is kept");
+}
+
+#[tokio::test]
+async fn a_signed_chart_is_not_promoted_where_its_components_must_be_known_and_none_are() {
+    let signing = requiring_a_signature_in_released().await;
+    wanting_components_known_in_released(&signing).await;
     let chart = built_chart(&signing.registry);
     signed_in_built(&signing, &chart).await;
 
@@ -362,4 +368,46 @@ async fn a_signed_chart_is_not_promoted_where_its_components_must_be_known_and_n
         "{}",
         answer.body
     );
+}
+
+/// Pushes into [`BUILT`] an SBOM naming one component, as a referrer of `subject`, and answers its
+/// digest.
+fn sbom_in_built(registry: &ServedRegistry, subject: &str) -> String {
+    let document = json!({
+        "bomFormat": "CycloneDX", "specVersion": "1.6",
+        "components": [{ "type": "library", "name": "left-pad", "purl": "pkg:npm/left-pad@1.0.0" }],
+    })
+    .to_string();
+    let config = b"{}";
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE, "artifactType": CYCLONEDX,
+        "config": {
+            "mediaType": "application/vnd.oci.empty.v1+json",
+            "digest": registry.uploads(BUILT, config), "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": CYCLONEDX,
+            "digest": registry.uploads(BUILT, document.as_bytes()), "size": document.len(),
+        }],
+        "subject": { "mediaType": IMAGE, "digest": subject, "size": 1 },
+    });
+    registry.pushes(BUILT, IMAGE, &manifest.to_string())
+}
+
+#[tokio::test]
+async fn a_signed_chart_with_its_signed_sbom_is_pulled_where_its_components_must_be_known() {
+    let signing = requiring_a_signature_in_released().await;
+    wanting_components_known_in_released(&signing).await;
+    let chart = built_chart(&signing.registry);
+    signed_in_built(&signing, &chart).await;
+    let sbom = sbom_in_built(&signing.registry, &chart);
+    signed_in_built(&signing, &sbom).await;
+
+    let answer = promoted(&signing.registry, &chart);
+    assert_eq!(answer.status, 201, "{}", answer.body);
+
+    let pulled = signing
+        .registry
+        .asks("GET", &format!("/v2/{RELEASED}/manifests/1.0"), IMAGE, b"");
+    assert_eq!(pulled.status, 200, "{}", pulled.body);
 }
