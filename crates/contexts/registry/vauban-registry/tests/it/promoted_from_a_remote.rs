@@ -261,6 +261,23 @@ async fn goes_on_fetching_for_a_client_that_left_so_a_retry_is_promoted() {
 }
 
 #[tokio::test]
+async fn a_fetch_started_once_an_earlier_one_held_the_image_asks_the_upstream_nothing() {
+    let mirrored = Mirrored::holding_all_but(&[1], PATIENCE).await;
+    let (repository, image) = (
+        mirrored.mirror.repository(),
+        mirrored.images[1].parse().expect("a digest"),
+    );
+    assert_eq!(
+        mirrored.mirror.fetches().fetch(&repository, &image).await,
+        Ok(())
+    );
+
+    let again = mirrored.mirror.fetches().fetch(&repository, &image).await;
+
+    assert_eq!((again, mirrored.held_back.asked()), (Ok(()), 1));
+}
+
+#[tokio::test]
 async fn turns_away_a_fetch_past_those_that_may_wait_but_not_one_under_way() {
     let upstream = oci::upstream_that_never_answers().await;
     let mirror = Registry::mirroring(&upstream.repository_url("app")).await;
