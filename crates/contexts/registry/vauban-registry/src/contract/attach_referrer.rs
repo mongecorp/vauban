@@ -10,6 +10,8 @@ pub struct ReferrerDocument {
     pub artifact_type: String,
     pub media_type: String,
     pub content: Vec<u8>,
+    /// The name a client saves the content under.
+    pub file_name: String,
 }
 
 /// Pushes a document as a referrer of an artefact, as Vauban itself and exactly as an OCI client

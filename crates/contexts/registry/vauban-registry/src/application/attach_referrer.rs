@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
+use tokio::io::AsyncReadExt;
 use vauban_identity_contract::PrincipalId;
 use vauban_storage::contract::{BlobStore, BlobStoreError, Digest};
 
@@ -12,6 +13,7 @@ use crate::domain::{PushedManifest, Referrer, RepositoryName};
 const OCI_MANIFEST: &str = "application/vnd.oci.image.manifest.v1+json";
 const OCI_EMPTY: &str = "application/vnd.oci.empty.v1+json";
 const EMPTY_CONFIG: &[u8] = b"{}";
+const TITLE: &str = "org.opencontainers.image.title";
 
 /// Attaches documents to artefacts as their referrers, through the same record a push makes.
 pub struct ReferrerAttachment<M, S> {
@@ -43,6 +45,43 @@ impl<M: Manifests, S: BlobStore> ReferrerAttachment<M, S> {
         Ok(json!({ "mediaType": media_type, "digest": subject.to_string(), "size": held.size }))
     }
 
+    /// The referrer of `subject` that already carries `layer` as `artifact_type`, named or not.
+    async fn already_attached(
+        &self,
+        repository: &RepositoryName,
+        subject: &Digest,
+        artifact_type: &str,
+        layer: &Digest,
+    ) -> Result<Option<Digest>, AttachError> {
+        let referrers = self
+            .manifests
+            .referrers(repository, subject, Some(artifact_type))
+            .await
+            .map_err(refused)?;
+        for referrer in referrers {
+            if self.layer_of(&referrer.digest).await?.as_ref() == Some(layer) {
+                return Ok(Some(referrer.digest));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The one layer of the manifest stored as `digest`, if it holds one.
+    async fn layer_of(&self, digest: &Digest) -> Result<Option<Digest>, AttachError> {
+        let Some(mut blob) = self.store.get(digest).await.map_err(unavailable)? else {
+            return Ok(None);
+        };
+        let mut manifest = Vec::new();
+        blob.content
+            .read_to_end(&mut manifest)
+            .await
+            .map_err(|error| AttachError::Unavailable(Box::new(error)))?;
+        let manifest: serde_json::Value = serde_json::from_slice(&manifest).unwrap_or_default();
+        Ok(manifest["layers"][0]["digest"]
+            .as_str()
+            .and_then(|layer| layer.parse().ok()))
+    }
+
     async fn stored(&self, content: &[u8]) -> Result<Digest, AttachError> {
         let digest = digest_of(content);
         self.store
@@ -64,6 +103,17 @@ impl<M: Manifests, S: BlobStore> AttachReferrer for ReferrerAttachment<M, S> {
             .await?;
         let config = self.stored(EMPTY_CONFIG).await?;
         let layer = self.stored(&document.content).await?;
+        let held = self
+            .already_attached(
+                &repository,
+                &document.subject,
+                &document.artifact_type,
+                &layer,
+            )
+            .await?;
+        if let Some(held) = held {
+            return Ok(held);
+        }
         let manifest = serde_json::to_vec(&json!({
             "schemaVersion": 2,
             "mediaType": OCI_MANIFEST,
@@ -73,6 +123,7 @@ impl<M: Manifests, S: BlobStore> AttachReferrer for ReferrerAttachment<M, S> {
                 "mediaType": document.media_type,
                 "digest": layer.to_string(),
                 "size": document.content.len(),
+                "annotations": { TITLE: document.file_name },
             }],
             "subject": subject,
         }))
