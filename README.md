@@ -125,7 +125,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `chart-check` | `helm lint --strict` on the chart, every optional branch on, and on the first-install example; then what it renders read back, and every Secret the example names created by the chart's guide; every `VAUBAN_*` setting the binary reads passed by the chart or left to its default on purpose, nothing passed that the binary does not read; and when `maintain`'s alerts fire and stop, on series played to `promtool` |
 | `check-sql` | re-prepare `.sqlx/` against the live schema and fail on a diff |
 | `licence-check` · `web-licence-check` · `crate-rules` | the EUPL boundary for the crates and for `web/`, and the dependency table below |
-| `conformance` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
+| `conformance` · `oci-clients` · `npm-clients` · `gradle-clients` · `maven-clients` · `enforcement` · `airgap-test` | the OCI suite; podman and Helm pushing and pulling unmodified, and podman refused an unsigned image; npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified; Gradle publishing and resolving through its module metadata; mvn and Gradle deploying and resolving through a virtual repository unmodified; a pull refused by policy and one served through an outage, through docker and crane; and serve with egress blocked |
 | `acceptance` | what a team meets, with crane and docker against `serve` and `work`: a released image an advisory flips, its next promotion refused, and none of it read again from the store; a pull refused, answered 503 while it cannot be judged, then served once waived. It serves this checkout on the `just up` database, as `ci-system` runs it; it does not run against an install |
 | `s3-compat <implementation>` | the durable store's suite against `rustfs` or `ceph`, or `external`: the endpoint `VAUBAN_TEST_S3_*` names. Outside `ci` |
 | `soak <url> <seconds> [namespace]` | push and pull against a registry for that long, as `VAUBAN_SOAK_PRINCIPAL` with a token of theirs in `VAUBAN_SOAK_TOKEN`, every pull checked by digest; given a namespace, fails on an evicted or restarted `serve` pod, and asks the cluster for nothing but that namespace's pods. Outside `ci`; nightly for four hours by the `soak` workflow, where the repository variable `VAUBAN_SOAK_ENABLED` is `true`, on the install its environment names |
@@ -259,7 +259,8 @@ Every TLS connection Vauban opens offers the hybrid post-quantum key exchange X2
 first, which a PostgreSQL built on OpenSSL 3.5 or later accepts.
 
 Each Secret holds the role's URL under the key `uri`, the chart's default. The operator's
-principal is a second Secret, named in `serve.bootstrapSecret`, with keys `name` and `password`:
+principal is a second Secret, named in `serve.bootstrapSecret`, with keys `name` and `password`;
+leave `password` out for a person who has signed in through the identity provider:
 
 ```sh
 kubectl -n vauban create secret generic vauban-bootstrap \
@@ -699,7 +700,8 @@ public authorities; `SSL_CERT_DIR` keeps those of the image.
 
 Every image and chart that `main` or a version tag publishes is signed keyless by this
 repository's `ci` workflow, its CycloneDX SBOM and SLSA provenance attached as OCI referrers.
-Each verifies with egress blocked, as `just release-verify` checks after every publish:
+Each verifies with egress blocked, as `just release-verify` checks after every publish. Use cosign 3.1.7
+or later, which that check runs:
 
 ```sh
 cosign verify --trusted-root tests/release/trusted_root.json \
@@ -759,10 +761,9 @@ nothing reached under it inherits the rule either, so `hub` covers `hub/library/
 member enforces policy, unless the rule is disabled for that member too. A name no repository is
 declared as changes nothing, and saving accepts it, since the repository may be declared later: the
 preview and the Policies screen name each one to whoever may change the policy, but a mistake below
-a remote's name can't be told from an image not pulled yet. `author` and `modified_at` must be
-there, but are not taken from the text: whoever saves a changed rule becomes its author, then. Paste
-a rule below those in the text and choose **Save…**: what the draft would refuse is shown before it
-is in force.
+a remote's name can't be told from an image not pulled yet. Whoever saves a changed rule becomes its
+author, then; an `author` or `modified_at` written in the text is ignored. Paste a rule below those
+in the text and choose **Save…**: what the draft would refuse is shown before it is in force.
 
 A finding of severity `high` or above refuses the artefact. The severities are `low`, `medium`,
 `high` and `critical`, and an advisory that states none counts as `critical`:
@@ -770,8 +771,6 @@ A finding of severity `high` or above refuses the artefact. The severities are `
 ```toml
 [[rules]]
 id = "no-high-advisories"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "severity_threshold", minimum = "high" }
 ```
 
@@ -781,58 +780,42 @@ Every other kind of rule, each saying in its comment what it refuses:
 # A finding scored 9 or above; one whose advisory states no CVSS score counts as 10 once scored.
 [[rules]]
 id = "no-high-scores"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "score_threshold", minimum = 9.0 }
 
 # A finding of severity medium or above whose advisory names a version that fixes it.
 [[rules]]
 id = "fixed-upstream"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "fix_available", minimum = "medium" }
 
 # A component whose licence cannot be met by the SPDX licences listed alone.
 [[rules]]
 id = "permissive-only"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "licence_allow", licences = ["MIT", "Apache-2.0", "BSD-3-Clause"] }
 
 # A component whose licence cannot be met without one of the SPDX licences listed.
 [[rules]]
 id = "no-agpl"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "licence_deny", licences = ["AGPL-3.0-only", "AGPL-3.0-or-later"] }
 
 # A component whose licence cannot be read.
 [[rules]]
 id = "known-licences"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "undetermined_licence" }
 
 # An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
 [[rules]]
 id = "complete-composition"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "composition_quality", refuses_partial = true }
 
 # An artefact no signer or key its repository trusts has signed.
 [[rules]]
 id = "signed"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 disabled_for = ["sandbox"]
 rule = { kind = "signature_required" }
 
 # An image with no trusted SLSA provenance naming this builder and this source; either may go.
 [[rules]]
 id = "built-by-ci"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 [rules.rule]
 kind = "provenance_required"
 builder = "https://github.com/actions/runner/github-hosted"
@@ -841,15 +824,11 @@ source = "git+https://github.com/acme/app@refs/heads/main"
 # An artefact older than 365 days.
 [[rules]]
 id = "fresh-artefacts"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "artefact_staleness", maximum_age_days = 365 }
 
 # Every artefact, while the advisories were last refreshed more than 48 hours ago.
 [[rules]]
 id = "fresh-advisories"
-author = "operator"
-modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 ```
 
@@ -915,8 +894,9 @@ Trusting a workflow trusts whoever can have it run for a version tag, so on GitH
   may push such a tag may sign as the workflow.
 
 A repository that names nobody trusts nobody, so a rule requiring a signature or a provenance refuses
-all it holds. No screen declares it: whoever may set the repository's policy does, through
-`/api/repository-trust/<repository>`, with a session signed in as
+all it holds. The repository's page shows whom it trusts, but no screen declares it: whoever may set
+the repository's policy does, through `/api/repository-trust/<repository>`, with a session signed in
+as
 [for the policy](#writing-a-policy). A declaration replaces the one before, whole:
 
 ```json
@@ -1026,7 +1006,7 @@ lists them. The ones an operator sets:
 | Variable | Read by | What it is |
 | --- | --- | --- |
 | `DATABASE_URL` | `serve` · `work` · `maintain` | PostgreSQL as `vauban_app`. Set, `serve` answers the web session at `/api/session` |
-| `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup with the password unless it exists, and never overwritten: changing the password here later changes nothing. It may name a person who signs in through the identity provider, once they have signed in; the password is then left out. No principal ships otherwise |
+| `VAUBAN_BOOTSTRAP_PRINCIPAL` · `VAUBAN_BOOTSTRAP_PASSWORD` | `serve` | The operator's principal, created at startup with the password unless it exists, and never overwritten: changing the password here later changes nothing. It may name a person who signs in through the identity provider, once they have signed in; the password is then left out. A service account is refused, and `serve` stops. No principal ships otherwise |
 | `VAUBAN_SESSION_IDLE_SECONDS` · `VAUBAN_SESSION_ABSOLUTE_SECONDS` | `serve` · `maintain` | How long a web session lives unused, eight hours by default, and at most, seven days by default; `maintain` purges the ones past either |
 | `VAUBAN_STALLED_CONNECTION_SECONDS` | `serve` | How long a connection may go without progress, receiving a request, an upload or a download, or between requests, before `serve` closes it, and the most a request's head may take to arrive, at least 1 and 120 by default, longer than ingress-nginx keeps an idle connection to it; a transfer is closed only once nothing has moved for that long, however slow it is. A pod stopping mid-transfer finishes it within `terminationGracePeriodSeconds` only. `serve.stalledConnectionSeconds` in the chart |
 | `VAUBAN_TRUSTED_PROXIES` | `serve` | The proxies in front of `serve` whose `X-Forwarded-For` names the client sign-in is throttled by, as addresses or CIDR blocks. Unset, every client behind a gateway counts as one, and fifty failed sign-ins from any of them make all of them wait |
@@ -1316,12 +1296,13 @@ rest, each kind by digest. `serve` logs how many it left behind.
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
-what is declared each time the list is applied: a grant no longer declared is taken back. A name nobody
-holds yet is logged, and whoever comes to hold it receives what the list last applied grants it, without
-applying it again: once their invitation is accepted, their request approved, at their first sign-in
-through the identity provider, or once the service account is created. The name must be the same, letter for
-letter. Through the identity provider it comes from the claim `VAUBAN_OIDC_NAME_CLAIM` names, so that
-claim must be one the provider assigns and people can't change themselves. A grant on a remote or virtual repository covers everything reached
+what is declared each time the list is applied: a grant no longer declared is taken back. A name
+nobody holds yet is logged, and whoever comes to hold it receives what the list last applied grants
+it, without applying it again: once their invitation is accepted, their request approved, at their
+first sign-in through the identity provider, or once the service account is created. The name must
+be the same, letter for letter. Through the identity provider it comes from the claim
+`VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
+change themselves. A grant on a remote or virtual repository covers everything reached
 below it. Reading through a virtual repository takes the right to read both the virtual repository
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
@@ -1368,9 +1349,11 @@ curl -sS --fail-with-body --cookie session -H "Origin: $VAUBAN" \
 rm session
 ```
 
-The account may do nothing until a repository's declaration grants it something, such as
-`released;read=ci-releases;write=ci-releases`. Apply that declaration before the last step, since a
-token's scope names declared repositories only; whether the account exists yet doesn't matter.
+The install's administrator is a person: a service account never administers the install nor sets
+its policy, whatever it is granted. The account may do nothing until a repository's declaration
+grants it something, such as `released;read=ci-releases;write=ci-releases`. Apply that declaration
+before the last step, since a token's scope names declared repositories only; whether the account
+exists yet doesn't matter.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
@@ -1434,6 +1417,15 @@ their name out of the declaration when they leave for good.
 
 The tokens of service accounts are not theirs and keep working: revoke any they could have
 copied, and issue new ones. A service account itself has no access to end.
+
+### Pushing a chart with Helm
+
+Helm adds the chart's name to the address it pushes to, so declare a repository whose name ends in it:
+with `charts/web` declared, the chart `web` is pushed by
+
+```sh
+helm push web-1.0.0.tgz oci://vauban.example/charts
+```
 
 ### Connecting npm, pnpm and Yarn
 
@@ -1597,6 +1589,7 @@ tests/
 ├─ gradle-clients/run.sh Gradle publishing a library of two variants and resolving the one its module metadata names
 ├─ maven-clients/run.sh  mvn and Gradle deploying and resolving through a virtual repository, unmodified
 ├─ npm-clients/run.sh    npm, pnpm and yarn, classic and berry, publishing, installing and auditing unmodified
+├─ oci-clients/run.sh    podman and Helm pushing and pulling unmodified, and podman refused an unsigned image
 └─ support/serve.sh      serves the binary for the suites that drive it from outside
 deploy/
 ├─ chart/vauban/         own chart, own release, own namespace: serve, web, work, maintain, the migrate hook, ingress or gateway
@@ -1650,6 +1643,7 @@ decay into a convention:
 | `api-check` | `contract/` is stale against the handlers, or the diff against the last released spec is breaking |
 | `airgap-test` | Anything reaches the network with egress blocked — a font, an icon, a telemetry call |
 | `conformance` | An OCI distribution conformance assertion regresses |
+| `oci-clients` | podman or Helm cannot sign in with a token, push to Vauban or pull back what it pushed, or podman pulls an unsigned image where a signature is required, or does not print the reason and the page to open |
 | `npm-clients` | npm, pnpm, yarn classic or yarn berry cannot publish a package to Vauban, install it back or audit it, with its own commands and configuration |
 | `gradle-clients` | Gradle cannot publish a library of two variants to Vauban, or resolve the variant only its module metadata names |
 | `maven-clients` | mvn cannot deploy a release or a SNAPSHOT build to Vauban, or mvn or Gradle cannot resolve them, their plugins or a plugin's prefix through a virtual repository, with the README's settings |

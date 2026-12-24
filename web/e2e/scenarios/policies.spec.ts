@@ -1,6 +1,13 @@
 import { pushedImage } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
-import { applyDeclaration, expect, expectAccessible, test } from './scenario';
+import {
+  announced,
+  applyDeclaration,
+  expect,
+  expectAccessible,
+  listenForAnnouncements,
+  test,
+} from './scenario';
 
 const OPERATOR = process.env['VAUBAN_BOOTSTRAP_PRINCIPAL'] ?? '';
 const REPOSITORY = 'scenarios/policies';
@@ -63,10 +70,13 @@ test('an administrator drafts a rule, sees what it would refuse, adjusts it, sav
   await text.fill(inForce + NO_CRITICAL.replace('"critical"', '"high"'));
   await page.getByRole('button', { name: 'Save…' }).click();
   await expect(preview).toContainText(/This draft would refuse [1-9]\d* of the \d+ artefacts held/);
+  await listenForAnnouncements(page);
   await preview.getByRole('button', { name: 'Save policy' }).click();
 
   await expect(preview).toBeHidden();
   await expect(page.getByText(/^Version \d+ in force\.$/)).toBeVisible();
+  await expect.poll(() => announced(page)).toMatch(/^Policy saved: version \d+ in force\.$/);
+  await expect(page.getByRole('button', { name: 'Save…' })).toBeFocused();
   await expect(page.getByRole('region', { name: /rules in force/i })).toContainText(
     'minimum: high',
   );

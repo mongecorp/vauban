@@ -171,6 +171,13 @@ old pods keep serving meanwhile.
 psql "$VAUBAN_MIGRATION_DATABASE_URL" -c 'DROP INDEX CONCURRENTLY vauban.manifest_reference_by_blob'
 ```
 
+The install's administrator is a person. Before upgrading, have `bootstrapSecret` name one, who holds
+a password or has signed in through the identity provider: a `serve` naming a service account there
+stops at startup, saying so, while the old pods keep serving. A service account named there before
+no longer administers the install nor sets its policy. If it is used for nothing else, revoke its
+tokens: `GET /api/service-accounts/<name>/tokens` lists them, each live one offers its `revoke`
+address, and a registry client using one is refused two seconds later at most.
+
 A remote repository that covers a whole registry, declared with `keep-days`, `keep-last` or `quota`,
 used to leave the images held below it out of them. They now apply, though nothing in the list
 changed: the first `maintain` after the upgrade deletes what the two retention rules don't keep, and
@@ -283,7 +290,8 @@ imagePullSecrets:
 ```
 
 The kubelet signs in as a service account granted `read` there, `cluster` here. Create the account
-before or after the upgrade that declares the repository; then an install administrator mints its token at `/api/service-accounts/cluster/tokens`:
+before or after the upgrade that declares the repository; then an install administrator mints its
+token at `/api/service-accounts/cluster/tokens`:
 
 ```sh
 kubectl -n vauban create secret docker-registry vauban-pull \

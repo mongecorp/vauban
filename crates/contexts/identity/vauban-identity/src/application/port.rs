@@ -578,6 +578,11 @@ pub trait Grants: Send + Sync {
 
     fn give(&self, grant: &Grant) -> impl Future<Output = Result<(), IdentityStoreError>> + Send;
 
+    fn is_service_account(
+        &self,
+        principal: PrincipalId,
+    ) -> impl Future<Output = Result<bool, IdentityStoreError>> + Send;
+
     fn take_back(
         &self,
         grant: &Grant,
