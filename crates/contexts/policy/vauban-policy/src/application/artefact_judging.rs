@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 use vauban_composition::contract::{
-    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed,
+    ArtefactCompositions, AwaitedCompositions, CompositionQuality, Uncomposed, UnknownReason,
 };
 use vauban_intel::contract::{
     AdvisoryRecords, ArtefactFindings, CurrentAdvisorySet, Matching, PublishedFinding,
@@ -268,7 +268,7 @@ where
         authority: Uuid,
     ) -> Result<(ArtefactFacts, Option<i64>), JudgingError> {
         let is_unknown = matches!(facts.composition, CompositionQuality::Unknown { .. });
-        if !is_unknown || !inherited.accepts_signed_supply() {
+        if !is_unknown || !facts.is_composed || !inherited.accepts_signed_supply() {
             return Ok((facts, None));
         }
         let stand_in = self.supply.stand_in(digest, authority).await;
@@ -287,19 +287,20 @@ where
         Ok((facts, Some(stand_in.advisory_set)))
     }
 
-    /// The composition of an artefact also matched against the advisories, or what it still lacks.
+    /// The composition of an artefact also matched against the advisories, none for an artefact of
+    /// a type nothing composes, or what it still lacks.
     async fn evaluated(
         &self,
         digest: &Digest,
-    ) -> Result<Result<CompositionQuality, UnevaluableReason>, JudgingError> {
+    ) -> Result<Result<Option<CompositionQuality>, UnevaluableReason>, JudgingError> {
         let artefact = digest.to_string();
         let Some(composition) = self.compositions.quality(&artefact).await.map_err(failed)? else {
-            return Ok(Err(self.why_uncomposed(digest).await?));
+            return self.why_uncomposed(digest).await;
         };
         let matching = self.findings.matching_of(&artefact).await.map_err(failed)?;
         Ok(match unmatched(matching) {
             Some(reason) => Err(reason),
-            None => Ok(composition),
+            None => Ok(Some(composition)),
         })
     }
 
@@ -332,15 +333,18 @@ where
         Ok(waiting)
     }
 
+    /// What an artefact composition recorded nothing of lacks, or none for one of a type nothing
+    /// composes, which is judged without.
     pub(super) async fn why_uncomposed(
         &self,
         digest: &Digest,
-    ) -> Result<UnevaluableReason, JudgingError> {
+    ) -> Result<Result<Option<CompositionQuality>, UnevaluableReason>, JudgingError> {
         let uncomposed = self.awaited.why_uncomposed(digest).await.map_err(failed)?;
         Ok(match uncomposed {
-            Uncomposed::Awaited => UnevaluableReason::CompositionNotRecorded,
-            Uncomposed::GivenUp => UnevaluableReason::CompositionGivenUp,
-            Uncomposed::Never => UnevaluableReason::CompositionUnknown,
+            Uncomposed::Awaited => Err(UnevaluableReason::CompositionNotRecorded),
+            Uncomposed::GivenUp => Err(UnevaluableReason::CompositionGivenUp),
+            Uncomposed::Listing => Err(UnevaluableReason::CompositionUnknown),
+            Uncomposed::Never => Ok(None),
         })
     }
 
@@ -352,7 +356,7 @@ where
     async fn facts(
         &self,
         inherited: &Policy,
-        composition: CompositionQuality,
+        composition: Option<CompositionQuality>,
         waivers: Vec<Waiver>,
         repository: &str,
         authority: Uuid,
@@ -383,7 +387,8 @@ where
             repository: repository.to_owned(),
             authority,
             waivers,
-            composition,
+            is_composed: composition.is_some(),
+            composition: composition.unwrap_or_else(nothing_composed),
             findings: self
                 .findings
                 .of(&artefact)
@@ -629,9 +634,15 @@ where
         let mut decided = Vec::with_capacity(holdings.len());
         for holding in holdings {
             let artefact = holding.digest.to_string();
-            let Some(composition) = qualities.get(&artefact) else {
-                decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
-                continue;
+            let composition = match qualities.get(&artefact) {
+                Some(composition) => Some(composition.clone()),
+                None => match self.why_uncomposed(&holding.digest).await? {
+                    Ok(nothing) => nothing,
+                    Err(_) => {
+                        decided.push(Decision::Unevaluable(UnevaluableReason::CompositionUnknown));
+                        continue;
+                    }
+                },
             };
             let evidence = self
                 .provenance
@@ -639,7 +650,7 @@ where
                 .await
                 .map_err(failed)?;
             let inherited = draft.by_reached(&holding.repository, holding.authority);
-            let facts = read.of(holding, composition.clone(), evidence);
+            let facts = read.of(holding, composition, evidence);
             let (facts, claims_read_in) = self
                 .on_signed_supply(&inherited, facts, &holding.digest, holding.authority)
                 .await?;
@@ -755,6 +766,13 @@ fn unevaluable(reason: UnevaluableReason) -> Unevaluable {
 }
 
 /// Why an artefact is not judged on its findings while matching it is as far as `matching` says.
+/// The composition of an artefact of a type nothing composes: none is known.
+pub(super) fn nothing_composed() -> CompositionQuality {
+    CompositionQuality::Unknown {
+        reason: UnknownReason::NoPackageDatabase,
+    }
+}
+
 pub(super) fn unmatched(matching: Matching) -> Option<UnevaluableReason> {
     match matching {
         Matching::Settled => None,

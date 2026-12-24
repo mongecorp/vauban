@@ -61,7 +61,7 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
         policy_http::ArtefactVerdictsApi::new(
             screens.placements_through(reads),
             artefact_judging(reads.clone(), screens.manifests.clone()),
-            read_attachments(reads),
+            read_attachments(reads, screens.manifests.clone()),
             AuthorisedWaiverAccess::new(screens.authorisation()),
             promotions(),
             component_comparison(reads),
@@ -72,7 +72,7 @@ fn verdicts(screens: &Screens, bearers: Bearers) -> Router {
         policy_http::VerdictByReferenceApi::new(
             screens.placements(),
             judging(),
-            read_attachments(pool),
+            read_attachments(pool, screens.manifests.clone()),
             AuthorisedWaiverAccess::new(screens.authorisation()),
             promotions(),
             component_comparison(pool),

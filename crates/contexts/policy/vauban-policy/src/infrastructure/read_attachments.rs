@@ -1,27 +1,31 @@
 //! How a pulled manifest stands as an attachment, from what provenance read it holds and where
-//! the registry holds the image it is about. One not read yet is waited for only under the tag
-//! cosign 2 stores an image's signatures or attestations under; anything else is judged meanwhile.
+//! the registry holds the image it is about, or, for an SBOM pushed as a referrer, from its manifest.
+//! One not read yet is waited for only under the tag cosign 2 stores an image's signatures or
+//! attestations under; anything else is judged meanwhile.
 
 use std::collections::{HashMap, HashSet};
 
+use vauban_composition::contract::SuppliedSbomSubjects;
 use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments};
 use vauban_registry::contract::{ArtefactHoldings, HeldReferrers, ManifestTags};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{Attachment, Attachments, AttachmentsUnavailable, HeldAttachments};
 
-pub struct ReadAttachments<P, H, T> {
+pub struct ReadAttachments<P, H, T, B> {
     provenance: P,
     holdings: H,
     manifests: T,
+    sboms: B,
 }
 
-impl<P, H, T> ReadAttachments<P, H, T> {
-    pub fn new(provenance: P, holdings: H, manifests: T) -> Self {
+impl<P, H, T, B> ReadAttachments<P, H, T, B> {
+    pub fn new(provenance: P, holdings: H, manifests: T, sboms: B) -> Self {
         Self {
             provenance,
             holdings,
             manifests,
+            sboms,
         }
     }
 }
@@ -30,17 +34,22 @@ fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> Attachm
     AttachmentsUnavailable(Box::new(error))
 }
 
-impl<P, H, T> Attachments for ReadAttachments<P, H, T>
+impl<P, H, T, B> Attachments for ReadAttachments<P, H, T, B>
 where
     P: ProvenanceAttachments,
     H: ArtefactHoldings,
     T: ManifestTags,
+    B: SuppliedSbomSubjects,
 {
     async fn standing(
         &self,
         repository: &str,
         manifest: &Digest,
     ) -> Result<Attachment, AttachmentsUnavailable> {
+        let sbom_of = self.sboms.subject_of(manifest).await.map_err(unavailable)?;
+        if let Some(subject) = sbom_of {
+            return self.beside(repository, subject).await;
+        }
         let attached_to = self
             .provenance
             .attached_to(manifest)
@@ -54,7 +63,7 @@ where
     }
 }
 
-impl<P, H: ArtefactHoldings, T: ManifestTags> ReadAttachments<P, H, T> {
+impl<P, H: ArtefactHoldings, T: ManifestTags, B> ReadAttachments<P, H, T, B> {
     async fn awaited(
         &self,
         repository: &str,
@@ -95,7 +104,7 @@ impl<P, H: ArtefactHoldings, T: ManifestTags> ReadAttachments<P, H, T> {
     }
 }
 
-impl<P, H, T> HeldAttachments for ReadAttachments<P, H, T>
+impl<P, H, T, B: Send + Sync> HeldAttachments for ReadAttachments<P, H, T, B>
 where
     P: ProvenanceAttachments,
     H: ArtefactHoldings,
@@ -119,7 +128,7 @@ where
     }
 }
 
-impl<P: ProvenanceAttachments, H: ArtefactHoldings, T> ReadAttachments<P, H, T> {
+impl<P: ProvenanceAttachments, H: ArtefactHoldings, T, B: Sync> ReadAttachments<P, H, T, B> {
     /// Whether each of `held` holds signatures or attestations of an image held with it.
     async fn are_beside_their_subject(
         &self,

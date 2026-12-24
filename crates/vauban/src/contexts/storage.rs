@@ -7,6 +7,7 @@ use axum::Router;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use vauban_composition::application::port::{ImageManifests, ManifestError, SuppliedDocument};
+use vauban_composition::contract::{ReadModelError, SuppliedSbomSubjects};
 use vauban_composition::infrastructure::StoredImageManifests;
 use vauban_long_reads::{READ_LIMIT, stopping_reads_after};
 use vauban_registry::application::port::{JsonDocumentError, JsonDocuments, ReadThrough};
@@ -159,6 +160,15 @@ impl ImageManifests for InstalledManifests {
 
     async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
         self.stored()?.supplied_document(digest).await
+    }
+}
+
+impl SuppliedSbomSubjects for InstalledManifests {
+    async fn subject_of(&self, manifest: &Digest) -> Result<Option<Digest>, ReadModelError> {
+        let stored = self
+            .stored()
+            .map_err(|error| ReadModelError(Box::new(error)))?;
+        stored.subject_of(manifest).await
     }
 }
 

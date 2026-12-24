@@ -120,14 +120,22 @@ pub fn artefact_judging(pool: PgPool, manifests: InstalledManifests) -> Judging 
     }
 }
 
-/// What provenance read as attached to an image, and where the registry holds that image.
+/// What provenance read as attached to an image, the image an SBOM pushed as a referrer is about,
+/// and where the registry holds that image.
 pub fn read_attachments(
     pool: &PgPool,
-) -> ReadAttachments<PostgresProvenance, PostgresArtefactHoldings, PostgresPlacements> {
+    manifests: InstalledManifests,
+) -> ReadAttachments<
+    PostgresProvenance,
+    PostgresArtefactHoldings,
+    PostgresPlacements,
+    InstalledManifests,
+> {
     ReadAttachments::new(
         PostgresProvenance::new(pool.clone()),
         PostgresArtefactHoldings::new(pool.clone()),
         PostgresPlacements::new(pool.clone()),
+        manifests,
     )
 }
 

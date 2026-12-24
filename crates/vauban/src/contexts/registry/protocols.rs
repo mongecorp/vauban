@@ -171,7 +171,7 @@ pub async fn protocols(
     };
     let maven = ecosystem::maven_protocol(&shared, proxies, origin.clone());
     let npm = ecosystem::npm_protocol(&shared, &settings.npm_upstream, origin.clone())?;
-    let promotions = promotions(&shared, manifests, downloads.clone(), lifetime);
+    let promotions = promotions(&shared, manifests.clone(), downloads.clone(), lifetime);
     let oci = Oci::new(
         PostgresRepositories::new(shared.pool.clone()),
         PostgresManifests::new(shared.pool.clone()),
@@ -188,7 +188,7 @@ pub async fn protocols(
     };
     let (observed, judged) = (shared.cache.clone(), shared.enforcement.clone());
     let unavailable = shared.enforcement.unavailable();
-    let attachments = read_attachments(&shared.pool);
+    let attachments = read_attachments(&shared.pool, manifests.clone());
     let enforcement = AttachmentsBeside::new(attachments, shared.enforcement, unavailable);
     let router = vauban_api::protocols(vec![
         vauban_api::ProtocolRoutes {

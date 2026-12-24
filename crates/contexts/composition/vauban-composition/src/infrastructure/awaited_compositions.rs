@@ -1,7 +1,7 @@
 //! Why an artefact is not composed, told from what it is held as, its stored manifest, and what
 //! became of composing it.
 
-use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL};
+use vauban_registry::contract::{HeldMediaTypes, MAVEN_JAR, NPM_TARBALL, OCI_INDEX_TYPES};
 use vauban_storage::contract::Digest;
 
 use crate::application::port::{GivenUpCompositions, ImageManifests, ManifestError};
@@ -30,7 +30,14 @@ where
     G: GivenUpCompositions,
 {
     async fn why_uncomposed(&self, digest: &Digest) -> Result<Uncomposed, ReadModelError> {
-        if !self.is_composable(digest).await? {
+        let held = self.held.media_types_of(digest).await.map_err(unread)?;
+        if held
+            .iter()
+            .any(|held| OCI_INDEX_TYPES.contains(&held.as_str()))
+        {
+            return Ok(Uncomposed::Listing);
+        }
+        if !self.is_composable(digest, &held).await? {
             return Ok(Uncomposed::Never);
         }
         if self.given_up.is_given_up(digest).await? {
@@ -41,10 +48,14 @@ where
 }
 
 impl<H: HeldMediaTypes, M: ImageManifests, G> StoredAwaitedCompositions<H, M, G> {
-    async fn is_composable(&self, digest: &Digest) -> Result<bool, ReadModelError> {
-        for media_type in self.held.media_types_of(digest).await.map_err(unread)? {
+    async fn is_composable(
+        &self,
+        digest: &Digest,
+        held: &[String],
+    ) -> Result<bool, ReadModelError> {
+        for media_type in held {
             let is_composed_whole = media_type == NPM_TARBALL || media_type == MAVEN_JAR;
-            if is_composed_whole || self.is_image(digest, &media_type).await? {
+            if is_composed_whole || self.is_image(digest, media_type).await? {
                 return Ok(true);
             }
         }

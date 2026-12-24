@@ -31,9 +31,15 @@ In a repository that enforces policy, a manifest holding only signatures or atte
 image that repository holds is served beside it, recognised by what it holds: each layer one whole
 cosign payload, Sigstore bundle or in-toto envelope, all about that image. Past 64 layers, or 4 MiB
 in one, it is judged like an image. So is an SBOM cosign 2 stores under the image's tag,
-`sha256-<digest>.sbom`: attach it as a referrer, which is served as it is, or as an attestation.
-What is served so is shown as attached to its image, never as compliant, and what enforcing a policy
-would refuse leaves it out.
+`sha256-<digest>.sbom`: attach it as a referrer of an image that repository holds, which is served
+beside it, or as an attestation. What is served so is shown as attached to its image, never as
+compliant, and what enforcing a policy would refuse leaves it out.
+
+The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
+OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
+composition of is never compliant: one these rules do not refuse is served as unevaluable, as an image
+whose composition is unknown is, and the composition, severity and licence rules judge nothing of
+it.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -785,7 +791,8 @@ author = "operator"
 modified_at = "2026-12-01T00:00:00Z"
 rule = { kind = "undetermined_licence" }
 
-# An artefact whose composition is unknown, and, with refuses_partial, one read only in part.
+# An image, a package or a jar whose composition is unknown, and, with refuses_partial, one read
+# only in part.
 [[rules]]
 id = "complete-composition"
 author = "operator"

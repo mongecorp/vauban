@@ -8,6 +8,7 @@ use vauban_registry::contract::{Descriptor as ConfigDescriptor, ImageManifest};
 use vauban_storage::contract::{BlobStore, Digest};
 
 use crate::application::port::{ImageManifests, ManifestError, SuppliedDocument};
+use crate::contract::{ReadModelError, SuppliedSbomSubjects};
 use crate::domain::IMAGE_MANIFESTS;
 
 const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "application/spdx+json"];
@@ -88,6 +89,27 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         if !IMAGE_MANIFESTS.contains(&media_type) {
             return Ok(None);
         }
+        let Some((subject, document)) = self.sbom_referrer(digest).await? else {
+            return Ok(None);
+        };
+        Ok(Some(SuppliedDocument {
+            subject,
+            content: self.supplied_content(&document).await?,
+        }))
+    }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.supplied_content(digest).await
+    }
+}
+
+impl<S: BlobStore> StoredImageManifests<S> {
+    /// The image an SBOM pushed as a referrer is about, and the layer holding the document; `None`
+    /// for any other manifest.
+    async fn sbom_referrer(
+        &self,
+        digest: &Digest,
+    ) -> Result<Option<(Digest, Digest)>, ManifestError> {
         let Ok(referrer) = serde_json::from_slice::<Referrer>(&self.read(digest).await?) else {
             return Ok(None);
         };
@@ -103,25 +125,14 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         else {
             return Ok(None);
         };
-        let document: Digest = document
-            .digest
-            .parse()
-            .map_err(|error| unreadable(digest, error))?;
-        Ok(Some(SuppliedDocument {
-            subject: subject
-                .digest
+        let parsed = |digest_text: &str| {
+            digest_text
                 .parse()
-                .map_err(|error| unreadable(digest, error))?,
-            content: self.supplied_content(&document).await?,
-        }))
+                .map_err(|error| unreadable(digest, error))
+        };
+        Ok(Some((parsed(&subject.digest)?, parsed(&document.digest)?)))
     }
 
-    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
-        self.supplied_content(digest).await
-    }
-}
-
-impl<S: BlobStore> StoredImageManifests<S> {
     /// Whether `config` is an image's: declared so, or whatever it declares, unless it is read
     /// whole and names no root filesystem.
     async fn is_an_image(&self, config: &ConfigDescriptor) -> Result<bool, ManifestError> {
@@ -211,5 +222,15 @@ fn unreadable(digest: &Digest, error: impl ToString) -> ManifestError {
     ManifestError::Unreadable {
         digest: digest.clone(),
         detail: error.to_string(),
+    }
+}
+
+impl<S: BlobStore> SuppliedSbomSubjects for StoredImageManifests<S> {
+    async fn subject_of(&self, manifest: &Digest) -> Result<Option<Digest>, ReadModelError> {
+        match self.sbom_referrer(manifest).await {
+            Ok(referrer) => Ok(referrer.map(|(subject, _)| subject)),
+            Err(ManifestError::Missing(_)) => Ok(None),
+            Err(error) => Err(ReadModelError(Box::new(error))),
+        }
     }
 }

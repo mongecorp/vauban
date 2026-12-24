@@ -46,10 +46,10 @@ async fn an_image_nothing_will_compose_is_given_up() {
 }
 
 #[tokio::test]
-async fn an_image_index_is_never_composed_rather_than_given_up() {
+async fn an_image_index_lists_what_is_composed_rather_than_being_given_up() {
     let index = br#"{"schemaVersion":2,"manifests":[]}"#.to_vec();
     let index = uncomposed(Held::As(IMAGE_INDEX), index, GivenUp(true)).await;
-    assert_eq!(index.expect("readable"), Uncomposed::Never);
+    assert_eq!(index.expect("readable"), Uncomposed::Listing);
 }
 
 #[tokio::test]
@@ -71,10 +71,10 @@ async fn a_deployed_jar_is_awaited_without_reading_it() {
 }
 
 #[tokio::test]
-async fn an_image_index_is_not_awaited() {
+async fn an_image_index_is_not_awaited_but_lists_what_is() {
     let index = br#"{"schemaVersion":2,"manifests":[]}"#.to_vec();
     let index = awaited(Held::As(IMAGE_INDEX), index).await;
-    assert_eq!(index.expect("readable"), Uncomposed::Never);
+    assert_eq!(index.expect("readable"), Uncomposed::Listing);
 }
 
 #[tokio::test]
