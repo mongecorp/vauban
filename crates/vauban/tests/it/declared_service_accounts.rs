@@ -105,6 +105,18 @@ impl Install {
         .unwrap_or_default()
     }
 
+    /// The outcome of each decision the audit record holds `code` under, in order.
+    async fn outcomes_of(&self, code: &str) -> Vec<String> {
+        let audit = PgPool::connect(&self.database.audit_url())
+            .await
+            .expect("the audit writer connects");
+        sqlx::query_scalar("SELECT outcome FROM audit_record WHERE code = $1 ORDER BY id")
+            .bind(code)
+            .fetch_all(&audit)
+            .await
+            .expect("the audit writer reads the record")
+    }
+
     /// How many times the audit record holds `code`.
     async fn audited(&self, code: &str) -> i64 {
         let audit = PgPool::connect(&self.database.audit_url())
@@ -132,6 +144,18 @@ async fn a_service_account_listed_exists_with_the_rights_declared_for_it() {
         ),
         ((true, true), true, 1),
         "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_service_account_listed_is_recorded_as_permitted() {
+    let install = Install::new().await;
+
+    install.said_applying(LISTED);
+
+    assert_eq!(
+        install.outcomes_of("service_account_declared").await,
+        ["permitted"]
     );
 }
 

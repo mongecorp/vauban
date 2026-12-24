@@ -304,11 +304,11 @@ pub const CASES: &[DecisionCase] = &[
         Denied,
     ),
     case(
-        "the system administers nothing",
+        "the system administers the install, by rule",
         System,
         Administer,
         Install,
-        Denied,
+        Permitted,
     ),
     case(
         "a principal writes its own credentials, by rule",
