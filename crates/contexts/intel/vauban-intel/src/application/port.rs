@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
 use time::OffsetDateTime;
@@ -54,6 +54,13 @@ pub trait AdvisorySets: Send + Sync {
     /// Commits `set` if it changed anything; the advisory set now current.
     fn commit(&self, set: i64) -> impl Future<Output = Result<i64, AdvisorySetsError>> + Send;
 
+    /// Has `feeds` alone synced from now on: the advisories of any other are kept, but count neither in
+    /// how old the advisories are nor in what is compared, until it is synced again.
+    fn sync_only(
+        &self,
+        feeds: &[String],
+    ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
+
     /// Keeps that the advisories of `feed` are from `at`.
     fn refreshed(
         &self,
@@ -66,11 +73,11 @@ pub trait AdvisorySets: Send + Sync {
         feed: &str,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
 
-    /// When the oldest feed's advisories are from: none before the first sync.
+    /// When the advisories of the oldest feed synced are from: none where none is.
     fn least_recent_refresh(
         &self,
     ) -> impl Future<Output = Result<Option<OffsetDateTime>, AdvisorySetsError>> + Send;
-    /// Every feed ever synced, by name, with when its advisories are from.
+    /// Every feed synced, by name, with when its advisories are from.
     fn refreshes(&self)
     -> impl Future<Output = Result<Vec<FeedRefresh>, AdvisorySetsError>> + Send;
     /// When the current advisory set was committed: none before the first.
@@ -525,6 +532,13 @@ pub trait AdvisoryResolution: Send + Sync {
         &self,
         id: &str,
     ) -> impl Future<Output = Result<Vec<ResolvedAdvisory>, FindingsUnavailable>> + Send;
+}
+
+/// The feeds no longer synced, whose advisories are kept and go on being found.
+pub trait FeedsNoLongerSynced: Send + Sync {
+    fn no_longer_synced(
+        &self,
+    ) -> impl Future<Output = Result<HashSet<String>, FindingsUnavailable>> + Send;
 }
 
 /// The CVE each of some advisories is about.

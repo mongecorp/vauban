@@ -3,6 +3,8 @@ use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::own_database::OwnDatabase;
+
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const STARTUP: Duration = Duration::from_secs(30);
 
@@ -31,6 +33,10 @@ const LOCAL_STORE: [(&str, &str); 5] = [
 
 fn work_command(listen: &str) -> Command {
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
+    work_command_on(&database_url, listen)
+}
+
+fn work_command_on(database_url: &str, listen: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_vauban"));
     command
         .arg("work")
@@ -41,13 +47,17 @@ fn work_command(listen: &str) -> Command {
 
 /// Starts `work` on a port the system picks, and answers the address `work` reports listening on.
 fn start_work() -> (Running, String) {
+    start(work_command("127.0.0.1:0"))
+}
+
+fn start(mut work: Command) -> (Running, String) {
     let store = LOCAL_STORE.map(|(name, local)| {
         (
             name,
             std::env::var(name).unwrap_or_else(|_| local.to_owned()),
         )
     });
-    let mut work = work_command("127.0.0.1:0")
+    let mut work = work
         .envs(store)
         .stdout(Stdio::piped())
         .spawn()
@@ -97,16 +107,11 @@ fn work_exports_the_outbox_depth_and_oldest_age_to_prometheus() {
 
 #[tokio::test]
 async fn work_exports_how_stale_the_stalest_advisory_feed_is() {
-    let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| LOCAL_DATABASE.to_owned());
-    let pool = sqlx::PgPool::connect(&database_url)
-        .await
-        .expect("the migrated database");
-    sqlx::query("INSERT INTO feed (name, last_refreshed_at) VALUES ($1, now())")
-        .bind(format!("test-{}", uuid::Uuid::now_v7().simple()))
-        .execute(&pool)
-        .await
-        .expect("a feed refreshed once");
-    let (_work, address) = start_work();
+    let database = OwnDatabase::migrated().await;
+    database
+        .as_superuser("INSERT INTO vauban.feed (name, last_refreshed_at) VALUES ('Debian', now())")
+        .await;
+    let (_work, address) = start(work_command_on(&database.app_url(), "127.0.0.1:0"));
 
     let metrics = scrape_once_listening(&address);
 

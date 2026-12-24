@@ -98,6 +98,17 @@ impl AdvisorySets for PostgresAdvisorySets {
         self.current().await
     }
 
+    async fn sync_only(&self, feeds: &[String]) -> Result<(), AdvisorySetsError> {
+        sqlx::query!(
+            "UPDATE feed SET is_synced = NOT is_synced WHERE is_synced <> (name = ANY($1))",
+            feeds,
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn refreshed(&self, feed: &str, at: OffsetDateTime) -> Result<(), AdvisorySetsError> {
         sqlx::query!(
             "INSERT INTO feed (name, last_refreshed_at) VALUES ($1, $2)
@@ -122,7 +133,7 @@ impl AdvisorySets for PostgresAdvisorySets {
     }
 
     async fn least_recent_refresh(&self) -> Result<Option<OffsetDateTime>, AdvisorySetsError> {
-        sqlx::query_scalar!("SELECT min(last_refreshed_at) FROM feed")
+        sqlx::query_scalar!("SELECT min(last_refreshed_at) FROM feed WHERE is_synced")
             .fetch_one(&self.pool)
             .await
             .map_err(unavailable)
@@ -131,7 +142,7 @@ impl AdvisorySets for PostgresAdvisorySets {
     async fn refreshes(&self) -> Result<Vec<FeedRefresh>, AdvisorySetsError> {
         sqlx::query_as!(
             FeedRefresh,
-            "SELECT name AS feed, last_refreshed_at FROM feed ORDER BY name"
+            "SELECT name AS feed, last_refreshed_at FROM feed WHERE is_synced ORDER BY name"
         )
         .fetch_all(&self.pool)
         .await

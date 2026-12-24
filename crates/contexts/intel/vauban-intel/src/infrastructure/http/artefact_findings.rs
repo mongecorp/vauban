@@ -1,7 +1,6 @@
 //! `/api/artefacts/{digest}/findings`: the advisories that affect what an artefact the caller may
 //! read is made of.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -17,8 +16,8 @@ use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
 use super::advisory_feeds::{Problem, caller, problem};
-use crate::application::artefact_findings;
-use crate::application::port::{AdvisoryReference, CveOfAdvisories};
+use crate::application::port::{AdvisoryReference, CveOfAdvisories, FeedsNoLongerSynced};
+use crate::application::{FindingsRead, artefact_findings};
 use crate::contract::{
     ArtefactFindings, BaseScore, ComparedComponents, Comparison, PublishedFinding,
 };
@@ -115,11 +114,15 @@ pub struct FindingView {
     /// False where the component's version or the advisory's bounds could not be ordered: the
     /// advisory may affect it.
     is_version_compared: bool,
+    /// False where its feed is no longer synced: it still counts in the verdict, and nothing updates
+    /// it.
+    is_feed_synced: bool,
 }
 
 impl FindingView {
-    fn about(cve: Option<String>, finding: PublishedFinding) -> Self {
+    fn about(cve: Option<String>, is_feed_synced: bool, finding: PublishedFinding) -> Self {
         Self {
+            is_feed_synced,
             cve,
             advisory: finding.advisory,
             feed: finding.feed,
@@ -134,18 +137,17 @@ impl FindingView {
     }
 }
 
-fn findings_said(
-    findings: Vec<PublishedFinding>,
-    cves: HashMap<AdvisoryReference, String>,
-) -> Vec<FindingView> {
-    findings
+fn findings_said(read: FindingsRead) -> Vec<FindingView> {
+    let (cves, no_longer_synced) = (read.cves, read.feeds_no_longer_synced);
+    read.findings
         .into_iter()
         .map(|finding| {
             let advisory = AdvisoryReference {
                 feed: finding.feed.clone(),
                 id: finding.advisory.clone(),
             };
-            FindingView::about(cves.get(&advisory).cloned(), finding)
+            let is_feed_synced = !no_longer_synced.contains(&finding.feed);
+            FindingView::about(cves.get(&advisory).cloned(), is_feed_synced, finding)
         })
         .collect()
 }
@@ -188,7 +190,7 @@ where
     P: ArtefactPlacements,
     F: ArtefactFindings,
     C: ComparedComponents,
-    A: CveOfAdvisories,
+    A: CveOfAdvisories + FeedsNoLongerSynced,
     S: Sessions,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -209,8 +211,8 @@ where
     .await
     {
         Ok(Some(read)) => Json(ArtefactFindingsView {
-            comparison: read.comparison.map(ComparisonView::from),
-            findings: findings_said(read.findings, read.cves),
+            comparison: read.comparison.clone().map(ComparisonView::from),
+            findings: findings_said(read),
         })
         .into_response(),
         Ok(None) => unknown(),
@@ -223,7 +225,7 @@ where
     P: ArtefactPlacements + 'static,
     F: ArtefactFindings + 'static,
     C: ComparedComponents + 'static,
-    A: CveOfAdvisories + 'static,
+    A: CveOfAdvisories + FeedsNoLongerSynced + 'static,
     S: Sessions + 'static,
 {
     Router::new()

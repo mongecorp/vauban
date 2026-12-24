@@ -10075,7 +10075,8 @@
           "feed",
           "component",
           "path",
-          "isVersionCompared"
+          "isVersionCompared",
+          "isFeedSynced"
         ],
         "properties": {
           "advisory": {
@@ -10105,6 +10106,10 @@
             ],
             "description": "The first version that fixes it; absent when none is published.",
             "example": "7.8.2"
+          },
+          "isFeedSynced": {
+            "type": "boolean",
+            "description": "False where its feed is no longer synced: it still counts in the verdict, and nothing updates\nit."
           },
           "isScoreStated": {
             "type": [
@@ -10177,7 +10182,7 @@
               "string",
               "null"
             ],
-            "description": "When the oldest feed's advisories are from; absent before the first sync.",
+            "description": "When the oldest feed's advisories are from; absent where no feed is synced.",
             "example": "2026-12-10T11:46:00Z"
           },
           "severities": {
@@ -12908,6 +12913,7 @@
         "required": [
           "advisory",
           "feed",
+          "isFeedSynced",
           "isFixAvailable",
           "affectedHoldings",
           "released",
@@ -12938,6 +12944,10 @@
             "format": "int64",
             "description": "The advisory set in force when it first reached a holding the caller may read; absent when\nthat was before Vauban kept it.",
             "example": 12
+          },
+          "isFeedSynced": {
+            "type": "boolean",
+            "description": "False where the feed is no longer synced: the advisory still counts in verdicts, and nothing\nupdates it."
           },
           "isFixAvailable": {
             "type": "boolean",

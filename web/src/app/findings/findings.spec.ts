@@ -20,6 +20,7 @@ function advisory(id: string, overrides: object = {}) {
   return {
     advisory: id,
     feed: 'osv',
+    isFeedSynced: true,
     severity: 'HIGH',
     isFixAvailable: true,
     affectedHoldings: 892,
@@ -173,6 +174,18 @@ describe('Findings', () => {
     expect([rows()[0][1], rows()[0][4]]).toEqual(['No severity stated', 'None published']);
   });
 
+  it('says of an advisory known from a feed no longer synced that nothing updates it', async () => {
+    await opened(
+      page({
+        advisories: [advisory('DEBIAN-CVE-2026-1', { feed: 'Debian', isFeedSynced: false })],
+      }),
+    );
+
+    expect(rows()[0][0]).toContain(
+      'Known from Debian, a feed no longer synced: it still counts in the verdict, and nothing updates it.',
+    );
+  });
+
   it('says the CVSS base score an advisory states beside its severity', async () => {
     await opened(
       page({ advisories: [advisory('CVE-2026-1234', { score: 7.5, isScoreStated: true })] }),
@@ -206,10 +219,12 @@ describe('Findings', () => {
     ]).toEqual([true, 'advisory set 42']);
   });
 
-  it('says no feed has synced yet before the first sync', async () => {
+  it('says no feed keeps the advisories up to date when none is synced', async () => {
     const fixture = await opened(page({ refreshedAt: null }));
 
-    expect(text(fixture)).toContain('As of advisory set 42 · no feed has synced yet');
+    expect(text(fixture)).toContain(
+      'As of advisory set 42 · no feed keeps the advisories up to date',
+    );
   });
 
   it('names the advisory set when nothing is found', async () => {

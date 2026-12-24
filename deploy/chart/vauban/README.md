@@ -172,6 +172,18 @@ The Overview and the alert speak up once the oldest feed is past
 past how often you renew, 192 for a bundle renewed each week. A bundle of feeds that all change
 rarely needs more.
 
+Take a feed off `maintain.advisories.feeds`, and from the next run on:
+
+- it no longer counts in how old the advisories are;
+- its packages count as not compared, as those of a feed whose first sync has not ended;
+- what is known from it stays, and still counts in verdicts: an image refused for one of its
+  advisories is refused until the advisory is waived. The findings say that its feed is no longer
+  synced.
+
+List it again, and it is synced and counts as before. With no feed on the list the advisories have no
+age: the Overview says that no feed keeps them up to date, the alert has nothing to fire on, and an
+`advisory_data_staleness` rule refuses. Take that rule out of the policy before emptying the list.
+
 A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
 publishes them. An `all.zip` you repack with a tool that writes each entry's size after it, as Go's
 and Java's do, is read with its whole index in memory: about 350 MiB more for one as large as
