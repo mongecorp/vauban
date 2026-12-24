@@ -194,9 +194,17 @@ describe('Artefacts', () => {
     await opened(page({ artefacts: [RELEASED, PENDING] }));
 
     expect(links().map((link) => link.getAttribute('aria-label'))).toEqual([
-      'released/app, tagged 1.4.2, stable, sha256:4f2a9c0e4f2a',
+      'released/app, tagged 1.4.2 and stable, sha256:4f2a9c0e4f2a',
       'team/app, sha256:b1d6b1d6b1d6',
     ]);
+  });
+
+  it('names an artefact link with one tag by that tag alone', async () => {
+    await opened(page({ artefacts: [{ ...RELEASED, tags: ['stable'] }] }));
+
+    expect(links()[0].getAttribute('aria-label')).toBe(
+      'released/app, tagged stable, sha256:4f2a9c0e4f2a',
+    );
   });
 
   it('tells two artefacts of one repository with the same tags apart by their links alone', async () => {

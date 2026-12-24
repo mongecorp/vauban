@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  input,
+  LOCALE_ID,
+} from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { components } from '@contract';
@@ -102,6 +109,7 @@ type ListedArtefactView = components['schemas']['ListedArtefactView'];
 })
 export class ArtefactRows {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly locale = inject(LOCALE_ID);
 
   protected readonly ecosystemSaid = ecosystemSaid;
 
@@ -129,7 +137,8 @@ export class ArtefactRows {
     if (artefact.tags.length === 0) {
       return $localize`${shown}:artefact:, ${digest}:digest:`;
     }
-    return $localize`${shown}:artefact:, tagged ${artefact.tags.join(', ')}:tags:, ${digest}:digest:`;
+    const tags = new Intl.ListFormat(this.locale, { type: 'conjunction' }).format(artefact.tags);
+    return $localize`${shown}:artefact:, tagged ${tags}:tags:, ${digest}:digest:`;
   }
 
   protected short(digest: string): string {
