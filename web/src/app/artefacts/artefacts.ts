@@ -157,6 +157,7 @@ export class Artefacts implements OnInit {
   }
 
   protected async narrowToPending() {
+    this.statement().hush();
     await this.available.narrowToPending();
     afterNextRender(() => this.statement().focus(), { injector: this.injector });
   }

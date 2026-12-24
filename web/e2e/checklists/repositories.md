@@ -29,10 +29,12 @@ does yet.
 
 ## Checks
 
-| Check                                                                                       | Result | Note |
-| ------------------------------------------------------------------------------------------- | ------ | ---- |
-| Every check in `TEMPLATE.md`, in each state above                                           |        |      |
-| The name filter is labelled, and what the list shows is read after typing                   |        |      |
-| Whether each repository enforces policy, and whether it is still declared, is read as words |        |      |
+| Check                                                                                                             | Result | Note |
+| ----------------------------------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`, in each state above                                                                 |        |      |
+| The name filter is labelled, and what the list shows is read after typing                                         |        |      |
+| After Clear ecosystem, the new sentence is read once, focus on it, never at the top                               |        |      |
+| Opening an address with a filter the list doesn’t have, and clearing it, says only the sentence that ends up true |        |      |
+| Whether each repository enforces policy, and whether it is still declared, is read as words                       |        |      |
 
 **Notes**

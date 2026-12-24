@@ -339,7 +339,7 @@ describe('Artefacts', () => {
   });
 
   function said() {
-    return document.querySelector('[aria-live="polite"]')?.textContent?.replace(/\s+/g, ' ').trim();
+    return document.querySelector('vb-list-statement p')?.textContent?.replace(/\s+/g, ' ').trim();
   }
 
   it('says the filters the list does not have where a screen reader is already listening', async () => {
@@ -356,6 +356,37 @@ describe('Artefacts', () => {
     await settled(fixture);
 
     expect(said()).toBe('This address asks for a filter the list doesn’t have: signature “yes”.');
+  });
+
+  it('announces the sentence again after a Clear answered by another refusal', async () => {
+    const fixture = await openedAt({ verdict: 'bogus' }, ['verdict']);
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush({ ...QUERY_REFUSED, filters: ['signed'] }, { status: 400, statusText: 'Bad Request' });
+    await settled(fixture);
+    const heard = listening();
+
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    const filtered = available.filter({ ...NO_FILTERS, q: 'api' });
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await filtered;
+    await settled(fixture);
+
+    expect(heard).toEqual(['Showing artefacts matching “api”, newest push first.']);
+  });
+
+  it('says what the list shows once on opening the page', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.detectChanges();
+    const heard = listening();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    server.expectOne({ method: 'GET', url: ARTEFACTS.href }).flush(page(), OK);
+    await settled(fixture);
+
+    expect(heard).toEqual(['Showing every artefact you may read, newest push first.']);
   });
 
   it('moves focus to the next filter to clear while one is still refused', async () => {
@@ -379,8 +410,59 @@ describe('Artefacts', () => {
     server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
     await settled(fixture);
 
-    expect(document.activeElement).toBe(document.querySelector('[aria-live="polite"]'));
+    expect(document.activeElement).toBe(document.querySelector('vb-list-statement p'));
     expect(said()).toBe('Showing every artefact you may read, newest push first.');
+  });
+
+  /**
+   * What a screen reader is told by the list's sentence from now on, in order: what the live region
+   * announces while it is live, and what it reads where focus lands on it.
+   */
+  function listening(): string[] {
+    const heard: string[] = [];
+    const sentence = document.querySelector<HTMLElement>('vb-list-statement p')!;
+    const sentenceSaid = () => sentence.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    new MutationObserver(() => {
+      if (sentence.getAttribute('aria-live') === 'polite' && sentenceSaid()) {
+        heard.push(sentenceSaid());
+      }
+    }).observe(sentence, { childList: true, subtree: true, characterData: true });
+    sentence.addEventListener('focus', () => heard.push(sentenceSaid()));
+    return heard;
+  }
+
+  it('says the whole list once after the last filter it does not have is cleared', async () => {
+    const fixture = await openedAt({ verdict: 'bogus' }, ['verdict']);
+    const heard = listening();
+
+    control('Clear verdict')!.click();
+    await settled(fixture);
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await settled(fixture);
+
+    expect(heard).toEqual(['Showing every artefact you may read, newest push first.']);
+  });
+
+  it('says only that the address asks for a filter the list does not have, on opening it', async () => {
+    const fixture = TestBed.createComponent(Artefacts);
+    fixture.componentRef.setInput('verdict', 'bogus');
+    fixture.detectChanges();
+    const heard = listening();
+    server.expectOne('/api').flush({ affordances: { artefacts: ARTEFACTS } }, OK);
+    await settled(fixture);
+    const beforeTheAnswer = said();
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(
+        { ...QUERY_REFUSED, filters: ['verdict'] },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    await settled(fixture);
+
+    expect([beforeTheAnswer, heard]).toEqual([
+      '',
+      ['This address asks for a filter the list doesn’t have: verdict “bogus”.'],
+    ]);
   });
 
   it('shortens a long value the address asks for', async () => {
@@ -710,6 +792,45 @@ describe('Artefacts', () => {
     expect(leftOut()).toBe('');
   });
 
+  it('says what the list shows once after Narrow to Pending', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+    const heard = listening();
+
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+
+    expect(heard).toEqual(['Showing artefacts matching “api”, pending, newest push first.']);
+  });
+
+  it('still says what the list shows when it changes another way while focus stays on it', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    await new Promise((later) => setTimeout(later));
+    const heard = listening();
+
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    const filtered = available.filter({ ...NO_FILTERS, q: 'api' });
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await filtered;
+    await settled(fixture);
+
+    expect([heard, document.activeElement]).toEqual([
+      ['Showing artefacts matching “api”, newest push first.'],
+      document.querySelector('vb-list-statement p'),
+    ]);
+  });
+
   it('moves focus to what the list shows once narrowed to Pending', async () => {
     const fixture = await opened();
     await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
@@ -721,7 +842,7 @@ describe('Artefacts', () => {
       .flush(page({ artefacts: [PENDING] }), OK);
     await settled(fixture);
 
-    const statement = document.querySelector('[aria-live="polite"]');
+    const statement = document.querySelector('vb-list-statement p');
     expect(document.activeElement).toBe(statement);
     expect(statement?.textContent).toContain('Showing artefacts matching “api”, pending');
   });
@@ -780,7 +901,9 @@ describe('Artefacts', () => {
   it('says the list is narrowed to what is attached to an image', async () => {
     const fixture = await opened();
     const available = fixture.debugElement.injector.get(AvailableArtefacts);
-    available.filters.set({ ...NO_FILTERS, verdict: 'attached' });
+    const filtered = available.filter({ ...NO_FILTERS, verdict: 'attached' });
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await filtered;
 
     expect(available.statement()).toBe(
       'Showing artefacts attached to an image, newest push first.',
