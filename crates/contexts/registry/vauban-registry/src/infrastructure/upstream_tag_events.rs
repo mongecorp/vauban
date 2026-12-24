@@ -8,24 +8,24 @@ use vauban_policy_contract::VerdictStates;
 
 use crate::application::UpstreamTagRefresh;
 use crate::application::port::{
-    AuditTrail, Manifests, MissingManifests, Repositories, TagUpstream,
+    AuditTrail, JsonDocuments, Manifests, MissingManifests, Repositories, TagUpstream,
 };
 use crate::contract::UpstreamTagStale;
 use crate::domain::{RepositoryName, TagName};
 
-pub struct UpstreamTagStaleHandler<R, M, T, U, F, V> {
+pub struct UpstreamTagStaleHandler<R, M, T, U, F, V, D> {
     repositories: R,
     manifests: M,
     trail: T,
-    refresh: UpstreamTagRefresh<U, F, V>,
+    refresh: UpstreamTagRefresh<U, F, V, D>,
 }
 
-impl<R, M, T, U, F, V> UpstreamTagStaleHandler<R, M, T, U, F, V> {
+impl<R, M, T, U, F, V, D> UpstreamTagStaleHandler<R, M, T, U, F, V, D> {
     pub fn new(
         repositories: R,
         manifests: M,
         trail: T,
-        refresh: UpstreamTagRefresh<U, F, V>,
+        refresh: UpstreamTagRefresh<U, F, V, D>,
     ) -> Self {
         Self {
             repositories,
@@ -36,7 +36,7 @@ impl<R, M, T, U, F, V> UpstreamTagStaleHandler<R, M, T, U, F, V> {
     }
 }
 
-impl<R, M, T, U, F, V> Handler for UpstreamTagStaleHandler<R, M, T, U, F, V>
+impl<R, M, T, U, F, V, D> Handler for UpstreamTagStaleHandler<R, M, T, U, F, V, D>
 where
     R: Repositories,
     M: Manifests,
@@ -44,6 +44,7 @@ where
     U: TagUpstream,
     F: MissingManifests,
     V: VerdictStates,
+    D: JsonDocuments,
 {
     fn handle<'a>(&'a self, payload: &'a Value) -> Handling<'a> {
         Box::pin(async move {
