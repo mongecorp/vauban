@@ -375,8 +375,10 @@ async fn an_image_signed_upstream_after_it_was_refused_is_served_without_anyone_
     assert_eq!((refused, pulled), (403, 200));
 }
 
-/// Lets the upstream list every referrer, once the time before it is asked again went by.
+/// Lets the upstream list every referrer once it was asked in vain, and the time before it is asked
+/// again goes by.
 async fn upstream_answers_again(mirroring: &Mirroring) {
+    mirroring.registry.database.all_delivered().await;
     let upstream = || {
         mirroring
             .upstream
