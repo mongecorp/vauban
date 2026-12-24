@@ -154,10 +154,9 @@ eight when nothing did.
 How old the advisories are is what the Overview, the `VaubanAdvisoryFeedStale` alert and a policy's
 `advisory_data_staleness` rule go by. A feed `maintain` downloads is as old as its last download that
 succeeded. A feed read from the bundle on `maintain.advisories.mirrorClaim` is as old as the newest
-advisory in the whole bundle, however often `maintain` reads it: some feeds go months without a new
-one, so each is not dated apart.
+advisory in the whole bundle: some feeds go months without a new one, so none is dated apart.
 
-To renew a bundle, download every feed again and replace them all together:
+To renew a bundle, download every feed `maintain.advisories.feeds` names, and replace them all together:
 
 ```sh
 for feed in Debian npm; do
@@ -167,10 +166,10 @@ for feed in Debian npm; do
 done
 ```
 
-A feed left out of a renewal looks as recent as the others. The Overview and the alert speak up once
-the oldest feed is past `maintain.advisories.staleAfterHours`, a day by default: set it, and the
-rule's `maximum_age_hours`, past how often you renew, 192 for a bundle renewed each week. A bundle of
-feeds that all change rarely needs more.
+The Overview and the alert speak up once the oldest feed is past
+`maintain.advisories.staleAfterHours`, a day by default: set it, and the rule's `maximum_age_hours`,
+past how often you renew, 192 for a bundle renewed each week. A bundle of feeds that all change
+rarely needs more.
 
 A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
 publishes them. An `all.zip` you repack with a tool that writes each entry's size after it, as Go's
