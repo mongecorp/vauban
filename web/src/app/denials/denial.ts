@@ -411,7 +411,7 @@ type GrantWaiver = components['schemas']['GrantWaiver'];
               <dd>
                 {{ findingSaid(denial) }}
                 @if (denial.isVersionCompared === false) {
-                  <p class="break-all" i18n>
+                  <p class="wrap-anywhere" i18n>
                     The version of {{ denial.component }} could not be compared with
                     {{ denial.advisory }}, so it may be affected.
                   </p>
