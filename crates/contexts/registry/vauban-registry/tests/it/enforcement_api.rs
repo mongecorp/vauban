@@ -18,11 +18,11 @@ use vauban_policy_contract::{
 use vauban_registry::application::port::{
     AuditTrail, PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
 };
-use vauban_registry::domain::Upstream;
 use vauban_registry::domain::{
     Repository, RepositoryId, RepositoryKind, RepositoryName, RepositoryRules, UpstreamOutcome,
     UpstreamStanding,
 };
+use vauban_registry::domain::{TagName, Upstream};
 use vauban_registry::infrastructure::http::{EnforcementApi, repository_enforcement_router};
 use vauban_storage::contract::Digest;
 
@@ -236,6 +236,7 @@ impl AuditTrail for Trail {
     async fn package_undeprecated(&self, _: &Caller, _: &Repository, _: &str, _: &str, _: &Digest) {
     }
     async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
+    async fn tag_followed_upstream(&self, _: &Repository, _: &TagName, _: &Digest) {}
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
     async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}

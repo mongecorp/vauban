@@ -412,6 +412,41 @@ impl Manifests for PostgresManifests {
         Ok(())
     }
 
+    async fn move_tag(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        from: &Digest,
+        to: &Digest,
+    ) -> Result<bool, ManifestsError> {
+        let moved = sqlx::query!(
+            "WITH moved AS (
+                 UPDATE tag SET artefact_id = onto.id, updated_at = now()
+                   FROM repository, artefact away, artefact onto, manifest
+                  WHERE repository.id = tag.repository_id
+                    AND repository.name = $1 AND tag.name = $2
+                    AND away.digest = $3 AND tag.artefact_id = away.id
+                    AND onto.digest = $4
+                    AND manifest.repository_id = tag.repository_id
+                    AND manifest.artefact_id = onto.id
+                 RETURNING tag.repository_id, onto.id AS artefact_id)
+             INSERT INTO tag_move (id, repository_id, tag, artefact_id, moved_by)
+             SELECT $5, moved.repository_id, $2, moved.artefact_id, $6 FROM moved",
+            repository.to_string(),
+            tag.to_string(),
+            from.to_string(),
+            to.to_string(),
+            uuid::Uuid::now_v7(),
+            PrincipalId::SYSTEM.as_uuid(),
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?
+        .rows_affected()
+            > 0;
+        Ok(moved)
+    }
+
     async fn record_divergence(
         &self,
         repository: &RepositoryName,

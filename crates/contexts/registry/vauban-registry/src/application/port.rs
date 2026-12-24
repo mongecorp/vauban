@@ -262,6 +262,14 @@ pub trait AuditTrail: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = ()> + Send;
 
+    /// `tag` of the remote `repository` moved onto `digest`, as its upstream had.
+    fn tag_followed_upstream(
+        &self,
+        repository: &Repository,
+        tag: &TagName,
+        digest: &Digest,
+    ) -> impl Future<Output = ()> + Send;
+
     /// Retention removed `digest` from `repository`.
     fn manifest_expired(
         &self,
@@ -647,6 +655,16 @@ pub trait Manifests: Send + Sync {
         digest: &Digest,
         source: &RepositoryName,
     ) -> impl Future<Output = Result<(), ManifestsError>> + Send;
+
+    /// Moves `tag` of `repository` from `from` onto `to`, held there, as the system; whether it
+    /// still named `from` and moved.
+    fn move_tag(
+        &self,
+        repository: &RepositoryName,
+        tag: &TagName,
+        from: &Digest,
+        to: &Digest,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
     /// Records that the upstream moved `tag` to `upstream` while `repository` keeps `cached`.
     fn record_divergence(

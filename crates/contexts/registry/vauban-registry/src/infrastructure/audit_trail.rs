@@ -8,7 +8,7 @@ use vauban_policy_contract::DenialReference;
 use vauban_storage::contract::Digest;
 
 use crate::application::port::AuditTrail;
-use crate::domain::{Repository, RepositoryName, Upstream};
+use crate::domain::{Repository, RepositoryName, TagName, Upstream};
 
 /// Accounts for each event against the decision that let its actor write: the principal a request
 /// acted as, or the system for what `vauban maintain` did.
@@ -219,6 +219,18 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
             Action::Write,
             repository,
             AuditCode::ManifestDeleted,
+            Some(digest),
+        )
+        .await;
+    }
+
+    async fn tag_followed_upstream(&self, repository: &Repository, _: &TagName, digest: &Digest) {
+        self.account(
+            PrincipalId::SYSTEM,
+            None,
+            Action::Write,
+            repository,
+            AuditCode::TagFollowedUpstream,
             Some(digest),
         )
         .await;

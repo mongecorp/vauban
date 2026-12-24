@@ -3,7 +3,7 @@
 use vauban_identity_contract::Caller;
 use vauban_policy_contract::DenialReference;
 use vauban_registry::application::port::AuditTrail;
-use vauban_registry::domain::{Repository, RepositoryName, Upstream};
+use vauban_registry::domain::{Repository, RepositoryName, TagName, Upstream};
 use vauban_storage::contract::Digest;
 
 pub struct Unaccounted;
@@ -18,6 +18,8 @@ impl AuditTrail for Unaccounted {
     }
 
     async fn manifest_deleted(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn tag_followed_upstream(&self, _: &Repository, _: &TagName, _: &Digest) {}
 
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
 

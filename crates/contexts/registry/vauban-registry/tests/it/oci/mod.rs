@@ -33,7 +33,7 @@ use vauban_registry::contract::ArtefactIngested;
 use vauban_registry::domain::{
     ArtifactVersions, FileChecksums, HeldVersion, KeptVersion, ListedVersion, MavenChecksum,
     MavenCoordinates, PublishedVersion, Repository, RepositoryDeclaration, RepositoryId,
-    RepositoryName, SnapshotVersions, Upstream,
+    RepositoryName, SnapshotVersions, TagName, Upstream,
 };
 use vauban_registry::infrastructure::StoredJsonDocuments;
 use vauban_registry::infrastructure::http::{
@@ -453,6 +453,11 @@ pub enum Accounted {
         repository: String,
         digest: String,
     },
+    TagFollowedUpstream {
+        repository: String,
+        tag: String,
+        digest: String,
+    },
     Promoted {
         repository: String,
         digest: String,
@@ -665,6 +670,14 @@ impl AuditTrail for RecordingTrail {
             .push(actor.clone());
         self.keep(Accounted::ManifestDeleted {
             repository: repository.name().to_string(),
+            digest: digest.to_string(),
+        });
+    }
+
+    async fn tag_followed_upstream(&self, repository: &Repository, tag: &TagName, digest: &Digest) {
+        self.keep(Accounted::TagFollowedUpstream {
+            repository: repository.name().to_string(),
+            tag: tag.to_string(),
             digest: digest.to_string(),
         });
     }
@@ -2800,6 +2813,10 @@ impl Registry {
     }
 
     /// What this registry accounted for so far, oldest first.
+    pub fn trail(&self) -> RecordingTrail {
+        self.trail.clone()
+    }
+
     pub fn accounted(&self) -> Vec<Accounted> {
         self.trail.0.lock().expect("an unpoisoned trail").clone()
     }

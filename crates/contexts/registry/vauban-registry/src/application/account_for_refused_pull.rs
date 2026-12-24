@@ -3,7 +3,7 @@ use vauban_policy_contract::DenialReference;
 use vauban_storage::contract::Digest;
 
 use super::port::{AuditTrail, RefusalsMet};
-use crate::domain::{Repository, RepositoryName, Upstream};
+use crate::domain::{Repository, RepositoryName, TagName, Upstream};
 
 /// A trail that accounts for a refused pull the first time its reader meets that refusal, and for
 /// everything else as `trail` does.
@@ -62,6 +62,12 @@ impl<T: AuditTrail, F: RefusalsMet> AuditTrail for OncePerReader<T, F> {
 
     async fn manifest_deleted(&self, actor: &Caller, repository: &Repository, digest: &Digest) {
         self.trail.manifest_deleted(actor, repository, digest).await
+    }
+
+    async fn tag_followed_upstream(&self, repository: &Repository, tag: &TagName, digest: &Digest) {
+        self.trail
+            .tag_followed_upstream(repository, tag, digest)
+            .await
     }
 
     async fn manifest_expired(&self, repository: &Repository, digest: &Digest) {
