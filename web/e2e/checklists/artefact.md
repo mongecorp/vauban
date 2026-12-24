@@ -60,5 +60,6 @@ does yet.
 | Not evaluated is read as not a refusal                                                     |        |      |
 | Composition quality is read as words, and what could not be read is listed                 |        |      |
 | The promotion dialog takes focus, says what would refuse it, and gives focus back on close |        |      |
+| "Promoted into {repository} as {tag}." is announced once                                   |        |      |
 
 **Notes**
