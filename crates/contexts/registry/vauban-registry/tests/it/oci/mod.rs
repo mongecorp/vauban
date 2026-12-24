@@ -178,7 +178,7 @@ pub async fn upstream_that_takes_no_connection() -> (String, impl Sized) {
     (format!("http://{address}/library/app"), (listener, queued))
 }
 
-async fn serve(router: Router) -> Served {
+pub async fn serve(router: Router) -> Served {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a local port");
