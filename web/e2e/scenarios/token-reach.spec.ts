@@ -30,7 +30,7 @@ test('what Get set up says a token will reach is what the token reaches', async 
     .getByRole('region', { name: /What this token will reach/i })
     .getByRole('listitem');
   await expect(reach).toHaveCount(1);
-  await expect(reach).toHaveText(new RegExp(`^\\s*${REPOSITORY}\\s*read\\s*$`));
+  await expect(reach).toHaveText(new RegExp(`^\\s*${REPOSITORY}:\\s*read\\s*$`));
   await expectAccessible(page, 'Get set up, the reach of a token narrowed to read');
   run(`${login} --password-stdin`, await mintedToken(page, name));
 
