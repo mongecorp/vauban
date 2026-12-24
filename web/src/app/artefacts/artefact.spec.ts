@@ -574,7 +574,7 @@ describe('Artefact', () => {
     });
 
     expect(heldIn(fixture, 'team/app')).toContain(
-      'team/app trusts the signer of the index sha256:7d1c2a3b4e5f that lists it, ci@acme.example, identity issued by https://token.actions.githubusercontent.com.',
+      'team/app trusts the signer ci@acme.example, identity issued by https://token.actions.githubusercontent.com, that signed the index sha256:7d1c2a3b4e5f listing it.',
     );
     expect(
       (fixture.nativeElement as HTMLElement).querySelector(`a[href="/supply/artefacts/${INDEX}"]`),
@@ -589,7 +589,7 @@ describe('Artefact', () => {
     });
 
     expect(heldIn(fixture, 'team/app')).toContain(
-      'team/app trusts the key that signed the index sha256:7d1c2a3b4e5f that lists it, sha256:921f1ae0.',
+      'team/app trusts the key sha256:921f1ae0 that signed the index sha256:7d1c2a3b4e5f listing it.',
     );
     expect(heldIn(fixture, 'team/app')).not.toContain('trusts the key that signed it');
   });
