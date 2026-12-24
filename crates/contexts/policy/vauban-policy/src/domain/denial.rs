@@ -286,7 +286,9 @@ impl Denial {
         if let Some(shortfall) = &self.provenance {
             return Some(provenance_explanation(shortfall, refusing));
         }
-        if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied {
+        if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied
+            && self.refusal_kind() == Some(RefusalKind::Composition)
+        {
             return Some(licences_unstated_explanation(&supplied.sbom, refusing));
         }
         if self.is_severity_stated == Some(false) {

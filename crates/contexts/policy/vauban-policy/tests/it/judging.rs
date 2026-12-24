@@ -1915,6 +1915,33 @@ fn a_refusal_whose_signed_sbom_states_no_licence_says_so_in_words() {
 }
 
 #[test]
+fn a_refusal_by_another_rule_is_not_explained_as_a_signed_sbom_stating_no_licence() {
+    let policy = policy_of(vec![
+        authored(
+            "fresh-advisories",
+            Rule::AdvisoryDataStaleness {
+                maximum_age_hours: 48,
+            },
+        ),
+        authored(
+            "known-composition",
+            Rule::CompositionQuality {
+                refuses_partial: false,
+                accepts_signed_supply: true,
+            },
+        ),
+    ]);
+    let facts = ArtefactFacts {
+        advisories_refreshed_at: NOW - Duration::days(30),
+        ..supplied_without_licences()
+    };
+    let Verdict::NonCompliant { denial, .. } = policy.judge(key(), &facts, NOW) else {
+        panic!("refused");
+    };
+    assert_eq!(denial.explanation(), None);
+}
+
+#[test]
 fn a_policy_accepts_a_signed_sbom_where_its_composition_rule_does() {
     assert!(composition_rule(false, true).accepts_signed_supply());
 }
