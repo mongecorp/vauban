@@ -32,6 +32,7 @@ mod idle_connections;
 mod idle_uploads;
 mod install_administration;
 mod judged_on_a_signed_sbom;
+mod kept_last_images;
 mod key_signatures_after_an_upgrade;
 mod lineage_reading;
 mod listed_as_on_its_page;

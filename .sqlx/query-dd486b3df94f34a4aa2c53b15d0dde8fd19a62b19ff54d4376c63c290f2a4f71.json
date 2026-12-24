@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT NOT EXISTS (SELECT 1\n                                  FROM (SELECT repository_id, artefact_id, digest FROM listed_manifest\n                                        UNION ALL\n                                        SELECT repository_id, artefact_id, blob_digest\n                                        FROM manifest_reference) AS listed\n                                  JOIN manifest AS lister\n                                    ON lister.repository_id = listed.repository_id\n                                   AND lister.artefact_id = listed.artefact_id\n                                  WHERE listed.repository_id = manifest.repository_id\n                                    AND listed.artefact_id <> manifest.artefact_id\n                                    AND listed.digest = artefact.digest)\n                      AND NOT EXISTS (SELECT 1 FROM tag\n                                      WHERE tag.repository_id = manifest.repository_id\n                                        AND tag.artefact_id = manifest.artefact_id\n                                        AND tag.updated_at > $3) AS \"is_still_expired!\"\n               FROM manifest\n               JOIN artefact ON artefact.id = manifest.artefact_id\n               JOIN repository ON repository.id = manifest.repository_id\n               WHERE repository.name = $1 AND artefact.digest = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_still_expired!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dd486b3df94f34a4aa2c53b15d0dde8fd19a62b19ff54d4376c63c290f2a4f71"
+}
