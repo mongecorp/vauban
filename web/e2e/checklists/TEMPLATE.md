@@ -19,18 +19,18 @@ does yet.
 
 ## Checks
 
-| Check                                                                                      | Result | Note |
-| ------------------------------------------------------------------------------------------ | ------ | ---- |
-| Tab order follows reading order, no traps                                                  |        |      |
-| Every control reachable and operable by keyboard alone                                     |        |      |
-| Focus visible on every control, against both themes                                        |        |      |
-| Every field has a programmatic label, not a placeholder                                    |        |      |
-| Errors announced, and associated with their field                                          |        |      |
-| Screen reader announces the verdict state as text, never colour alone                      |        |      |
-| A verdict is announced with its advisory-set version                                       |        |      |
-| A denial announces all five of its fields                                                  |        |      |
-| Live regions announce updates once, not on every poll                                      |        |      |
-| Zoom to 200% loses no content or function                                                  |        |      |
-| A dialog at 320 × 568 or with text at 200% scrolls its text, and keeps its buttons in view |        |      |
+| Check                                                                 | Result | Note |
+| --------------------------------------------------------------------- | ------ | ---- |
+| Tab order follows reading order, no traps                             |        |      |
+| Every control reachable and operable by keyboard alone                |        |      |
+| Focus visible on every control, against both themes                   |        |      |
+| Every field has a programmatic label, not a placeholder               |        |      |
+| Errors announced, and associated with their field                     |        |      |
+| Screen reader announces the verdict state as text, never colour alone |        |      |
+| A verdict is announced with its advisory-set version                  |        |      |
+| A denial announces all five of its fields                             |        |      |
+| Live regions announce updates once, not on every poll                 |        |      |
+| Zoom to 200% loses no content or function                             |        |      |
+| A dialog at 320 × 568 px scrolls, and keeps its buttons in view       |        |      |
 
 **Notes**

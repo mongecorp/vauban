@@ -47,7 +47,17 @@ async function signedIn(page: Page, isTextDoubled: boolean): Promise<void> {
   }
 }
 
-/** Asserts `dialog` lies within the window, scrolls nothing sideways, and shows each of its buttons whole within it. */
+/** Whether the pointer, at the middle of `button`, lands on it rather than on what covers it. */
+function isUncovered(button: Element): boolean {
+  const { left, top, width, height } = button.getBoundingClientRect();
+  const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+  return !!hit && button.contains(hit);
+}
+
+/**
+ * Asserts `dialog` lies within the window and scrolls nothing sideways, and that each of its buttons,
+ * once it has focus, is whole within it and uncovered.
+ */
 async function fitsTheWindow(page: Page, dialog: Locator): Promise<void> {
   await expect(dialog).toBeVisible();
   const { width, height } = page.viewportSize()!;
@@ -60,6 +70,7 @@ async function fitsTheWindow(page: Page, dialog: Locator): Promise<void> {
   ]).toEqual([true, true, true, true]);
   expect(await dialog.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
   for (const button of await dialog.getByRole('button').all()) {
+    await button.focus();
     const at = (await button.boundingBox())!;
     expect([
       at.x >= shown.x - 1,
@@ -67,6 +78,7 @@ async function fitsTheWindow(page: Page, dialog: Locator): Promise<void> {
       at.y + at.height <= height + 1,
       at.x + at.width <= shown.x + shown.width + 1,
     ]).toEqual([true, true, true, true]);
+    expect(await button.evaluate(isUncovered), await button.textContent()).toBe(true);
   }
 }
 
@@ -116,10 +128,9 @@ for (const { at, isTextDoubled } of SIZES) {
     await untilWorkHasCaughtUp();
     await page.goto(`/supply/artefacts/${digest}`);
     await page.getByRole('button', { name: `Promote into ${RELEASE}` }).click();
+    const promoting = page.getByRole('dialog', { name: `Promote from ${LONG} into ${RELEASE}?` });
+    await promoting.getByLabel(`Tag in ${RELEASE}`).fill('1.4.2');
 
-    await fitsTheWindow(
-      page,
-      page.getByRole('dialog', { name: `Promote from ${LONG} into ${RELEASE}?` }),
-    );
+    await fitsTheWindow(page, promoting);
   });
 }
