@@ -153,8 +153,7 @@ export class OwnFactors {
     return this.proof.change<T>(this.send, offered, change);
   }
 
-  /** Names the factor just enrolled, then reads the session, whose invitation to enrol may end. */
-  /** Shows the recovery codes issued with the factor, if any, then names the factor. */
+  /** Shows the recovery codes issued with the factor, if any, names it, then reads the session, whose invitation to enrol may end. */
   private async enrolled(
     id: string,
     name: string,
