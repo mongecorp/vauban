@@ -41,16 +41,34 @@ spec:
                 configMapKeyRef:
                   name: {{ .Release.Name }}-repositories
                   key: repositories
+            {{- if .Values.registry.access }}
+            - name: VAUBAN_ACCESS_FILE
+              value: /etc/vauban/access/access.json
+            {{- end }}
             {{- include "vauban.telemetryEnv" . | nindent 12 }}
             {{- include "vauban.outboundEnv" . | nindent 12 }}
-          {{- with include "vauban.certificateAuthorityMount" . }}
+          {{- if or .Values.registry.access (include "vauban.certificateAuthorityMount" .) }}
           volumeMounts:
+            {{- with include "vauban.certificateAuthorityMount" . }}
             {{- . | nindent 12 }}
+            {{- end }}
+            {{- if .Values.registry.access }}
+            - name: access
+              mountPath: /etc/vauban/access
+              readOnly: true
+            {{- end }}
           {{- end }}
           securityContext:
             {{- include "vauban.containerSecurityContext" . | nindent 12 }}
-      {{- with include "vauban.certificateAuthorityVolume" . }}
+      {{- if or .Values.registry.access (include "vauban.certificateAuthorityVolume" .) }}
       volumes:
+        {{- with include "vauban.certificateAuthorityVolume" . }}
         {{- . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.registry.access }}
+        - name: access
+          configMap:
+            name: {{ .Release.Name }}-access
+        {{- end }}
       {{- end }}
 {{- end }}
