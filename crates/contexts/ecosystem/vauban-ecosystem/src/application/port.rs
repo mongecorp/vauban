@@ -90,9 +90,7 @@ pub enum MavenDeployRefused {
     NotPermitted,
     #[error("the repository is retired")]
     Retired,
-    #[error(
-        "{0} is a virtual repository: it takes no deploy. Deploy to a local repository it lists."
-    )]
+    #[error("{0} is a virtual repository: it takes no deploy. Deploy to a local repository.")]
     Virtual(String),
     #[error("{0} is a remote repository: it takes no deploy. Deploy to a local repository.")]
     Remote(String),

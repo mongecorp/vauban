@@ -50,6 +50,10 @@ type ReachableView = components['schemas']['ReachableView'];
       names="the publishing block for build.gradle.kts"
       i18n-names
     />
+    <p class="text-sm" i18n>
+      The build also needs Gradle’s <code class="font-mono">maven-publish</code> plugin, in its
+      <code class="font-mono">plugins</code> block.
+    </p>
   `,
 })
 export class MavenPublishing {

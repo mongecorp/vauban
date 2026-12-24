@@ -248,8 +248,7 @@ async fn says_where_to_deploy_instead_of_a_virtual_or_remote_repository() {
             said(|| MavenDeployRefused::Remote("central".to_owned())).await,
         ],
         [
-            "team/java is a virtual repository: it takes no deploy. \
-             Deploy to a local repository it lists.",
+            "team/java is a virtual repository: it takes no deploy. Deploy to a local repository.",
             "central is a remote repository: it takes no deploy. Deploy to a local repository.",
         ]
     );

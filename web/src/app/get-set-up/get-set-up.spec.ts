@@ -599,6 +599,9 @@ describe('GetSetUp', () => {
     expect(text(fixture).replace(/\s+/g, ' ')).toContain(
       'Publish to maven-team, the local Maven repository this token may write to. The settings above are for downloading; these name where mvn deploy and gradle publish send what you build.',
     );
+    expect(text(fixture).replace(/\s+/g, ' ')).toContain(
+      'The build also needs Gradle’s maven-publish plugin, in its plugins block.',
+    );
     expect([
       snippet('the distributionManagement for pom.xml'),
       snippet('the publishing block for build.gradle.kts'),
