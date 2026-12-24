@@ -191,10 +191,12 @@ The chart routes through one of the two at a time, so keep the second beside it 
 3. Upgrade with `ingress.enabled: false`, `gateway.enabled: true`, the same `gateway.host`, and your
    Gateway in `gateway.parentRef.name`. Then delete the HTTPRoute of step 1.
 
-Until step 3, sending the traffic back is enough to return. A certificate that an annotation on the
-Ingress asked cert-manager for goes unrenewed once the Ingress is gone: have a Certificate of its own
-write the Secret before step 3. If the proxies in `serve.trustedProxies` change with the edge, name both
-the old and the new while you switch.
+Until step 3, sending the traffic back is enough to return. If an annotation on the Ingress asked
+cert-manager for the certificate, nothing renews it once the Ingress is gone: in step 1, give the Gateway a
+Certificate of its own, written to another Secret. One written to the Ingress's Secret is never ready.
+
+If the proxies in `serve.trustedProxies` change with the edge, name both the old and the new while you
+switch.
 
 ## Pulling Vauban through Vauban
 
