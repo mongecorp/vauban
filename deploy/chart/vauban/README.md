@@ -108,6 +108,13 @@ The migrate hook runs first; if the preflight finds a gap, the install stops and
 what is missing (`kubectl -n vauban logs job/vauban-migrate`): mend it, and run the same command
 again. Once the pods are ready, sign in at `https://<gateway.host>` as the operator's principal.
 
+`maintain` runs at the seventeenth minute of each hour, and its first run downloads the advisories. Until it ends
+nothing is found, so start it now rather than wait:
+
+```sh
+kubectl -n vauban create job first-advisories --from=cronjob/vauban-maintain
+```
+
 ## Advisory feeds
 
 `maintain.advisories.feeds` names the feeds each run brings up to date. Vauban compares what artefacts
