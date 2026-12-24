@@ -160,7 +160,7 @@ pub struct ReachableView {
     /// How many of a virtual repository's members its owner may not read, and so are not named.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub withheld_members: Option<usize>,
-    /// A local repository in service the token may write to, where its clients publish.
+    /// A local repository in service the token may read and write, where its clients publish.
     pub can_publish: bool,
 }
 

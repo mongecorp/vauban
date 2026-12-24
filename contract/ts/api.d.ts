@@ -3082,7 +3082,7 @@ export interface components {
         };
         ReachableView: {
             actions: components["schemas"]["ScopeAction"][];
-            /** @description A local repository in service the token may write to, where its clients publish. */
+            /** @description A local repository in service the token may read and write, where its clients publish. */
             canPublish: boolean;
             /**
              * @description Where this ecosystem's client is pointed at for the repository, from the install's public

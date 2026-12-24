@@ -67,20 +67,19 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="use" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             2 · Use it
           </h2>
-          @if (isNarrowedToNothing()) {
-            <p class="text-sm" i18n>This token reaches no repository a client can be pointed at.</p>
-          }
-          @if (reachesOci() || reachesNothingYet()) {
+          @if (givesDocker()) {
             <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
             <vb-snippet [text]="login()" names="the docker login command" i18n-names />
             <p class="text-muted-foreground text-sm" i18n>
               Paste the token when it asks for a password.
             </p>
-            @if (!tokens.registry) {
-              <p class="text-muted-foreground text-sm" i18n>
-                The operator has not named where registry clients log in.
-              </p>
-            }
+          }
+          @if (!tokens.registry) {
+            <p class="text-muted-foreground text-sm" i18n>
+              The operator has not named where registry clients log in.
+            </p>
+          } @else if (!givesDocker() && !givesPackageClients()) {
+            <p class="text-sm" i18n>This token reaches no repository a client can be pointed at.</p>
           }
           @if (npmRepositories().length > 0) {
             <vb-package-clients
@@ -187,23 +186,15 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly reachesNothingYet = computed(
     () => (this.own.tokens()?.reachable.length ?? 0) === 0,
   );
-  protected readonly isNarrowedToNothing = computed(
-    () => this.reached().length === 0 && !this.reachesNothingYet(),
-  );
-  protected readonly reachesOci = computed(() =>
-    this.reached().some((reached) => reached.ecosystem === 'oci'),
+  protected readonly givesDocker = computed(
+    () => this.reachesNothingYet() || this.reached().some(({ ecosystem }) => ecosystem === 'oci'),
   );
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
   protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
   protected readonly mavenPublishable = computed(() => this.publishableTo('maven'));
   protected readonly givesPackageClients = computed(
-    () =>
-      this.npmRepositories().length +
-        this.mavenRepositories().length +
-        this.npmPublishable().length +
-        this.mavenPublishable().length >
-      0,
+    () => this.npmRepositories().length + this.mavenRepositories().length > 0,
   );
 
   protected readonly revoke = (token: TokenView) => this.own.revoke(token);

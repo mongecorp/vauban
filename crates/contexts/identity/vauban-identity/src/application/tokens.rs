@@ -41,10 +41,11 @@ pub struct Reachable {
 }
 
 impl Reachable {
-    /// A local repository in service the token may write to: where a client publishes.
+    /// A local repository in service the token may read and write: where a client publishes.
     pub fn can_publish(&self) -> bool {
         self.shape == RepositoryShape::Local
             && self.is_in_service
+            && self.actions.contains(&Action::Read)
             && self.actions.contains(&Action::Write)
     }
 }

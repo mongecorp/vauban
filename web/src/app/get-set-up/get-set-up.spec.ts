@@ -501,6 +501,29 @@ describe('GetSetUp', () => {
     expect(control('Copy the docker login command')).toBeUndefined();
   });
 
+  it('says the operator has not named where clients log in, where that leaves nothing to copy', async () => {
+    const fixture = await opened(
+      tokens({
+        registry: null,
+        reachable: [reached('npm', 'npm', 'virtual', { clientUrl: null })],
+      }),
+    );
+
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /The operator has not named where registry clients log in\.$/,
+    );
+  });
+
+  it('says in one sentence that a token reaching nothing a client reads has nothing to copy', async () => {
+    const fixture = await opened(
+      tokens({ reachable: [reached('npm', 'npm', 'virtual', { actions: ['write'] })] }),
+    );
+
+    expect(document.querySelector('[aria-labelledby="use"]')?.textContent?.trim()).toMatch(
+      /This token reaches no repository a client can be pointed at\.$/,
+    );
+  });
+
   it('keeps docker login for a token that reaches nothing yet, as on a fresh install', async () => {
     const fixture = await opened(tokens({ reachable: [] }));
 
@@ -564,16 +587,6 @@ describe('GetSetUp', () => {
     expect(snippet('the .npmrc line to publish')).toBe(
       '//vauban.example/npm/npm-b/:_authToken=${VAUBAN_TOKEN}',
     );
-  });
-
-  it('says where the publishing lines read the token from, where they are all it gives', async () => {
-    const fixture = await opened(
-      tokens({
-        reachable: [reached('npm-team', 'npm', 'local', { actions: ['write'], canPublish: true })],
-      }),
-    );
-
-    expect(text(fixture)).toContain('These read the token from');
   });
 
   it('gives nothing to publish with where the server says the token may publish nowhere', async () => {

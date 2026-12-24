@@ -12472,7 +12472,7 @@
           },
           "canPublish": {
             "type": "boolean",
-            "description": "A local repository in service the token may write to, where its clients publish."
+            "description": "A local repository in service the token may read and write, where its clients publish."
           },
           "clientUrl": {
             "type": [
