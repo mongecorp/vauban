@@ -1390,13 +1390,14 @@ curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
 
 `GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
 `/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
-pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
-it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
-out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
-whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while it
+is still being judged, or another state the API names. An index is judged image by image. `images`
+lists each image it lists, its attestations left out, with its platform, its verdict and, in
+`affordances.read`, where to read that image's verdict whole. Where the index has no verdict of its
+own, `verdict` reads `judged-by-image`.
 
-A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
-refused:
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one
+is refused:
 
 ```sh
 while :; do

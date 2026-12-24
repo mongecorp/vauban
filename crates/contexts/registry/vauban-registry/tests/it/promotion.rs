@@ -396,6 +396,7 @@ async fn refuses_a_bearer_token_that_names_nobody() {
         .await;
 
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(response.json()["type"], "urn:vauban:problem:token-invalid");
 }
 
 #[tokio::test]

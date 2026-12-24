@@ -50,6 +50,13 @@ mod tests {
     }
 
     #[test]
+    fn a_minted_secret_has_the_shape_a_pipeline_is_told_to_exchange() {
+        assert!(vauban_identity_contract::is_token_secret(
+            &TokenSecret::generate().to_text()
+        ));
+    }
+
+    #[test]
     fn a_secret_reads_back_from_its_text() {
         let secret = TokenSecret::generate();
         assert_eq!(TokenSecret::from_text(&secret.to_text()), Some(secret));
