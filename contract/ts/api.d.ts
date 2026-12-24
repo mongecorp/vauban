@@ -1623,9 +1623,18 @@ export interface components {
          *     held artefact.
          */
         AffectedView: {
-            /** @description The records the id names, in each feed that keeps one; none for an id no feed knows. */
+            /**
+             * @description The records the id names, in each feed that keeps one; none for an id no feed knows. Every
+             *     one found in what the caller may read, then others up to ten.
+             */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
             affected: components["schemas"]["AffectedGroupView"];
+            /**
+             * Format: int64
+             * @description How many more it names, none found in what the caller may read.
+             * @example 0
+             */
+            moreAdvisories: number;
             unaffected: components["schemas"]["UnaffectedView"];
             undetermined: components["schemas"]["UndeterminedGroupView"];
         };
@@ -2213,6 +2222,11 @@ export interface components {
             advisory: string;
             /** @example pkg:npm/rxjs@7.8.1 */
             component: string;
+            /**
+             * @description The CVE its advisory is about; absent when it is about several, or its feed names none.
+             * @example CVE-2023-42363
+             */
+            cve?: string | null;
             /** @example GHSA */
             feed: string;
             /**

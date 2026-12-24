@@ -1,12 +1,15 @@
 //! The advisories an id names: its own record in each feed that keeps it, and every record that
 //! aliases it, whatever case its prefix is typed in.
 
+use std::collections::HashMap;
+
 use crate::THE_ADVISORY_SET;
 
 use sqlx::PgPool;
 use uuid::Uuid;
 use vauban_intel::application::port::{
-    AdvisoryReference, AdvisoryResolution, AdvisorySets, FeedListings, ResolvedAdvisory,
+    AdvisoryReference, AdvisoryResolution, AdvisorySets, CveOfAdvisories, FeedListings,
+    ResolvedAdvisory,
 };
 use vauban_intel::contract::{AdvisoryRecords, NamedRecord};
 use vauban_intel::domain::Advisory;
@@ -30,6 +33,16 @@ fn record(id: &str, aliases: &[&str]) -> Advisory {
         "id": id,
         "modified": "2026-12-01T00:00:00Z",
         "aliases": aliases,
+        "affected": [],
+    }))
+}
+
+/// A record as a distribution writes it: it names the vulnerabilities it comes from as `upstream`.
+fn coming_from(id: &str, upstream: &[&str]) -> Advisory {
+    osv(serde_json::json!({
+        "id": id,
+        "modified": "2026-12-01T00:00:00Z",
+        "upstream": upstream,
         "affected": [],
     }))
 }
@@ -120,6 +133,38 @@ async fn resolves_a_cve_to_every_record_that_aliases_it_across_feeds() {
     assert_eq!(
         resolved(&pool, &cve).await,
         vec![reference(&github, &ghsa), reference(&debian, &dsa)]
+    );
+}
+
+#[tokio::test]
+async fn resolves_a_cve_to_every_record_that_comes_from_it() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let (github, distribution) = (unique("feed-a"), unique("feed-b"));
+    let cve = format!("CVE-2026-{}", Uuid::now_v7().as_u128() % 10_000_000);
+    let (ghsa, alone, gathering) = (unique("GHSA"), unique("ALPINE"), unique("DSA"));
+    kept(
+        &pool,
+        &[
+            (&github, vec![record(&ghsa, &[&cve])]),
+            (
+                &distribution,
+                vec![
+                    coming_from(&alone, &[&cve]),
+                    coming_from(&gathering, &["CVE-2020-1", &cve]),
+                ],
+            ),
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        resolved(&pool, &cve).await,
+        vec![
+            reference(&github, &ghsa),
+            reference(&distribution, &alone),
+            reference(&distribution, &gathering),
+        ]
     );
 }
 
@@ -222,6 +267,47 @@ async fn never_marks_a_record_whose_withdrawal_is_null_as_withdrawn() {
     kept(&pool, &[(&feed, vec![record])]).await;
 
     assert_eq!(resolved(&pool, &ghsa).await, vec![reference(&feed, &ghsa)]);
+}
+
+#[tokio::test]
+async fn reads_the_one_cve_an_advisory_comes_from_by_either_field() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let pool = pool().await;
+    let feed = unique("feed");
+    let (aliasing, coming, gathering) = (unique("GHSA"), unique("CGA"), unique("DSA"));
+    let (listless, itself) = (unique("DLA"), "CVE-2026-1".to_owned());
+    let without_a_list = osv(serde_json::json!({
+        "id": listless, "modified": "2026-12-01T00:00:00Z", "upstream": null, "affected": [],
+    }));
+    kept(
+        &pool,
+        &[(
+            &feed,
+            vec![
+                record(&aliasing, &["CVE-2026-1"]),
+                coming_from(&coming, &["CVE-2026-2", "GHSA-7fh5-64p2-3v2j"]),
+                coming_from(&gathering, &["CVE-2026-1", "CVE-2026-2"]),
+                without_a_list,
+                record(&itself, &[]),
+            ],
+        )],
+    )
+    .await;
+    let kept_in_feed = |id: &String| reference(&feed, id).advisory;
+    let asked = [&aliasing, &coming, &gathering, &listless, &itself].map(kept_in_feed);
+
+    let cves = PostgresAdvisoryResolution::new(pool)
+        .cve_of(&asked)
+        .await
+        .expect("the advisories are readable");
+
+    assert_eq!(
+        cves,
+        HashMap::from([
+            (kept_in_feed(&aliasing), "CVE-2026-1".to_owned()),
+            (kept_in_feed(&coming), "CVE-2026-2".to_owned()),
+        ])
+    );
 }
 
 #[tokio::test]

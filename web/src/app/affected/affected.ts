@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DegradedBanners } from '@shared/degraded-banners';
@@ -13,6 +14,7 @@ import { HeldAs } from './components/held-as';
   selector: 'vb-affected',
   imports: [
     AdvisoryQuestion,
+    DecimalPipe,
     DegradedBanners,
     HeldAs,
     HlmButtonImports,
@@ -56,6 +58,17 @@ import { HeldAs } from './components/held-as';
                   <span i18n> withdrawn by its feed</span>
                 } @else if (advisory.isNoLongerListed) {
                   <span i18n> no longer listed by its feed</span>
+                }
+              </li>
+            }
+            @if (answer.moreAdvisories > 0) {
+              <li class="text-muted-foreground" i18n="@@affected.moreAdvisories">
+                {answer.moreAdvisories, plural,
+                  =1 {and 1 more advisory, none found in an artefact you read}
+                  other {
+                    and {{ answer.moreAdvisories | number }} more advisories, none found in an
+                    artefact you read
+                  }
                 }
               </li>
             }
