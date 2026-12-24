@@ -19,8 +19,7 @@ import {
   lucidePaperclip,
 } from '@ng-icons/lucide';
 import { TableImports } from '@shared/table';
-import { ecosystemSaid } from '@shared/ecosystem';
-import { packageVersion } from '@shared/named';
+import { kindSaid, packageVersion } from '@shared/named';
 import { verdictSaid } from '../verdicts';
 
 type ListedArtefactView = components['schemas']['ListedArtefactView'];
@@ -77,7 +76,8 @@ type ReferredSubjectView = components['schemas']['ReferredSubjectView'];
                   }
                 </div>
                 <div class="text-muted-foreground font-mono text-xs" [title]="artefact.digest">
-                  {{ short(artefact.digest) }} · {{ ecosystemSaid(artefact.ecosystem) }}
+                  {{ short(artefact.digest) }} ·
+                  {{ kindSaid(artefact.mediaType, artefact.ecosystem) }}
                   @if (artefact.package) {
                     · <ng-container i18n>in {{ artefact.repository }}</ng-container>
                   }
@@ -118,7 +118,7 @@ export class ArtefactRows {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly locale = inject(LOCALE_ID);
 
-  protected readonly ecosystemSaid = ecosystemSaid;
+  protected readonly kindSaid = kindSaid;
 
   public readonly artefacts = input.required<ListedArtefactView[]>();
 

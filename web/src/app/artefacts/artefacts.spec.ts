@@ -143,7 +143,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       '@acme/ui@2.3.1',
-      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
+      '@acme/ui@2.3.1latestReleased sha256:e5b2e5b2e5b2 · npm package tarball · in npm-releasedPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -152,7 +152,7 @@ describe('Artefacts', () => {
 
     expect([links()[0].textContent?.trim(), rows()[0]]).toEqual([
       'com.acme:billing-core:2.4.0',
-      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
+      'com.acme:billing-core:2.4.0Released sha256:a17ca17ca17c · Maven archive · in maven-releasesPushed 2026-12-01 09:00 UTCCompliant 2026-12-01 09:00 UTC Compliant',
     ]);
   });
 
@@ -228,9 +228,28 @@ describe('Artefacts', () => {
   });
 
   it('shows an artefact of an ecosystem this page has no name for, as the server names it', async () => {
-    await opened(page({ artefacts: [{ ...RELEASED, ecosystem: 'conda' }] }));
+    const conda = { ...RELEASED, ecosystem: 'conda', mediaType: 'application/vnd.conda.package' };
+    await opened(page({ artefacts: [conda] }));
 
     expect(rows()[0]).toContain('· conda');
+  });
+
+  it('says an image is an OCI manifest, and a multi-arch image an OCI index', async () => {
+    const index = { ...PENDING, mediaType: 'application/vnd.oci.image.index.v1+json' };
+    await opened(page({ artefacts: [RELEASED, index] }));
+
+    expect([rows()[0], rows()[1]]).toEqual([
+      expect.stringContaining('sha256:4f2a9c0e4f2a · OCI manifest'),
+      expect.stringContaining('sha256:b1d6b1d6b1d6 · OCI index'),
+    ]);
+  });
+
+  it('says a Maven release that holds only a pom is a Maven pom', async () => {
+    await opened(
+      page({ artefacts: [{ ...MAVEN, mediaType: 'application/vnd.vauban.maven.pom+xml' }] }),
+    );
+
+    expect(rows()[0]).toContain('· Maven pom · in maven-releases');
   });
 
   it('marks an artefact held by an immutable repository as released', async () => {

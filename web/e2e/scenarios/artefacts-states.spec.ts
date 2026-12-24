@@ -2,6 +2,7 @@ import { Browser, Page } from '@playwright/test';
 import {
   pushedImage,
   pushedImageOfUnknownComposition,
+  pushedIndex,
   pushedReferrerAbout,
 } from '../fixtures/registry';
 import { signInAsOperator } from '../principal';
@@ -132,4 +133,21 @@ test('a referrer judged on its own is listed, saying what it refers to and as wh
   await said.getByRole('link', { name: `${REFERRED}:${tag}` }).click();
 
   await expect(page).toHaveURL(`/supply/artefacts/${image}`);
+});
+
+test('each row says what kind of artefact it is: an image an OCI manifest, a multi-arch image an OCI index', async ({
+  page,
+}) => {
+  const at = Date.now();
+  await signedIn(page);
+  applyDeclaration(`${REFERRED};read=${OPERATOR};write=${OPERATOR}`);
+  const image = await pushedImage(page.request, OPERATOR, REFERRED, `amd64-${at}`, [
+    { name: 'scenarios-referred-lib', version: '1.0' },
+  ]);
+  await pushedIndex(page.request, OPERATOR, REFERRED, `multi-${at}`, { amd64: image });
+  await page.goto('/supply/artefacts');
+
+  await expect(row(page, `amd64-${at}`)).toContainText('OCI manifest');
+  await expect(row(page, `multi-${at}`)).toContainText('OCI index');
+  await expectAccessible(page, 'Artefacts, the kind of each');
 });
