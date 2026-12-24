@@ -102,8 +102,13 @@ impl Policy {
             .any(|authored| authored.rule.judges_attachments())
     }
 
-    /// The rules `repository` inherits.
-    pub fn for_repository(&self, repository: &str) -> Self {
+    /// Whether some rule is disabled for a repository.
+    pub fn exempts_repositories(&self) -> bool {
+        self.rules.iter().any(|rule| !rule.disabled_for.is_empty())
+    }
+
+    /// The rules disabled for none of `repositories`.
+    pub(super) fn except_disabled_for(&self, repositories: &[&str]) -> Self {
         let rules = self
             .rules
             .iter()
@@ -111,7 +116,7 @@ impl Policy {
                 !rule
                     .disabled_for
                     .iter()
-                    .any(|disabled| disabled == repository)
+                    .any(|disabled| repositories.contains(&disabled.as_str()))
             })
             .cloned()
             .collect();

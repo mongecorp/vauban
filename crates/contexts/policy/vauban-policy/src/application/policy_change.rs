@@ -8,7 +8,7 @@ use vauban_identity_contract::{
 };
 
 use super::author_names::{AuthorNames, author_names, authors_of};
-use super::port::{Policies, PoliciesError};
+use super::port::{InheritedPolicies, Policies, PoliciesError, ReachedRepositories};
 use crate::domain::{AuthoredRule, InvalidPolicy, Policy};
 
 #[derive(Debug, thiserror::Error)]
@@ -66,13 +66,21 @@ pub async fn policy_in_force(
     })
 }
 
-/// The rules of the policy in force that `repository` inherits.
+/// The rules of the policy in force that `repository` inherits; those one declared so would, when it
+/// names none.
 pub async fn rules_inherited_by(
-    policies: &impl Policies,
+    policies: &impl InheritedPolicies,
+    repositories: &impl ReachedRepositories,
     repository: &str,
 ) -> Result<Vec<AuthoredRule>, PolicyChangeError> {
+    let authority = repositories.authority_of(repository).await;
+    let authority = authority.map_err(|error| PoliciesError::Unavailable(Box::new(error)))?;
     let (_, policy) = policies.current().await?;
-    Ok(policy.for_repository(repository).rules().to_vec())
+    let inherited = match authority {
+        Some(authority) => policy.by_reached(repository, authority),
+        None => policy.by_declared(repository),
+    };
+    Ok(inherited.rules().to_vec())
 }
 
 /// Puts `draft` in force over version `read`, as a new version only if it changes the policy,

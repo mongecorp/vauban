@@ -5,11 +5,14 @@ use vauban_identity::application::{
     DeclaredMember, DeclaredRepository, IdentityStoreError, RepositoryDirectory,
 };
 use vauban_identity::domain::{ClientEcosystem, RepositoryShape};
-use vauban_policy::application::port::{RepositoryNames, RepositoryNamesError};
+use vauban_policy::application::port::{
+    ReachedRepositories, RepositoryNames, RepositoryNamesError,
+};
 use vauban_provenance::application::port::{
     RepositoriesUnavailable, RepositoryAuthorities, RepositoryNames as TrustingRepositoryNames,
 };
 use vauban_registry::application::port::{Repositories, RepositoriesError};
+use vauban_registry::application::reached;
 use vauban_registry::domain::{Repository, RepositoryId, RepositoryKind, ResolutionOrder};
 use vauban_registry::infrastructure::postgres::PostgresRepositories;
 
@@ -120,6 +123,17 @@ impl RepositoryNames for DeclaredRepositories {
             .into_iter()
             .map(|(id, name)| (id.as_uuid(), name.to_string()))
             .collect())
+    }
+}
+
+impl ReachedRepositories for DeclaredRepositories {
+    async fn authority_of(&self, name: &str) -> Result<Option<uuid::Uuid>, RepositoryNamesError> {
+        let Ok(name) = name.parse() else {
+            return Ok(None);
+        };
+        let reached = reached(&self.0, &name).await;
+        let reached = reached.map_err(|error| RepositoryNamesError(Box::new(error)))?;
+        Ok(reached.map(|repository| repository.authority().as_uuid()))
     }
 }
 
