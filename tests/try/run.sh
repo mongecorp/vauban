@@ -16,6 +16,12 @@ trap '"${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "${client}"' EXIT
 
 fail() { echo "try: $*" >&2; "${compose[@]}" logs --tail 40 >&2 || true; exit 1; }
 
+feeds() { "${compose[@]}" config --format json | jq -r .services.advisories.environment.VAUBAN_ADVISORY_FEEDS; }
+[[ $(VAUBAN_ADVISORY_FEEDS='' feeds) == Alpine ]] || fail "it does not download Alpine's advisories by default"
+[[ $(VAUBAN_ADVISORY_FEEDS=npm,Maven feeds) == npm,Maven ]] ||
+  fail "VAUBAN_ADVISORY_FEEDS does not choose the feeds it downloads"
+echo "→ downloads Alpine's advisories, or the feeds VAUBAN_ADVISORY_FEEDS names"
+
 "${compose[@]}" up -d --wait --no-build || fail "the file did not start"
 echo "→ started"
 
