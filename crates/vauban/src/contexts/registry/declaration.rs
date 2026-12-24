@@ -1,10 +1,10 @@
 //! The repository declaration, applied by `serve` at start and by `maintain --apply-declaration`.
 
 use sqlx::PgPool;
-use vauban_identity::application::{Holder, LocalAuthorisation, declare_repository_grants};
+use vauban_identity::application::{Grants, Holder, LocalAuthorisation, declare_repository_grants};
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
-use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
+use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Resource};
 use vauban_registry::application::port::{DeclarationTurns, Repositories};
 use vauban_registry::application::{
@@ -37,9 +37,13 @@ pub async fn apply_repository_declaration(
     declare_repositories(&repositories, &trail, declared).await?;
     let retirements = retire_undeclared_repositories(&repositories, &trail, declared).await?;
     say_applied(declared, &retirements);
-    let principals = PostgresPrincipals::new(pool.clone());
+    let mut ids = Vec::with_capacity(declared.len());
     for repository in declared {
-        declare_grants(&repositories, &principals, &grants, repository).await?;
+        ids.push(kept_id(&repositories, &repository.name).await?);
+    }
+    grants.forget_awaited_beyond(&ids).await?;
+    for (repository, id) in declared.iter().zip(ids) {
+        declare_grants(&grants, repository, Resource::repository(id)).await?;
     }
     drop(turn);
     Ok(())
@@ -67,17 +71,23 @@ fn listed<'a>(names: impl IntoIterator<Item = &'a RepositoryName>) -> String {
     quoted.join(", ")
 }
 
-/// Makes a declared repository's grants what its declaration says, naming whom it skipped.
-async fn declare_grants(
+async fn kept_id(
     repositories: &PostgresRepositories,
-    principals: &PostgresPrincipals,
-    grants: &PostgresGrants,
-    declared: &RepositoryDeclaration,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let repository = repositories
-        .find(&declared.name)
+    declared: &RepositoryName,
+) -> Result<uuid::Uuid, Box<dyn std::error::Error>> {
+    let kept = repositories
+        .find(declared)
         .await?
         .ok_or("a repository just declared is kept")?;
+    Ok(kept.id().as_uuid())
+}
+
+/// Makes a declared repository's grants what its declaration says, naming those nobody holds yet.
+async fn declare_grants(
+    grants: &PostgresGrants,
+    declared: &RepositoryDeclaration,
+    repository: Resource,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut holders: Vec<(Action, Holder)> = declared
         .grants
         .iter()
@@ -90,11 +100,10 @@ async fn declare_grants(
     if declared.is_anonymous_readable {
         holders.push((Action::Read, Holder::Anyone));
     }
-    let resource = Resource::repository(repository.id().as_uuid());
-    let skipped = declare_repository_grants(principals, grants, resource, &holders).await?;
-    for name in skipped {
+    let unheld = declare_repository_grants(grants, repository, &holders).await?;
+    for name in unheld {
         eprintln!(
-            "vauban: `{}` grants to `{name}`, whom no principal is named; skipped",
+            "vauban: `{}` grants to `{name}`, a name nobody holds yet; given once somebody does",
             declared.name
         );
     }
