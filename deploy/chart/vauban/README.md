@@ -186,6 +186,27 @@ beforehand what will be deleted: to decide later, take the rule out of the list 
 is deleted is a copy, fetched again when it is next asked for as long as its upstream still has it.
 Promote an image you can't fetch again first: what another repository holds of it is kept.
 
+A path below such a remote that has a line of its own in the list, as `dockerhub/library/alpine=…`
+below `dockerhub=…`, is a repository of its own from this release on: its line decides everything about
+it, whether or not an image was held there first. Before upgrading, look for such lines, and check that
+each says all you mean for its path:
+
+- who may do what in it: `anonymous-read`, `read`, `waive`, `set-policy`, as the remote's don't count
+  for it;
+- `enforce` or `enforce=off`: a line that says neither leaves enforcement as it was, and later changes
+  to the remote's don't reach the path;
+- its `keep-days`, `keep-last` and `quota`: a line without one sets no such limit, and what the path
+  holds leaves the remote's quota.
+
+Retiring the remote no longer retires the path.
+
+The path goes on trusting whom the remote trusts to sign at the time of the upgrade. From then on
+[its trust](https://github.com/mongecorp/vauban#naming-whom-a-repository-trusts) is its own: a signer
+or a key withdrawn from the remote is withdrawn from the path apart. After upgrading, grant again under
+the path the waivers it needs, and name the path beside the remote in a rule's
+`disabled_for` where that rule is to be left out for both. If you want none of this for a path, take
+its line out before upgrading; taken out later, the path is retired.
+
 A change of `registry.repositories` alone restarts no pod. The list is kept in the ConfigMap
 `vauban-repositories`, and the declare hook Job reads it there: `helm upgrade` runs the Job every
 time, and Argo CD sees the ConfigMap change, starts a sync if the application syncs by itself, and

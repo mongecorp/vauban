@@ -6,16 +6,20 @@ use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::decision_cache::{CachedAuthorisation, DEFAULT_LIFETIME};
 use vauban_identity::infrastructure::postgres::{PostgresGrants, PostgresPrincipals};
 use vauban_identity_contract::{Action, Resource};
-use vauban_registry::application::port::{DeclarationTurns, Repositories};
+use vauban_policy::application::port::WaiverSet;
+use vauban_policy::infrastructure::postgres::PostgresWaivers;
+use vauban_provenance::application::{RepositoryTrustError, take_over_trust};
+use vauban_provenance::infrastructure::PostgresTrustPolicies;
+use vauban_registry::application::port::{DeclarationTurns, Repositories, RepositoriesError};
 use vauban_registry::application::{
     Retirements, declare_repositories, retire_undeclared_repositories,
 };
-use vauban_registry::domain::{RepositoryDeclaration, RepositoryName};
+use vauban_registry::domain::{Repository, RepositoryDeclaration, RepositoryName};
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{PostgresDeclarationTurns, PostgresRepositories};
 
-/// Applies the repository declaration in one turn: declares each repository, retires those it no
-/// longer names, and declares their grants. A declaration naming no repository applies nothing.
+/// Applies the repository declaration in one turn: declares each repository, one reached below a
+/// remote keeping whom that remote trusts, retires those it no longer names, and declares their grants. A declaration naming no repository applies nothing.
 pub async fn apply_repository_declaration(
     pool: &PgPool,
     audit: &PostgresAudit,
@@ -34,7 +38,12 @@ pub async fn apply_repository_declaration(
     let turn = PostgresDeclarationTurns::new(pool.clone())
         .exclusive()
         .await?;
+    let below = reached_below_a_remote(&repositories, declared).await?;
+    take_over_trusts(pool, audit, &below).await?;
     declare_repositories(&repositories, &trail, declared).await?;
+    if !below.is_empty() {
+        PostgresWaivers::new(pool.clone()).renew().await?;
+    }
     let retirements = retire_undeclared_repositories(&repositories, &trail, declared).await?;
     say_applied(declared, &retirements);
     let principals = PostgresPrincipals::new(pool.clone());
@@ -42,6 +51,41 @@ pub async fn apply_repository_declaration(
         declare_grants(&repositories, &principals, &grants, repository).await?;
     }
     drop(turn);
+    Ok(())
+}
+
+/// Those of `declared` kept below a remote, which this declaration makes repositories of their own.
+async fn reached_below_a_remote(
+    repositories: &PostgresRepositories,
+    declared: &[RepositoryDeclaration],
+) -> Result<Vec<Repository>, RepositoriesError> {
+    let mut below = Vec::new();
+    for declaration in declared {
+        let kept = repositories.find(&declaration.name).await?;
+        below.extend(kept.filter(|kept| kept.declared_by().is_some()));
+    }
+    Ok(below)
+}
+
+/// Has each of `below` trust whom the remote it was reached below does.
+async fn take_over_trusts(
+    pool: &PgPool,
+    audit: &PostgresAudit,
+    below: &[Repository],
+) -> Result<(), RepositoryTrustError> {
+    let policies = PostgresTrustPolicies::new(pool.clone());
+    let authorisation = LocalAuthorisation::new(PostgresGrants::new(pool.clone()));
+    for repository in below {
+        take_over_trust(
+            &policies,
+            &authorisation,
+            audit,
+            repository.authority().as_uuid(),
+            repository.id().as_uuid(),
+            &repository.name().to_string(),
+        )
+        .await?;
+    }
     Ok(())
 }
 

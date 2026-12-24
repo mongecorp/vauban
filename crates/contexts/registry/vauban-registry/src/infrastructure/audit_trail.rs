@@ -340,6 +340,18 @@ impl<Z: Authorisation, A: Audit> AuditTrail for AuditedTrail<Z, A> {
         .await;
     }
 
+    async fn declared_itself(&self, repository: &Repository) {
+        self.account(
+            PrincipalId::SYSTEM,
+            None,
+            Action::SetPolicy,
+            repository,
+            AuditCode::RepositoryDeclaredItself,
+            None,
+        )
+        .await;
+    }
+
     async fn retirement_declared(&self, repository: &Repository, is_retired: bool) {
         let code = match is_retired {
             true => AuditCode::RepositoryRetired,

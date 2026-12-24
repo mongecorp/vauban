@@ -1101,9 +1101,19 @@ A remote of a whole registry, or of everything below a path, holds each image in
 own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
 keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
 Its `quota` counts everything held below it together: once it is reached, an image not held yet is
-refused, and what is held is still served. An image below it that is declared too, with a retention or
-a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+refused, and what is held is still served. An image `maintain` deletes from a remote is fetched again
 when it is next asked for, as long as its upstream still has it.
+
+A path below such a remote may have a line of its own, as
+`dockerhub/library/alpine=registry-1.docker.io/library/alpine;keep-last=5`. That line decides
+everything about it, whether or not an image was held there first: who may do what in it, whether
+policy is enforced, its retention and its quota. What the line leaves out isn't taken from the
+remote, with two exceptions, for a path an image was held in before: a line silent on `enforce`
+leaves enforcement as it was when the line was added, and the path goes on trusting
+[whom the remote trusted](#naming-whom-a-repository-trusts) then, which the list can't say. Both are
+the path's own from then on: the remote's may change later without it. The path counts in no quota
+but its own, and is covered by the waivers granted under it, not by the remote's. Retiring the remote leaves it in service, and taking its own line away
+retires it, as any other repository.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
@@ -1298,7 +1308,7 @@ The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `se
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
 what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
 holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
-below it. Reading through a virtual repository takes the right to read both the virtual repository
+below it, but a path with a line of its own. Reading through a virtual repository takes the right to read both the virtual repository
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
 trusts; the policy itself is one text for the whole install, and only the install's administrator
