@@ -5,7 +5,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { Waivers } from './waivers';
 
 const REGISTER = { method: 'GET', href: '/api/waivers' };
-const GRANT = { method: 'POST', href: '/api/waivers' };
+const GRANT = { method: 'POST', href: '/api/waivers', latestExpiry: '2099-03-24' };
 const CONSEQUENCE = { method: 'POST', href: '/api/waiver-consequences' };
 
 const ARTEFACT = 'sha256:4f2a9c0e7b1d3a5f6e8c9b0a1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e';
@@ -238,7 +238,7 @@ describe('Waivers', () => {
       field('Expires on (required)').getAttribute('aria-describedby') ?? '',
     );
     expect(hint?.textContent?.trim()).toBe(
-      'A waiver always ends: it lapses at 00:00 UTC that day, and the refusal returns if the finding is still there.',
+      'It ends at 00:00 UTC on that day, 2099-03-24 at the latest. If the finding is still there, the refusal returns.',
     );
   });
 

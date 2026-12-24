@@ -40,23 +40,25 @@ does yet.
 | A kind not known                      | "Refused by rule {rule}." alone                                                                                                                                                                    | not seeded: only a denial an earlier release kept, before it recorded the kind, reads so                                                                                 |
 | No waiver can clear it                | no waiver route; "Or whoever may set the policy of {repository} can change it."                                                                                                                    | `scenarios/denial-states.spec.ts` › "a refusal no waiver can clear leads only…"                                                                                          |
 | May not waive                         | "A waiver can be granted by anyone who may waive in {repository}."                                                                                                                                 | `scenarios/denial-states.spec.ts` › "a person who may not waive a finding…"                                                                                              |
-| A waiver refused                      | the server's words in the form                                                                                                                                                                     | `scenarios/denial-states.spec.ts` › "a waiver beyond the longest one may last…"                                                                                          |
+| An expiry past the latest day         | "Choose YYYY-MM-DD or earlier." by "Expires on", at Review                                                                                                                                         | `scenarios/denial-states.spec.ts` › "an expiry past the latest day…"                                                                                                     |
 | Waived                                | "Waiver granted."                                                                                                                                                                                  | `journeys/jordan.spec.ts`                                                                                                                                                |
 
 ## Checks
 
-| Check                                                                                       | Result | Note |
-| ------------------------------------------------------------------------------------------- | ------ | ---- |
-| Every check in `TEMPLATE.md`                                                                |        |      |
-| The heading says the pull was refused by policy, and the reference is read after it         |        |      |
-| Whether the refusal still stands is read as words, never by colour alone                    |        |      |
-| The rule, its author and when it was set are read together, as one fact                     |        |      |
-| The advisory is read with its severity, in words                                            |        |      |
-| The component and where it was found are read in full, not cut                              |        |      |
-| The waiver form's fields are labelled, and say they are required                            |        |      |
-| A waiver refused (no justification, an expiry past or beyond the cap) is announced, and why |        |      |
-| "Waiver granted." is announced once, and focus is not lost when the form leaves             |        |      |
-| A principal who may not waive sees no form, and nothing says it is missing                  |        |      |
-| A signature refusal names the untrusted signer in full, and its issuer, not cut             |        |      |
+| Check                                                                                    | Result | Note |
+| ---------------------------------------------------------------------------------------- | ------ | ---- |
+| Every check in `TEMPLATE.md`                                                             |        |      |
+| The heading says the pull was refused by policy, and the reference is read after it      |        |      |
+| Whether the refusal still stands is read as words, never by colour alone                 |        |      |
+| The rule, its author and when it was set are read together, as one fact                  |        |      |
+| The advisory is read with its severity, in words                                         |        |      |
+| The component and where it was found are read in full, not cut                           |        |      |
+| The waiver form's fields are labelled, and say they are required                         |        |      |
+| The latest day a waiver may last to is read with "Expires on", before a date is chosen   |        |      |
+| An expiry past that day is refused at Review, read with its field, which takes the focus |        |      |
+| A waiver refused (no justification, an expiry already past) is announced, and why        |        |      |
+| "Waiver granted." is announced once, and focus is not lost when the form leaves          |        |      |
+| A principal who may not waive sees no form, and nothing says it is missing               |        |      |
+| A signature refusal names the untrusted signer in full, and its issuer, not cut          |        |      |
 
 **Notes**

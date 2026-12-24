@@ -40,6 +40,7 @@ use vauban_storage::infrastructure::custody::Custody;
 use vauban_storage::infrastructure::read_cache::{ReadCache, ReadCacheSettings};
 
 use crate::contexts::ecosystem;
+use crate::contexts::identity::signing_keys;
 use crate::contexts::policy::{
     Judging, VerdictKeys, artefact_judging, read_attachments, verdict_keys,
 };
@@ -124,8 +125,8 @@ pub async fn protocols(
     let audit_url = required(settings.audit_database_url, "VAUBAN_AUDIT_DATABASE_URL")?;
     let audit = PostgresAudit::new(PgPoolOptions::new().connect(&audit_url).await?);
     apply_repository_declaration(&pool, &audit, &names).await?;
-    let keys: SigningKeys =
-        required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?.parse()?;
+    let listed = required(settings.token_signing_keys, "VAUBAN_TOKEN_SIGNING_KEYS")?;
+    let keys = signing_keys(&listed)?;
     let origin = PublicOrigin::new(public_url.as_deref(), proxies.clone());
     let token_endpoint = session::registry_token_router(RegistryTokenApi::new(
         PostgresTokens::new(pool.clone()),
