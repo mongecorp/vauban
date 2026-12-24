@@ -4,6 +4,9 @@
 use std::collections::HashSet;
 use vauban_intel::contract::Scoring;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
@@ -105,8 +108,11 @@ const STRICT: &str = "strict/app";
 const STRICT_ALL: &str = "strict/all";
 
 /// Every repository's verdict is compliant, judged on one medium finding, but in [`STRICT`] and
-/// [`STRICT_ALL`].
-struct Foresee;
+/// [`STRICT_ALL`]. Its composition is recorded while it is judged.
+#[derive(Clone, Default)]
+struct Foresee {
+    is_composed: Arc<AtomicBool>,
+}
 
 impl ForeseeJudgement for Foresee {
     async fn foresee_judgement(
@@ -117,6 +123,7 @@ impl ForeseeJudgement for Foresee {
         _: OffsetDateTime,
         _: OffsetDateTime,
     ) -> Result<Judgement, JudgingError> {
+        self.is_composed.store(true, Ordering::Relaxed);
         let verdict = if [STRICT, STRICT_ALL].contains(&repository) {
             Verdict::NonCompliant {
                 key: key(repository),
@@ -198,12 +205,13 @@ impl PromotionTargets for NoTarget {
     }
 }
 
-/// None of the artefact's nineteen components, compared with an advisory.
-struct AllUncompared;
+/// None of the artefact's nineteen components, compared with an advisory, once it is composed.
+struct AllUncompared(Foresee);
 
 impl ComparedComponents for AllUncompared {
     async fn comparison(&self, _: &str) -> Result<Option<Comparison>, FindingsUnavailable> {
-        Ok(Some(Comparison {
+        let is_composed = self.0.is_composed.load(Ordering::Relaxed);
+        Ok(is_composed.then(|| Comparison {
             components: 19,
             uncompared: 19,
             uncompared_systems: vec!["Wolfi".to_owned()],
@@ -274,13 +282,14 @@ async fn asked(
     reference: &str,
     credential: (header::HeaderName, &str),
 ) -> (StatusCode, Value) {
+    let judging = Foresee::default();
     let router = verdict_by_reference_router(VerdictByReferenceApi::new(
         held,
-        Foresee,
+        judging.clone(),
         crate::attached::Attached::default(),
         NoWaiving,
         NoTarget,
-        AllUncompared,
+        AllUncompared(judging),
         Session,
         Bearers,
     ));

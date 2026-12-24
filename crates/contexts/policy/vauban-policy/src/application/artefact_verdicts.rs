@@ -96,13 +96,17 @@ where
     if readable.is_empty() {
         return Ok(None);
     }
-    let comparison = reading.compared.comparison(&digest.to_string()).await?;
     let mut verdicts = Vec::new();
     for placement in readable {
-        let verdict = verdict_in(reading, caller, placement, digest, now).await?;
-        verdicts.push(verdict.answering_for(comparison.clone()));
+        verdicts.push(verdict_in(reading, caller, placement, digest, now).await?);
     }
-    Ok(Some(verdicts))
+    let comparison = reading.compared.comparison(&digest.to_string()).await?;
+    Ok(Some(
+        verdicts
+            .into_iter()
+            .map(|verdict| verdict.answering_for(comparison.clone()))
+            .collect(),
+    ))
 }
 
 /// The verdict a pull of `digest` from where `placement` holds it would meet, before it is told how
