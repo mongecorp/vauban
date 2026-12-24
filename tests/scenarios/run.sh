@@ -33,6 +33,7 @@ SETTINGS=(DATABASE_URL VAUBAN_MIGRATION_DATABASE_URL VAUBAN_AUDIT_DATABASE_URL V
   VAUBAN_OIDC_CLIENT_SECRET VAUBAN_OIDC_NAME_CLAIM)
 settings=()
 for name in "${SETTINGS[@]}"; do settings+=(--env "${name}"); done
+settings+=(--env PGSSLMODE --env PGSSLROOTCERT -v "${PGSSLROOTCERT}:${PGSSLROOTCERT}:ro")
 
 containers=(scenarios-serve scenarios-work scenarios-web scenarios-edge)
 mirror=$(mktemp -d)
@@ -58,6 +59,7 @@ backend() {
     --env VAUBAN_TRUSTED_ROOT=/signatures/trusted_root.json "$@"
 }
 
+./deploy/local/postgres/certificates.sh
 "${compose[@]}" up -d --wait postgres garage dex
 ./deploy/local/garage-bootstrap.sh
 backend --rm "${backend_image}" migrate

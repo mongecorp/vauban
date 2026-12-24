@@ -12,6 +12,7 @@ mod components_not_compared;
 mod composition;
 mod counted_as_listed;
 mod counted_where_received;
+mod database_over_tls;
 mod decided_once_matched;
 mod declaration;
 mod denial_access;

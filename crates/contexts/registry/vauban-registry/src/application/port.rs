@@ -37,7 +37,8 @@ pub trait Repositories: Send + Sync {
         name: &RepositoryName,
     ) -> impl Future<Output = Result<Option<Repository>, RepositoriesError>> + Send;
 
-    /// Every repository with a retention rule.
+    /// Every repository a retention rule applies to, under it: its own, else that of the declared
+    /// one it was reached below.
     fn retained(&self) -> impl Future<Output = Result<Vec<Repository>, RepositoriesError>> + Send;
 
     /// Replaces the rules of a repository already kept.
@@ -223,7 +224,7 @@ pub trait Promoting: Send + Sync {
 #[error("which repositories the caller may read could not be told: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
 
-/// The bytes a repository holds, counted against its quota.
+/// The bytes a repository holds, and those reached below it, counted against its quota.
 pub trait RepositoryUsage: Send + Sync {
     fn usage(
         &self,

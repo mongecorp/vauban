@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bounding.name, bounding.quota_bytes AS \"quota_bytes!\"\n           FROM repository AS held\n           JOIN repository AS bounding\n             ON bounding.id = CASE WHEN held.quota_bytes IS NULL\n                                   THEN coalesce(held.declared_by, held.id)\n                                   ELSE held.id END\n           WHERE held.name = $1 AND bounding.quota_bytes IS NOT NULL\n           FOR UPDATE OF bounding",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "quota_bytes!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "repository",
+            "name": "quota_bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "624c31d5fd13897108a8d4aa0be5f118421c5567d4dc335d118c38c0fdcf1316"
+}

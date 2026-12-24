@@ -117,7 +117,7 @@ Every recipe is in the justfile, and CI invokes these same names:
 | `serve` | `cargo watch` on the `serve` entry point |
 | `lint` | `cargo fmt --check`, clippy denying warnings, prettier over `web/src` |
 | `test` | `cargo test --workspace`, then the web unit suite, from an emptied `just up` outbox so no test waits behind what an earlier run left |
-| `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Run by `ci` |
+| `budget` · `empty-outbox` | the latency budgets alone, one test at a time, after the `just up` database's outbox is emptied; any other database is refused. Among them, an image of a thousand Debian packages, pushed, matched against some 10,000 advisories and judged within a minute at the 95th percentile. Run by `ci` |
 | `budget-scale [artefacts]` | re-evaluation's budgets on a generated corpus of 500,000 artefacts, on a database emptied for it; only that size is the budget, and its corpus takes some 22 GB. Outside `ci`: the `scale` workflow runs it by hand on the branch it is dispatched against |
 | `ci-static` · `ci-test` · `ci-system` | the three parts `ci` is made of: the gates that check the tree, the test suites and budgets, and the system suites. CI runs each on its own runner, and its `gate` check passes only when all three do; `ci` runs `ci-system` on a `just up` database made afresh, as a runner's is |
 | `e2e` | Playwright: journeys and AXE. Starts its own dev server |
@@ -274,8 +274,8 @@ kubectl -n vauban create secret generic vauban-totp-keys \
   --from-literal=keys="$(date +%Y-%m)=$(openssl rand -base64 32)"
 ```
 
-A principal may enrol a passkey once the ingress names its host: `serve` is then told its public
-URL, `https://<ingress.host>`, which passkeys are bound to.
+A principal may enrol a passkey once the gateway or the ingress names its host: `serve` is then told its
+public URL, `https://<host>`, which passkeys are bound to.
 
 Invitations and reset links need the audit writer's URL, in `registry.auditDatabaseSecret`.
 The registry — `/v2` for images, `/npm` and `/maven` — is off until `registry.enabled`, and needs it too, with two more Secrets: the keys
@@ -324,8 +324,8 @@ serve. `work` runs once `serve.databaseSecret` is named; `work.autoscaling` scal
 `vauban_outbox_depth` and `vauban_outbox_oldest_age_seconds`, which the cluster's external
 metrics API must serve.
 
-Layers are pushed in a single request as large as the layer: the ingress in front of `serve` must
-let one through, `nginx.ingress.kubernetes.io/proxy-body-size: "0"` on ingress-nginx.
+Layers are pushed in a single request as large as the layer: the edge in front of `serve` must let one
+through.
 
 ### How much disk PostgreSQL needs
 
@@ -464,7 +464,7 @@ that only show, 13 for everything else the screens do, and one for announcements
 ### Routing
 
 One edge sends `serve.pathPrefixes` (`/api`, `/v2`, `/npm`, `/maven`) to `serve` and every other path to the SPA:
-the Ingress (`ingress.*`) or, in its place, the Gateway API (`gateway.*`). With `gateway.className`
+the Gateway API (`gateway.*`) or, on a cluster without it, an Ingress (`ingress.*`). With `gateway.className`
 the chart brings its own Gateway, terminating TLS with `gateway.tlsSecret`; with
 `gateway.parentRef` it attaches an HTTPRoute to an existing Gateway instead, a shared
 one, whose listener then owns TLS. Either edge meets
@@ -474,29 +474,57 @@ one, whose listener then owns TLS. Either edge meets
 blob is cached on every replica. An edge that hashes on the request path can send each
 blob to one replica, and the fleet's cache becomes the sum of theirs: hash
 `/v2/<name>/blobs/sha256:<digest>` consistently across the `serve` endpoints, with whatever
-consistent-hash load balancing the edge offers on the request path — on ingress-nginx, a second
-Ingress for `/v2` with `nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"`. Vauban
-neither needs nor detects it: without it, every replica caches what it serves.
+consistent-hash load balancing the edge offers on the request path. Vauban neither needs nor
+detects it: without it, every replica caches what it serves.
 
 ### The edge in front of Vauban
 
-TLS ends at the ingress, not in Vauban, so six things are the ingress's to provide:
+TLS ends at the Gateway or the ingress, not in Vauban, so six things are the edge's to provide. With
+[Envoy Gateway](https://gateway.envoyproxy.io), which the chart was tried behind:
 
-| Prerequisite | Why | On ingress-nginx |
+| Prerequisite | Why | On Envoy Gateway |
 | --- | --- | --- |
-| TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | an image built on OpenSSL 3.5 or later, and `ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap |
-| `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | `hsts: "true"`, its default; `hsts-include-subdomains` is on by default too, turn it off if a subdomain is not served over TLS |
+| TLS 1.3, offering the hybrid post-quantum key exchange X25519MLKEM768 | traffic recorded today stays unreadable once classical key exchange falls | the exchange is offered as installed; `tls.minVersion: "1.3"` in the `ClientTrafficPolicy` below refuses anything older |
+| `Strict-Transport-Security` on every response | the web server behind it cannot know the install is served over TLS | not sent as installed: `headers.lateResponseHeaders` in the same policy |
 | The responses' own security headers, passed through | the content security policy is the web image's, written for what it serves | nothing to set: do not add a `Content-Security-Policy` of your own |
-| No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: `proxy-read-timeout`, 60 seconds by default, limits only the silence between two reads |
-| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | the default backend protocol, `HTTP`; do not set `backend-protocol: GRPC` |
-| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | `upstream-keepalive-timeout` stays at its default of 60 s, below `serve`'s 120 |
+| No limit on a request's whole duration, and one on silence longer than a pull may wait for its verdict | a large layer takes minutes to download, and a waiting pull sends nothing until it is answered | nothing to set: the chart's route states `gateway.requestTimeout`, `0s` for none, in place of Envoy's 15 seconds |
+| HTTP/1.1 to `serve` | `serve` speaks HTTP/1.1 only, not cleartext HTTP/2 | nothing to set |
+| A keep-alive to `serve` shorter than its stalled-connection limit | `serve` closes a connection idle past that limit, so an edge keeping it longer can reuse it just as it closes | an hour as installed, longer than `serve`'s 120 seconds: `connectionIdleTimeout` in the `BackendTrafficPolicy` below |
 
-Behind a Gateway, the limit on the whole duration is `gateway.requestTimeout`, `0s` for none. A
-route that states no limit gets the Gateway's own, which is 15 seconds where Envoy's default
-applies. Left empty, the field is not sent, for a Gateway that refuses it: set the limit there.
-Envoy Gateway keeps an idle connection to a backend for an hour by default, longer than `serve`
-does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.connectionIdleTimeout`
-is below the stalled-connection limit, such as `60s`.
+```yaml
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata: { name: vauban, namespace: vauban }
+spec:
+  # The Gateway: the release's name for the chart's own, else gateway.parentRef.name, with this policy
+  # in that Gateway's namespace.
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: Gateway, name: vauban }]
+  tls: { minVersion: "1.3" }
+  headers:
+    lateResponseHeaders:
+      set: [{ name: Strict-Transport-Security, value: max-age=31536000 }]
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata: { name: vauban, namespace: vauban }
+spec:
+  targetRefs: [{ group: gateway.networking.k8s.io, kind: HTTPRoute, name: vauban }]
+  timeout: { http: { connectionIdleTimeout: 60s } }
+```
+
+Where a CDN or a proxy ends TLS in front of the Gateway, the first two are that one's to provide: check
+them there too.
+
+Another Gateway has settings of its own for these. One that refuses the route's timeout needs
+`gateway.requestTimeout` empty, and its limit set in its own way.
+
+**With an Ingress instead,** the same six hold. Do not start on ingress-nginx: its own
+[README](https://github.com/kubernetes/ingress-nginx) announces best-effort maintenance until March 2026,
+then "no updates to resolve any security vulnerabilities that may be discovered". An install still behind it needs OpenSSL 3.5 or later and
+`ssl-ecdh-curve: X25519MLKEM768:X25519` in the controller's ConfigMap for the hybrid exchange, and
+`nginx.ingress.kubernetes.io/proxy-body-size: "0"` on the Ingress for large layers; its other defaults
+meet the table. It sends `Strict-Transport-Security` with `includeSubDomains`: add it to the policy above
+when you move, to keep the header as it was.
 
 An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
 Maven and the like sign in to Vauban itself, and cannot answer another sign-in page. The same goes for
@@ -508,11 +536,11 @@ others offer the hybrid exchange from their own versions.
 Each can be checked from outside the cluster, with OpenSSL 3.5 or later and curl:
 
 ```sh
-# Completes only if the ingress negotiates the hybrid exchange.
+# Completes only if the edge negotiates the hybrid exchange.
 openssl s_client -connect vauban.example.com:443 -servername vauban.example.com \
   -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 | grep -E 'Negotiated TLS1.3 group|alert'
 
-# Strict-Transport-Security, and the web image's Content-Security-Policy, once each.
+# One Strict-Transport-Security, and the web image's two Content-Security-Policy headers.
 curl -sI https://vauban.example.com/ | grep -iE '^(strict-transport-security|content-security-policy):'
 ```
 
@@ -1090,6 +1118,14 @@ left. An image's age is counted from when it was first pushed, however often it 
 manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept, with
 what is attached to it.
 
+A remote of a whole registry, or of everything below a path, holds each image in a repository of its
+own below it, and its `keep-days` and `keep-last` apply to each: `dockerhub=registry-1.docker.io;keep-last=20`
+keeps the twenty images fetched last of `dockerhub/library/alpine`, and twenty of `dockerhub/library/nginx`.
+Its `quota` counts everything held below it together: once it is reached, an image not held yet is
+refused, and what is held is still served. An image below it that is declared too, with a retention or
+a quota of its own, follows that instead. An image `maintain` deletes from a remote is fetched again
+when it is next asked for, as long as its upstream still has it.
+
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository
 holding them: through a virtual repository, a member they may read.
@@ -1188,13 +1224,15 @@ tells whether it has become non-compliant. A recorded refusal is never removed.
 neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
 only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
 trust policy of the repository holding the image names. The signer states the builder and the source,
-so that trust policy decides whose word counts. A provenance signed with a key never counts, whatever
-keys the trust policy declares: they vouch for an image's signature, not its provenance. One with no
-transparency log entry is refused as not proved to be in the transparency log. A refusal names the
-attestation that came closest and why it did not count: none attached, its signature not holding,
-its signer not trusted, or another builder or source than required. Vauban reads provenance for
-images only, so the rule refuses every npm and Maven package, saying so: a policy an npm or Maven
-repository inherits should not carry it.
+so that trust policy decides whose word counts. A signature or a provenance is about an image's
+digest: attached in one repository, it counts in every repository holding that image whose trust
+policy names its signer. A provenance signed with a key never counts, whatever keys the trust policy
+declares: they vouch for an image's signature, not its provenance. One with no transparency log
+entry is refused as not proved to be in the transparency log. A refusal names the attestation that
+came closest and why it did not count: none attached, its signature not holding, its signer not
+trusted, or another builder or source than required. Vauban reads provenance for images only, so the
+rule refuses every npm and Maven package, saying so: a policy an npm or Maven repository inherits
+should not carry it.
 
 In a repository holding an index, a provenance attached to the index that names the required builder
 and source counts for every image the index lists, whoever built that image. It counts where none of
@@ -1334,12 +1372,29 @@ The last answer holds the token in `secret`, shown this once, and what is known 
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
 
+A pipeline asks the API with the bearer token `/v2/token` gives for the secret, never with the
+secret itself, which the API answers `token-not-exchanged`. The bearer token lasts five minutes:
+
+```sh
+# The account's name and the token's secret as Basic credentials; the answer holds `token`.
+TOKEN=$(curl -sS --fail-with-body -u "ci-releases:$VAUBAN_TOKEN" "$VAUBAN/v2/token" | jq -r .token)
+
+# The verdict a pull of staging:1.4 would meet.
+curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  "$VAUBAN/api/verdict?repository=staging&reference=1.4"
+
+# Promote that image into released, which the account may promote into: 201, or why not.
+curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  --json "{\"source\": \"staging\", \"target\": \"released\", \"digest\": \"$DIGEST\", \"tag\": \"1.4\"}" \
+  "$VAUBAN/api/promotions"
+```
+
 ### What a pull would meet
 
-`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with a token as
-`Authorization: Bearer`, answers the verdict a pull of that reference would meet: `compliant`,
-`non-compliant` with its refusal, `pending` while it is still being judged, or another state the API
-names. An index is judged image by image. `images` lists each image it lists, its attestations left
+`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
+`/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
+it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
 out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
 whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
 
@@ -1348,7 +1403,8 @@ refused:
 
 ```sh
 while :; do
-  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $VAUBAN_TOKEN" \
+  TOKEN=$(curl -sS --fail-with-body -u "ci-releases:$VAUBAN_TOKEN" "$VAUBAN/v2/token" | jq -r .token)
+  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
       "$VAUBAN/api/verdict?repository=released&reference=1.4.2" \
     | jq -r '[.verdict, (.images[]?.verdict)] | if index("non-compliant") then "refused"
              elif index("pending") then "pending" else "judged" end')

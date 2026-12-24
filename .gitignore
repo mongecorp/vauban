@@ -43,3 +43,6 @@ rustc-ice-*.txt
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# The local PostgreSQL's certificate, made by deploy/local/postgres/certificates.sh
+/deploy/local/postgres/tls/

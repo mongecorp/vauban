@@ -326,6 +326,12 @@ if example_rendered=$(helm template vauban "$chart/vauban" --values "$example" 2
       echo "FAIL the guide never creates ${secret}, which the example names"; failures=$((failures + 1))
     fi
   done
+  edge=$(yq -r 'select(.kind == "Gateway" or .kind == "HTTPRoute" or .kind == "Ingress") | .kind' <<<"$example_rendered" | grep -vxF -- '---' | sort | paste -sd, -)
+  if [[ $edge == Gateway,HTTPRoute ]]; then
+    echo "ok   the example routes through the Gateway API"
+  else
+    echo "FAIL the example routes through $edge, not the Gateway API"; failures=$((failures + 1))
+  fi
   unsettable=$(yq -r '.registry.repositories[] | select(test("set-policy=operator") | not)' "$example")
   if [[ -z $unsettable ]]; then
     echo "ok   the example lets the operator enforce policy on every repository it declares"

@@ -199,6 +199,8 @@ export async function whileServeRunsWithout(left: RegExp, act: () => Promise<voi
       'scenarios-serve-unset',
       '--network',
       'host',
+      '--volumes-from',
+      'scenarios-serve',
       ...settings.flatMap((setting) => ['--env', setting]),
       inspected('{{.Config.Image}}'),
       'serve',
