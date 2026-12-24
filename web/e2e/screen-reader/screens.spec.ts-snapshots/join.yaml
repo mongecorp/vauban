@@ -1,6 +1,7 @@
 - main:
   - link "Vauban":
     - /url: /supply
-  - heading "Join Vauban" [level=1]
-  - paragraph: Choose the password you will sign in with.
+  - heading "Invitation" [level=1]
   - alert: This link holds no invitation.
+  - link "Sign in":
+    - /url: /login
