@@ -141,6 +141,7 @@ where
             Err(()) => return unavailable(),
         },
     };
+    let now = OffsetDateTime::now_utc();
     let judged = verdict_by_reference(
         &api.placements,
         &VerdictReading {
@@ -153,11 +154,11 @@ where
         &caller,
         &query.repository,
         &query.reference,
-        OffsetDateTime::now_utc(),
+        now,
     )
     .await;
     match judged {
-        Ok(Some(verdict)) => Json(RepositoryVerdictView::from(verdict)).into_response(),
+        Ok(Some(verdict)) => Json(RepositoryVerdictView::of(verdict, now)).into_response(),
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "a verdict could not be read by reference");

@@ -295,8 +295,8 @@ fn reason(reason: UnevaluableReason) -> &'static str {
     }
 }
 
-impl From<RepositoryVerdict> for RepositoryVerdictView {
-    fn from(judged: RepositoryVerdict) -> Self {
+impl RepositoryVerdictView {
+    pub(super) fn of(judged: RepositoryVerdict, now: OffsetDateTime) -> Self {
         let key = judged.verdict.key();
         let promote = judged
             .is_promotable
@@ -359,7 +359,9 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                     method: "POST",
                     href: CONSEQUENCES.to_owned(),
                 }),
-                waive: judged.waivable.map(WaiveAffordance::from),
+                waive: judged
+                    .waivable
+                    .map(|finding| WaiveAffordance::of(finding, now)),
                 promote,
             },
         }
@@ -434,6 +436,7 @@ where
     let Ok(digest) = digest.parse::<Digest>() else {
         return unknown();
     };
+    let now = OffsetDateTime::now_utc();
     let judged = artefact_verdicts(
         &api.placements,
         &VerdictReading {
@@ -445,14 +448,14 @@ where
         },
         &caller,
         &digest,
-        OffsetDateTime::now_utc(),
+        now,
     )
     .await;
     match judged {
         Ok(Some(verdicts)) => Json(ArtefactVerdictsView {
             verdicts: verdicts
                 .into_iter()
-                .map(RepositoryVerdictView::from)
+                .map(|judged| RepositoryVerdictView::of(judged, now))
                 .collect(),
         })
         .into_response(),
