@@ -141,6 +141,10 @@ impl Manifests for PostgresManifests {
                      SELECT repository_id, artefact_id, blob_digest FROM manifest_reference) AS listed
                JOIN repository ON repository.id = listed.repository_id
                JOIN artefact ON artefact.id = listed.artefact_id
+               JOIN artefact AS listed_artefact ON listed_artefact.digest = listed.digest
+               JOIN manifest AS held
+                 ON held.repository_id = listed.repository_id
+                AND held.artefact_id = listed_artefact.id
                WHERE repository.name = $1 AND listed.digest <> artefact.digest"#,
             name,
         )
