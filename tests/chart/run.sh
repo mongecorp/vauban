@@ -182,6 +182,9 @@ expect "Prometheus scrapes serve on its http port" "$scrape | .podMetricsEndpoin
 expect "Prometheus scrapes work on its metrics port" "$scrape | .podMetricsEndpoints[1].port" metrics
 expect "Prometheus scrapes this release's pods only" \
   "$scrape | .selector.matchLabels[\"app.kubernetes.io/instance\"]" vauban
+expect "Prometheus scrapes serve and work, never the web pods" \
+  "$scrape | .selector.matchExpressions[] | select(.key == \"app.kubernetes.io/component\") | .values | join(\",\")" \
+  serve,work
 rule() { echo "select(.kind == \"PrometheusRule\") | .spec.groups[].rules[] | select(.alert == \"$1\")"; }
 expect "an outbox falling behind pages" "$(rule VaubanOutboxFallingBehind) | .labels.severity" page
 expect "a parked event asks for a person" "$(rule VaubanOutboxParked) | .labels.severity" ticket
