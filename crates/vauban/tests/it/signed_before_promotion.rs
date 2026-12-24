@@ -327,3 +327,39 @@ async fn an_unsigned_chart_is_not_promoted_where_a_signature_is_required() {
         answer.body
     );
 }
+
+#[tokio::test]
+async fn a_signed_chart_is_not_promoted_where_its_components_must_be_known_and_none_are() {
+    let signing = requiring_a_signature_in_released().await;
+    let pool = signing.registry.database.pool().await;
+    let policies = PostgresPolicies::new(pool);
+    let (version, in_force) = policies.current().await.expect("the policy is readable");
+    let mut rules = in_force.rules().to_vec();
+    rules.push(AuthoredRule {
+        id: "known-components".to_owned(),
+        author: "operator".to_owned(),
+        modified_at: OffsetDateTime::now_utc(),
+        disabled_for: vec![BUILT.to_owned()],
+        rule: Rule::ComponentsKnown,
+    });
+    policies
+        .supersede(version, &Policy::new(rules).expect("two rules"))
+        .await
+        .expect("the policy is kept");
+    let chart = built_chart(&signing.registry);
+    signed_in_built(&signing, &chart).await;
+
+    let answer = promoted(&signing.registry, &chart);
+
+    let refused: serde_json::Value = serde_json::from_str(&answer.body).expect("a problem");
+    assert_eq!(
+        (
+            answer.status,
+            &refused["rule"],
+            refused["explanation"].is_string()
+        ),
+        (403, &json!("known-components"), true),
+        "{}",
+        answer.body
+    );
+}
