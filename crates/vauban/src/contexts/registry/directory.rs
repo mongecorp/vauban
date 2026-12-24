@@ -46,6 +46,7 @@ impl RepositoryDirectory for DeclaredRepositories {
                 ecosystem: client_ecosystem(repository.ecosystem()),
                 shape: repository_shape(repository.kind()),
                 members: members_of(&listed, repository),
+                is_in_service: !repository.is_retired(),
             })
             .collect())
     }

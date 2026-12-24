@@ -25,6 +25,7 @@ impl Declared {
                     ecosystem: ClientEcosystem::Oci,
                     shape: RepositoryShape::Local,
                     members: Vec::new(),
+                    is_in_service: true,
                 })
                 .collect(),
         )

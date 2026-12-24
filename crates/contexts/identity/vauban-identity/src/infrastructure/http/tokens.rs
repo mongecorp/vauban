@@ -160,6 +160,8 @@ pub struct ReachableView {
     /// How many of a virtual repository's members its owner may not read, and so are not named.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub withheld_members: Option<usize>,
+    /// A local repository in service the token may read and write, where its clients publish.
+    pub can_publish: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -454,6 +456,7 @@ impl ReachableView {
     fn of(reachable: application::Reachable, origin: Option<&str>) -> Self {
         let is_virtual = reachable.shape == RepositoryShape::Virtual;
         Self {
+            can_publish: reachable.can_publish(),
             client_url: origin.and_then(|origin| {
                 reachable
                     .ecosystem
