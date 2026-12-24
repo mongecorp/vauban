@@ -7,6 +7,10 @@ image:
 
 imagePullSecrets: []
 
+# Seconds serve and web keep answering once told to stop, so the ingress or gateway stops sending
+# to them first; raise it where yours notices a stopped pod later. Added to each one's grace period.
+stopDelaySeconds: 5
+
 serve:
   # Ignored while autoscaling is enabled: the autoscaler sets them.
   replicas: 2
