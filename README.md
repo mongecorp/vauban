@@ -1592,6 +1592,7 @@ deploy/
 └─ local/                compose: PostgreSQL + Garage (S3), and the three database roles
 justfile                 every gate. CI invokes these recipes and adds no logic of its own
 deny.toml                the licence boundary, as cargo-deny reads it
+osv-scanner.toml         the advisories deny.toml accepts, as OSV scanners read them; web/ has its own
 .sqlx/                   offline query metadata, re-prepared and diff-checked by check-sql
 rust-toolchain.toml      the pinned toolchain — one version, local and CI
 .claude/cloud-setup.sh   the tools a Claude Code cloud session needs, as its environment's setup script

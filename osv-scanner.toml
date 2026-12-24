@@ -1,4 +1,5 @@
-# The advisories deny.toml accepts, for the scanners that read OSV's configuration instead.
+# The advisories deny.toml accepts, for the scanners that read OSV's configuration instead: change both
+# together.
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 reason = "rsa 0.9 comes only through openidconnect: Vauban verifies RS256 signatures with providers' public keys and holds no RSA private key. Revisit when openidconnect moves to rsa 0.10."
