@@ -45,24 +45,27 @@ export class PolicyDraft implements OnDestroy {
     () => (this.impact() ?? this.inForce())?.undeclaredRepositories ?? [],
   );
   readonly canSave = computed(() => !!this.inForce()?.affordances.save);
-  /** The version a save just put in force, until another draft is asked about. */
-  readonly savedVersion = signal<number | undefined>(undefined);
+  /** A save just made, with the version it put in force where the policy could be read again. */
+  readonly saved = signal<{ version?: number } | undefined>(undefined);
 
-  async load(): Promise<void> {
+  /** Reads the policy in force; whether it was read. */
+  async load(): Promise<boolean> {
     const offered = this.home.affordances().policy;
     if (!offered) {
       if (this.home.isUnreadable()) {
         this.refusal.set(UNAVAILABLE);
       }
-      return;
+      return false;
     }
     try {
       const read = await firstValueFrom(this.server.read(offered));
       this.inForce.set(read);
       this.draft.set(read.text);
       this.impact.set(undefined);
+      return true;
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
+      return false;
     }
   }
 
@@ -72,7 +75,7 @@ export class PolicyDraft implements OnDestroy {
 
   /** What the draft would refuse, asked before it may be saved. */
   async preview(): Promise<void> {
-    this.savedVersion.set(undefined);
+    this.saved.set(undefined);
     const offered = this.inForce()?.affordances.preview;
     if (!offered) {
       return;
@@ -117,8 +120,8 @@ export class PolicyDraft implements OnDestroy {
     try {
       await firstValueFrom(this.server.save(offered, this.draft(), `"${inForce.version}"`));
       this.dismiss();
-      await this.load();
-      this.savedVersion.set(this.inForce()?.version);
+      const isRead = await this.load();
+      this.saved.set(isRead ? { version: this.inForce()?.version } : {});
     } catch (refusal) {
       this.saveRefusal.set(problemOf(refusal));
     }

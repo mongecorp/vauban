@@ -110,12 +110,15 @@ export class Policies {
   private readonly clipboard = inject(Clipboard);
 
   protected readonly policy = inject(PolicyDraft);
-  /** That the policy was saved, with the version it put in force; nothing before a save. */
+  /** That the policy was saved, with the version it put in force where known; nothing before a save. */
   protected readonly savedSaid = computed(() => {
-    const version = this.policy.savedVersion();
-    return version === undefined
-      ? ''
-      : $localize`:@@policy.saved:Policy saved: version ${version}:version: in force.`;
+    const saved = this.policy.saved();
+    if (!saved) {
+      return '';
+    }
+    return saved.version === undefined
+      ? $localize`:@@policy.saved-unread:Policy saved.`
+      : $localize`:@@policy.saved:Policy saved: version ${saved.version}:version: in force.`;
   });
   protected readonly hasCopied = signal(false);
 

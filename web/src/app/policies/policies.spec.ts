@@ -291,6 +291,23 @@ describe('Policies', () => {
     expect(status(fixture)).toBe('Policy saved: version 4 in force.');
   });
 
+  it('says the policy is saved without naming a version when it cannot be read again', async () => {
+    const fixture = await opened();
+    await drafted(fixture);
+
+    button('Save policy')?.click();
+    server
+      .expectOne({ method: 'PUT', url: SAVE.href })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await settled(fixture);
+    server
+      .expectOne({ method: 'GET', url: POLICY.href })
+      .flush(null, { status: 502, statusText: 'Bad Gateway' });
+    await settled(fixture);
+
+    expect(status(fixture)).toBe('Policy saved.');
+  });
+
   it('says nothing of a save once another draft is asked about', async () => {
     const fixture = await opened();
     await drafted(fixture);
