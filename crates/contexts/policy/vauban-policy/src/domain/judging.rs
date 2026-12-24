@@ -1,6 +1,7 @@
 use spdx::Expression;
 use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{CompositionQuality, Licence, Occurrence};
+use vauban_intel::contract::Scoring;
 use vauban_provenance::contract::{
     AttachedProvenance, AttestationStanding, ProvenanceRead, SignatureShortfall, SignatureStanding,
 };
@@ -69,6 +70,12 @@ enum Cause<'a> {
     Artefact,
 }
 
+/// Whether a refusal by `rule` keeps the finding's severity: a score rule keeps only one its source
+/// states, since it does not weigh one counted as critical.
+fn is_severity_kept(rule: &Rule, finding: &Finding) -> bool {
+    finding.is_severity_stated || !matches!(rule, Rule::ScoreThreshold { .. })
+}
+
 /// Whether the rule weighs a finding by its severity, which is counted as critical where unstated.
 fn compares_severity(rule: &Rule) -> bool {
     matches!(
@@ -87,9 +94,11 @@ fn denial_naming(fired: &AuthoredRule, cause: Cause) -> Denial {
             advisory: Some(finding.advisory.clone()),
             component: Some(finding.component.clone()),
             path: Some(finding.path.clone()),
-            severity: Some(finding.severity),
+            severity: is_severity_kept(&fired.rule, finding).then_some(finding.severity),
             is_severity_stated: compares_severity(&fired.rule)
                 .then_some(finding.is_severity_stated),
+            is_score_stated: matches!(fired.rule, Rule::ScoreThreshold { .. })
+                .then(|| matches!(finding.scoring, Scoring::Stated(_))),
             score: finding.scoring.stated(),
             fixed_version: finding.fixed_version.clone(),
             ..denial

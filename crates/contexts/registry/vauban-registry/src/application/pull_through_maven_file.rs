@@ -171,7 +171,7 @@ impl<U: MavenUpstream, K: RemoteMavenVersions> MavenPullThrough<U, K> {
             .take(LARGEST_METADATA_READ + 1)
             .read_to_end(&mut document)
             .await
-            .map_err(|error| MavenUpstreamError(Box::new(error)))?;
+            .map_err(|error| MavenUpstreamError::Failed(Box::new(error)))?;
         if document.len() as u64 > LARGEST_METADATA_READ {
             return Err(MavenPullThroughFailed::TooLarge);
         }
@@ -320,7 +320,10 @@ async fn matched(
             Ok(Some(blob)) => blob,
             Ok(None) => continue,
             Err(error) => {
-                failed.get_or_insert(error);
+                failed = Some(match failed {
+                    Some(kept) => longer_wait_of(kept, error),
+                    None => error,
+                });
                 continue;
             }
         };
@@ -329,7 +332,7 @@ async fn matched(
             .take(LARGEST_CHECKSUM_READ)
             .read_to_string(&mut offered)
             .await
-            .map_err(|error| MavenUpstreamError(Box::new(error)))?;
+            .map_err(|error| MavenUpstreamError::Failed(Box::new(error)))?;
         let offered = offered.split_whitespace().next().unwrap_or_default();
         return match offered.eq_ignore_ascii_case(&digest_by(algorithm)) {
             true => Ok(()),
@@ -340,6 +343,21 @@ async fn matched(
         MavenPullThroughFailed::NoChecksum,
         MavenPullThroughFailed::Upstream,
     ))
+}
+
+/// Of two failures to read a checksum, a limit before any other, and of two limits the longer wait.
+fn longer_wait_of(kept: MavenUpstreamError, other: MavenUpstreamError) -> MavenUpstreamError {
+    match (kept, other) {
+        (
+            MavenUpstreamError::Limited { retry_after: one },
+            MavenUpstreamError::Limited { retry_after: two },
+        ) => MavenUpstreamError::Limited {
+            retry_after: one.max(two),
+        },
+        (kept @ MavenUpstreamError::Limited { .. }, _) => kept,
+        (_, other @ MavenUpstreamError::Limited { .. }) => other,
+        (kept, _) => kept,
+    }
 }
 
 #[cfg(test)]

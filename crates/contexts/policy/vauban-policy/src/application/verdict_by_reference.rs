@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 use vauban_identity_contract::Caller;
 use vauban_intel::contract::ComparedComponents;
 use vauban_policy_contract::PullDecision;
-use vauban_registry::contract::{PromotionTargets, PulledPlacements};
+use vauban_registry::contract::{PromotionTargets, Pulled, PulledPlacements};
 
 use super::artefact_verdicts::{VerdictReading, verdict_in};
 use super::port::{Attachments, ForeseeJudgement, WaiverAccess};
@@ -31,26 +31,42 @@ where
     let Some(pulled) = placements.pulled(caller, repository, reference).await? else {
         return Ok(None);
     };
-    let comparison = reading
-        .compared
-        .comparison(&pulled.digest.to_string())
-        .await?;
+    let digest = pulled.digest.clone();
+    let verdict = decisive_verdict(reading, caller, pulled, now).await?;
+    let comparison = reading.compared.comparison(&digest.to_string()).await?;
+    Ok(Some(verdict.answering_for(comparison)))
+}
+
+/// The verdict that decides the pull: the first refusal among those enforced on it, else that of
+/// where it reads the artefact.
+async fn decisive_verdict<J, B, A, T, C>(
+    reading: &VerdictReading<'_, J, B, A, T, C>,
+    caller: &Caller,
+    pulled: Pulled,
+    now: OffsetDateTime,
+) -> Result<RepositoryVerdict, ArtefactVerdictsError>
+where
+    J: ForeseeJudgement,
+    B: Attachments,
+    A: WaiverAccess,
+    T: PromotionTargets,
+    C: ComparedComponents,
+{
     let mut named = None;
     for placement in pulled.enforced_in {
         let is_named = placement.repository == pulled.named.repository;
         let verdict = verdict_in(reading, caller, placement, &pulled.digest, now).await?;
         if is_refused(&verdict.decision) {
-            return Ok(Some(verdict.answering_for(comparison)));
+            return Ok(verdict);
         }
         if is_named {
             named = Some(verdict);
         }
     }
-    let verdict = match named {
-        Some(verdict) => verdict,
-        None => verdict_in(reading, caller, pulled.named, &pulled.digest, now).await?,
-    };
-    Ok(Some(verdict.answering_for(comparison)))
+    match named {
+        Some(verdict) => Ok(verdict),
+        None => verdict_in(reading, caller, pulled.named, &pulled.digest, now).await,
+    }
 }
 
 fn is_refused(decision: &PullDecision) -> bool {

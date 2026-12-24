@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 
 use crate::administration::{InstallAdministration, Problem, caller, problem};
 use crate::frame::{FrameState, GettingStartedSteps};
@@ -80,11 +81,13 @@ pub(crate) async fn read<F: FrameState, O: OverviewState, S: Sessions, A: Instal
         }
         Err(_) => return unavailable(),
     }
-    let Ok(attention) = api.state.attention().await else {
-        return unavailable();
+    let attention = match api.state.attention().await {
+        Ok(attention) => attention,
+        Err(error) => return stopped(&error).unwrap_or_else(unavailable),
     };
-    let Ok(health) = api.delivery.health().await else {
-        return unavailable();
+    let health = match api.delivery.health().await {
+        Ok(health) => health,
+        Err(error) => return stopped(&error).unwrap_or_else(unavailable),
     };
     Json(GettingStartedView {
         steps: attention.steps,

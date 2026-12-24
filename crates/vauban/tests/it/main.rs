@@ -58,6 +58,7 @@ mod progressing_connection;
 mod pulls_held_by_serve;
 mod pushed_again;
 mod read_cache_signals;
+mod reads_stopped;
 mod references_by_blob;
 mod refused_pulls_audited;
 mod registry_references;

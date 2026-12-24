@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use utoipa::{OpenApi, ToSchema};
 use vauban_identity_contract::Sessions;
 use vauban_intel::contract::{ComparedComponents, Comparison};
+use vauban_long_reads::stopped;
 use vauban_policy_contract::PullDecision;
 use vauban_provenance::contract::SignatureStanding;
 use vauban_registry::contract::{ArtefactPlacements, PROMOTION_TARGETS, PromotionTargets};
@@ -458,7 +459,7 @@ where
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "an artefact's verdicts could not be read");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }

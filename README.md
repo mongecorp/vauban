@@ -359,7 +359,7 @@ Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes them and
 | `VaubanOutboxParked` | ticket | A subscriber's delivery of an event failed every retry and is parked | Read its `failure` in the `outbox_delivery` table and fix the cause, then set that row's `parked_at` to null and `attempts` to 0 to redeliver it |
 | `VaubanMaintainFailed` | page | The last `maintain` run failed, and none has succeeded since: at least one of its steps did, garbage collection or retention for instance; the others ran | Read the last line of the failed Job's log, which names every step that failed and why; the next scheduled run retries them, and stops the page if it succeeds. Where it says the findings are not rebuilt for want of room, grow PostgreSQL's volume and raise `migrate.databaseStorageBytes` with it: until then the findings in use stay, and new advisories are still matched into them. Where it says a blob's content is gone, push the image again to the repositories it names. Needs kube-state-metrics |
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
-| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
+| `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, nor is a read its upstream limits, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
 | `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
@@ -387,6 +387,15 @@ credentials reads them from a Secret named in `telemetry.otlp.headersSecret` (ke
 kubectl -n vauban create secret generic vauban-otlp \
   --from-literal=headers="authorization=Bearer …"
 ```
+
+A read behind a screen that only shows is stopped when PostgreSQL has not answered it after 30
+seconds, and its connection serves the next one. The request is answered 503 as
+`urn:vauban:problem:read-stopped`, and the screen says so; one made of many reads may take longer in
+all. Signing in, tokens, whatever is saved from a screen, the previews, pushes, pulls, `work`,
+`maintain` and `migrate` have no such limit.
+
+Each `serve` opens at most 41 connections to PostgreSQL: 20 for pushes and pulls, 7 for the screens
+that only show, 13 for everything else the screens do, and one for announcements.
 
 ### Routing
 
@@ -960,12 +969,18 @@ holds it, whoever asks: a caller who may read none of the members holding it fin
 A virtual Maven repository answers for an artifact the same way, from its local members alone once
 any of them holds it. The members are asked in order, and one that can't answer isn't passed over: a
 file comes from the first member that holds it or pulls it through, and when a remote member's
-upstream fails for a file it never pulled, the download answers 502 rather than reaching a later
-member. Its `maven-metadata.xml` lists the versions of every member that answers, each once, and a
-group's plugin prefixes as the first member to list each maps it; a member whose upstream is down
-lists what it kept or holds, and never hides the others'. A file pulled through a virtual repository
-is held in the remote member it came through, so that member's own trust, policy and retention apply
-to it there.
+upstream fails for a file it never pulled, the download answers 502, or 503 where it limits
+requests, rather than reaching a later member. Its `maven-metadata.xml` lists the versions of every
+member that answers, each once, and a group's plugin prefixes as the first member to list each maps
+it; a member whose upstream is down lists what it kept or holds, and never hides the others'. A file
+pulled through a virtual repository is held in the remote member it came through, so that member's
+own trust, policy and retention apply to it there.
+
+A remote npm or Maven repository whose upstream limits requests answers a read it cannot serve from
+what it holds 503, with the upstream's `Retry-After` where it gave one, saying that the upstream
+limits requests. mvn 3.9, Gradle, npm, pnpm and Yarn 4 then wait and ask again; Yarn 1 stops at a
+tarball and Maven 4's default transport at once, and running the build again picks up where it
+stopped.
 
 Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without a credential;
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`

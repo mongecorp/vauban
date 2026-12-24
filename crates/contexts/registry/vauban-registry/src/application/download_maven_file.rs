@@ -10,8 +10,8 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::Action;
 
 use super::port::{
-    Access, AuditTrail, KeptUpstreamVersions, MavenFiles, MavenUpstream, RemoteMavenVersions,
-    Repositories, RepositoryAccess,
+    Access, AuditTrail, KeptUpstreamVersions, MavenFiles, MavenUpstream, MavenUpstreamError,
+    RemoteMavenVersions, Repositories, RepositoryAccess,
 };
 use super::pull_through_maven_file::{
     MavenPullThrough, MavenPullThroughFailed, PulledFile, pull_through,
@@ -149,7 +149,10 @@ where
         for member in members {
             match self.versions_in(&member, group, artifact).await {
                 Ok(listed) => merged = merged_with(merged, listed),
-                Err(PackageReadingUnavailable::UpstreamFailed(error)) => {
+                Err(
+                    error @ (PackageReadingUnavailable::UpstreamFailed(_)
+                    | PackageReadingUnavailable::UpstreamLimited { .. }),
+                ) => {
                     tracing::warn!(repository = %kept.name(), member = %member.name(), %error, "a virtual repository lists its other members' versions as one fails it");
                     failed = Some(error);
                 }
@@ -157,7 +160,7 @@ where
             }
         }
         match (merged, failed) {
-            (None, Some(error)) => Err(PackageReadingUnavailable::UpstreamFailed(error)),
+            (None, Some(error)) => Err(error),
             (merged, _) => Ok(merged),
         }
     }
@@ -498,6 +501,9 @@ where
 fn pull_failed(failed: MavenPullThroughFailed) -> PackageReadingUnavailable {
     match failed {
         MavenPullThroughFailed::Kept(error) => PackageReadingUnavailable::Unavailable(error),
+        MavenPullThroughFailed::Upstream(MavenUpstreamError::Limited { retry_after }) => {
+            PackageReadingUnavailable::UpstreamLimited { retry_after }
+        }
         upstream => PackageReadingUnavailable::UpstreamFailed(Box::new(upstream)),
     }
 }
