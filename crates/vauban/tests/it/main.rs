@@ -68,6 +68,7 @@ mod repository_reading;
 mod same_origin;
 mod score_refusals;
 mod served_registry;
+mod settings_named_by_help;
 mod settlement_behind_a_backlog;
 mod signatures_held_before;
 mod signed_before_promotion;

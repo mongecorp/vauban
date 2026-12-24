@@ -167,10 +167,10 @@ impl LifetimeSettings {
 /// The audit record's partitions, kept as the migration role — the only one holding DDL.
 #[derive(clap::Args)]
 pub struct AuditSettings {
-    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL", hide_env_values = true)]
     pub migration_database_url: String,
     /// The audit record, connected as the role that can only insert and read it.
-    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_AUDIT_DATABASE_URL", hide_env_values = true)]
     pub audit_database_url: String,
     /// Months of audit record kept before their partitions are dropped; unset keeps them all.
     #[arg(long, env = "VAUBAN_AUDIT_RETENTION_MONTHS")]
