@@ -391,6 +391,9 @@ expect "the file is the ConfigMap's, mounted read-only" \
 expect "serve never carries the access file" "$(env "$serve" VAUBAN_ACCESS_FILE) | .name" "" "${granted[@]}"
 expect "no access ConfigMap is kept while no access is declared" "$access_list | .metadata.name" ""
 expect "the Job names no access file while no access is declared" "$(env "$declare" VAUBAN_ACCESS_FILE) | .name" ""
+expect "the groups are kept in the same file" \
+  "$access_list | .data[\"access.json\"]" '{"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}' \
+  --set-json 'registry.access={"groups":{"backend":["ana","ben"]},"repositories":{"releases":{"read":["@backend"]}}}'
 refuses "access is refused while no repository is declared" \
   "registry.access gives rights on repositories, but registry.repositories declares none" \
   "${granted[@]}" --set-json 'registry.repositories=[]'

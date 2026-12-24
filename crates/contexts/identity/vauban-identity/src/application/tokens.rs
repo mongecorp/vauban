@@ -8,7 +8,7 @@ use vauban_identity_contract::{
 
 use super::{
     DeclaredMember, DeclaredRepository, FreshProofRequired, HeldSession, HeldToken,
-    IdentityStoreError, Principals, RepositoryDirectory, Tokens,
+    IdentityStoreError, Principals, RepositoryDirectory, Tokens, arrivals::record_received,
     fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
@@ -205,7 +205,11 @@ pub async fn create_service_account(
 ) -> Result<bool, TokenError> {
     let decision = administering(authorisation, session.principal.id).await?;
     refuse_unless_fresh(session, &decision, audit).await?;
-    Ok(principals.create_service(name).await?)
+    let Some(arrival) = principals.create_service(name).await? else {
+        return Ok(false);
+    };
+    record_received(audit, &decision, arrival).await;
+    Ok(true)
 }
 
 pub async fn service_accounts(

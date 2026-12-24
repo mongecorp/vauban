@@ -184,42 +184,53 @@ pub fn declared_access(text: &str) -> Result<AccessDeclaration, InvalidAccess> {
     AccessDeclaration::read(text)
 }
 
+/// Each group `holders` name that `access` does not declare, once, in order.
+pub fn undeclared_groups<'a>(
+    access: &AccessDeclaration,
+    holders: impl IntoIterator<Item = &'a Holder>,
+) -> Vec<String> {
+    access
+        .groups()
+        .undeclared(holders.into_iter().filter_map(|holder| match holder {
+            Holder::Named(name) => Some(name.as_str()),
+            Holder::Anyone => None,
+        }))
+}
+
+/// `holders`, each group named standing for each of its members.
+pub fn expanded(access: &AccessDeclaration, holders: &[(Action, Holder)]) -> Vec<(Action, Holder)> {
+    holders
+        .iter()
+        .flat_map(|(action, holder)| match holder {
+            Holder::Anyone => vec![(*action, Holder::Anyone)],
+            Holder::Named(name) => access
+                .groups()
+                .expanded(name)
+                .into_iter()
+                .map(|member| (*action, Holder::Named(member.to_owned())))
+                .collect(),
+        })
+        .collect()
+}
+
 /// Makes the grants held on `repository` exactly those declared: gives what is new, takes back
-/// what is no longer declared. Answers the names no principal holds, which are skipped.
+/// what is no longer declared, and keeps what is declared to a name no account in use holds until
+/// one does. Answers the names nobody holds.
 pub async fn declare_repository_grants(
-    principals: &impl Principals,
     grants: &impl Grants,
     repository: Resource,
     declared: &[(Action, Holder)],
 ) -> Result<Vec<String>, IdentityStoreError> {
-    let mut wanted = Vec::new();
-    let mut unknown = Vec::new();
+    let id = repository
+        .repository_id()
+        .ok_or_else(|| IdentityStoreError("grants are declared on a repository".to_owned()))?;
     for (action, holder) in declared {
-        let principal = match holder {
-            Holder::Anyone => Some(PrincipalId::ANONYMOUS),
-            Holder::Named(name) => match name.parse::<PrincipalName>() {
-                Ok(name) => principals.named(&name).await?,
-                Err(_) => None,
-            },
-        };
-        let Some(principal) = principal else {
-            if let Holder::Named(name) = holder {
-                unknown.push(name.clone());
-            }
-            continue;
-        };
-        let grant = Grant::new(principal, *action, repository)
-            .map_err(|error| IdentityStoreError(error.to_string()))?;
-        wanted.push(grant);
+        if *holder == Holder::Anyone {
+            Grant::new(PrincipalId::ANONYMOUS, *action, repository)
+                .map_err(|error| IdentityStoreError(error.to_string()))?;
+        }
     }
-    let held = grants.on(repository).await?;
-    for grant in held.iter().filter(|grant| !wanted.contains(grant)) {
-        grants.take_back(grant).await?;
-    }
-    for grant in wanted.iter().filter(|grant| !held.contains(grant)) {
-        grants.give(grant).await?;
-    }
-    Ok(unknown)
+    grants.declare(id, declared).await
 }
 
 #[cfg(test)]

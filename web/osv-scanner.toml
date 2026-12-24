@@ -1,0 +1,3 @@
+[[IgnoredVulns]]
+id = "GHSA-mrhx-c7xc-m3w5"
+reason = "zod 3 comes only through @spartan-ng/cli, the development-time ui:add generator, which requires zod 3 and is never shipped. Revisit when Spartan moves to zod 4."

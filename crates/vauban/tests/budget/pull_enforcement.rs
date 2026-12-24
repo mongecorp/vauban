@@ -110,12 +110,12 @@ async fn refused_now(pool: &PgPool, repository: &str, digest: &Digest) {
         .expect("the verdict is kept");
 }
 
-/// Every artefact here is composed or decided under a draft, so none is awaited.
-struct NoneAwaited;
+/// Every artefact here is an index, whose composition is unknown: none is awaited.
+struct IndexesListing;
 
-impl AwaitedCompositions for NoneAwaited {
+impl AwaitedCompositions for IndexesListing {
     async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
-        Ok(Uncomposed::Never)
+        Ok(Uncomposed::Listing)
     }
 }
 
@@ -124,7 +124,7 @@ pub(crate) fn judging(pool: &PgPool) -> impl JudgeArtefact + ArtefactEvaluation 
         keys: keys(pool),
         cache: PostgresVerdictCache::new(pool.clone()),
         compositions: PostgresCompositionRecords::new(pool.clone()),
-        awaited: NoneAwaited,
+        awaited: IndexesListing,
         findings: PostgresFindings::new(pool.clone()),
         advisory_set: PostgresAdvisorySets::new(pool.clone()),
         policies: PoliciesUnderNames {

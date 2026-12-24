@@ -9,7 +9,8 @@ use vauban_identity_contract::{
 use super::{
     BreachedPasswords, ChoiceError, FreshProofRequired, HeldSession, IdentityStoreError,
     Invitations, PasswordChoice, Passwords, PendingInvitation, PendingSessions, SecondFactorPolicy,
-    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, fresh_session::refuse_unless_fresh,
+    Sessions, SignInThrottle, SignedIn, SignedInPrincipal, arrivals::record_received,
+    fresh_session::refuse_unless_fresh,
 };
 use crate::domain::{
     ADDRESS_POLICY, INVITATION_LIFETIME, InvitationSecret, Password, PrincipalName, SessionSecret,
@@ -188,9 +189,10 @@ pub async fn accept_invitation(
     let name = invitation.name.to_string();
     let own_words = [name.as_str(), acceptance.host];
     let hash = choice.accept(acceptance.password, &own_words).await?;
-    if !invitations.accept(&secret.hash(), &hash).await? {
-        return Err(AcceptanceError::Invalid);
-    }
+    let arrival = invitations
+        .accept(&secret.hash(), &hash)
+        .await?
+        .ok_or(AcceptanceError::Invalid)?;
     record(
         audit,
         &decision,
@@ -198,6 +200,7 @@ pub async fn accept_invitation(
         invitation.principal,
     )
     .await;
+    record_received(audit, &decision, arrival).await;
     let session = SessionSecret::generate();
     if enrolment.policy.is_required().await? {
         enrolment
