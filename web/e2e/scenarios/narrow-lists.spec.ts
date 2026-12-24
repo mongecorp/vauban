@@ -185,3 +185,46 @@ test('Get set up offers a long repository to narrow a token to without scrolling
   expect(shown.x + shown.width).toBeLessThanOrEqual(320);
   expect(await scrollsSideways(page)).toBe(false);
 });
+
+for (const width of [420, 390, 320]) {
+  test(`What is affected keeps each word of its counts in its own column, ${width} px wide`, async ({
+    page,
+  }) => {
+    const advisory = `SCENARIOS-NARROW-COUNTS-${width}-${Date.now()}`;
+    syncAdvisory({
+      id: advisory,
+      modified: new Date().toISOString(),
+      summary: 'A flaw in nothing held.',
+      affected: [
+        {
+          package: { ecosystem: 'Debian:12', name: 'scenarios-nothing-held' },
+          ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }] }],
+        },
+      ],
+    });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/login');
+    await signInAsOperator(page);
+    await expect(page.getByRole('button', { name: `Signed in as ${OPERATOR}` })).toBeVisible();
+    await page.goto(`/supply/affected/${advisory}`);
+
+    const counts = page.getByRole('region', { name: 'What it affects' });
+    await expect(counts).toBeVisible();
+    const overrun = await counts.evaluate((region) =>
+      Array.from(region.children).flatMap((column) => {
+        const bounds = column.getBoundingClientRect();
+        return Array.from(column.querySelectorAll('p, span, li'))
+          .filter((piece) => {
+            const range = document.createRange();
+            range.selectNodeContents(piece);
+            const shown = range.getBoundingClientRect();
+            return (
+              shown.width > 0 && (shown.left < bounds.left - 1 || shown.right > bounds.right + 1)
+            );
+          })
+          .map((piece) => piece.textContent?.trim());
+      }),
+    );
+    expect(overrun).toEqual([]);
+  });
+}
