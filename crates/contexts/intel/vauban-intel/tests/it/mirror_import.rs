@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::macros::datetime;
 use uuid::Uuid;
-use vauban_intel::application::port::AdvisorySets;
+use vauban_intel::application::port::{AdvisorySets, FeedSource};
 use vauban_intel::application::sync_advisories;
 use vauban_intel::domain::UnlistingLimit;
 use vauban_intel::infrastructure::mirror::MirrorBundle;
@@ -146,5 +146,87 @@ async fn a_feed_missing_from_the_bundle_fails_the_sync() {
         NOW,
     )
     .await;
+    assert!(report.is_err());
+}
+
+/// How much the records of each batch read from `root` weigh together, in bytes.
+fn batches_weighed(root: &Path, feed: &str) -> Vec<usize> {
+    MirrorBundle::new(root)
+        .records(feed)
+        .expect("the bundle is readable")
+        .map(|batch| batch.expect("each record is readable"))
+        .map(|batch| batch.iter().map(Vec::len).sum())
+        .collect()
+}
+
+/// A bundle of `count` records of a megabyte each.
+fn bundle_of_megabytes(feed: &str, count: usize) -> PathBuf {
+    let names: Vec<String> = (0..count).map(|n| format!("USN-{n}.json")).collect();
+    let records: Vec<(&str, String)> = names
+        .iter()
+        .map(|name| (name.as_str(), " ".repeat(1_000_000)))
+        .collect();
+    bundle_with(feed, &records)
+}
+
+#[test]
+fn large_records_are_read_a_few_at_a_time() {
+    let feed = new_feed();
+    let root = bundle_of_megabytes(&feed, 40);
+
+    let weights = batches_weighed(&root, &feed);
+
+    assert_eq!(weights.iter().sum::<usize>(), 40_000_000);
+    assert!(
+        weights.iter().all(|weight| *weight <= 9_000_000),
+        "{weights:?}"
+    );
+}
+
+/// `root`'s archive of `feed`, cut off where the index of its entries begins.
+fn without_its_index(root: &Path, feed: &str) {
+    let path = root.join(feed).join("all.zip");
+    let archive = std::fs::File::open(&path).expect("the archive opens");
+    let index = zip::ZipArchive::new(archive)
+        .expect("a whole archive")
+        .central_directory_start();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .and_then(|archive| archive.set_len(index))
+        .expect("the archive is cut");
+}
+
+#[test]
+fn records_are_read_without_holding_the_index_of_the_archive() {
+    let feed = new_feed();
+    let root = bundle_of_megabytes(&feed, 40);
+    without_its_index(&root, &feed);
+
+    let first = MirrorBundle::new(&root)
+        .records(&feed)
+        .map(|mut batches| batches.next().map(|batch| batch.is_ok()));
+
+    assert!(matches!(first, Ok(Some(true))));
+}
+
+#[tokio::test]
+async fn an_archive_cut_short_fails_the_sync() {
+    let _turn = THE_ADVISORY_SET.lock().await;
+    let sets = PostgresAdvisorySets::new(pool().await);
+    let feed = new_feed();
+    let root = bundle_with(&feed, &[("A.json", osv("OSV-A"))]);
+    without_its_index(&root, &feed);
+
+    let report = sync_advisories(
+        &sets,
+        &sets,
+        &MirrorBundle::new(&root),
+        &[feed],
+        UnlistingLimit::default(),
+        NOW,
+    )
+    .await;
+
     assert!(report.is_err());
 }

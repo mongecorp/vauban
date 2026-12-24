@@ -11,27 +11,27 @@ use crate::contract::{
 use vauban_registry::contract::ArtefactHoldings;
 use vauban_storage::contract::Digest;
 
-use crate::domain::{Advisory, AdvisoryRange, Finding};
+use crate::domain::{Advisory, AdvisoryRange, Finding, Listing};
 
 /// What a feed lists, as kept: a complete sync names every advisory the feed still lists.
 pub trait FeedListings: Send + Sync {
     /// How many advisories `feed` listed when last read whole, still matched.
     fn listed(&self, feed: &str) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
 
-    /// How many of those `listing`, every id the feed lists now, no longer names.
+    /// The ids of those `listing`, all the feed lists now, no longer names.
     fn unlisted(
         &self,
         feed: &str,
-        listing: &[String],
-    ) -> impl Future<Output = Result<u64, AdvisorySetsError>> + Send;
+        listing: &Listing,
+    ) -> impl Future<Output = Result<Vec<String>, AdvisorySetsError>> + Send;
 
-    /// Records in `set` the advisories of `feed` that `listing` no longer names: they are matched
-    /// by no range until the feed lists them again.
+    /// Records in `set` that `feed` no longer lists `advisories`: they are matched by no range
+    /// until it lists them again.
     fn no_longer_listed(
         &self,
         set: i64,
         feed: &str,
-        listing: &[String],
+        advisories: &[String],
     ) -> impl Future<Output = Result<(), AdvisorySetsError>> + Send;
 }
 

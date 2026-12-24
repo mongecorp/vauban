@@ -1,4 +1,4 @@
-use vauban_intel::domain::UnlistingLimit;
+use vauban_intel::domain::{Listing, UnlistingLimit};
 
 #[test]
 fn lets_a_feed_stop_listing_up_to_its_share_of_the_advisories_it_listed() {
@@ -28,4 +28,15 @@ fn a_share_raised_lets_a_large_removal_through() {
 #[test]
 fn defaults_to_a_tenth_of_what_the_feed_listed() {
     assert_eq!(UnlistingLimit::default(), UnlistingLimit::new(10));
+}
+
+#[test]
+fn a_listing_names_the_ids_added_to_it_and_no_other() {
+    let mut listing = Listing::default();
+    listing.add("CGA-2222-3fqf-h4px");
+
+    assert_eq!(
+        ["CGA-2222-3fqf-h4px", "CGA-2222-46jc-4hmg"].map(|id| listing.names(id)),
+        [true, false]
+    );
 }
