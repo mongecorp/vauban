@@ -26,8 +26,14 @@ mod stalled_connections;
 mod termination;
 mod work;
 
+/// The version and the commit an image was built for; the crate's version in any other build.
+const VERSION: &str = match option_env!("VAUBAN_BUILD") {
+    Some(build) if !build.is_empty() => build,
+    _ => env!("CARGO_PKG_VERSION"),
+};
+
 #[derive(Parser)]
-#[command(name = "vauban", version)]
+#[command(name = "vauban", version = VERSION)]
 enum Cmd {
     /// HTTP: registry protocols and the APIs. N replicas, HPA on network I/O.
     Serve(Box<serve::Settings>),

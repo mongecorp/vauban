@@ -28,6 +28,12 @@ The chart is published at `oci://ghcr.io/mongecorp/charts/vauban`. A version tag
 publishes chart `X.Y.Z`; every commit on `main` publishes `X.Y.Z-main.N`. The chart's version
 names the images it installs: install a chart version, never an image tag of your own.
 
+What runs says its version and the commit it was built from:
+
+```sh
+kubectl -n vauban exec deployment/vauban-serve -- vauban --version
+```
+
 ## Installing
 
 `examples/first-install.yaml` is a complete first install: the web interface, sign-in and the

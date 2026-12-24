@@ -211,8 +211,6 @@ pub struct Health {
     /// `ok` when the process is serving. Readiness is a separate route.
     #[schema(example = "ok")]
     pub status: &'static str,
-    #[schema(example = "0.1.0")]
-    pub version: &'static str,
 }
 
 /// Liveness.
@@ -223,10 +221,7 @@ pub struct Health {
     responses((status = 200, description = "The process is serving", body = Health))
 )]
 async fn health() -> Json<Health> {
-    Json(Health {
-        status: "ok",
-        version: env!("CARGO_PKG_VERSION"),
-    })
+    Json(Health { status: "ok" })
 }
 
 /// The entry to Vauban's own APIs.

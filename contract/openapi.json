@@ -10456,18 +10456,13 @@
       "Health": {
         "type": "object",
         "required": [
-          "status",
-          "version"
+          "status"
         ],
         "properties": {
           "status": {
             "type": "string",
             "description": "`ok` when the process is serving. Readiness is a separate route.",
             "example": "ok"
-          },
-          "version": {
-            "type": "string",
-            "example": "0.1.0"
           }
         }
       },

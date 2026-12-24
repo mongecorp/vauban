@@ -20,13 +20,19 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY migrations/ migrations/
 COPY .sqlx/ .sqlx/
-RUN cargo build --release --locked --bin vauban
+ARG VERSION
+ARG COMMIT
+RUN VAUBAN_BUILD="${VERSION:+${VERSION} (commit ${COMMIT})}" cargo build --release --locked --bin vauban
 
 # ── the image ───────────────────────────────────────────────────────────────────────────────
 FROM mirror.gcr.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
 
+ARG VERSION
+ARG COMMIT
 LABEL org.opencontainers.image.source="https://github.com/mongecorp/vauban" \
-      org.opencontainers.image.licenses="EUPL-1.2"
+      org.opencontainers.image.licenses="EUPL-1.2" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}"
 
 RUN apt-get update \
  && apt-get install --no-install-recommends -y ca-certificates \
