@@ -1,4 +1,4 @@
-//! A document is read back only as far as its reader accepts, whatever size the store records.
+//! A document is read back only as far as its reader accepts, and not at all when stored as longer.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -123,6 +123,22 @@ async fn finds_too_large_an_object_longer_than_its_reader_accepts() {
             declared_type(content, content.len() as u64 - 1).await
         ),
         (DeclaredType::Of("mine".to_owned()), DeclaredType::TooLarge)
+    );
+}
+
+#[tokio::test]
+async fn finds_too_large_on_its_stored_size_what_its_reader_does_not_accept() {
+    let content = r#"{"_type":"mine","a":[1,2,3]}"#;
+    let documents = holding(content, AMPLE + 1);
+
+    let read = documents.declared_type(&digest(), AMPLE).await;
+
+    assert_eq!(
+        read.expect("the store answers"),
+        ReadThrough {
+            declared: DeclaredType::TooLarge,
+            length: 0
+        }
     );
 }
 
