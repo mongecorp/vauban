@@ -133,7 +133,7 @@ spec:
                 secretKeyRef: { name: {{ . }}, key: name }
             - name: VAUBAN_BOOTSTRAP_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ . }}, key: password }
+                secretKeyRef: { name: {{ . }}, key: password, optional: true }
             {{- end }}
           {{- end }}
           ports:
