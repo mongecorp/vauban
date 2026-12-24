@@ -5,6 +5,8 @@ use std::process::{Child, Output, Stdio};
 use std::time::Duration;
 
 use sqlx::{PgPool, Postgres, Transaction};
+use vauban_intel::application::port::MatchingTurns;
+use vauban_intel::infrastructure::postgres::PostgresMatchingTurns;
 
 use crate::own_database::OwnDatabase;
 
@@ -102,5 +104,44 @@ async fn an_index_built_beside_a_transaction_waits_for_it_to_the_end() {
     push.rollback().await.expect("the transaction ends");
     let migrated = ended(migrating);
 
+    assert!(migrated.status.success(), "{migrated:?}");
+}
+
+#[tokio::test]
+async fn migrates_while_an_artefact_is_being_matched() {
+    let database = left(NOT_INDEXED_YET).await;
+    let matching = PostgresMatchingTurns::new(database.pool().await)
+        .shared()
+        .await
+        .expect("a turn at matching");
+
+    let mut migrating = migrating(&database, "60");
+    tokio::time::sleep(LONGER_THAN_ONE_TRY).await;
+    let ended_meanwhile = migrating.try_wait().expect("vauban migrate is asked");
+    matching.rollback().await.expect("the matching ends");
+    let migrated = ended(migrating);
+
+    assert!(
+        ended_meanwhile.is_some_and(|status| status.success()),
+        "{migrated:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_artefact_is_matched_while_a_migration_builds_an_index() {
+    let database = left(NOT_INDEXED_YET).await;
+    let pool = database.pool().await;
+    let push = backup(&pool, "LOCK TABLE manifest_reference IN ROW EXCLUSIVE MODE").await;
+
+    let migrating = migrating(&database, "60");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let turns = PostgresMatchingTurns::new(pool);
+    let is_matched = tokio::time::timeout(Duration::from_secs(2), turns.shared())
+        .await
+        .is_ok_and(|turn| turn.is_ok());
+    push.rollback().await.expect("the transaction ends");
+    let migrated = ended(migrating);
+
+    assert!(is_matched, "matching waited for the migration");
     assert!(migrated.status.success(), "{migrated:?}");
 }
