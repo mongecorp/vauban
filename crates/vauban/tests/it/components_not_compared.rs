@@ -49,9 +49,13 @@ async fn judged(registry: &ServedRegistry, image: &str) -> Value {
     let asked = Instant::now();
     loop {
         let verdict = registry.reads_signed_in(&path).json()["verdicts"][0].clone();
-        if verdict["verdict"] != "pending" || asked.elapsed() > Duration::from_secs(20) {
+        if verdict["verdict"] == "compliant" || verdict["verdict"] == "non-compliant" {
             return verdict;
         }
+        assert!(
+            asked.elapsed() < Duration::from_secs(20),
+            "undecided after 20 s: {verdict}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
