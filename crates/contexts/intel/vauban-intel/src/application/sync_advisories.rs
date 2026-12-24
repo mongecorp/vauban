@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
 use super::port::{AdvisorySets, AdvisorySetsError, FeedError, FeedListings, FeedSource};
-use crate::domain::{Advisory, UnlistingLimit};
+use crate::domain::{Advisory, Listing, UnlistingLimit};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncReport {
@@ -42,7 +42,7 @@ pub async fn sync_advisories(
     let mut rejected = 0;
     let mut refused = Vec::new();
     for feed in feeds {
-        let mut listing = Vec::new();
+        let mut listing = Listing::default();
         let mut unreadable_in_feed = 0;
         let mut is_read_whole = true;
         for batch in source.records(feed)? {
@@ -52,14 +52,17 @@ pub async fn sync_advisories(
                     Ok(advisory) => advisories.push(advisory),
                     Err(_) => {
                         unreadable_in_feed += 1;
-                        let listed = Advisory::listed_id(&record);
-                        is_read_whole &= listed.is_some();
-                        listing.extend(listed);
+                        match Advisory::listed_id(&record) {
+                            Some(id) => listing.add(&id),
+                            None => is_read_whole = false,
+                        }
                     }
                 }
             }
             sets.record(set, feed, &advisories).await?;
-            listing.extend(advisories.into_iter().map(|advisory| advisory.id));
+            for advisory in &advisories {
+                listing.add(&advisory.id);
+            }
         }
         rejected += unreadable_in_feed;
         let is_read_whole = is_read_whole && !listing.is_empty();
@@ -81,28 +84,29 @@ async fn unlist(
     listings: &impl FeedListings,
     set: i64,
     feed: &str,
-    listing: &[String],
+    listing: &Listing,
     limit: UnlistingLimit,
 ) -> Result<Option<RefusedUnlisting>, SyncError> {
     let unlisted = listings.unlisted(feed, listing).await?;
-    if unlisted == 0 {
+    if unlisted.is_empty() {
         return Ok(None);
     }
+    let count = unlisted.len() as u64;
     let listed = listings.listed(feed).await?;
-    if !limit.allows(unlisted, listed) {
+    if !limit.allows(count, listed) {
         tracing::warn!(
             feed,
-            unlisted,
+            unlisted = count,
             listed,
             setting = "VAUBAN_ADVISORY_UNLISTED_PERCENT",
             "a feed no longer lists more advisories than the limit allows; none is dropped"
         );
         return Ok(Some(RefusedUnlisting {
             feed: feed.to_owned(),
-            unlisted,
+            unlisted: count,
             listed,
         }));
     }
-    listings.no_longer_listed(set, feed, listing).await?;
+    listings.no_longer_listed(set, feed, &unlisted).await?;
     Ok(None)
 }

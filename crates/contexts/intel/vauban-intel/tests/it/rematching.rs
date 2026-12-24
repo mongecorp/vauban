@@ -714,7 +714,7 @@ async fn an_advisory_its_feed_no_longer_lists_takes_its_findings_away_on_a_fresh
     let judged_on = revision_of(&pool, &artefact).await;
     let sets = PostgresAdvisorySets::new(pool.clone());
     let set = sets.open().await.expect("a set opens");
-    sets.no_longer_listed(set, &feed, &["GHSA-2".to_owned()])
+    sets.no_longer_listed(set, &feed, &["GHSA-1".to_owned()])
         .await
         .expect("the unlisted advisories are recorded");
     sets.commit(set).await.expect("the set commits");
@@ -736,7 +736,7 @@ async fn an_advisory_listed_again_unmodified_gives_its_findings_back() {
     rematched(&pool, &corpus).await;
     let sets = PostgresAdvisorySets::new(pool.clone());
     let set = sets.open().await.expect("a set opens");
-    sets.no_longer_listed(set, &feed, &["GHSA-2".to_owned()])
+    sets.no_longer_listed(set, &feed, &["GHSA-1".to_owned()])
         .await
         .expect("the unlisted advisories are recorded");
     sets.commit(set).await.expect("the set commits");

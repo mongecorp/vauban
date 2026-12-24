@@ -285,7 +285,8 @@ With the registry on, `maintain` runs on `maintain.schedule` as every role it ne
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
 syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
-read-only, or from `maintain.advisories.source`, downloaded into scratch space. `npm audit` is
+read-only, or from `maintain.advisories.source`, downloaded into scratch space; the chart's README
+says how much room each feed needs and how long its first import takes. `npm audit` is
 answered from every feed synced, to anyone who may read an npm repository, so a private feed
 mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
 yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry
