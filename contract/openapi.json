@@ -8217,7 +8217,7 @@
         "properties": {
           "lastRefreshedAt": {
             "type": "string",
-            "description": "RFC 3339.",
+            "description": "When its advisories are from, in RFC 3339: its last download, or the newest advisory of the\nbundle an operator carried in.",
             "example": "2026-12-07T11:30:00Z"
           },
           "name": {
@@ -10177,7 +10177,7 @@
               "string",
               "null"
             ],
-            "description": "When the least recently refreshed feed was last refreshed; absent before the first sync.",
+            "description": "When the oldest feed's advisories are from; absent before the first sync.",
             "example": "2026-12-10T11:46:00Z"
           },
           "severities": {

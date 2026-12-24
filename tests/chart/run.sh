@@ -221,6 +221,12 @@ expect "the unreachable alert reads work's counter" \
 expect "a stale advisory feed pages" "$(rule VaubanAdvisoryFeedStale) | .labels.severity" page
 expect "a feed is stale after a day" \
   "$(rule VaubanAdvisoryFeedStale) | .expr | test(\"> 86400\")" true
+expect "the feed alert waits as long as an install says" \
+  "$(rule VaubanAdvisoryFeedStale) | .expr | test(\"> 691200\")" true \
+  --set maintain.advisories.staleAfterHours=192
+expect "the Overview waits as long as the feed alert" \
+  "$(env "$serve" VAUBAN_ADVISORY_STALE_AFTER_HOURS) | .value" 192 \
+  --set maintain.advisories.staleAfterHours=192
 expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluated) | .labels.severity" ticket
 expect "the unevaluated alert reads policy's counter" \
   "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true

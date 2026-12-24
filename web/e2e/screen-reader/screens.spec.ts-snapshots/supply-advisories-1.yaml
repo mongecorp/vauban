@@ -66,4 +66,4 @@
   - region "Feeds":
     - heading "Feeds" [level=2]
     - list:
-      - listitem: journeys, last refreshed <moment>
+      - listitem: journeys, advisories as of <moment>

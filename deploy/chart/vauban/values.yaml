@@ -256,7 +256,8 @@ maintain:
     # The feeds to sync, as OSV names its ecosystems: Debian, Alpine, npm, Maven. Empty: none.
     feeds: []
     # The PersistentVolumeClaim holding the bundle, laid out as OSV publishes its data:
-    # `<ecosystem>/all.zip`. Required when feeds is set and source is not; mounted read-only.
+    # `<ecosystem>/all.zip`. Required when feeds is set and source is not; mounted read-only. Its
+    # newest advisory dates every feed read from it: renew the feeds together.
     mirrorClaim: ""
     # Where OSV serves its data, e.g. https://osv-vulnerabilities.storage.googleapis.com: each
     # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
@@ -265,6 +266,10 @@ maintain:
     # Room for every feed named, together: the eight distributions weigh 2.8 GB (the chart's README,
     # Advisory feeds, gives each).
     downloadSize: 2Gi
+    # How old, in hours, the oldest feed's advisories may be before the Overview says so and
+    # VaubanAdvisoryFeedStale pages. Set it past how often you renew the bundle on mirrorClaim: 192
+    # for a bundle renewed each week.
+    staleAfterHours: 24
     # The share of a feed's advisories, in percent, one complete sync may find it no longer
     # lists. A sync finding more drops none of them and logs the feed and both counts; raise it
     # once for a removal the feed really made. A feed may always drop up to 10, so 0 does not

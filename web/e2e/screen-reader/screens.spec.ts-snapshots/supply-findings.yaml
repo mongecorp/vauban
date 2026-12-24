@@ -54,7 +54,7 @@
     - text: As of
     - link "advisory set <n>":
       - /url: /supply/advisories/<n>
-    - text: · every feed refreshed since <moment>
+    - text: · every feed as of <moment> or later
   - search "Filter findings":
     - group:
       - text: Severity

@@ -324,8 +324,8 @@ database Secrets, the store's, and the TOTP keys if named. A failed run is not r
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
 syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
 read-only, or from `maintain.advisories.source`, downloaded into scratch space; the chart's README
-says how much room each feed needs and how long its first import takes. `npm audit` is
-answered from every feed synced, to anyone who may read an npm repository, so a private feed
+says how much room each feed needs, how long its first import takes, and how old its advisories
+count as. `npm audit` is answered from every feed synced, to anyone who may read an npm repository, so a private feed
 mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
 yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry
 it is set to, so it never reaches Vauban. An advisory its source does not rate is answered as
@@ -438,7 +438,7 @@ Prometheus Operator's CRDs installed, `monitoring.podMonitor.enabled` scrapes th
 | `VaubanMaintainOverdue` | page | No `maintain` run has succeeded for three of its schedule's intervals: runs hang, no longer start, or failed and their Jobs are gone | Look for a run still going (`kubectl get jobs`) and read its log, then the CronJob's events. Quiet while `VaubanMaintainFailed` fires, and for a suspended CronJob. Needs kube-state-metrics |
 | `VaubanServeFailing` | page | For over five of the last thirty minutes, `serve` failed requests of the protocol the page names, `oci`, `npm`, `maven` or `api`, and over a tenth of those asked. `/health` does not show it: it answers without the database | Read `serve`'s log for the failure, and check that it reaches PostgreSQL, then the object store. `vauban_requests_failed_total` tells the failures by protocol and status; a pull that policy cannot decide yet is none, nor is a read its upstream limits, and an upstream's failure, 502, does not page. The page stops at most half an hour after the last failure |
 | `VaubanReadCacheBypassing` | ticket | Over a tenth of reads bypass `serve`'s read cache for 30 minutes | Read `serve`'s log for the disk tier's errors; check `registry.cacheDiskSize` and the node's disk |
-| `VaubanAdvisoryFeedStale` | page | An advisory feed has not been refreshed for a day: verdicts judge against old advisories | Read `maintain`'s log for the feed sync; check the mirror the feeds come from |
+| `VaubanAdvisoryFeedStale` | page | The advisories of a feed are older than `maintain.advisories.staleAfterHours`, a day by default: verdicts judge against them | Read `maintain`'s log for the feed sync; where you carry the bundle in yourself, renew it whole |
 | `VaubanPullsUnevaluated` | ticket | Pulls on a repository that enforces policy are served without a verdict, failing open | Read `serve`'s log for why no verdict was readable, and check that `work` computes verdicts |
 | `VaubanPullsUnavailable` | page | For over five of the last thirty minutes, pulls on a repository that enforces policy were refused with a 503 because `serve` could not ask policy; one brief failure does not page | Read `serve`'s log for the cause, most often a right or a migration missing on a table policy reads. The page stops at most half an hour after the last refusal. With PostgreSQL out altogether, pulls fail before policy is asked, and `VaubanServeFailing` pages instead |
 
@@ -847,7 +847,7 @@ source = "git+https://github.com/acme/app@refs/heads/main"
 id = "fresh-artefacts"
 rule = { kind = "artefact_staleness", maximum_age_days = 365 }
 
-# Every artefact, while the advisories were last refreshed more than 48 hours ago.
+# Every artefact, while the advisories of the oldest feed are older than 48 hours.
 [[rules]]
 id = "fresh-advisories"
 rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
@@ -1076,6 +1076,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
 | `VAUBAN_ADVISORY_SOURCE` | `maintain` | Where OSV serves its data, `https://osv-vulnerabilities.storage.googleapis.com`: each run first downloads the feeds into `VAUBAN_ADVISORY_MIRROR`. **The one egress feeds need**, and only when set; unset, the install syncs from the bundle alone |
+| `VAUBAN_ADVISORY_STALE_AFTER_HOURS` | `serve` | How old, in hours, the advisories of the oldest feed may be before the Overview says so: 24 by default. The chart sets it from `maintain.advisories.staleAfterHours`, which `VaubanAdvisoryFeedStale` also waits for |
 
 The list is applied when `serve` starts, or by `vauban maintain --apply-declaration`, which applies
 it and exits: the chart runs that once per install or upgrade and passes `serve` no list. During

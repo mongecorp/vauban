@@ -151,6 +151,27 @@ Add up the feeds you name and leave half as much again, since they grow: `5Gi` f
 take 7 GB in PostgreSQL, and the four compared 0.8 GB. A later run reads every feed again and keeps what changed: 11 min for the
 eight when nothing did.
 
+How old the advisories are is what the Overview, the `VaubanAdvisoryFeedStale` alert and a policy's
+`advisory_data_staleness` rule go by. A feed `maintain` downloads is as old as its last download that
+succeeded. A feed read from the bundle on `maintain.advisories.mirrorClaim` is as old as the newest
+advisory in the whole bundle, however often `maintain` reads it: some feeds go months without a new
+one, so each is not dated apart.
+
+To renew a bundle, download every feed again and replace them all together:
+
+```sh
+for feed in Debian npm; do
+  mkdir -p "advisories/$feed"
+  curl --fail --output "advisories/$feed/all.zip" \
+    "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"
+done
+```
+
+A feed left out of a renewal looks as recent as the others. The Overview and the alert speak up once
+the oldest feed is past `maintain.advisories.staleAfterHours`, a day by default: set it, and the
+rule's `maximum_age_hours`, past how often you renew, 192 for a bundle renewed each week. A bundle of
+feeds that all change rarely needs more.
+
 A run holds within the default `limits.memory`: 158 MiB at most, measured with the eight as OSV
 publishes them. An `all.zip` you repack with a tool that writes each entry's size after it, as Go's
 and Java's do, is read with its whole index in memory: about 350 MiB more for one as large as
@@ -210,6 +231,13 @@ id = "known-components"
 disabled_for = ["charts"]
 rule = { kind = "components_known" }
 ```
+
+**On an install that reads its advisories from a bundle carried in,** the Overview, the
+`VaubanAdvisoryFeedStale` alert and the `advisory_data_staleness` rule go by the newest advisory in that
+bundle. Renew the bundle before upgrading, and set `maintain.advisories.staleAfterHours`, and the
+rule's `maximum_age_hours` if your policy has one, past how often you renew it
+([Advisory feeds](#advisory-feeds)): a repository that enforces the rule refuses every pull once the
+advisories are older.
 
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over

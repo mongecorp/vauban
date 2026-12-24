@@ -47,7 +47,7 @@ const INSTANT = 'yyyy-MM-dd HH:mm';
             <thead vbTableHead>
               <tr>
                 <th vbHeaderCell scope="col" i18n>Feed</th>
-                <th vbHeaderCell scope="col" i18n>Last refreshed</th>
+                <th vbHeaderCell scope="col" i18n>Advisories as of</th>
               </tr>
             </thead>
             <tbody vbTableBody>

@@ -16,7 +16,7 @@ export class AdvisorySetService {
     return this.http.request<AdvisorySetChangesView>(method, href);
   }
 
-  /** The feeds the install syncs, and when each was last refreshed. */
+  /** The feeds the install syncs, and when each one's advisories are from. */
   feeds(offered: Affordance): Observable<AdvisoryFeedsView> {
     return this.http.request<AdvisoryFeedsView>(offered.method, offered.href);
   }

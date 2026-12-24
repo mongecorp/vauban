@@ -68,6 +68,10 @@ backend --rm "${backend_image}" migrate
 # another adds its OSV record to tests/scenarios/advisories.
 mkdir "${mirror}/scenarios"
 (cd tests/scenarios/advisories && zip -qj "${mirror}/scenarios/all.zip" ./*.json)
+# A carried bundle is as old as its newest advisory: this one is a run's own.
+printf '{ "id": "scenarios-newest", "modified": "%s" }' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  >"${mirror}/scenarios-newest.json"
+zip -qjm "${mirror}/scenarios/all.zip" "${mirror}/scenarios-newest.json"
 chmod -R a+rX "${mirror}"
 backend --rm -v "${mirror}:/mirror:ro" --env VAUBAN_ADVISORY_FEEDS=scenarios \
   --env VAUBAN_ADVISORY_MIRROR=/mirror "${backend_image}" maintain >/dev/null
