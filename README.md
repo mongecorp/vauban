@@ -1308,8 +1308,13 @@ rest, each kind by digest. `serve` logs how many it left behind.
 The same list says who may do what: `read=`, `write=`, `promote=`, `waive=`, `set-policy=` and
 `administer=`, each naming principals or service accounts joined by `+`, as in
 `releases;read=jordan+ci;write=ci;promote=lead`. These are a repository's grants, made exactly
-what is declared each time the list is applied: a grant no longer declared is taken back, and a name no principal
-holds is skipped and logged. A grant on a remote or virtual repository covers everything reached
+what is declared each time the list is applied: a grant no longer declared is taken back. A name
+nobody holds yet is logged, and whoever comes to hold it receives what the list last applied grants
+it, without applying it again: once their invitation is accepted, their request approved, at their
+first sign-in through the identity provider, or once the service account is created. The name must
+be the same, letter for letter. Through the identity provider it comes from the claim
+`VAUBAN_OIDC_NAME_CLAIM` names, so that claim must be one the provider assigns and people can't
+change themselves. A grant on a remote or virtual repository covers everything reached
 below it. Reading through a virtual repository takes the right to read both the virtual repository
 and the member that answers: a grant on the virtual repository alone reads nothing its members hold.
 `set-policy=` on a repository turns its enforcement on and off and declares which signers it
@@ -1373,8 +1378,8 @@ rm session
 The install's administrator is a person: a service account never administers the install nor sets
 its policy, whatever it is granted. The account may do nothing until a repository's declaration
 grants it something, such as `released;read=ci-releases;write=ci-releases`. Apply that declaration
-between the last two steps: a grant to a name nobody holds yet is skipped, and a token's scope names
-declared repositories only.
+before the last step, since a token's scope names declared repositories only; whether the account
+exists yet doesn't matter.
 The last answer holds the token in `secret`, shown this once, and what is known of it in `token`.
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.

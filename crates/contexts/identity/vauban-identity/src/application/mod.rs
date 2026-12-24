@@ -1,4 +1,5 @@
 mod access;
+mod arrivals;
 mod audit_reading;
 mod authorise;
 mod due_enrolment;
@@ -29,6 +30,7 @@ pub use access::{
     AccessAtStake, AccessError, HeldAccess, RestoredAccess, access_at_stake, end_access,
     restore_access,
 };
+pub use arrivals::Arrival;
 pub use audit_reading::{
     AUDIT_PAGE, AuditPage, AuditQuery, AuditReading, AuditReadingError, NamedRecord,
 };
