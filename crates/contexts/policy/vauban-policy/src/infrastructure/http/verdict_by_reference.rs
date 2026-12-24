@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use time::OffsetDateTime;
 use utoipa::{IntoParams, OpenApi};
-use vauban_identity_contract::{Identity, Sessions};
+use vauban_identity_contract::{EXCHANGE_THE_SECRET, Identity, Sessions, is_token_secret};
 use vauban_intel::contract::ComparedComponents;
 use vauban_registry::contract::{PromotionTargets, PulledPlacements};
 
@@ -91,6 +91,14 @@ fn token_invalid() -> Response {
     )
 }
 
+fn token_not_exchanged() -> Response {
+    problem(
+        StatusCode::UNAUTHORIZED,
+        "urn:vauban:problem:token-not-exchanged",
+        EXCHANGE_THE_SECRET,
+    )
+}
+
 fn unavailable() -> Response {
     problem(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -107,7 +115,7 @@ fn unavailable() -> Response {
     params(ReferenceQuery),
     responses(
         (status = 200, description = "The verdict a pull of the reference from the repository would meet", body = RepositoryVerdictView),
-        (status = 401, description = "A bearer token that names nobody", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "A bearer token that names nobody, or a token's secret sent as one: `token-not-exchanged` says to exchange it at /v2/token", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The repository holds nothing the caller may read under this reference", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The verdict cannot be read for now", body = Problem, content_type = "application/problem+json")
     )
@@ -130,6 +138,7 @@ where
     let caller = match bearer(&headers) {
         Some(token) => match api.bearers.resolve(token).await {
             Ok(Some(caller)) => caller,
+            Ok(None) if is_token_secret(token) => return token_not_exchanged(),
             Ok(None) => return token_invalid(),
             Err(error) => {
                 tracing::error!(%error, "who a bearer token names could not be told");

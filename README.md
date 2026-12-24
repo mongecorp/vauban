@@ -1256,6 +1256,23 @@ The last answer holds the token in `secret`, shown this once, and what is known 
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
 
+A pipeline asks the API with the bearer token `/v2/token` gives for the secret, never with the
+secret itself, which the API answers `token-not-exchanged`. The bearer token lasts five minutes:
+
+```sh
+# The account's name and the token's secret as Basic credentials; the answer holds `token`.
+TOKEN=$(curl -sS --fail-with-body -u "ci-releases:$VAUBAN_TOKEN" "$VAUBAN/v2/token" | jq -r .token)
+
+# The verdict a pull of staging:1.4 would meet.
+curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  "$VAUBAN/api/verdict?repository=staging&reference=1.4"
+
+# Promote that image into released, which the account may promote into: 201, or why not.
+curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  --json "{\"source\": \"staging\", \"target\": \"released\", \"digest\": \"$DIGEST\", \"tag\": \"1.4\"}" \
+  "$VAUBAN/api/promotions"
+```
+
 ### When someone leaves
 
 Under Settings, Principals, an install administrator ends a person's access with "End access…" in
