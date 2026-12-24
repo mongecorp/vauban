@@ -244,6 +244,10 @@ Sync the whole application: Argo CD runs no hook when only some of its resources
 Job fails, the ConfigMaps already match Git, so correct the list, or sync again once the cause is
 gone.
 
+When the declaration is refused, `helm upgrade` says only `job vauban-declare failed:
+BackoffLimitExceeded`. Nothing of it was applied, and `kubectl -n vauban logs job/vauban-declare` gives
+the reason.
+
 ## Moving from an Ingress to a Gateway
 
 The chart routes through one of the two at a time, so a Gateway and a route of your own answer beside the
