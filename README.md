@@ -325,8 +325,8 @@ that volume: grow the volume, and once it is back that next run completes the re
 ### Backing up and restoring
 
 A backup is the database, the bucket, the Secrets and the chart's values. **Keep `vauban-totp-keys`
-with every backup: it cannot be replaced.** Under the chart guide's names, a restore without one of
-these Secrets means:
+with every backup, as it was that day: it cannot be replaced.** Under the chart guide's names, a
+restore without one of these Secrets means:
 
 | Secret lost | What it costs |
 | --- | --- |
@@ -337,7 +337,9 @@ these Secrets means:
 
 Vauban keeps serving while the backup is taken, pushes included: a file is in the bucket before the
 database names it, so a bucket copied after the dump holds everything the dump names. Only `maintain`
-must not run in between, since it deletes files:
+must not run in between, since it deletes files. If a tool such as Argo CD keeps the cluster to what Git
+says, pause its sync first, for a backup and for a restore alike: it would undo the `suspend`, or start
+Vauban on a half-restored database.
 
 ```sh
 kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":true}}'
@@ -345,18 +347,15 @@ kubectl -n vauban get jobs   # wait for a maintain Job still running to end
 
 # As vauban_migration, which owns the schema, with a pg_dump no older than the server.
 pg_dump --schema=vauban --format=custom --file=vauban.dump "$VAUBAN_MIGRATION_DATABASE_URL"
-# With rclone, `store` being the S3 store the chart names, and only once the dump has ended.
+# Once the dump has ended. `store` is the S3 store and `vauban` its bucket, as the values name them.
 rclone sync store:vauban backup/bucket
 
 kubectl -n vauban patch cronjob vauban-maintain -p '{"spec":{"suspend":false}}'
 ```
 
 Keep each dump with the copy of the bucket taken after it: a later copy may lack files that dump names.
-What is pushed once the dump has started is not in the backup.
-
-If the database is run by an operator such as CloudNativePG, its own backup takes the place of the dump.
-The rest stays the same: `maintain` suspended, and the bucket copied after the moment you would restore
-the database to.
+What is pushed once the dump has started is not in the backup. Rehearse a restore now and then: until it
+has been restored once, a backup is only a hope.
 
 To restore, start from an empty database, an empty bucket and no Vauban running. Create the roles and the
 schema as [above](#installing), and then:
@@ -370,6 +369,11 @@ rclone sync backup/bucket store:vauban
 Create the Secrets again and install the same chart version with the same values; upgrade only after
 that. Sign-ins, tokens, policy, waivers, verdicts and the audit record are as they were. Passkeys are
 bound to the host name, so they need Vauban to answer at the same one.
+
+**A database run by an operator,** such as CloudNativePG, is backed up and recovered its own way, in place
+of the dump, the roles and `pg_restore`. Suspend `maintain` before the moment you would recover to, and
+copy the bucket after it, before `maintain` runs again. CloudNativePG recovers into a new cluster: point
+the database Secrets at it, and check that the three roles' passwords there are the ones the Secrets hold.
 
 If a file is missing from the bucket all the same, pulling an image that needs it answers 404,
 `BLOB_UNKNOWN`. Push that image again under another tag: some clients send nothing for a tag already

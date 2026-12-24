@@ -115,8 +115,10 @@ yours notices a stopped pod later, raise `stopDelaySeconds`, or a client may see
 during a rollout.
 
 Back up first, as the repository's README shows under
-[Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring): a migration
-is never undone, so going back to the release before means restoring.
+[Backing up and restoring](https://github.com/mongecorp/vauban#backing-up-and-restoring). To go back to
+the release before, use `helm rollback`: the schema stays as it is, and that release can use it.
+Installing its chart instead is refused by its migrate hook, which does not know the newer schema, and
+going back further means restoring.
 
 Upgrade while no database backup is running. A migration that alters a table waits for the
 transactions open on it, 2 s at a time so that pulls go on, and the hook gives up within Helm's
