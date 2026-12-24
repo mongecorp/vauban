@@ -1591,8 +1591,8 @@ export interface components {
             digest: string;
             /** @description Held by a repository declared immutable. */
             isReleased: boolean;
-            /** @description Each repository that holds it. */
-            repositories: string[];
+            /** @description Each place that holds it, by repository. */
+            placements: components["schemas"]["AffectedPlacementView"][];
         };
         /** @description The held artefacts the advisory is found in: how many, and a page of them, released first. */
         AffectedGroupView: {
@@ -1600,6 +1600,22 @@ export interface components {
             /** Format: int64 */
             count: number;
             links: components["schemas"]["PageLinks"];
+        };
+        /** @description A package's version, as its ecosystem names it. */
+        AffectedPackageView: {
+            /** @example left-pad */
+            name: string;
+            /** @example 1.0.0 */
+            version: string;
+        };
+        /** @description One repository holding the artefact, and what it is known as there. */
+        AffectedPlacementView: {
+            /** @example application/vnd.oci.image.manifest.v1+json */
+            mediaType: string;
+            package?: components["schemas"]["AffectedPackageView"] | null;
+            /** @example released/app */
+            repository: string;
+            tags: string[];
         };
         /**
          * @description The groups are counted by reads moments apart, so they may for a moment not add up to every
@@ -2052,6 +2068,11 @@ export interface components {
             component?: string | null;
             /** @description The version that fixes the finding, as known when it was judged. */
             fixedVersion?: string | null;
+            /**
+             * @description Whether the source of the finding states its severity; one it does not is counted as
+             *     critical. Absent for a refusal naming no finding, or one kept before it was recorded.
+             */
+            isSeverityStated?: boolean | null;
             /**
              * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
              *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
@@ -3691,7 +3712,7 @@ export interface components {
             /** @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
             digest: string;
             isReleased: boolean;
-            repositories: string[];
+            placements: components["schemas"]["AffectedPlacementView"][];
         };
         /**
          * @description The held artefacts neither found affected nor of a complete composition: how many, how many

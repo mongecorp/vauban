@@ -1163,6 +1163,24 @@ async fn a_denial_keeps_why_a_licence_refused_it_and_the_licence_as_read() {
 }
 
 #[tokio::test]
+async fn a_denial_keeps_that_the_source_of_its_finding_states_no_severity() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool);
+    let verdict = Verdict::NonCompliant {
+        key: key.clone(),
+        denial: Box::new(Denial {
+            is_severity_stated: Some(false),
+            ..denial()
+        }),
+    };
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
+#[tokio::test]
 async fn a_provenance_shortfall_kept_before_it_named_what_is_required_reads_as_requiring_nothing() {
     let pool = pool().await;
     let key = key_of_a_new_artefact(&pool).await;

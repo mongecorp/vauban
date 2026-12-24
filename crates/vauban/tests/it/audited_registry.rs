@@ -7,6 +7,7 @@ use vauban_identity::domain::Grant;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
 use vauban_identity_contract::{Action, Caller, PrincipalId, Resource};
+use vauban_policy_contract::DenialReference;
 use vauban_registry::application::port::AuditTrail;
 use vauban_registry::domain::Repository;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
@@ -98,6 +99,68 @@ fn trail(
         LocalAuthorisation::new(grants),
         PostgresAudit::new(pool.clone()),
     )
+}
+
+/// A principal of its own, granted read on `repository`.
+async fn reader(grants: &PostgresGrants, repository: &Repository) -> PrincipalId {
+    let actor = PrincipalId::from_uuid(uuid::Uuid::now_v7());
+    let resource = Resource::repository(repository.authority().as_uuid());
+    grants
+        .give(&Grant::new(actor, Action::Read, resource).expect("read can be granted"))
+        .await
+        .expect("the grant is kept");
+    actor
+}
+
+/// The refusal each record against a repository names.
+async fn refusals_named_for(pool: &PgPool, repository: &Repository) -> Vec<Option<String>> {
+    sqlx::query_scalar("SELECT decision_reference FROM audit_record WHERE repository = $1")
+        .bind(repository.id().as_uuid())
+        .fetch_all(pool)
+        .await
+        .expect("the audit writer reads the record")
+}
+
+#[tokio::test]
+async fn a_refused_pull_is_recorded_as_denied_to_its_reader() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let puller = reader(&grants, &repository).await;
+    let refusal = DenialReference::new(format!("dn_{}", uuid::Uuid::now_v7().simple()));
+
+    trail(grants, &pool)
+        .pull_refused(&Caller::unscoped(puller), &repository, &digest(), &refusal)
+        .await;
+
+    assert_eq!(
+        recorded_for(&pool, &repository).await,
+        [(
+            puller.as_uuid(),
+            "read".to_owned(),
+            "pull_refused".to_owned(),
+            Some(digest().to_string()),
+            "denied".to_owned()
+        )]
+    );
+}
+
+#[tokio::test]
+async fn a_refused_pull_names_its_refusal() {
+    let pool = audit_writer().await;
+    let grants = grants().await;
+    let repository = released();
+    let puller = reader(&grants, &repository).await;
+    let refusal = DenialReference::new(format!("dn_{}", uuid::Uuid::now_v7().simple()));
+
+    trail(grants, &pool)
+        .pull_refused(&Caller::unscoped(puller), &repository, &digest(), &refusal)
+        .await;
+
+    assert_eq!(
+        refusals_named_for(&pool, &repository).await,
+        [Some(refusal.as_str().to_owned())]
+    );
 }
 
 #[tokio::test]

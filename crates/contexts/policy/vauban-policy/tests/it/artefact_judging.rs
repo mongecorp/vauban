@@ -650,6 +650,31 @@ async fn a_finding_whose_feed_states_no_severity_counts_as_critical() {
     assert_eq!(refusing_rule(&verdict), Some("the-rule"));
 }
 
+fn is_severity_stated(verdict: &Verdict) -> Option<bool> {
+    match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_severity_stated,
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_no_severity_says_it_is_not_stated() {
+    let cache = Cache::default();
+    let unstated = PublishedFinding {
+        severity: None,
+        ..critical_finding()
+    };
+    let verdict = judged(&judging(&cache, above_high(), vec![unstated])).await;
+    assert_eq!(is_severity_stated(&verdict), Some(false));
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_finding_whose_feed_states_its_severity_says_it_is_stated() {
+    let cache = Cache::default();
+    let verdict = judged(&judging(&cache, above_high(), vec![critical_finding()])).await;
+    assert_eq!(is_severity_stated(&verdict), Some(true));
+}
+
 #[tokio::test]
 async fn a_moderate_finding_counts_as_medium() {
     let cache = Cache::default();
@@ -955,6 +980,7 @@ fn judged_critical_finding() -> Finding {
         component: "pkg:deb/debian/openssl@3.0.9-1?distro=debian-12".to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
+        is_severity_stated: true,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }

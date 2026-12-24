@@ -137,6 +137,7 @@ impl ForeseeJudgement for Foresee {
                     component: "pkg:deb/debian/openssl@3.0.9-1".to_owned(),
                     path: "/var/lib/dpkg/status".to_owned(),
                     severity: Severity::Medium,
+                    is_severity_stated: true,
                     scoring: Scoring::NotScoredYet,
                     fixed_version: None,
                 },

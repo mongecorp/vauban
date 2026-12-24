@@ -6,8 +6,7 @@ use crate::oci::Registry;
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
 use vauban_registry::contract::{
-    ArtefactHoldings, HeldArtefacts, Holding, HoldingCursor, HoldingsByRepository,
-    RepositoryHoldings,
+    ArtefactHoldings, Holding, HoldingCursor, HoldingsByRepository, RepositoryHoldings,
 };
 use vauban_registry::domain::PublishedVersion;
 use vauban_storage::contract::Digest;
@@ -155,20 +154,6 @@ async fn the_npm_versions_declared_repositories_hold_are_read_a_page_at_a_time_e
         .map(|tarball| (registry.name.clone(), tarball))
         .collect();
     assert_eq!(read, expected);
-}
-
-#[tokio::test]
-async fn a_tarball_held_as_an_npm_version_is_not_unheld() {
-    let registry = an_npm_registry().await;
-    let tarball = published(&registry, "1.0.0").await;
-
-    let unheld = registry
-        .holdings()
-        .unheld()
-        .await
-        .expect("the unheld artefacts are readable");
-
-    assert!(!unheld.contains(&tarball.to_string()));
 }
 
 #[tokio::test]

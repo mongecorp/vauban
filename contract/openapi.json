@@ -8260,7 +8260,7 @@
         "type": "object",
         "required": [
           "digest",
-          "repositories",
+          "placements",
           "isReleased",
           "advisories"
         ],
@@ -8280,12 +8280,12 @@
             "type": "boolean",
             "description": "Held by a repository declared immutable."
           },
-          "repositories": {
+          "placements": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AffectedPlacementView"
             },
-            "description": "Each repository that holds it."
+            "description": "Each place that holds it, by repository."
           }
         }
       },
@@ -8311,6 +8311,60 @@
           },
           "links": {
             "$ref": "#/components/schemas/PageLinks"
+          }
+        }
+      },
+      "AffectedPackageView": {
+        "type": "object",
+        "description": "A package's version, as its ecosystem names it.",
+        "required": [
+          "name",
+          "version"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "left-pad"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.0.0"
+          }
+        }
+      },
+      "AffectedPlacementView": {
+        "type": "object",
+        "description": "One repository holding the artefact, and what it is known as there.",
+        "required": [
+          "repository",
+          "mediaType",
+          "tags"
+        ],
+        "properties": {
+          "mediaType": {
+            "type": "string",
+            "example": "application/vnd.oci.image.manifest.v1+json"
+          },
+          "package": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AffectedPackageView",
+                "description": "The package version it is held as; absent for an image."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "example": "released/app"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -9588,6 +9642,13 @@
               "null"
             ],
             "description": "The version that fixes the finding, as known when it was judged."
+          },
+          "isSeverityStated": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the source of the finding states its severity; one it does not is counted as\ncritical. Absent for a refusal naming no finding, or one kept before it was recorded."
           },
           "kind": {
             "type": "string",
@@ -14260,7 +14321,7 @@
         "type": "object",
         "required": [
           "digest",
-          "repositories",
+          "placements",
           "isReleased",
           "cause"
         ],
@@ -14276,10 +14337,10 @@
           "isReleased": {
             "type": "boolean"
           },
-          "repositories": {
+          "placements": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AffectedPlacementView"
             }
           }
         }

@@ -965,16 +965,6 @@ impl RecordedCompositions for PostgresCompositionRecords {
 }
 
 impl CompleteCompositions for PostgresCompositionRecords {
-    async fn complete(&self) -> Result<u64, ReadModelError> {
-        let complete = sqlx::query_scalar!(
-            r#"SELECT count(*) AS "complete!" FROM artefact_composition WHERE quality = 'complete'"#
-        )
-        .fetch_one(&self.pool)
-        .await
-        .map_err(unreadable)?;
-        Ok(u64::try_from(complete).expect("a count is never negative"))
-    }
-
     async fn complete_among(&self, digests: &[String]) -> Result<u64, ReadModelError> {
         let complete = sqlx::query_scalar!(
             r#"SELECT count(*) AS "complete!" FROM artefact_composition
