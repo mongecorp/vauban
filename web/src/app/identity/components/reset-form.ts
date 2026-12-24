@@ -35,7 +35,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
         <a hlmBtn routerLink="/login" i18n>Sign in</a>
       } @else {
         @if (!secret || isNoLongerWorking()) {
-          <h1 class="text-center text-2xl font-bold" i18n>Reset a password</h1>
+          <h1 class="text-center text-2xl font-bold" i18n>Password reset</h1>
           @if (!secret) {
             <p role="alert" class="text-sm" i18n>This link holds no password reset.</p>
           } @else {
