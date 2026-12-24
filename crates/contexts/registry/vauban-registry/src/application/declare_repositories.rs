@@ -9,7 +9,7 @@ use crate::domain::{
 pub enum DeclarationError {
     /// Turning a kept repository into another kind would touch what it holds; refused rather
     /// than ignored.
-    #[error("`{repository}` is kept as a {kept:?} repository and declared as a {declared:?} one")]
+    #[error("`{repository}` is kept as a {kept} repository and declared as a {declared} one")]
     KindChanged {
         repository: RepositoryName,
         kept: RepositoryKind,
