@@ -16,6 +16,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { PasswordReveal } from '@shared/password-reveal';
+import { Sending } from '@shared/sending';
 import { Enrolment } from '../enrolment.service';
 import { SecondStep } from '../second-step.service';
 import { SignIn } from '../sign-in.service';
@@ -35,6 +36,7 @@ import { SecondStepForm } from './second-step-form';
     HlmInputGroupImports,
     PasswordReveal,
     HlmButtonImports,
+    Sending,
   ],
   providers: [SignIn, SecondStep, Enrolment],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -99,7 +101,7 @@ import { SecondStepForm } from './second-step-form';
             }
           </hlm-field>
           <hlm-field>
-            <button hlmBtn type="submit" [disabled]="form().submitting()">
+            <button hlmBtn type="submit" [vbSending]="form().submitting()">
               @if (form().submitting()) {
                 <ng-container i18n>Signing in…</ng-container>
               } @else {

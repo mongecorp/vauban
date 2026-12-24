@@ -5,13 +5,14 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { InstallServiceAccounts } from '../install-service-accounts';
+import { Sending } from '@shared/sending';
 
 type Problem = components['schemas']['Problem'];
 
 /** Creates a service account by its name; a refused name stays as typed, with why. */
 @Component({
   selector: 'vb-create-service-account',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports],
+  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form [formRoot]="createForm" class="flex flex-col gap-4">
@@ -48,7 +49,7 @@ type Problem = components['schemas']['Problem'];
         }
       </hlm-field>
       <div>
-        <button hlmBtn type="submit" [disabled]="createForm().submitting()">
+        <button hlmBtn type="submit" [vbSending]="createForm().submitting()">
           @if (createForm().submitting()) {
             <ng-container i18n>Creating…</ng-container>
           } @else {

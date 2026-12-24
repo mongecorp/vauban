@@ -152,6 +152,7 @@ type TokenView = components['schemas']['TokenView'];
       <vb-fresh-proof-dialog
         [asked]="install.proof.asked()"
         [refusal]="install.proof.refusal()"
+        [isProving]="install.proof.isProving()"
         (code)="install.proof.proveWithCode($event)"
         (password)="install.proof.proveWithPassword($event)"
         (passkey)="install.proof.proveWithPasskey()"

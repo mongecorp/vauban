@@ -48,6 +48,8 @@ export class FreshProof {
   readonly asked = signal<ProofAsked | undefined>(undefined);
   /** Why the last proof was refused. */
   readonly refusal = signal<string | undefined>(undefined);
+  /** Whether a proof is on its way, while no other is sent. */
+  readonly isProving = signal(false);
 
   async change<T>(
     send: Send,
@@ -68,18 +70,24 @@ export class FreshProof {
 
   /** Proves the second factor with a code, then sends the change held again. */
   proveWithCode(code: string): Promise<void> {
-    return this.proveThenResend(this.asked()?.refusal.affordances.proveWithTotp, { code });
+    return this.proveOnce(() =>
+      this.proveThenResend(this.asked()?.refusal.affordances.proveWithTotp, { code }),
+    );
   }
 
   /** Proves the session of a principal holding no second factor by its password. */
   proveWithPassword(password: string): Promise<void> {
-    return this.proveThenResend(this.asked()?.refusal.affordances.proveWithPassword, {
-      password,
-    });
+    return this.proveOnce(() =>
+      this.proveThenResend(this.asked()?.refusal.affordances.proveWithPassword, { password }),
+    );
   }
 
   /** Proves the second factor with the browser's passkey, then sends the change held again. */
-  async proveWithPasskey(): Promise<void> {
+  proveWithPasskey(): Promise<void> {
+    return this.proveOnce(() => this.answerThenResend());
+  }
+
+  private async answerThenResend(): Promise<void> {
     const offered = this.asked()?.refusal.affordances.proveWithPasskey;
     const held = this.held;
     if (!offered || !held) {
@@ -107,6 +115,18 @@ export class FreshProof {
 
   cancel(): void {
     this.settle({ isCancelled: true });
+  }
+
+  private async proveOnce(prove: () => Promise<void>): Promise<void> {
+    if (this.isProving()) {
+      return;
+    }
+    this.isProving.set(true);
+    try {
+      await prove();
+    } finally {
+      this.isProving.set(false);
+    }
   }
 
   private async proveThenResend(offered: Affordance | null | undefined, proof: object) {

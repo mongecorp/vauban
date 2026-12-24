@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Session } from '@core/session/session';
 import { GetSetUp } from './get-set-up';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 const TOKENS = { method: 'GET', href: '/api/tokens/offered' };
 const MINT = { method: 'POST', href: '/api/tokens/offered/mint' };
@@ -307,6 +308,21 @@ describe('GetSetUp', () => {
     const body = await minted(fixture);
 
     expect(body).toEqual({ name: 'build-box', expiresInDays: 30 });
+  });
+
+  it('keeps the focus on a busy button while creating a token, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    type('Name (required)', 'build-box');
+    const sending = control('Create token')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: MINT.href });
+    expectFocusedAndBusy(sending);
   });
 
   it('narrows a token to the reach the person ticks', async () => {

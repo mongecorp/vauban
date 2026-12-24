@@ -12,10 +12,11 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { SecondStep } from '../second-step.service';
+import { Sending } from '@shared/sending';
 
 @Component({
   selector: 'vb-second-step-form',
-  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports],
+  imports: [FormRoot, FormField, HlmFieldImports, HlmInputImports, HlmButtonImports, Sending],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (secondStep.due(); as due) {
@@ -49,7 +50,7 @@ import { SecondStep } from '../second-step.service';
               }
             </hlm-field>
             <hlm-field class="mt-4">
-              <button hlmBtn type="submit" [disabled]="codeForm().submitting()">
+              <button hlmBtn type="submit" [vbSending]="codeForm().submitting()">
                 @if (codeForm().submitting()) {
                   <ng-container i18n>Verifying…</ng-container>
                 } @else {
@@ -65,7 +66,7 @@ import { SecondStep } from '../second-step.service';
               hlmBtn
               variant="outline"
               type="button"
-              [disabled]="isAskingThePasskey()"
+              [vbSending]="isAskingThePasskey()"
               (click)="proveWithPasskey(usePasskey)"
             >
               @if (isAskingThePasskey()) {
@@ -103,7 +104,12 @@ import { SecondStep } from '../second-step.service';
             }
           </hlm-field>
           <hlm-field class="mt-4">
-            <button hlmBtn variant="outline" type="submit" [disabled]="recoveryForm().submitting()">
+            <button
+              hlmBtn
+              variant="outline"
+              type="submit"
+              [vbSending]="recoveryForm().submitting()"
+            >
               @if (recoveryForm().submitting()) {
                 <ng-container i18n>Checking…</ng-container>
               } @else {
@@ -179,6 +185,9 @@ export class SecondStepForm {
   );
 
   protected async proveWithPasskey(offered: Parameters<SecondStep['proveWithPasskey']>[0]) {
+    if (this.isAskingThePasskey()) {
+      return;
+    }
     this.isAskingThePasskey.set(true);
     this.passkeyRefusal.set(await this.secondStep.proveWithPasskey(offered, this.returnTo()));
     this.isAskingThePasskey.set(false);

@@ -117,6 +117,32 @@ test('a wrong password is announced without moving to it', async ({ page }) => {
   await expect.poll(() => announced(page)).toContain(refusal.trim().replace(/\s+/g, ' '));
 });
 
+test('the sign-in button keeps the focus while it is sent, and once it is refused', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page.getByLabel('Name').fill(OPERATOR);
+  await page.getByLabel('Password (required)').fill('not the password');
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/session', async (route) => {
+    await held;
+    await route.continue();
+  });
+  const button = page.locator('button[type="submit"]');
+  await button.focus();
+
+  await page.keyboard.press('Enter');
+
+  await expect(button).toHaveText('Signing in…');
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  await expect(button).toBeFocused();
+  answer();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(button).toHaveText('Sign in');
+  await expect(button).toBeFocused();
+});
+
 test('the password reveal says whether the password is shown', async ({ page }) => {
   await page.goto('/login');
   const reveal = page.getByRole('button', { name: 'Show password' });

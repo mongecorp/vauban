@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { PASSKEYS } from '@core/passkeys/passkeys';
 import { Session } from '@core/session/session';
 import { SecondFactors } from './second-factors';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 const SECOND_FACTORS = { method: 'GET', href: '/api/second-factors/offered' };
 
@@ -231,6 +232,48 @@ describe('SecondFactors', () => {
     expect(text(fixture)).toContain('Laptop');
   });
 
+  it('keeps the focus on a busy button while confirming an authenticator app, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    control('Add an authenticator app')!.click();
+    answer(
+      { method: 'POST', url: '/offered/totp' },
+      {
+        id: LAPTOP.id,
+        secret: 'JBSWY3DPEHPK3PXP',
+        uri: 'otpauth://totp/Vauban:alex?secret=JBSWY3DPEHPK3PXP&issuer=Vauban',
+        confirm: { method: 'POST', href: '/offered/totp/a2/confirmation' },
+      },
+      CREATED,
+    );
+    await settled(fixture);
+    type('Name of the authenticator app (required)', 'Laptop');
+    type('Code from your authenticator app (required)', '123456');
+    const sending = control('Confirm')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: '/offered/totp/a2/confirmation' });
+    expectFocusedAndBusy(sending);
+  });
+
+  it('keeps the focus on a busy button while beginning an authenticator app, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    const sending = control('Add an authenticator app')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: '/offered/totp' });
+    expectFocusedAndBusy(sending);
+  });
+
   it('puts focus in the first field adding an authenticator app opens', async () => {
     const fixture = await opened();
 
@@ -363,6 +406,23 @@ describe('SecondFactors', () => {
     expect(text(fixture)).toContain('Security key');
   });
 
+  it('keeps the focus on a busy button while creating a passkey, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    control('Add a passkey')!.click();
+    await settled(fixture);
+    type('Name of the passkey (required)', 'Security key');
+    const sending = control('Create the passkey')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: '/offered/passkeys' });
+    expectFocusedAndBusy(sending);
+  });
+
   const NONE = { ...FACTORS, totp: [], passkeys: [], recoveryCodesLeft: 0 };
 
   /** Adds an authenticator app the server answers `confirmed` for, then holds `held`. */
@@ -472,6 +532,23 @@ describe('SecondFactors', () => {
 
     expect(naming).toEqual({ name: 'Work phone' });
     expect(text(fixture)).toContain('Work phone');
+  });
+
+  it('keeps the focus on a busy button while renaming a factor, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    control('Rename Phone')!.click();
+    await settled(fixture);
+    type('New name for Phone (required)', 'Work phone');
+    const sending = control('Save')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'PUT', url: PHONE.rename.href });
+    expectFocusedAndBusy(sending);
   });
 
   it('removes a factor through the remove it offers', async () => {
@@ -607,6 +684,50 @@ describe('SecondFactors', () => {
 
     expect(proven).toEqual({ password: 'correct horse battery staple' });
     expect(dialog()).toBeNull();
+  });
+
+  it('keeps the focus on a busy button while a code is proven, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithTotp: PROVE_WITH_CODE }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    type('Code from your authenticator app (required)', '654321');
+    const sending = control('Confirm')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: PROVE_WITH_CODE.href });
+    expectFocusedAndBusy(sending);
+  });
+
+  it('keeps the focus on a busy button while a password is proven, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithPassword: PROVE_WITH_CODE }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+    type('Your password (required)', 'correct horse battery staple');
+    const sending = control('Confirm')!;
+    sending.focus();
+
+    sending.click();
+    await settled(fixture);
+    sending.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: PROVE_WITH_CODE.href });
+    expectFocusedAndBusy(sending);
   });
 
   it('shows the refusal to remove the last factor under the factor, with its code', async () => {

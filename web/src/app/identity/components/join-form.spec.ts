@@ -6,6 +6,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { JoinForm } from './join-form';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 @Component({ template: '' })
 class Screen {}
@@ -99,6 +100,21 @@ describe('JoinForm', () => {
     harness.detectChanges();
 
     expect(document.querySelector<HTMLInputElement>('#join-password')!.type).toBe('text');
+  });
+
+  it('keeps the focus on a busy button while joining, and sends nothing more when pressed again', async () => {
+    const harness = await openedAt('/join#Xk2q-secret');
+    type('Choose a password (required)', PASSWORD);
+    const button = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    button.focus();
+
+    button.click();
+    await settled(harness);
+    button.click();
+    await settled(harness);
+
+    server.expectOne({ method: 'POST', url: ACCEPT.href });
+    expectFocusedAndBusy(button);
   });
 
   it('joins with the secret the link carries and the password chosen, then signs the person in', async () => {

@@ -8,6 +8,7 @@ import { ApiHome } from '@core/api-home/api-home';
 import { Session } from '@core/session/session';
 import { PAGE } from '../sign-in.service';
 import { LoginForm } from './login-form';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 type SignedOutAffordances = components['schemas']['SignedOutAffordances'];
 
@@ -140,6 +141,22 @@ describe('LoginForm', () => {
       'Sign in',
     );
     expect(element(fixture).textContent).not.toMatch(/log ?in/i);
+  });
+
+  it('keeps the focus on a busy button while signing in, and sends nothing more when pressed again', async () => {
+    const fixture = await openedWith({ signIn: SIGN_IN });
+    const button = element(fixture).querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    button.focus();
+
+    void signInAs(fixture, 'alex', 'correct horse battery staple');
+    await settled(fixture);
+    button.click();
+    await settled(fixture);
+
+    expectFocusedAndBusy(button);
+    answerSignIn({ detail: 'Wrong name or password.' }, UNAUTHORIZED);
+    await settled(fixture);
+    expect(document.activeElement).toBe(button);
   });
 
   it('puts focus in the name field', async () => {

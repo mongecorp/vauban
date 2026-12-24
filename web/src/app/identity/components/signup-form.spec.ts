@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Session } from '@core/session/session';
 import { SignupForm } from './signup-form';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 const SIGN_UP = { method: 'POST', href: '/api/sign-up-requests' };
 const PASSWORD = 'violet tractor mumbles quietly';
@@ -92,6 +93,17 @@ describe('SignupForm', () => {
     expect(fields).toEqual(['sign-up-name', 'sign-up-password']);
     expect(text(fixture)).toContain('At least 15 characters');
     expect(text(fixture)).not.toContain('GitHub');
+  });
+
+  it('keeps the focus on a busy button while asking for an account, and sends nothing more when pressed again', async () => {
+    const fixture = await opened();
+    const button = element(fixture).querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    button.focus();
+
+    await asked(fixture);
+    button.click();
+    await settled(fixture);
+    expectFocusedAndBusy(button);
   });
 
   it('says an administrator approves each request before you can sign in', async () => {

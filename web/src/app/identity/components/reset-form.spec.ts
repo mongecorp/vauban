@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ApiHome } from '@core/api-home/api-home';
 import { ResetForm } from './reset-form';
+import { expectFocusedAndBusy } from '@shared/sending.testing';
 
 @Component({ template: '' })
 class Screen {}
@@ -84,6 +85,21 @@ describe('ResetForm', () => {
 
     expect(text(harness)).toContain('Choose a new password');
     expect(text(harness)).toContain('An install administrator issued this link. It works once.');
+  });
+
+  it('keeps the focus on a busy button while setting the new password, and sends nothing more when pressed again', async () => {
+    const harness = await openedAt('/reset#Xk2q-secret');
+    type('New password (required)', PASSWORD);
+    const button = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    button.focus();
+
+    button.click();
+    await settled(harness);
+    button.click();
+    await settled(harness);
+
+    server.expectOne({ method: 'POST', url: RESET.href });
+    expectFocusedAndBusy(button);
   });
 
   it('sets the password chosen with the secret the link carries, then says what changed', async () => {

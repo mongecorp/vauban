@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { PasswordReveal } from '@shared/password-reveal';
+import { Sending } from '@shared/sending';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -22,6 +23,7 @@ import { RefusedField, SignUpRefusal, SignUpRequest } from '../sign-up-request';
     HlmInputImports,
     HlmInputGroupImports,
     PasswordReveal,
+    Sending,
   ],
   providers: [SignUpRequest],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -103,7 +105,7 @@ import { RefusedField, SignUpRefusal, SignUpRequest } from '../sign-up-request';
                 *ngTemplateOutlet="refused; context: { $implicit: refusal, id: 'sign-up-refusal' }"
               />
             }
-            <button hlmBtn type="submit" [disabled]="signUpForm().submitting()">
+            <button hlmBtn type="submit" [vbSending]="signUpForm().submitting()">
               @if (signUpForm().submitting()) {
                 <ng-container i18n>Asking…</ng-container>
               } @else {

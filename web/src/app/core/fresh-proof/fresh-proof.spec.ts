@@ -122,6 +122,22 @@ describe('FreshProof', () => {
     expect(proof.asked()?.change).toBe('To remove Phone.');
   });
 
+  it('sends one proof while it is being proven, however often it is asked to', async () => {
+    queue(REMOVE.href, { problem: PROOF_REQUIRED });
+    queue(PROVE_WITH_CODE.href, { problem: WRONG_CODE });
+    void proof.change(send, REMOVE, 'To remove Phone.');
+    await Promise.resolve();
+
+    const proven = proof.proveWithCode('000000');
+    const isProving = proof.isProving();
+    await Promise.all([proof.proveWithCode('000000'), proof.proveWithPasskey()]);
+    await proven;
+
+    expect(sent.map(({ href }) => href)).toEqual([REMOVE.href, PROVE_WITH_CODE.href]);
+    expect(isProving).toBe(true);
+    expect(proof.isProving()).toBe(false);
+  });
+
   it('settles a held change as cancelled when the proof is given up', async () => {
     queue(REMOVE.href, { problem: PROOF_REQUIRED });
     const change = proof.change(send, REMOVE, 'To remove Phone.');

@@ -16,6 +16,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { PasswordReveal } from '@shared/password-reveal';
+import { Sending } from '@shared/sending';
 import { PasswordReset, ResetRefusal } from '../password-reset';
 
 /** Setting a new password by a reset link: the secret in its fragment, and a password to choose. */
@@ -30,6 +31,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
     HlmInputImports,
     HlmInputGroupImports,
     PasswordReveal,
+    Sending,
   ],
   providers: [PasswordReset],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -99,7 +101,7 @@ import { PasswordReset, ResetRefusal } from '../password-reset';
                   }
                 </div>
               }
-              <button hlmBtn type="submit" [disabled]="resetForm().submitting()">
+              <button hlmBtn type="submit" [vbSending]="resetForm().submitting()">
                 @if (resetForm().submitting()) {
                   <ng-container i18n>Setting…</ng-container>
                 } @else {

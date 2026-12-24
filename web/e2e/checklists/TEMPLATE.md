@@ -25,6 +25,7 @@ does yet.
 | Every control reachable and operable by keyboard alone                |        |      |
 | Focus visible on every control, against both themes                   |        |      |
 | Every field has a programmatic label, not a placeholder               |        |      |
+| A form’s button keeps the focus while sent, and is said to be busy    |        |      |
 | Errors announced, and associated with their field                     |        |      |
 | Screen reader announces the verdict state as text, never colour alone |        |      |
 | A verdict is announced with its advisory-set version                  |        |      |

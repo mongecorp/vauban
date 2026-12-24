@@ -15,6 +15,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { Factor, OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
+import { Sending } from '@shared/sending';
 import { removeSaid, renameSaid } from '../words';
 
 type Problem = components['schemas']['Problem'];
@@ -32,6 +33,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
     HlmFieldImports,
     HlmInputImports,
     Refusal,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -81,7 +83,7 @@ const ENROLLED_AT = 'yyyy-MM-dd HH:mm';
             }
           }
         </hlm-field>
-        <button hlmBtn size="sm" type="submit" [disabled]="nameForm().submitting()" i18n>
+        <button hlmBtn size="sm" type="submit" [vbSending]="nameForm().submitting()" i18n>
           Save
         </button>
         <button hlmBtn variant="ghost" size="sm" type="button" (click)="isRenaming.set(false)" i18n>
