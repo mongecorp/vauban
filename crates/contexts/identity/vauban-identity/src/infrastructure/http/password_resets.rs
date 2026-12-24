@@ -14,13 +14,14 @@ use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation, PrincipalId};
 
 use super::invitations::{WeakPasswordProblem, name_invalid, weak_password};
+use super::never_stored::never_stored;
 use super::second_factors::{ChangeRefusedView, fresh_proof_required};
 use super::session::{Affordance, Problem, come_back_after};
 use super::{PasswordResetsApi, cookie};
 use crate::application::{
-    self, BreachedPasswords, FreshProofRequired, HeldSession, PasswordChoice, PasswordResetError,
-    PasswordResets, Passwords, PendingReset, ResetLinkError, ResetRequest, Sessions,
-    SignInThrottle,
+    self, BreachedPasswords, FreshProofRequired, HeldSession, IssuedReset, PasswordChoice,
+    PasswordResetError, PasswordResets, Passwords, PendingReset, ResetLinkError, ResetRequest,
+    Sessions, SignInThrottle,
 };
 use crate::domain::{Password, PrincipalName};
 
@@ -52,6 +53,18 @@ pub struct IssuedResetLinkView {
     pub link: Option<String>,
     /// Seconds since the Unix epoch.
     pub expires_at: u64,
+}
+
+impl IssuedResetLinkView {
+    pub fn new(name: String, issued: &IssuedReset, public_url: Option<&str>) -> Self {
+        let secret = issued.secret.to_text();
+        Self {
+            name,
+            link: public_url.map(|public_url| format!("{public_url}/reset#{secret}")),
+            secret,
+            expires_at: epoch_seconds(issued.expires_at),
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -187,19 +200,14 @@ pub async fn issue<S: Sessions, R: PasswordResets, H, T, Z: Authorisation, A: Au
         application::issue_reset_link(&api.resets, &api.authorisation, &api.audit, &session, &name)
             .await;
     match issued {
-        Ok(issued) => (
+        Ok(issued) => never_stored((
             StatusCode::CREATED,
-            Json(IssuedResetLinkView {
-                name: name.to_string(),
-                link: api
-                    .public_url
-                    .as_ref()
-                    .map(|public_url| format!("{public_url}/reset#{}", issued.secret.to_text())),
-                secret: issued.secret.to_text(),
-                expires_at: epoch_seconds(issued.expires_at),
-            }),
-        )
-            .into_response(),
+            Json(IssuedResetLinkView::new(
+                name.to_string(),
+                &issued,
+                api.public_url.as_deref(),
+            )),
+        )),
         Err(error) => refused(error),
     }
 }

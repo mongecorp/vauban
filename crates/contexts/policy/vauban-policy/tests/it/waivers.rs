@@ -1,5 +1,6 @@
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
+use vauban_intel::contract::Scoring;
 use vauban_policy::domain::{
     Finding, InvalidWaiver, NamedAdvisory, Severity, Waiver, WaiverRequest, WaiverScope,
     named_whole,
@@ -31,7 +32,7 @@ fn finding(advisory: &str, component: &str) -> Finding {
         component: component.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::High,
-        score: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
 }

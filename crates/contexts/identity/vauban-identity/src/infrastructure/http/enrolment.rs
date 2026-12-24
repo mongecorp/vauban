@@ -12,9 +12,10 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Audit, Authorisation};
 
+use super::never_stored::never_stored;
 use super::second_factors::{
     PasskeyCredential, PasskeyRegistrationView, TotpCode, TotpEnrolmentView, another_held,
-    never_stored, passkey_refused, refused as totp_refused,
+    passkey_refused, refused as totp_refused,
 };
 use super::session::{self, Affordance, Problem, SessionView, signed_in_with, throttled};
 use super::{EnrolmentApi, cookie};

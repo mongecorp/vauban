@@ -157,6 +157,10 @@ pub(super) struct RepositoryVerdictView {
     /// was judged of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     signature: Option<VerdictSignatureView>,
+    /// Present when the provenance judged is that of an index listing the artefact, not its own:
+    /// that index's digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provenance_index: Option<String>,
     affordances: VerdictAffordances,
 }
 
@@ -348,6 +352,7 @@ impl From<RepositoryVerdict> for RepositoryVerdictView {
                 index: judged.signed_index,
                 ..VerdictSignatureView::from(standing)
             }),
+            provenance_index: judged.provenance_index,
             affordances: VerdictAffordances {
                 consequence: judged.waivable.is_some().then(|| Affordance {
                     method: "POST",

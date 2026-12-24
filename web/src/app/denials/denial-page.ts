@@ -28,6 +28,8 @@ export class DenialPage {
 
   readonly denial = signal<DenialView | undefined>(undefined);
   readonly refusal = signal<Problem | undefined>(undefined);
+  /** The refusal in force now, where the artefact is refused again for another reason. */
+  readonly nowInForce = signal<DenialView | undefined>(undefined);
   readonly waiverRefusal = signal<Problem | undefined>(undefined);
   readonly isWaived = signal(false);
   /** What the waiver the denial offers would suppress, once the server has counted it. */
@@ -57,6 +59,7 @@ export class DenialPage {
   /** Reads the denial at the address the home's template gives for `reference`. */
   async load(reference: string): Promise<void> {
     this.denial.set(undefined);
+    this.nowInForce.set(undefined);
     this.refusal.set(undefined);
     this.waiverRefusal.set(undefined);
     this.consequence.set(undefined);
@@ -72,9 +75,28 @@ export class DenialPage {
     }
     try {
       const href = expanded(template.href, { reference });
-      this.denial.set(await firstValueFrom(this.server.read(template.method, href)));
+      const read = await firstValueFrom(this.server.read(template.method, href));
+      this.denial.set(read);
+      await this.follow(read);
     } catch (refusal) {
       this.refusal.set(problemOf(refusal));
+    }
+  }
+
+  /** Reads the refusal now in force that `denial` names, if it is still the one shown. */
+  private async follow(denial: DenialView): Promise<void> {
+    const standing = denial.standing;
+    const inForce = standing?.state === 'superseded' ? standing.current.denial : undefined;
+    if (!inForce) {
+      return;
+    }
+    try {
+      const read = await firstValueFrom(this.server.read(inForce.method, inForce.href));
+      if (this.denial() === denial) {
+        this.nowInForce.set(read);
+      }
+    } catch {
+      return;
     }
   }
 
@@ -134,6 +156,7 @@ export class DenialPage {
       this.isWaived.set(true);
       if (again) {
         this.denial.set(again);
+        await this.follow(again);
       }
     } catch (refusal) {
       if (!isStillOpen()) {

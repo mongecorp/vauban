@@ -48,6 +48,7 @@ impl PageFacts {
             trusted_by: evidence.trusted_by,
             signed_index: evidence.signed_index,
             provenance: evidence.provenance,
+            index_provenances: evidence.index_provenances,
             aged_from: holding.aged_from,
             advisories_refreshed_at: self.advisories_refreshed_at,
             supplied: None,

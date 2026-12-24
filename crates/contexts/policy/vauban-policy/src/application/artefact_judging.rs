@@ -30,6 +30,9 @@ struct Reached {
     signed_index: Option<String>,
     supplied: Option<SupplyStanding>,
     is_judged_on_claims: bool,
+    provenance_index: Option<String>,
+    /// Whether an index listing the artefact was among what it was judged on.
+    is_judged_on_an_index: bool,
 }
 
 /// An artefact judged against a repository's policy, as every input stands now.
@@ -67,7 +70,7 @@ where
     /// read before the inputs, so a verdict judged on newer inputs lands under an older key, which
     /// is already unreachable; but for the policy and the waiver set, whose versions it is judged
     /// by, and the indexes listing it, which can come back: a verdict whose indexes moved while it
-    /// was judged, or trusted through an index its key reads none of, is answered and not kept.
+    /// was judged, or judged on an index its key reads none of, is answered and not kept.
     pub async fn judge(
         &self,
         repository: &str,
@@ -87,8 +90,8 @@ where
         let Reached {
             verdict,
             valid_until,
-            signed_index,
             is_judged_on_claims,
+            is_judged_on_an_index,
             ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now, None)
@@ -97,10 +100,10 @@ where
             return Ok(verdict);
         }
         let listed = &verdict.key().signing_indexes;
-        if signed_index.is_some() && listed.is_empty() {
+        if is_judged_on_an_index && listed.is_empty() {
             return Ok(verdict);
         }
-        if (signed_index.is_some() || !listed.is_empty())
+        if !listed.is_empty()
             && self
                 .listing_moved(listed, repository, authority, digest)
                 .await?
@@ -182,6 +185,8 @@ where
                     signed_index: None,
                     supplied: None,
                     is_judged_on_claims: false,
+                    provenance_index: None,
+                    is_judged_on_an_index: false,
                 });
             }
         };
@@ -208,6 +213,8 @@ where
                 signed_index: None,
                 supplied: None,
                 is_judged_on_claims: false,
+                provenance_index: None,
+                is_judged_on_an_index: false,
             });
         }
         let facts = self
@@ -238,6 +245,9 @@ where
             signed_index: facts.signed_index.clone(),
             supplied: facts.supplied.clone(),
             is_judged_on_claims: claims_read_in.is_some(),
+            provenance_index: inherited.provenance_index(&facts),
+            is_judged_on_an_index: facts.signed_index.is_some()
+                || !facts.index_provenances.is_empty(),
         })
     }
 
@@ -381,6 +391,7 @@ where
             trusted_by: evidence.trusted_by,
             signed_index: evidence.signed_index,
             provenance: evidence.provenance,
+            index_provenances: evidence.index_provenances,
             aged_from: pushed_at,
             advisories_refreshed_at: self
                 .advisory_set
@@ -526,6 +537,7 @@ where
             signature,
             signed_index,
             supplied,
+            provenance_index,
             ..
         } = self
             .judged(key, repository, authority, digest, pushed_at, now, None)
@@ -538,6 +550,7 @@ where
                 signature,
                 signed_index,
                 supplied,
+                provenance_index,
             },
             None => Judgement {
                 verdict,
@@ -546,6 +559,7 @@ where
                 signature,
                 signed_index,
                 supplied,
+                provenance_index,
             },
         })
     }
@@ -746,7 +760,7 @@ pub(super) fn judged_finding(published: PublishedFinding) -> Finding {
         component: published.component,
         path: published.path,
         severity: Severity::as_stated(published.severity.as_deref()),
-        score: None,
+        scoring: published.scoring,
         fixed_version: published.fixed_version,
     }
 }

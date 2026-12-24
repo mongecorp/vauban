@@ -1,6 +1,7 @@
 //! The artefacts any of a set of advisories is found in, as the finding projection holds them.
 
 use crate::THE_ADVISORY_SET;
+use vauban_intel::contract::Scoring;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -39,7 +40,9 @@ fn finding(digest: &str, advisory: &AdvisoryReference, component: &str) -> Findi
         feed: advisory.feed.clone(),
         advisory_id: advisory.id.clone(),
         severity: None,
+        scoring: Scoring::NotScoredYet,
         fixed_version: None,
+        is_version_compared: true,
     }
 }
 

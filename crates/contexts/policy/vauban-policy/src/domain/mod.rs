@@ -8,7 +8,8 @@ mod verdict_validity;
 mod waiver;
 
 pub use artefact_facts::{
-    ArtefactFacts, Finding, JudgedFinding, SuppliedComposition, SupplySigner, SupplyStanding,
+    ArtefactFacts, Finding, IndexProvenances, JudgedFinding, SuppliedComposition, SupplySigner,
+    SupplyStanding,
 };
 pub(crate) use denial::as_a_sentence;
 pub use denial::{Denial, DenialRef, Judged, LicenceShortfall, ProvenanceShortfall, RefusalKind};

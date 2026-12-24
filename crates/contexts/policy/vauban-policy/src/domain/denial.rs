@@ -1,6 +1,7 @@
 use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
+use vauban_intel::contract::BaseScore;
 use vauban_provenance::contract::{SignatureShortfall, algorithm_said};
 
 use super::{Rule, Severity, SupplyStanding};
@@ -40,6 +41,7 @@ pub struct Denial {
     /// `None` for a denial kept before it was recorded.
     pub judged: Option<Judged>,
     pub severity: Option<Severity>,
+    pub score: Option<BaseScore>,
     /// The version that fixes the finding behind it, as known when it was judged.
     pub fixed_version: Option<String>,
     /// Why no signature of the artefact was trusted, for a refusal requiring one.
@@ -193,6 +195,7 @@ impl Denial {
             authority: None,
             judged: None,
             severity: None,
+            score: None,
             fixed_version: None,
             signature: None,
             trusted_by: None,
@@ -259,8 +262,8 @@ impl Denial {
     }
 
     /// What a client is told of a refusal for its signature, its provenance, its age or a
-    /// component's licence, and what clears it, naming the repository that refused; none for
-    /// another refusal.
+    /// component's licence, and what clears it, naming the repository that refused; or the
+    /// advisory behind it and its score, where it states one; none for another refusal.
     pub fn explanation(&self) -> Option<String> {
         let refusing = self
             .judged
@@ -278,9 +281,19 @@ impl Denial {
         if let Some(SupplyStanding::LicencesUnstated(supplied)) = &self.supplied {
             return Some(licences_unstated_explanation(&supplied.sbom, refusing));
         }
-        let component = self.component.as_deref()?;
-        (self.refusal_kind() == Some(RefusalKind::Licence))
-            .then(|| licence_explanation(self.licence.as_ref(), component, refusing))
+        if self.refusal_kind() == Some(RefusalKind::Licence) {
+            let component = self.component.as_deref()?;
+            return Some(licence_explanation(
+                self.licence.as_ref(),
+                component,
+                refusing,
+            ));
+        }
+        let (advisory, score) = (self.advisory.as_deref()?, self.score?);
+        Some(format!(
+            "It is affected by {}, whose CVSS base score is {score}.",
+            printable(advisory)
+        ))
     }
 }
 

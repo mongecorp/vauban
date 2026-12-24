@@ -134,6 +134,7 @@ async fn holder(install: &Install, scope: TokenScope) -> (String, PrincipalId, S
 
 struct Answer {
     status: StatusCode,
+    cache_control: Option<String>,
     body: Value,
     text: String,
 }
@@ -148,9 +149,14 @@ async fn exchange(install: &Install, basic: Option<(&str, &str)>, client: Socket
     request.extensions_mut().insert(ConnectInfo(client));
     let response = install.app.clone().oneshot(request).await.unwrap();
     let status = response.status();
+    let cache_control = response
+        .headers()
+        .get(header::CACHE_CONTROL)
+        .map(|value| value.to_str().unwrap().to_owned());
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     Answer {
         status,
+        cache_control,
         body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         text: String::from_utf8_lossy(&bytes).into_owned(),
     }
@@ -173,6 +179,16 @@ async fn exchanges_a_token_for_a_short_bearer_token_that_names_its_principal() {
         .unwrap()
         .unwrap();
     assert_eq!(caller.principal(), principal);
+}
+
+#[tokio::test]
+async fn a_bearer_token_is_answered_never_to_be_stored() {
+    let install = install().await;
+    let (name, _, secret, _) = holder(&install, TokenScope::Everything).await;
+
+    let answer = exchange(&install, Some((&name, &secret)), a_client_of_its_own()).await;
+
+    assert_eq!(answer.cache_control.as_deref(), Some("no-store"));
 }
 
 #[tokio::test]

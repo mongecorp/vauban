@@ -7,6 +7,7 @@ use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
+use vauban_intel::contract::BaseScore;
 use vauban_policy_contract::VerdictState;
 use vauban_provenance::contract::SignatureShortfall;
 
@@ -47,6 +48,7 @@ struct DenialRow {
     artefact_digest: Option<String>,
     advisory_set_version: Option<i64>,
     severity: Option<String>,
+    score: Option<f64>,
     fixed_version: Option<String>,
     signature: Option<String>,
     signature_signer: Option<String>,
@@ -356,13 +358,14 @@ async fn keep_denials(
     sqlx::query!(
         "INSERT INTO denial
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
-            repository, artefact_digest, advisory_set_version, severity, fixed_version, signature,
-            signature_signer, signature_signer_issuer, signature_trusted_by,
+           repository, artefact_digest, advisory_set_version, severity, score, fixed_version,
+            signature, signature_signer, signature_signer_issuer, signature_trusted_by,
             signature_algorithm, provenance, age_counted_from, rule_kind, licence, supplied)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
-                repository, artefact_digest, advisory_set_version, severity, fixed_version,
-                signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                signature_algorithm, provenance, age_counted_from, rule_kind, licence, supplied
+                repository, artefact_digest, advisory_set_version, severity, score,
+                fixed_version, signature, signature_signer, signature_signer_issuer,
+                signature_trusted_by, signature_algorithm, provenance, age_counted_from, rule_kind,
+                licence, supplied
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -496,6 +499,7 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         artefact_digest: judged.map(|judged| judged.artefact.clone()),
         advisory_set_version: judged.map(|judged| judged.advisory_set),
         severity: denial.severity.map(|severity| severity.as_str().to_owned()),
+        score: denial.score.map(BaseScore::value),
         fixed_version: denial.fixed_version.clone(),
         signature: denial
             .signature
@@ -601,9 +605,10 @@ pub(super) async fn denial_under(
     let row = sqlx::query_as!(
         DenialRow,
         r#"SELECT rule, rule_author, rule_modified_at, advisory, component, path, authority,
-                  repository, artefact_digest, advisory_set_version, severity, fixed_version,
-                  signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-                  signature_algorithm, provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
+                  repository, artefact_digest, advisory_set_version, severity, score,
+                  fixed_version, signature, signature_signer, signature_signer_issuer,
+                  signature_trusted_by, signature_algorithm,
+                  provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
                   rule_kind, licence AS "licence: Json<LicenceShortfall>",
                   supplied AS "supplied: Json<SupplyStanding>"
            FROM denial WHERE ref = $1"#,
@@ -634,6 +639,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             .severity
             .as_deref()
             .map(|stated| Severity::as_stated(Some(stated))),
+        score: row.score.and_then(BaseScore::new),
         fixed_version: row.fixed_version,
         signature: row.signature.as_deref().and_then(|stated| {
             SignatureShortfall::from_stated(

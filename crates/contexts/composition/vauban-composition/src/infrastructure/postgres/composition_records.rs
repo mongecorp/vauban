@@ -797,27 +797,37 @@ impl ArtefactCompositions for PostgresCompositionRecords {
 }
 
 impl PackageKinds for PostgresCompositionRecords {
-    async fn kinds_of(&self, digest: &str) -> Result<Vec<PackageKind>, ReadModelError> {
+    async fn kinds_among(
+        &self,
+        digests: &[String],
+    ) -> Result<HashMap<String, Vec<PackageKind>>, ReadModelError> {
         let rows = sqlx::query!(
-            r#"SELECT c.purl_type, substring(c.purl from '[?&]distro=([^&#]*)') AS distro,
+            r#"SELECT ac.artefact_digest, c.purl_type,
+                      nullif(split_part(split_part(
+                        replace(split_part(c.purl, '#', 1), '?', '&'),
+                        '&distro=', 2), '&', 1), '') AS distro,
                       count(*) AS "components!"
                FROM artefact_component ac JOIN component c ON c.id = ac.component_id
-               WHERE ac.artefact_digest = $1
-               GROUP BY 1, 2
-               ORDER BY 1, 2"#,
-            digest,
+               WHERE ac.artefact_digest = ANY($1)
+               GROUP BY 1, 2, 3
+               ORDER BY 1, 2, 3"#,
+            digests,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unreadable)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| PackageKind {
-                purl_type: row.purl_type,
-                distro: row.distro,
-                components: row.components.unsigned_abs(),
-            })
-            .collect())
+        let mut kinds: HashMap<String, Vec<PackageKind>> = HashMap::new();
+        for row in rows {
+            kinds
+                .entry(row.artefact_digest)
+                .or_default()
+                .push(PackageKind {
+                    purl_type: row.purl_type,
+                    distro: row.distro,
+                    components: row.components.unsigned_abs(),
+                });
+        }
+        Ok(kinds)
     }
 }
 

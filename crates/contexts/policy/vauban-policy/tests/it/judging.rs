@@ -3,6 +3,8 @@ use time::{Duration, OffsetDateTime};
 use vauban_composition::contract::{
     Component, CompositionQuality, Licence, Occurrence, UnknownReason,
 };
+use vauban_intel::contract::BaseScore;
+use vauban_intel::contract::Scoring;
 use vauban_policy::domain::{
     ArtefactFacts, AuthoredRule, Finding, Judged, LONGEST_EXPRESSION_KEPT, LicenceShortfall,
     Policy, ProvenanceShortfall, RefusalKind, Rule, Severity, SuppliedComposition, SupplySigner,
@@ -107,7 +109,7 @@ fn finding(component: &str, severity: Severity) -> Finding {
         component: component.to_owned(),
         path: "/var/lib/dpkg/status".to_owned(),
         severity,
-        score: Some(7.5),
+        scoring: Scoring::read(BaseScore::new(7.5)),
         fixed_version: None,
     }
 }
@@ -128,6 +130,7 @@ fn clean_facts() -> ArtefactFacts {
         advisories_refreshed_at: NOW - Duration::hours(1),
         signed_index: None,
         supplied: None,
+        index_provenances: vec![],
     }
 }
 
@@ -232,6 +235,54 @@ fn accepts_a_finding_below_the_score_threshold() {
     let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
     let verdict = only(Rule::ScoreThreshold { minimum: 7.6 }).judge(key(), &facts, NOW);
     assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_finding_not_scored_yet_is_not_refused_by_a_score_rule() {
+    let facts = with_finding(Finding {
+        scoring: Scoring::NotScoredYet,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 0.0 }).judge(key(), &facts, NOW);
+    assert!(is_compliant(verdict));
+}
+
+#[test]
+fn a_finding_read_with_no_score_stated_is_refused_as_one_of_the_highest() {
+    let facts = with_finding(Finding {
+        scoring: Scoring::NoneStated,
+        ..finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium)
+    });
+    let verdict = only(Rule::ScoreThreshold { minimum: 10.0 }).judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+#[test]
+fn a_refusal_by_a_score_rule_names_the_advisory_and_its_score() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.0 }).judge(key(), &facts, NOW);
+    let named = match verdict {
+        Verdict::NonCompliant { denial, .. } => Some((denial.advisory, denial.score)),
+        _ => None,
+    };
+    assert_eq!(
+        named,
+        Some((Some("CVE-2026-1234".to_owned()), BaseScore::new(7.5)))
+    );
+}
+
+#[test]
+fn a_refusal_for_a_scored_finding_tells_the_client_the_advisory_and_its_score() {
+    let facts = with_finding(finding("pkg:deb/debian/openssl@3.0.1", Severity::Medium));
+    let verdict = only(Rule::ScoreThreshold { minimum: 7.0 }).judge(key(), &facts, NOW);
+    let explained = match verdict {
+        Verdict::NonCompliant { denial, .. } => denial.explanation(),
+        _ => None,
+    };
+    assert_eq!(
+        explained.as_deref(),
+        Some("It is affected by CVE-2026-1234, whose CVSS base score is 7.5.")
+    );
 }
 
 #[test]
@@ -531,6 +582,99 @@ fn names_a_trusted_provenance_before_an_untrusted_one_when_none_matches() {
         provenance_shortfall(verdict),
         Some(ProvenanceShortfall::BuiltElsewhere { attestation, .. }) if attestation == ANOTHER_ATTESTATION
     ));
+}
+
+/// A trusted provenance naming another builder than `CI`.
+fn built_elsewhere() -> AttachedProvenance {
+    AttachedProvenance {
+        builder: "https://ci.example/elsewhere".to_owned(),
+        ..attached(ANOTHER_ATTESTATION, trusted())
+    }
+}
+
+/// A provenance by a trusted signer whose algorithm is not read yet.
+fn yet_to_read() -> AttestationStanding {
+    AttestationStanding::Unaccepted {
+        why: "its algorithm is not read yet".to_owned(),
+        is_yet_to_read: true,
+    }
+}
+
+/// The attestation an artefact carrying `attached` is refused on where a provenance by `CI` is
+/// required, and whether that refusal awaits what is not read.
+fn refused_on(attached: Vec<AttachedProvenance>) -> (Option<String>, bool) {
+    let verdict = required(Some(CI), None).judge(key(), &provenanced(attached), NOW);
+    let Verdict::NonCompliant { denial, .. } = verdict else {
+        return (None, false);
+    };
+    let attestation = match &denial.provenance {
+        Some(
+            ProvenanceShortfall::BuiltElsewhere { attestation, .. }
+            | ProvenanceShortfall::Unverified { attestation, .. },
+        ) => Some(attestation.clone()),
+        _ => None,
+    };
+    (attestation, denial.is_awaiting_what_is_not_read())
+}
+
+#[test]
+fn awaits_the_provenance_naming_what_is_required_read_after_one_built_elsewhere() {
+    let refused = refused_on(vec![
+        built_elsewhere(),
+        attached(ATTESTATION, yet_to_read()),
+    ]);
+
+    assert_eq!(refused, (Some(ATTESTATION.to_owned()), true));
+}
+
+#[test]
+fn awaits_the_provenance_naming_what_is_required_read_before_one_built_elsewhere() {
+    let refused = refused_on(vec![
+        attached(ATTESTATION, yet_to_read()),
+        built_elsewhere(),
+    ]);
+
+    assert_eq!(refused, (Some(ATTESTATION.to_owned()), true));
+}
+
+#[test]
+fn does_not_await_a_provenance_built_elsewhere() {
+    let refused = refused_on(vec![
+        built_elsewhere(),
+        AttachedProvenance {
+            standing: yet_to_read(),
+            attestation_digest: ATTESTATION.to_owned(),
+            ..built_elsewhere()
+        },
+    ]);
+
+    assert_eq!(refused, (Some(ANOTHER_ATTESTATION.to_owned()), false));
+}
+
+#[test]
+fn names_the_provenance_built_elsewhere_once_the_other_s_algorithm_is_read_and_not_accepted() {
+    let not_accepted = AttestationStanding::Unaccepted {
+        why: "its algorithm is not accepted".to_owned(),
+        is_yet_to_read: false,
+    };
+
+    let refused = refused_on(vec![attached(ATTESTATION, not_accepted), built_elsewhere()]);
+
+    assert_eq!(refused, (Some(ANOTHER_ATTESTATION.to_owned()), false));
+}
+
+#[test]
+fn a_refusal_awaiting_a_provenance_not_read_yet_is_judged_again_within_minutes() {
+    let policy = required(Some(CI), None);
+    let facts = provenanced(vec![
+        built_elsewhere(),
+        attached(ATTESTATION, yet_to_read()),
+    ]);
+    let verdict = policy.judge(key(), &facts, NOW);
+
+    let holds_until = policy.holds_until(&verdict, &facts, NOW);
+
+    assert_eq!(holds_until, Some(NOW + Duration::minutes(5)));
 }
 
 #[test]

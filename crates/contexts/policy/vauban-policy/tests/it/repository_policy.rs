@@ -37,6 +37,7 @@ fn unsigned_facts() -> ArtefactFacts {
         advisories_refreshed_at: NOW,
         signed_index: None,
         supplied: None,
+        index_provenances: vec![],
     }
 }
 

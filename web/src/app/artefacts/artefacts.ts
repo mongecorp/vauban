@@ -8,6 +8,7 @@ import {
   OnInit,
   viewChild,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { keepInAddress } from '@shared/filters-in-address';
 import { ListStatement } from '@shared/list-statement';
 import { NoMatch } from '@shared/no-match';
@@ -29,6 +30,7 @@ import { ArtefactRows } from './components/artefact-rows';
     HlmButtonImports,
     HlmSkeletonImports,
     NoMatch,
+    RouterLink,
     Refusal,
     Snippet,
   ],
@@ -99,9 +101,19 @@ import { ArtefactRows } from './components/artefact-rows';
             />
           } @else {
             <div class="flex max-w-2xl flex-col gap-3">
-              <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
-              <vb-snippet [text]="available.login()" names="the login command" i18n-names />
-              <vb-snippet [text]="available.push()" names="the push command" i18n-names />
+              @if (available.isPushOffered()) {
+                <p i18n>Nothing you may read has been pushed yet. Log in, then push an image:</p>
+                <vb-snippet [text]="available.login()" names="the login command" i18n-names />
+                <vb-snippet [text]="available.push()" names="the push command" i18n-names />
+              } @else {
+                <p i18n>Nothing you may read has been pushed yet.</p>
+                @if (available.isGetSetUpOffered()) {
+                  <p i18n>
+                    <a routerLink="/supply/settings/tokens" class="underline">Get set up</a> shows
+                    how to point Docker, npm and Maven at Vauban.
+                  </p>
+                }
+              }
             </div>
           }
           @if (available.more()) {

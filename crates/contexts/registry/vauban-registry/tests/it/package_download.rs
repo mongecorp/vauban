@@ -10,7 +10,7 @@ use serde_json::json;
 use time::macros::datetime;
 use vauban_identity_contract::Action;
 use vauban_policy_contract::{
-    DenialReference, Enforcement, PullDecision, PushTime, Refusal, RefusalKind, Undecided,
+    DenialReference, Enforcement, PullDecision, PulledArtefact, Refusal, RefusalKind, Undecided,
 };
 use vauban_registry::application::{Downloaded, PackageReadingUnavailable};
 use vauban_registry::domain::PublishedVersion;
@@ -37,7 +37,13 @@ impl Deciding {
 }
 
 impl Enforcement for Deciding {
-    async fn on_pull(&self, _: &str, _: uuid::Uuid, _: &Digest, _: &impl PushTime) -> PullDecision {
+    async fn on_pull(
+        &self,
+        _: &str,
+        _: uuid::Uuid,
+        _: &Digest,
+        _: &impl PulledArtefact,
+    ) -> PullDecision {
         self.asked.fetch_add(1, Ordering::SeqCst);
         self.decision.clone()
     }

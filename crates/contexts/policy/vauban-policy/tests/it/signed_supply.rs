@@ -9,7 +9,7 @@ use vauban_composition::contract::{
     CompositionSource, ReadModelError, SuppliedSbom, SuppliedSboms,
 };
 use vauban_intel::contract::{
-    ClaimedFindings, FindingsOfClaims, FindingsUnavailable, PublishedFinding,
+    ClaimedFindings, FindingsOfClaims, FindingsUnavailable, PublishedFinding, Scoring,
 };
 use vauban_policy::application::TrustedSupply;
 use vauban_policy::application::port::{SignedSupply, StandIn};
@@ -105,7 +105,9 @@ impl ClaimedFindings for Claims {
                     component: purl.clone(),
                     path: String::new(),
                     severity: Some("HIGH".to_owned()),
+                    scoring: Scoring::NotScoredYet,
                     fixed_version: None,
+                    is_version_compared: true,
                 })
                 .collect(),
             uncompared: purls
