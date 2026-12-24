@@ -27,6 +27,7 @@ tracing.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
 uuid.workspace = true
 vauban-identity-contract.workspace = true
+vauban-long-reads.workspace = true
 vauban-outbox.workspace = true
 vauban-registry.workspace = true
 vauban-storage.workspace = true

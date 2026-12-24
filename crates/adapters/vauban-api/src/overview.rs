@@ -14,6 +14,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::Sessions;
+use vauban_long_reads::stopped;
 
 use crate::administration::{InstallAdministration, Problem, caller, problem};
 
@@ -226,14 +227,15 @@ pub(crate) async fn read<O: OverviewState, S: Sessions, A: InstallAdministration
         }
         Err(()) => return unavailable(),
     };
-    let Ok(health) = api.state.health().await else {
-        return unavailable();
+    let health = match api.state.health().await {
+        Ok(health) => health,
+        Err(error) => return stopped(&error).unwrap_or_else(unavailable),
     };
     let since_yesterday = match api.administration.is_administering(&caller).await {
         Ok(false) => None,
         Ok(true) => match api.state.changes_within(CHANGES_WINDOW).await {
             Ok(changes) => Some(OverviewChanges::from(changes)),
-            Err(_) => return unavailable(),
+            Err(error) => return stopped(&error).unwrap_or_else(unavailable),
         },
         Err(_) => return unavailable(),
     };
