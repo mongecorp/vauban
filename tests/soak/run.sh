@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The read cache never pages anyone: push and pull without pause for a while,
-# check every byte pulled, then — given a namespace — that no serve pod was evicted or restarted.
+# check every byte pulled, then — given a namespace — that no serve pod ended or restarted.
 # Usage: run.sh <registry-url> <seconds> [namespace]
 #   VAUBAN_SOAK_PRINCIPAL, VAUBAN_SOAK_TOKEN   a principal allowed to push, and a token of theirs
 #   VAUBAN_SOAK_REPOSITORY                     soak by default
@@ -66,14 +66,15 @@ serve_pods() {
   kubectl -n "$namespace" get pods -l app.kubernetes.io/component=serve -o json
 }
 
-# An evicted pod stays listed until it is deleted, where its event expires within the hour.
-evicted_pods() {
-  serve_pods | jq -c '[.items[] | select(.status.reason == "Evicted") | .metadata.name]'
+# An evicted pod stays listed until it is deleted, where its event expires within the hour. One that
+# stopped cleanly when evicted is listed as succeeded, with no reason.
+stopped_pods() {
+  serve_pods | jq -c '[.items[] | select(.status.phase == ("Failed", "Succeeded")) | .metadata.name]'
 }
 
 if [[ -n $namespace ]]; then
   restarts_before=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
-  evicted_before=$(evicted_pods)
+  stopped_before=$(stopped_pods)
 fi
 
 token=$(bearer)
@@ -89,9 +90,9 @@ done
 echo "     $rounds rounds of $blob_size-byte layers, every pull checked by digest"
 
 if [[ -n $namespace ]]; then
-  evictions=$(evicted_pods | jq --argjson before "$evicted_before" '. - $before | length')
+  stopped=$(stopped_pods | jq --argjson before "$stopped_before" '. - $before | length')
   restarts_after=$(serve_pods | jq '[.items[].status.containerStatuses[0].restartCount] | add')
-  if ((evictions > 0)); then echo "FAIL $evictions serve pods evicted"; failures=$((failures + 1)); fi
+  if ((stopped > 0)); then echo "FAIL $stopped serve pods stopped for good"; failures=$((failures + 1)); fi
   if ((restarts_after > restarts_before)); then
     echo "FAIL serve restarted $((restarts_after - restarts_before)) times"; failures=$((failures + 1))
   fi

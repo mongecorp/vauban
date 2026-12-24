@@ -34,14 +34,17 @@ mkdir "$WORK/bin"
 cat > "$WORK/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/asked"
-evicted() { echo ", {\"metadata\":{\"name\":\"serve-$1\"},\"spec\":{\"containers\":[{}]},\"status\":{\"reason\":\"Evicted\"}}"; }
+ended() { echo ", {\"metadata\":{\"name\":\"serve-$1\"},\"spec\":{\"containers\":[{}]},\"status\":$2}"; }
+evicted='{"phase":"Failed","reason":"Evicted"}'
+exited='{"phase":"Succeeded","containerStatuses":[{"restartCount":0}]}'
 case "$*" in
   "config view"*) echo "https://cluster.test:6443" ;;
   *"get events"*) echo '{"items":[]}' ;;
   *"get pods"*)
-    echo '{"items":[{"metadata":{"name":"serve-a"},"spec":{"nodeName":"a-node","containers":[{"resources":{"limits":{"ephemeral-storage":"1207959552"}}}]},"status":{"containerStatuses":[{"restartCount":0}]}}'
-    [[ $EVICTED != before ]] || evicted old
-    [[ $EVICTED != during || ! -e $WORK/pushed ]] || evicted new
+    echo '{"items":[{"metadata":{"name":"serve-a"},"spec":{"nodeName":"a-node","containers":[{"resources":{"limits":{"ephemeral-storage":"1207959552"}}}]},"status":{"phase":"Running","containerStatuses":[{"restartCount":0}]}}'
+    [[ $EVICTED != before ]] || ended old "$evicted"
+    [[ $EVICTED != during || ! -e $WORK/pushed ]] || ended new "$evicted"
+    [[ $EVICTED != cleanly || ! -e $WORK/pushed ]] || ended new "$exited"
     echo ']}' ;;
 esac
 STUB
@@ -60,7 +63,7 @@ soaked() {
   rm -f "$WORK/pushed"
   EVICTED=$1 PATH="$WORK/bin:$PATH" just soak "http://127.0.0.1:$(<"$WORK/port")" 1 an-install >"$WORK/out" 2>&1
 }
-refused() { ! soaked "$1" && grep -q 'FAIL 1 serve pods evicted' "$WORK/out"; }
+refused() { ! soaked "$1" && grep -q 'FAIL 1 serve pods stopped for good' "$WORK/out"; }
 asks_only_for_its_pods() { ! grep -vE '^-n an-install get pods ' "$WORK/asked"; }
 names_no_install() { ! grep -E '127\.0\.0\.1|an-install' "$WORK/out"; }
 masked() {
@@ -69,6 +72,7 @@ masked() {
 }
 
 expect "a serve pod evicted during the soak fails it" refused during
+expect "one evicted that stopped cleanly, which the cluster lists as completed, fails it" refused cleanly
 expect "one evicted before it does not" soaked before
 expect "a soak without an eviction passes" soaked never
 expect "it asks the cluster for nothing but the pods of its namespace" asks_only_for_its_pods
