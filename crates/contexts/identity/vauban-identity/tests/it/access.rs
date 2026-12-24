@@ -1131,3 +1131,34 @@ async fn a_row_offering_to_restore_access_leads_to_how_the_person_signs_in() {
         json!({ "method": "GET", "href": format!("/api/principals/{}/access", person.name) })
     );
 }
+
+#[tokio::test]
+async fn the_next_page_of_those_whose_access_ended_lists_them_alone_too() {
+    let install = install().await;
+    let prefix = a_prefix();
+    let administrator = install.administrator().await;
+    sqlx::query(
+        "INSERT INTO principal (id, name, state)
+         SELECT gen_random_uuid(), $1 || lpad(at::text, 3, '0'),
+                CASE WHEN at = 101 THEN 'active' ELSE 'ended' END
+         FROM generate_series(1, 102) AS at",
+    )
+    .bind(&prefix)
+    .execute(&install.pool)
+    .await
+    .unwrap();
+    let first = format!("/api/principals?accessEnded=true&after={prefix}");
+    let first = install
+        .send(Method::GET, &first, &administrator.cookie, None)
+        .await;
+
+    let next = first.body["next"]["href"].as_str().expect("a next page");
+    let next = install
+        .send(Method::GET, next, &administrator.cookie, None)
+        .await;
+
+    assert_eq!(
+        next.body["principals"][0]["name"],
+        json!(format!("{prefix}102"))
+    );
+}

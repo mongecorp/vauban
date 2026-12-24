@@ -374,7 +374,9 @@ type Problem = components['schemas']['Problem'];
                 }
               </li>
             } @empty {
-              <li class="text-muted-foreground p-3 text-sm" i18n>Nobody’s access has ended.</li>
+              @if (install.isEndedOnly()) {
+                <li class="text-muted-foreground p-3 text-sm" i18n>Nobody’s access has ended.</li>
+              }
             }
           </ul>
           @if (install.nextPrincipals()) {

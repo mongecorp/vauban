@@ -44,14 +44,14 @@ test('an administrator ends a person’s access by keyboard, and restores it wit
   page.on('dialog', (leaving) => void leaving.accept());
   await page.goto(PRINCIPALS);
 
-  await page.getByRole('button', { name: `End access of ${name}…` }).press('Enter');
+  await page.getByRole('button', { name: `End access for ${name}…` }).press('Enter');
   const ending = page.getByRole('dialog', { name: `End ${name}’s access?` });
   await expect(ending).toContainText('Their session ends now. They hold no token.');
   await expectAccessible(page, 'Principals, asked before ending access');
   await ending.getByRole('button', { name: 'End access' }).press('Enter');
 
   await expect(page.getByRole('status')).toHaveText(`${name}’s access has ended.`);
-  const restore = page.getByRole('button', { name: `Restore access of ${name}…` });
+  const restore = page.getByRole('button', { name: `Restore access for ${name}…` });
   await expect(restore).toBeFocused();
   await expectAccessible(page, 'Principals, access ended');
   await person.reload();

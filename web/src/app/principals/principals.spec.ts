@@ -539,7 +539,7 @@ describe('Principals', () => {
 
   /** Confirms the end of jordan's access, and answers it and the reads that follow. */
   async function ended(fixture: ComponentFixture<Principals>) {
-    await considered(fixture, 'End access of jordan…');
+    await considered(fixture, 'End access for jordan…');
     control('End access')!.click();
     await settled(fixture);
     answer({ method: 'DELETE', url: ACCESS }, null, NO_CONTENT);
@@ -553,19 +553,19 @@ describe('Principals', () => {
     await served();
     const fixture = await opened({ principals: { principals: [CI, CAN_END] } });
 
-    await considered(fixture, 'End access of jordan…');
+    await considered(fixture, 'End access for jordan…');
 
     const asked = document.querySelector('[role=dialog]')!.textContent!.replace(/\s+/g, ' ');
     expect(asked).toContain('End jordan’s access?');
     expect(asked).toContain(
-      'Their 3 sessions end now. Their 2 tokens are refused from their next request. They administer released/app and team-a/api; whoever else may set those policies keeps them. Service accounts’ tokens are not theirs and keep working: revoke any they could have copied.',
+      'Their 3 sessions end now. Their 2 tokens are refused from their next request. They administer released/app and team-a/api; anyone else who administers those still does. Service accounts’ tokens are not theirs and keep working: revoke any they could have copied.',
     );
   });
 
   it('ends nothing when the question is cancelled', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [CI, CAN_END] } });
-    await considered(fixture, 'End access of jordan…');
+    await considered(fixture, 'End access for jordan…');
 
     control('Cancel')!.click();
     await settled(fixture);
@@ -582,7 +582,7 @@ describe('Principals', () => {
 
     expect(text(fixture)).toContain('jordan person · Access ended');
     expect(text(fixture)).toContain('jordan’s access has ended.');
-    expect(document.activeElement).toBe(control('Restore access of jordan…'));
+    expect(document.activeElement).toBe(control('Restore access for jordan…'));
   });
 
   it('keeps another person’s reset link on screen when an access ends', async () => {
@@ -605,16 +605,16 @@ describe('Principals', () => {
     await served();
     await opened();
 
-    expect(control('End access of jordan…')).toBeUndefined();
-    expect(control('Restore access of jordan…')).toBeUndefined();
+    expect(control('End access for jordan…')).toBeUndefined();
+    expect(control('Restore access for jordan…')).toBeUndefined();
   });
 
   it('shows a restored person’s link once, says their tokens stay revoked, and focuses its copy', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [ENDED] } });
-    await considered(fixture, 'Restore access of jordan…');
+    await considered(fixture, 'Restore access for jordan…');
     expect(document.querySelector('[role=dialog]')!.textContent).toContain(
-      'They sign in again with a new password, from a link shown once.',
+      'They sign in again with a new password, from a link shown once. Their API tokens stay revoked.',
     );
 
     control('Restore access')!.click();
@@ -634,12 +634,12 @@ describe('Principals', () => {
   it('restores a person who signs in through the provider without a link', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [ENDED] } });
-    await considered(fixture, 'Restore access of jordan…', {
+    await considered(fixture, 'Restore access for jordan…', {
       ...HELD,
       signsInWithAPassword: false,
     });
     expect(document.querySelector('[role=dialog]')!.textContent).toContain(
-      'They sign in again through your identity provider.',
+      'They sign in again through your identity provider. Their API tokens stay revoked.',
     );
 
     control('Restore access')!.click();
@@ -651,13 +651,13 @@ describe('Principals', () => {
     await settled(fixture);
 
     expect(text(fixture)).toContain('jordan’s access is restored.');
-    expect(document.activeElement).toBe(control('End access of jordan…'));
+    expect(document.activeElement).toBe(control('End access for jordan…'));
   });
 
   it('says why an access could not be ended, beside the principals', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [CAN_END] } });
-    await considered(fixture, 'End access of jordan…');
+    await considered(fixture, 'End access for jordan…');
 
     control('End access')!.click();
     await settled(fixture);
@@ -674,7 +674,7 @@ describe('Principals', () => {
   it('asks to prove it is you before ending an access, naming the change', async () => {
     await served();
     const fixture = await opened({ principals: { principals: [CAN_END] } });
-    await considered(fixture, 'End access of jordan…');
+    await considered(fixture, 'End access for jordan…');
 
     control('End access')!.click();
     await settled(fixture);
@@ -694,9 +694,16 @@ describe('Principals', () => {
     answer({ method: 'GET', url: `${PRINCIPALS.href}?accessEnded=true` }, { principals: [ENDED] });
     await settled(fixture);
 
-    expect(control('Restore access of jordan…')).toBeDefined();
+    expect(control('Restore access for jordan…')).toBeDefined();
     expect(text(fixture)).not.toContain('ci service account');
     expect(TestBed.inject(Router).url).toBe('/?access=ended');
+  });
+
+  it('never says nobody’s access has ended of a list that shows everyone', async () => {
+    await served();
+    const fixture = await opened({ principals: { principals: [] } });
+
+    expect(text(fixture)).not.toContain('Nobody’s access has ended.');
   });
 
   it('says nobody’s access has ended when none has', async () => {
@@ -719,7 +726,7 @@ describe('Principals', () => {
     control('More principals')!.click();
     answer(next, { principals: [CAN_END] });
     await settled(fixture);
-    await considered(fixture, 'End access of jordan…');
+    await considered(fixture, 'End access for jordan…');
 
     control('End access')!.click();
     await settled(fixture);
@@ -731,6 +738,6 @@ describe('Principals', () => {
     answer(next, { principals: [ENDED] });
     await settled(fixture);
 
-    expect(control('Restore access of jordan…')).toBeDefined();
+    expect(control('Restore access for jordan…')).toBeDefined();
   });
 });

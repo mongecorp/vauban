@@ -80,11 +80,11 @@ export function resetLinkLeavingQuestion(name: string): string {
 }
 
 export function endAccessSaid(name: string): string {
-  return $localize`:@@access.end:End access of ${name}:name:…`;
+  return $localize`:@@access.end:End access for ${name}:name:…`;
 }
 
 export function restoreAccessSaid(name: string): string {
-  return $localize`:@@access.restore:Restore access of ${name}:name:…`;
+  return $localize`:@@access.restore:Restore access for ${name}:name:…`;
 }
 
 /** What is asked before a person's access ends, or is restored. */
@@ -136,7 +136,7 @@ function tokensEndingSaid(count: number): string {
 function administeredSaid(repositories: string[]): string[] {
   return repositories.length
     ? [
-        $localize`:@@access.administered:They administer ${listed(repositories)}:repositories:; whoever else may set those policies keeps them.`,
+        $localize`:@@access.administered:They administer ${listed(repositories)}:repositories:; anyone else who administers those still does.`,
       ]
     : [];
 }
@@ -148,8 +148,8 @@ function listed(names: string[]): string {
 /** How a person whose access is restored signs in again. */
 export function restoringSaid(signsInWithAPassword: boolean): string {
   return signsInWithAPassword
-    ? $localize`:@@access.restore-password:They sign in again with a new password, from a link shown once.`
-    : $localize`:@@access.restore-provider:They sign in again through your identity provider.`;
+    ? $localize`:@@access.restore-password:They sign in again with a new password, from a link shown once. Their API tokens stay revoked.`
+    : $localize`:@@access.restore-provider:They sign in again through your identity provider. Their API tokens stay revoked.`;
 }
 
 /** What became of a person's access. */
