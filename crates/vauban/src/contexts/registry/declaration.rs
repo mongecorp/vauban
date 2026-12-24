@@ -54,8 +54,6 @@ pub async fn apply_repository_declaration(
         return Ok(());
     }
     matched(declared, access)?;
-    let install_holders = install_holders(access);
-    held_by_people(pool, &install_holders).await?;
     let repositories = PostgresRepositories::new(pool.clone());
     let grants = PostgresGrants::new(pool.clone());
     let trail = AuditedTrail::new(
@@ -65,6 +63,8 @@ pub async fn apply_repository_declaration(
     let turn = PostgresDeclarationTurns::new(pool.clone())
         .exclusive()
         .await?;
+    let install_holders = install_holders(access);
+    refuse_service_accounts(pool, &install_holders).await?;
     let below = reached_below_a_remote(&repositories, declared).await?;
     take_over_trusts(pool, audit, &below).await?;
     declare_repositories(&repositories, &trail, declared).await?;
@@ -81,8 +81,12 @@ pub async fn apply_repository_declaration(
     for (repository, id) in declared.iter().zip(ids) {
         declare_grants(&grants, Resource::repository(id), repository, access).await?;
     }
-    for name in declare_install_grants(&grants, audit, &install_holders).await? {
-        eprintln!("vauban: the install is granted to `{name}`, a name nobody holds; skipped");
+    let authorisation = LocalAuthorisation::new(grants.clone());
+    for name in declare_install_grants(&grants, &authorisation, audit, &install_holders).await? {
+        eprintln!(
+            "vauban: the install is granted to `{name}`, a name no person with an active account \
+             holds; skipped"
+        );
     }
     drop(turn);
     Ok(())
@@ -202,8 +206,9 @@ fn install_holders(access: &AccessDeclaration) -> Vec<(Action, String)> {
         .collect()
 }
 
-/// Whether each of `holders` is a person, the install's rights being for people only.
-async fn held_by_people(
+/// Refuses the declaration when it gives a right on the install to a service account, the
+/// install's rights being for people only.
+async fn refuse_service_accounts(
     pool: &PgPool,
     holders: &[(Action, String)],
 ) -> Result<(), Box<dyn std::error::Error>> {

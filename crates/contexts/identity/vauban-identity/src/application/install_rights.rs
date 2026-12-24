@@ -1,5 +1,5 @@
 use vauban_identity_contract::{
-    Action, Audit, AuditCode, AuditEvent, Decision, PrincipalId, Resource,
+    Action, Audit, AuditCode, AuditEvent, Authorisation, PrincipalId, Resource,
 };
 
 use super::{Grants, IdentityStoreError, Principals};
@@ -24,26 +24,57 @@ pub async fn service_accounts_among(
 }
 
 /// Makes the install's grants a declaration gave exactly those `declared`, each change audited
-/// with the declaration as its actor. Answers the names nobody holds, which are given nothing.
+/// under the decision `authorisation` makes for the declaration's actor. Answers the names no
+/// active person holds, which are given nothing.
 pub async fn declare_install_grants(
     grants: &impl Grants,
+    authorisation: &impl Authorisation,
     audit: &impl Audit,
     declared: &[(Action, String)],
 ) -> Result<Vec<String>, IdentityStoreError> {
     let changes = grants.declare_install(declared).await?;
     for (action, principal) in changes.given {
-        record(audit, AuditCode::InstallRightGiven, action, principal).await;
+        record(
+            authorisation,
+            audit,
+            AuditCode::InstallRightGiven,
+            action,
+            principal,
+        )
+        .await;
     }
     for (action, principal) in changes.taken_back {
-        record(audit, AuditCode::InstallRightTakenBack, action, principal).await;
+        record(
+            authorisation,
+            audit,
+            AuditCode::InstallRightTakenBack,
+            action,
+            principal,
+        )
+        .await;
     }
     Ok(changes.unheld)
 }
 
 /// Records a change to `principal`'s right to do `action` on the install; an audit write never
 /// fails the declaration.
-async fn record(audit: &impl Audit, code: AuditCode, action: Action, principal: PrincipalId) {
-    let decision = Decision::permitted(PrincipalId::SYSTEM, action, Resource::install());
+async fn record(
+    authorisation: &impl Authorisation,
+    audit: &impl Audit,
+    code: AuditCode,
+    action: Action,
+    principal: PrincipalId,
+) {
+    let decision = match authorisation
+        .check(PrincipalId::SYSTEM, action, Resource::install())
+        .await
+    {
+        Ok(decision) => decision,
+        Err(error) => {
+            tracing::error!(%error, code = code.code(), "a change to the install's rights could not be audited");
+            return;
+        }
+    };
     let event = AuditEvent {
         code,
         artefact: None,
