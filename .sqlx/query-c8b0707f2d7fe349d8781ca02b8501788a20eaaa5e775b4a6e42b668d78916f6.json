@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH given AS (\n                       INSERT INTO permission_grant\n                         (principal_id, action, repository, is_taken_back_when_undeclared)\n                       SELECT id, $1, NULL, true FROM principal\n                       WHERE name = ANY($2) AND kind = 'person' AND state = 'active'\n                       ON CONFLICT (principal_id, action, COALESCE(repository, '00000000-0000-0000-0000-000000000000'))\n                       DO NOTHING\n                       RETURNING principal_id\n                   )\n                   SELECT principal.id AS \"principal!\", principal.name AS \"name!\"\n                   FROM given JOIN principal ON principal.id = given.principal_id\n                   ORDER BY principal.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "principal!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c8b0707f2d7fe349d8781ca02b8501788a20eaaa5e775b4a6e42b668d78916f6"
+}
