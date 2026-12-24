@@ -2090,6 +2090,12 @@ export interface components {
              */
             isSeverityStated?: boolean | null;
             /**
+             * @description Whether the version of the component could be compared with the advisory's range; where it
+             *     could not, the advisory may affect it. Absent for a refusal naming no finding, or one kept
+             *     before it was recorded.
+             */
+            isVersionCompared?: boolean | null;
+            /**
              * @description The kind of rule that refused: `finding`, `licence`, `composition`, `age`,
              *     `advisory-data`, `signature` or `provenance`; `unknown` for a denial kept before its kind
              *     was recorded whose kind nothing it holds tells.

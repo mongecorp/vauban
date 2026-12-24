@@ -145,6 +145,7 @@ impl ForeseeJudgement for Foresee {
                     path: "/var/lib/dpkg/status".to_owned(),
                     severity: Severity::Medium,
                     is_severity_stated: true,
+                    is_version_compared: true,
                     scoring: Scoring::NotScoredYet,
                     fixed_version: None,
                 },
