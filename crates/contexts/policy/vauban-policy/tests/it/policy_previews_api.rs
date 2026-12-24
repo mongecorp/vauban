@@ -2,7 +2,8 @@
 //! across every declared repository; the preview's own address answers what is counted so far.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -13,7 +14,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
 use vauban_policy::application::port::{
-    PreviewDraft, ReachedRepositories, RepositoryNamesError, WaiverAccess, WaiverAccessError,
+    PreviewDraft, ReachedRepositories, RepositoryNames, RepositoryNamesError, WaiverAccess,
+    WaiverAccessError,
 };
 use vauban_policy::application::{DraftImpact, DraftPreviewError, PreviewCount, PreviewProgress};
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
@@ -81,6 +83,8 @@ enum Answer {
     Refused,
     Invalid,
     Unavailable,
+    /// Refusing in this many repositories, `team/app-0` onwards.
+    RefusingIn(usize),
 }
 
 /// Answers as the test says, remembering each draft started and each preview read.
@@ -111,6 +115,13 @@ impl Previews {
             Answer::Refused => Err(DraftPreviewError::Refused),
             Answer::Invalid => Err(InvalidPolicy::Unreadable("line 1".to_owned()).into()),
             Answer::Unavailable => Err(PreviewUnavailable("the previews are down".into()).into()),
+            Answer::RefusingIn(repositories) => {
+                let mut refusing = impact();
+                refusing.preview.counted.refused_by_repository = (0..repositories)
+                    .map(|at| (format!("team/app-{at}"), 1))
+                    .collect();
+                Ok(Some(refusing))
+            }
         }
     }
 }
@@ -171,16 +182,30 @@ impl PrincipalNames for Directory {
     }
 }
 
-/// The declared repositories, `released` and `remote/hub`.
-struct Released;
+/// The declared repositories, `released` and `remote/hub`; and how many times they are read.
+#[derive(Clone, Default)]
+struct Released {
+    reads: Arc<AtomicUsize>,
+}
 
 impl ReachedRepositories for Released {
     async fn authority_of(&self, name: &str) -> Result<Option<Uuid>, RepositoryNamesError> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
         Ok(match name {
             "released" => Some(RELEASED),
             "remote/hub" => Some(HUB),
             _ => None,
         })
+    }
+}
+
+impl RepositoryNames for Released {
+    async fn declared(&self) -> Result<Vec<(Uuid, String)>, RepositoryNamesError> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        Ok(vec![
+            (RELEASED, "released".to_owned()),
+            (HUB, "remote/hub".to_owned()),
+        ])
     }
 }
 
@@ -231,11 +256,19 @@ fn router(previews: &'static Previews) -> Router {
 }
 
 fn reading(previews: &'static Previews, readable: &'static [Uuid]) -> Router {
+    reading_through(previews, readable, Released::default())
+}
+
+fn reading_through(
+    previews: &'static Previews,
+    readable: &'static [Uuid],
+    repositories: Released,
+) -> Router {
     policy_previews_router(PolicyPreviewsApi::new(
         previews,
         Session,
         Directory,
-        Released,
+        repositories,
         Reading(readable),
     ))
 }
@@ -547,4 +580,25 @@ async fn each_reader_of_one_preview_is_named_only_what_they_may_read() {
             &serde_json::json!([{ "repository": "released", "artefacts": 1 }])
         )
     );
+}
+
+/// How many times the declared repositories are read to answer a preview refusing in `refusing`.
+async fn reads_answering(refusing: usize) -> usize {
+    let repositories = Released::default();
+    let router = reading_through(
+        previews(Answer::RefusingIn(refusing)),
+        &[HUB],
+        repositories.clone(),
+    );
+
+    answered(router, read_at(&address())).await;
+
+    repositories.reads.load(Ordering::Relaxed)
+}
+
+#[tokio::test]
+async fn a_preview_reads_the_repositories_as_often_whatever_how_many_it_refuses_in() {
+    let (few, many) = (reads_answering(2).await, reads_answering(50).await);
+
+    assert_eq!(few, many);
 }

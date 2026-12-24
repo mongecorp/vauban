@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use vauban_identity_contract::Caller;
 
-use super::port::{ReachedRepositories, RepositoryNamesError, WaiverAccess, WaiverAccessError};
+use super::port::{RepositoryNames, RepositoryNamesError, WaiverAccess, WaiverAccessError};
 
 /// What a preview refused in each repository, as its reader may be told it: by name where they
 /// may read the repository, counted together where they may not.
@@ -21,17 +21,24 @@ pub enum RefusalsUnreadable {
     Access(#[from] WaiverAccessError),
 }
 
-/// `refused` by repository, named only where `caller` may read the repository.
+/// `refused` by declared repository, named only where `caller` may read the repository; one
+/// not declared any more is counted with those it may not read.
 pub async fn readable_refusals(
-    repositories: &impl ReachedRepositories,
+    repositories: &impl RepositoryNames,
     access: &impl WaiverAccess,
     caller: &Caller,
     refused: BTreeMap<String, u64>,
 ) -> Result<ReadableRefusals, RefusalsUnreadable> {
-    let mut authorities = Vec::with_capacity(refused.len());
-    for name in refused.keys() {
-        authorities.push(repositories.authority_of(name).await?);
-    }
+    let declared: HashMap<String, uuid::Uuid> = repositories
+        .declared()
+        .await?
+        .into_iter()
+        .map(|(id, name)| (name, id))
+        .collect();
+    let authorities: Vec<_> = refused
+        .keys()
+        .map(|name| declared.get(name).copied())
+        .collect();
     let known: Vec<_> = authorities.iter().flatten().copied().collect();
     let readable = access.readable_among(caller, &known).await?;
     let mut refusals = ReadableRefusals::default();

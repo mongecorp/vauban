@@ -16,7 +16,7 @@ use vauban_identity_contract::{Caller, PrincipalNames, Sessions};
 
 use super::denials::{Affordance, Problem, caller, problem};
 use super::policy::{PolicyRuleView, rules_of, unreadable};
-use crate::application::port::{PreviewDraft, ReachedRepositories, WaiverAccess};
+use crate::application::port::{PreviewDraft, ReachedRepositories, RepositoryNames, WaiverAccess};
 use crate::application::{
     AuthorNames, DraftImpact, DraftPreviewError, ReadableRefusals, author_names, authors_of,
     readable_refusals, undeclared_among,
@@ -204,12 +204,17 @@ fn refusal(error: DraftPreviewError) -> Response {
 }
 
 /// The preview as `caller` may be told it `now`; none while what it names cannot be looked up.
-async fn said_of<P, S, N: PrincipalNames, R: ReachedRepositories, A: WaiverAccess>(
+async fn said_of<P, S, N, R, A>(
     api: &PolicyPreviewsApi<P, S, N, R, A>,
     caller: &Caller,
     impact: DraftImpact,
     now: OffsetDateTime,
-) -> Option<PolicyPreviewView> {
+) -> Option<PolicyPreviewView>
+where
+    N: PrincipalNames,
+    R: ReachedRepositories + RepositoryNames,
+    A: WaiverAccess,
+{
     let names = author_names(&api.names, authors_of(&impact.rules)).await;
     let undeclared = undeclared_among(&api.repositories, &impact.rules).await;
     let refused = impact.preview.counted.refused_by_repository.clone();
@@ -248,7 +253,7 @@ where
     P: PreviewDraft,
     S: Sessions,
     N: PrincipalNames,
-    R: ReachedRepositories,
+    R: ReachedRepositories + RepositoryNames,
     A: WaiverAccess,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -295,7 +300,7 @@ where
     P: PreviewDraft,
     S: Sessions,
     N: PrincipalNames,
-    R: ReachedRepositories,
+    R: ReachedRepositories + RepositoryNames,
     A: WaiverAccess,
 {
     let Ok(caller) = caller(&api.sessions, &headers).await else {
@@ -319,7 +324,7 @@ where
     P: PreviewDraft + 'static,
     S: Sessions + 'static,
     N: PrincipalNames + 'static,
-    R: ReachedRepositories + 'static,
+    R: ReachedRepositories + RepositoryNames + 'static,
     A: WaiverAccess + 'static,
 {
     Router::new()
