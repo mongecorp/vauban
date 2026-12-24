@@ -14,8 +14,12 @@ const REGISTRY = new URL(process.env['VAUBAN_REGISTRY_URL'] ?? 'http://localhost
 /** What a browser sends with a request from the SPA's own origin, which the API asks of a write. */
 const SAME_ORIGIN = { 'sec-fetch-site': 'same-origin' };
 const COSIGN = execFileSync('just', ['image', 'cosign-2']).toString().trim();
-/** A package JOURNEYS-ROBIN-1 affects, which states no severity and so counts as critical. */
-const VULNERABLE = 'pkg:deb/debian/journeys-robin-lib@1.3?distro=debian-12';
+/** A package SCENARIOS-SUPPLIED-1 affects, by the source package Debian files it under; it states
+ * no severity, so it counts as critical. */
+const VULNERABLE =
+  'pkg:deb/debian/scenarios-supplied-lib@1.0?distro=debian-12&upstream=scenarios-supplied-lib';
+/** The rule that refuses what the SBOM claims, beside the install's own. */
+const CRITICAL = `supplied-critical-${Date.now()}`;
 const UNREAD_COMPOSITION_RULE = 'kind = "composition_quality"\nrefuses_partial = false\n';
 
 /** docker's and cosign's logins and cosign's keys, apart from the machine's own. */
@@ -109,10 +113,16 @@ test.beforeAll(async ({ browser }) => {
   expect(found, 'the composition rule the install starts with').toContain(UNREAD_COMPOSITION_RULE);
   await saved(
     page.request,
-    found.replace(
-      UNREAD_COMPOSITION_RULE,
-      `${UNREAD_COMPOSITION_RULE}accepts_signed_supply = true\n`,
-    ),
+    `${found.replace(UNREAD_COMPOSITION_RULE, `${UNREAD_COMPOSITION_RULE}accepts_signed_supply = true\n`)}
+[[rules]]
+id = "${CRITICAL}"
+author = "${OPERATOR}"
+modified_at = "2026-12-24T00:00:00Z"
+
+[rules.rule]
+kind = "severity_threshold"
+minimum = "critical"
+`,
   );
   const enforced = await page.request.put(`/api/repository-enforcement/${REPOSITORY}`, {
     headers: SAME_ORIGIN,
@@ -157,7 +167,7 @@ test('an image Vauban could not read, judged on the SBOM its publisher signed wi
   let refusal = '';
   await expect
     .poll(() => (refusal = pulled(`@${image}`).said), { timeout: 150_000, intervals: [2_000] })
-    .toMatch(/refused by policy: rule `no-critical`/);
+    .toMatch(new RegExp(`refused by policy: rule \`${CRITICAL}\``));
 
   await page.goto(`/supply/artefacts/${image}`);
   const main = page.getByRole('main');
