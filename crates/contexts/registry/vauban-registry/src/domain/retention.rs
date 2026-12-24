@@ -21,14 +21,18 @@ pub struct HeldManifest {
     pub is_tagged: bool,
 }
 
-/// The manifests no retention rule keeps, each before the ones it lists. An image is a manifest no
-/// other held manifest lists and attached to none: `keep-last` counts images, tagged ones first,
-/// then most recent first, and `keep-days` keeps the recent ones. A kept image keeps what it lists
-/// and what is attached to it, all the way down; an attachment whose image is not held counts as
-/// no image, and only `keep-days` expires it. An untagged manifest nothing lists, pushed within
-/// `grace`, is kept as part of a push and counts as no image. Without a retention rule, nothing
-/// expires.
-pub fn expired(grace: Duration, rules: RepositoryRules, held: Vec<HeldManifest>) -> Vec<Digest> {
+/// The manifests no retention rule keeps, each before the ones it lists and those attached to it.
+/// An image is a manifest no other held manifest lists and attached to none: `keep-last` counts
+/// images, tagged ones first, then most recent first, and `keep-days` keeps the recent ones. A kept
+/// image keeps what it lists and what is attached to it, all the way down; an attachment whose image
+/// is not held counts as no image, and only `keep-days` expires it. An untagged manifest nothing
+/// lists, pushed within `grace`, is kept as part of a push and counts as no image. Without a
+/// retention rule, nothing expires.
+pub fn expired(
+    grace: Duration,
+    rules: RepositoryRules,
+    held: &[HeldManifest],
+) -> Vec<&HeldManifest> {
     if rules.keep_days.is_none() && rules.keep_last.is_none() {
         return Vec::new();
     }
@@ -61,44 +65,76 @@ pub fn expired(grace: Duration, rules: RepositoryRules, held: Vec<HeldManifest>)
         .map(|attachment| &attachment.digest);
     let being_pushed = being_pushed.into_iter().map(|manifest| &manifest.digest);
     let kept = kept_with_what_they_hold(
-        &held,
+        held,
         kept_images.chain(unheld_attachments).chain(being_pushed),
     );
     let expiring: Vec<&HeldManifest> = held
         .iter()
         .filter(|manifest| !kept.contains(&manifest.digest))
         .collect();
-    listers_first(expiring)
+    holders_first(expiring)
 }
 
-/// `expiring`, each manifest before the ones it lists.
-fn listers_first(expiring: Vec<&HeldManifest>) -> Vec<Digest> {
-    let mut listers: HashMap<&Digest, usize> = HashMap::new();
-    for manifest in &expiring {
-        for listed in &manifest.lists {
-            *listers.entry(listed).or_default() += 1;
-        }
+/// `expiring`, each manifest before the ones it lists and those attached to it. Where attachments
+/// go round in a circle, before the ones it lists alone.
+fn holders_first(expiring: Vec<&HeldManifest>) -> Vec<&HeldManifest> {
+    let attached = expiring
+        .iter()
+        .flat_map(|manifest| manifest.attached_to.iter().map(|to| (to, &manifest.digest)));
+    let mut ordered = in_order(&expiring, listed_by(&expiring).chain(attached));
+    if ordered.len() < expiring.len() {
+        let placed: HashSet<&Digest> = ordered.iter().map(|manifest| &manifest.digest).collect();
+        let circling: Vec<&HeldManifest> = expiring
+            .into_iter()
+            .filter(|manifest| !placed.contains(&manifest.digest))
+            .collect();
+        ordered.extend(in_order(&circling, listed_by(&circling)));
     }
-    let by_digest: HashMap<&Digest, &HeldManifest> = expiring
+    ordered
+}
+
+/// Each manifest of `listers` with each it lists.
+fn listed_by<'a>(listers: &[&'a HeldManifest]) -> impl Iterator<Item = (&'a Digest, &'a Digest)> {
+    listers.iter().flat_map(|manifest| {
+        manifest
+            .lists
+            .iter()
+            .map(|listed| (&manifest.digest, listed))
+    })
+}
+
+/// `manifests`, the first of each of `pairs` before its second; those in a circle, and what comes
+/// after them, are left out.
+fn in_order<'a>(
+    manifests: &[&'a HeldManifest],
+    pairs: impl Iterator<Item = (&'a Digest, &'a Digest)>,
+) -> Vec<&'a HeldManifest> {
+    let by_digest: HashMap<&Digest, &HeldManifest> = manifests
         .iter()
         .map(|manifest| (&manifest.digest, *manifest))
         .collect();
-    let mut ready: Vec<&HeldManifest> = expiring
+    let mut following: HashMap<&Digest, Vec<&Digest>> = HashMap::new();
+    let mut waited_for: HashMap<&Digest, usize> = HashMap::new();
+    for (first, second) in pairs.filter(|(first, _)| by_digest.contains_key(first)) {
+        following.entry(first).or_default().push(second);
+        *waited_for.entry(second).or_default() += 1;
+    }
+    let mut ready: Vec<&HeldManifest> = manifests
         .iter()
         .copied()
-        .filter(|manifest| !listers.contains_key(&manifest.digest))
+        .filter(|manifest| !waited_for.contains_key(&manifest.digest))
         .rev()
         .collect();
-    let mut ordered = Vec::with_capacity(expiring.len());
+    let mut ordered = Vec::with_capacity(manifests.len());
     while let Some(manifest) = ready.pop() {
-        ordered.push(manifest.digest.clone());
-        for listed in &manifest.lists {
-            let Some(count) = listers.get_mut(listed) else {
+        ordered.push(manifest);
+        for next in following.get(&manifest.digest).into_iter().flatten() {
+            let Some(count) = waited_for.get_mut(next) else {
                 continue;
             };
             *count -= 1;
             if *count == 0
-                && let Some(next) = by_digest.get(listed)
+                && let Some(next) = by_digest.get(next)
             {
                 ready.push(next);
             }
@@ -186,6 +222,13 @@ mod tests {
     }
 
     const GRACE: Duration = DAY;
+
+    fn expired(grace: Duration, rules: RepositoryRules, held: Vec<HeldManifest>) -> Vec<Digest> {
+        super::expired(grace, rules, &held)
+            .into_iter()
+            .map(|manifest| manifest.digest.clone())
+            .collect()
+    }
 
     fn rules(text: &str) -> RepositoryRules {
         text.parse().unwrap()
@@ -323,6 +366,24 @@ mod tests {
         assert_eq!(
             expired(GRACE, rules("keep-last=1"), held),
             [digest(2), digest(1)]
+        );
+    }
+
+    #[test]
+    fn expires_an_image_before_what_is_attached_to_it() {
+        let held = vec![attached(1, 3, 2), attached(2, 3, 3), held(3, 3), held(4, 1)];
+        assert_eq!(
+            expired(GRACE, rules("keep-last=1"), held),
+            [digest(3), digest(2), digest(1)]
+        );
+    }
+
+    #[test]
+    fn expires_two_manifests_each_attached_to_the_other() {
+        let held = vec![attached(1, 40, 2), attached(2, 40, 1)];
+        assert_eq!(
+            sorted(expired(GRACE, rules("keep-days=30"), held)),
+            sorted(vec![digest(1), digest(2)])
         );
     }
 }
