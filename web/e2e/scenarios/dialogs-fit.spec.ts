@@ -133,4 +133,29 @@ for (const { at, isTextDoubled } of SIZES) {
 
     await fitsTheWindow(page, promoting);
   });
+
+  test(`asking before a policy is saved fits the window, ${at}`, async ({ page }) => {
+    await signedIn(page, isTextDoubled);
+    await page.goto('/supply/policies');
+    const text = page.getByRole('textbox', { name: 'Policy as text' });
+    await text.fill(
+      (await text.inputValue()) +
+        `
+[[rules]]
+id = "fits-${Date.now()}"
+author = "${OPERATOR}"
+modified_at = "2026-12-16T00:00:00Z"
+disabled_for = ["scenarios/dialogs-undeclared-averylongsegmentwithnowheretobreak"]
+
+[rules.rule]
+kind = "severity_threshold"
+minimum = "high"
+`,
+    );
+    await page.getByRole('button', { name: 'Save…' }).click();
+    const saving = page.getByRole('dialog', { name: 'Save this policy?' });
+    await expect(saving.getByRole('button', { name: 'Save policy' })).toBeVisible();
+
+    await fitsTheWindow(page, saving);
+  });
 }

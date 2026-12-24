@@ -18,7 +18,7 @@ export class StaysInView {
   constructor() {
     classes(
       () =>
-        'bg-popover sticky -bottom-4 -mb-4 flex-row flex-wrap justify-end pb-4 sm:-bottom-6 sm:-mb-6 sm:pb-6 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:wrap-normal',
+        'bg-popover sticky -bottom-4 -mb-4 flex-row flex-wrap justify-end pb-4 sm:-bottom-6 sm:-mb-6 sm:pb-6 [&_button]:h-auto [&_button]:min-h-9 [&_button]:-scroll-mb-24 [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:wrap-normal',
     );
   }
 }
