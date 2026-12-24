@@ -167,7 +167,7 @@ describe('Denial', () => {
     const fixture = await opened(denial({ isVersionCompared: false }));
 
     expect(region(fixture, 'Why')).toContain(
-      'Its version could not be compared with the advisory, so it may be affected.',
+      `The version of ${OPENSSL} could not be compared with CVE-2026-1234, so it may be affected.`,
     );
     const remedy = region(fixture, 'What you can do');
     expect(remedy).toContain('That version fixes CVE-2026-1234.');
