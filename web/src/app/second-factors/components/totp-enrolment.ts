@@ -2,6 +2,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   ElementRef,
   inject,
   Injector,
@@ -15,6 +16,7 @@ import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { OwnFactors } from '../own-factors.service';
+import { FirstCodeField } from '@shared/first-code-field';
 import { Refusal } from '@shared/refusal';
 import { confirmSaid } from '../words';
 
@@ -22,10 +24,20 @@ type Affordance = components['schemas']['Affordance'];
 type Problem = components['schemas']['Problem'];
 type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 
+const WRONG_CODE = 'urn:vauban:problem:totp-code-wrong';
+
 /** Adds an authenticator app as offered: its setup key, then its name and first code. */
 @Component({
   selector: 'vb-totp-enrolment',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
+  imports: [
+    FirstCodeField,
+    FormRoot,
+    FormField,
+    HlmButtonImports,
+    HlmFieldImports,
+    HlmInputImports,
+    Refusal,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (awaiting(); as awaiting) {
@@ -53,24 +65,11 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
               }
             }
           </hlm-field>
-          <hlm-field>
-            <label hlmFieldLabel for="totp-code" i18n
-              >Code from your authenticator app (required)</label
-            >
-            <input
-              hlmInput
-              type="text"
-              id="totp-code"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              [formField]="totpForm.code"
-            />
-            @if (totpForm.code().touched()) {
-              @for (error of totpForm.code().errors(); track error) {
-                <hlm-field-error [validator]="error.kind">{{ error.message }}</hlm-field-error>
-              }
-            }
-          </hlm-field>
+          <vb-first-code-field
+            [fieldId]="'totp-code'"
+            [code]="totpForm.code"
+            [refusal]="codeRefusal()"
+          />
           <div class="flex gap-2">
             <button hlmBtn size="sm" type="submit" [disabled]="totpForm().submitting()">
               {{ confirmSaid(totpForm().submitting()) }}
@@ -94,7 +93,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
         Add an authenticator app
       </button>
     }
-    @if (refusal(); as refusal) {
+    @if (otherRefusal(); as refusal) {
       <vb-refusal class="mt-2 block" [problem]="refusal" />
     }
   `,
@@ -107,8 +106,15 @@ export class TotpEnrolment {
   public readonly offered = input.required<Affordance>();
 
   protected readonly awaiting = signal<TotpEnrolmentView | undefined>(undefined);
-  protected readonly refusal = signal<Problem | undefined>(undefined);
+  private readonly refusal = signal<Problem | undefined>(undefined);
   protected readonly isWaiting = signal(false);
+  protected readonly codeRefusal = computed(() => {
+    const refusal = this.refusal();
+    return refusal?.type === WRONG_CODE ? refusal.detail : undefined;
+  });
+  protected readonly otherRefusal = computed(() =>
+    this.codeRefusal() ? undefined : this.refusal(),
+  );
   protected readonly confirmSaid = confirmSaid;
 
   public readonly totpForm = form(

@@ -20,6 +20,7 @@ does yet.
 | None enrolled                        | "No authenticator app enrolled." / "No passkey enrolled."                      | `a11y/routes.spec.ts` › /supply/settings/second-factors (opened, state not asserted)                             |
 | A passkey added                      | the passkey listed by its name                                                 | `scenarios/passkey-sign-in.spec.ts`                                                                              |
 | Proof asked                          | "Prove it is you"                                                              | `scenarios/second-factor-states.spec.ts` › "issuing new recovery codes more than five minutes after signing in…" |
+| A wrong first code                   | the server's words beside the code field, without an error code                | `scenarios/second-factor-states.spec.ts` › "a wrong first code is refused beside its field…"                     |
 | Enrolment, rename or removal refused | the server's words, or "The passkey did not answer. Try again."                | `scenarios/second-factor-states.spec.ts` › "a passkey the person declines to create…"                            |
 | First recovery codes shown once      | "Your recovery codes — shown once, here, now"                                  | `journeys/second-factors.spec.ts` › "a principal’s first factor shows its ten recovery codes, once"              |
 | Asked before replacing the codes     | "Replace your recovery codes?", "The codes you hold now stop working at once." | `scenarios/second-factor-states.spec.ts` › "new recovery codes are shown once…"                                  |
@@ -33,6 +34,7 @@ does yet.
 | Each factor is read with its kind and its name                                  |        |      |
 | Removing a factor asks first, and focus is not lost when its row leaves         |        |      |
 | Adding an authenticator app puts focus in its name field                        |        |      |
+| A wrong first code is read with its field, which is said to be invalid          |        |      |
 | Recovery codes shown once are read one by one, and leaving is said to lose them |        |      |
 
 **Notes**
