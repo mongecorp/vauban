@@ -1,8 +1,9 @@
 //! `/api/policy-previews`: a draft policy, sent as text, starts a preview of what it would refuse
 //! across every declared repository; the preview's own address answers what is counted so far.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -12,7 +13,10 @@ use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, PrincipalNames, Sessions};
-use vauban_policy::application::port::{PreviewDraft, ReachedRepositories, RepositoryNamesError};
+use vauban_policy::application::port::{
+    PreviewDraft, ReachedRepositories, RepositoryNames, RepositoryNamesError, WaiverAccess,
+    WaiverAccessError,
+};
 use vauban_policy::application::{DraftImpact, DraftPreviewError, PreviewCount, PreviewProgress};
 use vauban_policy::domain::{AuthoredRule, InvalidPolicy, Rule};
 use vauban_policy::infrastructure::http::{
@@ -21,11 +25,18 @@ use vauban_policy::infrastructure::http::{
 use vauban_policy_contract::PreviewUnavailable;
 
 const SESSION: &str = "vauban_session=a-live-session";
+const BOBS_SESSION: &str = "vauban_session=bob";
+const HUB: Uuid = Uuid::from_u128(6);
+const RELEASED: Uuid = Uuid::from_u128(5);
 const DRAFT: &str = "[[rules]]\nid = \"worst-findings\"\n";
 const PREVIEW: Uuid = Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_0001);
 
 fn alice() -> PrincipalId {
     PrincipalId::from_uuid(Uuid::from_u128(7))
+}
+
+fn bob() -> PrincipalId {
+    PrincipalId::from_uuid(Uuid::from_u128(8))
 }
 
 fn impact() -> DraftImpact {
@@ -41,7 +52,10 @@ fn impact() -> DraftImpact {
                 judged: 5,
                 refused: 3,
                 refused_by_rule: BTreeMap::from([("worst-findings".to_owned(), 3)]),
-                refused_by_repository: BTreeMap::from([("remote/hub".to_owned(), 3)]),
+                refused_by_repository: BTreeMap::from([
+                    ("released".to_owned(), 1),
+                    ("remote/hub".to_owned(), 2),
+                ]),
                 served_unevaluated: 1,
                 pulled_recently: None,
                 released: 2,
@@ -69,6 +83,8 @@ enum Answer {
     Refused,
     Invalid,
     Unavailable,
+    /// Refusing in this many repositories, `team/app-0` onwards.
+    RefusingIn(usize),
 }
 
 /// Answers as the test says, remembering each draft started and each preview read.
@@ -99,6 +115,13 @@ impl Previews {
             Answer::Refused => Err(DraftPreviewError::Refused),
             Answer::Invalid => Err(InvalidPolicy::Unreadable("line 1".to_owned()).into()),
             Answer::Unavailable => Err(PreviewUnavailable("the previews are down".into()).into()),
+            Answer::RefusingIn(repositories) => {
+                let mut refusing = impact();
+                refusing.preview.counted.refused_by_repository = (0..repositories)
+                    .map(|at| (format!("team/app-{at}"), 1))
+                    .collect();
+                Ok(Some(refusing))
+            }
         }
     }
 }
@@ -132,6 +155,9 @@ impl Sessions for Session {
         if cookie_header == "vauban_session=undecidable" {
             return Err(IdentityError::Unavailable("sessions are down".into()));
         }
+        if cookie_header == BOBS_SESSION {
+            return Ok(Some(Caller::unscoped(bob())));
+        }
         Ok((cookie_header == SESSION).then(|| Caller::unscoped(alice())))
     }
 }
@@ -156,18 +182,94 @@ impl PrincipalNames for Directory {
     }
 }
 
-/// The one declared repository, `released`.
-struct Released;
+/// The declared repositories, `released` and `remote/hub`; and how many times they are read.
+#[derive(Clone, Default)]
+struct Released {
+    reads: Arc<AtomicUsize>,
+}
 
 impl ReachedRepositories for Released {
     async fn authority_of(&self, name: &str) -> Result<Option<Uuid>, RepositoryNamesError> {
-        Ok((name == "released").then_some(Uuid::from_u128(5)))
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        Ok(match name {
+            "released" => Some(RELEASED),
+            "remote/hub" => Some(HUB),
+            _ => None,
+        })
+    }
+}
+
+impl RepositoryNames for Released {
+    async fn declared(&self) -> Result<Vec<(Uuid, String)>, RepositoryNamesError> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        Ok(vec![
+            (RELEASED, "released".to_owned()),
+            (HUB, "remote/hub".to_owned()),
+        ])
+    }
+}
+
+/// What alice may read, of the declared repositories; bob reads `released` alone.
+struct Reading(&'static [Uuid]);
+
+impl WaiverAccess for Reading {
+    async fn may_read(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        unreachable!("a preview asks what is readable at once")
+    }
+
+    async fn may_waive(&self, _: &Caller, _: Uuid) -> Result<bool, WaiverAccessError> {
+        unreachable!("a preview waives nothing")
+    }
+
+    async fn waivable(&self, _: &Caller) -> Result<Vec<Uuid>, WaiverAccessError> {
+        unreachable!("a preview waives nothing")
+    }
+
+    async fn readable_among(
+        &self,
+        caller: &Caller,
+        authorities: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        let readable: &[Uuid] = if caller.principal() == bob() {
+            &[RELEASED]
+        } else {
+            self.0
+        };
+        Ok(authorities
+            .iter()
+            .copied()
+            .filter(|authority| readable.contains(authority))
+            .collect())
+    }
+
+    async fn waivable_among(
+        &self,
+        _: &Caller,
+        _: &[Uuid],
+    ) -> Result<HashSet<Uuid>, WaiverAccessError> {
+        unreachable!("a preview waives nothing")
     }
 }
 
 fn router(previews: &'static Previews) -> Router {
+    reading(previews, &[RELEASED, HUB])
+}
+
+fn reading(previews: &'static Previews, readable: &'static [Uuid]) -> Router {
+    reading_through(previews, readable, Released::default())
+}
+
+fn reading_through(
+    previews: &'static Previews,
+    readable: &'static [Uuid],
+    repositories: Released,
+) -> Router {
     policy_previews_router(PolicyPreviewsApi::new(
-        previews, Session, Directory, Released,
+        previews,
+        Session,
+        Directory,
+        repositories,
+        Reading(readable),
     ))
 }
 
@@ -229,7 +331,10 @@ fn representation() -> serde_json::Value {
         "pulledRecently": null,
         "released": 2,
         "neither": 1,
-        "refusedByRepository": [{ "repository": "remote/hub", "artefacts": 3 }],
+        "refusedByRepository": [
+            { "repository": "released", "artefacts": 1 },
+            { "repository": "remote/hub", "artefacts": 2 },
+        ],
         "rules": [{
             "id": "worst-findings",
             "kind": "signature_required",
@@ -395,4 +500,105 @@ async fn a_draft_larger_than_any_policy_is_too_large_and_not_previewed() {
         (status, previews.started.lock().expect("unpoisoned").len()),
         (StatusCode::PAYLOAD_TOO_LARGE, 0)
     );
+}
+
+/// What a preview answers whoever `cookie` names, reading `readable` of the repositories.
+async fn read_by(cookie: &str, readable: &'static [Uuid]) -> serde_json::Value {
+    let request = Request::get(address())
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .expect("a request");
+    answered(reading(previews(Answer::Impact), readable), request)
+        .await
+        .2
+}
+
+#[tokio::test]
+async fn a_preview_names_the_repositories_its_reader_may_read_and_counts_the_others() {
+    let preview = read_by(SESSION, &[HUB]).await;
+
+    assert_eq!(
+        (
+            &preview["refusedByRepository"],
+            &preview["refusedElsewhere"]
+        ),
+        (
+            &serde_json::json!([{ "repository": "remote/hub", "artefacts": 2 }]),
+            &serde_json::json!({ "repositories": 1, "artefacts": 1 })
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_preview_counts_nothing_elsewhere_for_a_reader_of_every_repository() {
+    let preview = read_by(SESSION, &[RELEASED, HUB]).await;
+
+    assert_eq!(preview["refusedElsewhere"], serde_json::Value::Null);
+}
+
+#[tokio::test]
+async fn a_preview_names_no_repository_to_a_reader_of_none_and_keeps_its_totals() {
+    let preview = read_by(SESSION, &[]).await;
+
+    assert_eq!(
+        (
+            &preview["refusedByRepository"],
+            &preview["refusedElsewhere"],
+            &preview["refused"],
+            &preview["judged"]
+        ),
+        (
+            &serde_json::json!([]),
+            &serde_json::json!({ "repositories": 2, "artefacts": 3 }),
+            &serde_json::json!(3),
+            &serde_json::json!(5)
+        )
+    );
+}
+
+#[tokio::test]
+async fn each_reader_of_one_preview_is_named_only_what_they_may_read() {
+    let previews = previews(Answer::Impact);
+    let router = reading(previews, &[HUB]);
+    let asked = |cookie: &str| {
+        Request::get(address())
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .expect("a request")
+    };
+
+    let alice_s = answered(router.clone(), asked(SESSION)).await.2;
+    let bob_s = answered(router, asked(BOBS_SESSION)).await.2;
+
+    assert_eq!(
+        (
+            &alice_s["refusedByRepository"],
+            &bob_s["refusedByRepository"]
+        ),
+        (
+            &serde_json::json!([{ "repository": "remote/hub", "artefacts": 2 }]),
+            &serde_json::json!([{ "repository": "released", "artefacts": 1 }])
+        )
+    );
+}
+
+/// How many times the declared repositories are read to answer a preview refusing in `refusing`.
+async fn reads_answering(refusing: usize) -> usize {
+    let repositories = Released::default();
+    let router = reading_through(
+        previews(Answer::RefusingIn(refusing)),
+        &[HUB],
+        repositories.clone(),
+    );
+
+    answered(router, read_at(&address())).await;
+
+    repositories.reads.load(Ordering::Relaxed)
+}
+
+#[tokio::test]
+async fn a_preview_reads_the_repositories_as_often_whatever_how_many_it_refuses_in() {
+    let (few, many) = (reads_answering(2).await, reads_answering(50).await);
+
+    assert_eq!(few, many);
 }

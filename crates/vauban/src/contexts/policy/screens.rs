@@ -156,5 +156,6 @@ fn policies(screens: &Screens) -> Router {
         screens.caller(),
         PostgresAuditNames::new(pool.clone()),
         screens.directory(),
+        AuthorisedWaiverAccess::new(screens.authorisation()),
     )))
 }

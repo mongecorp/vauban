@@ -427,7 +427,8 @@ that nothing the install runs on is refused on the way.
    `registry.repositories` declares, by the name before its first `=` or `;`.
 
 5. Ask what these two alone would refuse, which puts nothing in force. It counts what every
-   repository holds, those you may not read included:
+   repository holds; a preview names the repositories its reader may read, and counts the others in
+   `refusedElsewhere`:
 
    ```sh
    PREVIEW=$(curl --fail-with-body --cookie session -H "Origin: $VAUBAN" \

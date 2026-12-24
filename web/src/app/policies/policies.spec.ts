@@ -246,6 +246,20 @@ describe('Policies', () => {
     expect(document.querySelector('[role="dialog"] input')).toBeNull();
   });
 
+  it('counts what the draft would refuse in repositories its reader may not read, naming none', async () => {
+    const fixture = await opened();
+
+    await drafted(
+      fixture,
+      impact({
+        refusedByRepository: [],
+        refusedElsewhere: { repositories: 2, artefacts: 3 },
+      }),
+    );
+
+    expect(dialog()).toContain('3 in 2 repositories you may not read');
+  });
+
   it('shows the draft’s rules as the server reads them', async () => {
     const fixture = await opened();
 
