@@ -155,32 +155,46 @@ async fn the_attached_documents_layer_carries_its_file_name() {
     );
 }
 
+/// Pushes `manifest` to the registry's repository by its digest, as any client may; answers it.
+async fn pushed_by_digest(registry: &Registry, manifest: Vec<u8>) -> String {
+    let digest = oci::blob_digest(&manifest);
+    let uri = format!("/v2/{}/manifests/{digest}", registry.name);
+    let pushed = registry
+        .send(
+            Method::PUT,
+            &uri,
+            &[("content-type", OCI_MANIFEST)],
+            manifest,
+        )
+        .await;
+    assert_eq!(pushed.status, StatusCode::CREATED);
+    digest
+}
+
 #[tokio::test]
 async fn a_document_attached_before_it_had_a_file_name_is_kept_as_it_is_when_attached_again() {
     let registry = Registry::start().await;
     let (subject_manifest, subject) = registry.pushed_manifest("v1").await;
     let config = registry.empty_config().await;
     let layer = registry.uploaded_blob_of(SBOM).await;
-    let unnamed = serde_json::to_vec(&serde_json::json!({
-        "schemaVersion": 2,
-        "mediaType": OCI_MANIFEST,
-        "artifactType": CYCLONEDX,
-        "config": { "mediaType": "application/vnd.oci.empty.v1+json", "digest": config, "size": 2 },
-        "layers": [{ "mediaType": CYCLONEDX, "digest": layer, "size": SBOM.len() }],
-        "subject": { "mediaType": OCI_MANIFEST, "digest": subject, "size": subject_manifest.len() },
-    }))
-    .expect("a manifest serialises");
-    let before = oci::blob_digest(&unnamed);
-    let uri = format!("/v2/{}/manifests/{before}", registry.name);
-    let pushed = registry
-        .send(
-            Method::PUT,
-            &uri,
-            &[("content-type", OCI_MANIFEST)],
-            unnamed,
-        )
-        .await;
-    assert_eq!(pushed.status, StatusCode::CREATED);
+    // The bytes attaching wrote before a layer carried its file name, keys in the order written.
+    let unnamed = format!(
+        concat!(
+            r#"{{"artifactType":"{cyclonedx}","#,
+            r#""config":{{"digest":"{config}","mediaType":"application/vnd.oci.empty.v1+json","size":2}},"#,
+            r#""layers":[{{"digest":"{layer}","mediaType":"{cyclonedx}","size":{size}}}],"#,
+            r#""mediaType":"{manifest}","schemaVersion":2,"#,
+            r#""subject":{{"digest":"{subject}","mediaType":"{manifest}","size":{subject_size}}}}}"#,
+        ),
+        cyclonedx = CYCLONEDX,
+        config = config,
+        layer = layer,
+        size = SBOM.len(),
+        manifest = OCI_MANIFEST,
+        subject = subject,
+        subject_size = subject_manifest.len(),
+    );
+    let before = pushed_by_digest(&registry, unnamed.into_bytes()).await;
 
     let again = attached(&registry, &subject).await;
 
@@ -188,5 +202,36 @@ async fn a_document_attached_before_it_had_a_file_name_is_kept_as_it_is_when_att
     assert_eq!(
         (again.to_string(), listed.as_array().map(Vec::len)),
         (before, Some(1))
+    );
+}
+
+#[tokio::test]
+async fn a_referrer_another_pushed_with_the_same_first_layer_and_another_is_not_taken_for_vaubans()
+{
+    let registry = Registry::start().await;
+    let (subject_manifest, subject) = registry.pushed_manifest("v1").await;
+    let config = registry.empty_config().await;
+    let layer = registry.uploaded_blob_of(SBOM).await;
+    let other = registry.uploaded_blob_of(b"another document").await;
+    let theirs = serde_json::to_vec(&serde_json::json!({
+        "schemaVersion": 2,
+        "mediaType": OCI_MANIFEST,
+        "artifactType": CYCLONEDX,
+        "config": { "mediaType": "application/vnd.oci.empty.v1+json", "digest": config, "size": 2 },
+        "layers": [
+            { "mediaType": CYCLONEDX, "digest": layer, "size": SBOM.len() },
+            { "mediaType": CYCLONEDX, "digest": other, "size": 16 },
+        ],
+        "subject": { "mediaType": OCI_MANIFEST, "digest": subject, "size": subject_manifest.len() },
+    }))
+    .expect("a manifest serialises");
+    let theirs = pushed_by_digest(&registry, theirs).await;
+
+    let ours = attached(&registry, &subject).await;
+
+    let listed = registry.referrers(&subject, "").await.json()["manifests"].clone();
+    assert_eq!(
+        (ours.to_string() == theirs, listed.as_array().map(Vec::len)),
+        (false, Some(2))
     );
 }
