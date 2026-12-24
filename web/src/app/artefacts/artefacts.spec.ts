@@ -750,6 +750,30 @@ describe('Artefacts', () => {
     expect(heard).toEqual(['Showing artefacts matching “api”, pending, newest push first.']);
   });
 
+  it('still says what the list shows when it changes another way while focus stays on it', async () => {
+    const fixture = await opened();
+    await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));
+    control('Narrow to Pending')!.click();
+    await settled(fixture);
+    server
+      .expectOne((request) => request.url === ARTEFACTS.href)
+      .flush(page({ artefacts: [PENDING] }), OK);
+    await settled(fixture);
+    await new Promise((later) => setTimeout(later));
+    const heard = listening();
+
+    const available = fixture.debugElement.injector.get(AvailableArtefacts);
+    const filtered = available.filter({ ...NO_FILTERS, q: 'api' });
+    server.expectOne((request) => request.url === ARTEFACTS.href).flush(page(), OK);
+    await filtered;
+    await settled(fixture);
+
+    expect([heard, document.activeElement]).toEqual([
+      ['Showing artefacts matching “api”, newest push first.'],
+      document.querySelector('vb-list-statement p'),
+    ]);
+  });
+
   it('moves focus to what the list shows once narrowed to Pending', async () => {
     const fixture = await opened();
     await narrowedToNonCompliant(fixture, page({ pendingLeftOut: 3 }));

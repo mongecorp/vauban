@@ -57,13 +57,7 @@ function shortened(value: string): string {
   host: { class: 'flex flex-col gap-2' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p
-      #said
-      class="text-sm"
-      [attr.aria-live]="isLive() ? 'polite' : 'off'"
-      tabindex="-1"
-      (blur)="isLive.set(true)"
-    >
+    <p #said class="text-sm" [attr.aria-live]="isLive() ? 'polite' : 'off'" tabindex="-1">
       @if (refused().length > 0) {
         <ng-container i18n>
           {refused().length, plural,
@@ -99,7 +93,7 @@ export class ListStatement {
   private readonly clearings = viewChildren<ElementRef<HTMLButtonElement>>('clearing');
   /** The filters refused when a clear was asked, until the list answers with others. */
   private refusedWhenCleared: string | undefined;
-  /** Announces its changes; not while focus is on it, or moving to it, where it is read anyway. */
+  /** Announces its changes; not the one that moves focus to it, where it is read anyway. */
   protected readonly isLive = signal(true);
 
   /** The filters in force, said in words. */
@@ -129,15 +123,16 @@ export class ListStatement {
     });
   }
 
-  /** Stops announcing what the list says, until focus has moved to it and left it. */
+  /** Stops announcing what the list says, until focus has moved to it. */
   public hush() {
     this.isLive.set(false);
   }
 
-  /** Moves focus to what the list says it shows, which reads it there. */
+  /** Moves focus to what the list says it shows, which reads it there, then announces again. */
   public focus() {
     this.isLive.set(false);
     this.said().nativeElement.focus();
+    setTimeout(() => this.isLive.set(true));
   }
 
   protected cleared(filter: string) {
