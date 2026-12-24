@@ -16,6 +16,7 @@ import {
 import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
+import { Sending } from '@shared/sending';
 import { WHY_IT_EXPIRES, WHY_MANDATORY } from '@shared/why-mandatory';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
@@ -53,6 +54,7 @@ const DAYS_BEFORE_EXPIRY = 30;
     HlmInputImports,
     NgTemplateOutlet,
     Refusal,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -200,7 +202,7 @@ const DAYS_BEFORE_EXPIRY = 30;
               #grantButton
               hlmBtn
               type="button"
-              [disabled]="isGranting()"
+              [vbSending]="isGranting()"
               (keydown)="ignoreHeld($event)"
               (click)="granted(shown)"
             >
@@ -216,7 +218,7 @@ const DAYS_BEFORE_EXPIRY = 30;
           </div>
         } @else {
           <div>
-            <button #reviewButton hlmBtn type="submit" [disabled]="isReviewing()">
+            <button #reviewButton hlmBtn type="submit" [vbSending]="isReviewing()">
               @if (isReviewing()) {
                 <ng-container i18n>Reviewing…</ng-container>
               } @else {
@@ -284,7 +286,9 @@ export class GrantForm {
     {
       submission: {
         action: async () => {
-          this.consider.emit(this.considered());
+          if (!this.isReviewing()) {
+            this.consider.emit(this.considered());
+          }
         },
       },
     },
@@ -342,6 +346,9 @@ export class GrantForm {
   }
 
   protected granted(consequence: Consequence) {
+    if (this.isGranting()) {
+      return;
+    }
     const { justification, expiresOn } = this.grantForm().value();
     this.grant.emit({
       ...consequence.waiver,

@@ -733,7 +733,7 @@ test('a person narrows the artefacts to npm, and finds them so when they come ba
   expect(npm(['publish', '--access', 'public'], written(name, '1.0.0')).status).toBe(0);
   await page.goto('/supply/artefacts');
 
-  await page.getByLabel('Ecosystem').selectOption('npm');
+  await page.getByLabel('Ecosystem', { exact: true }).selectOption('npm');
   await page.getByRole('button', { name: 'Filter' }).click();
 
   await expect(page.getByText('Showing artefacts from npm, newest push first.')).toBeVisible();

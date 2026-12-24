@@ -8,6 +8,7 @@ import { HlmInputImports } from '@spartan-ng/helm/input';
 import { HlmInputGroupImports } from '@spartan-ng/helm/input-group';
 import { ProofAsked } from '@core/fresh-proof/fresh-proof';
 import { PasswordReveal } from './password-reveal';
+import { Sending } from './sending';
 
 /** Asks for a fresh proof of the second factor while the server holds a change for one. */
 @Component({
@@ -23,6 +24,7 @@ import { PasswordReveal } from './password-reveal';
     HlmInputImports,
     HlmInputGroupImports,
     PasswordReveal,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -57,9 +59,7 @@ import { PasswordReveal } from './password-reveal';
                     }
                   }
                 </hlm-field>
-                <button hlmBtn type="submit" [disabled]="codeForm().submitting()" i18n>
-                  Confirm
-                </button>
+                <button hlmBtn type="submit" [vbSending]="isProving()" i18n>Confirm</button>
               </form>
             }
             @if (asked.refusal.affordances.proveWithPassword) {
@@ -86,13 +86,18 @@ import { PasswordReveal } from './password-reveal';
                     }
                   }
                 </hlm-field>
-                <button hlmBtn type="submit" [disabled]="passwordForm().submitting()" i18n>
-                  Confirm
-                </button>
+                <button hlmBtn type="submit" [vbSending]="isProving()" i18n>Confirm</button>
               </form>
             }
             @if (asked.refusal.affordances.proveWithPasskey) {
-              <button hlmBtn variant="outline" type="button" (click)="passkey.emit()" i18n>
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                [vbSending]="isProving()"
+                (click)="passkey.emit()"
+                i18n
+              >
                 Use a passkey
               </button>
             }
@@ -115,6 +120,8 @@ export class FreshProofDialog {
   public readonly asked = input<ProofAsked | undefined>();
   /** Why the last proof was refused. */
   public readonly refusal = input<string | undefined>();
+  /** Whether the server is still being asked about the last proof. */
+  public readonly isProving = input(false);
   /** A code typed to prove the second factor. */
   public readonly code = output<string>();
   /** The password of a principal holding no second factor, typed to prove the session. */

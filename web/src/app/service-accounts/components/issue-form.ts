@@ -13,6 +13,7 @@ import { form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { Refusal } from '@shared/refusal';
 import { isSameEntry, ScopeChoices } from '@shared/scope-choices';
+import { Sending } from '@shared/sending';
 import { HlmButtonImports } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
@@ -37,6 +38,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
     HlmInputImports,
     Refusal,
     ScopeChoices,
+    Sending,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -93,7 +95,7 @@ const EXPIRIES = [30, 90, 180, 365] as const;
       }
       <p class="font-medium" i18n>This token is shown once and never again.</p>
       <div class="flex gap-2">
-        <button hlmBtn type="submit" [disabled]="issueForm().submitting()">
+        <button hlmBtn type="submit" [vbSending]="issueForm().submitting()">
           @if (issueForm().submitting()) {
             <ng-container i18n>Issuing…</ng-container>
           } @else {
