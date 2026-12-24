@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utoipa::{IntoParams, ToSchema};
 use vauban_identity_contract::{Authorisation, PrincipalId};
+use vauban_long_reads::stopped;
 
 use super::session::{Affordance, Problem};
 use super::{AuditApi, cookie};
@@ -150,9 +151,7 @@ fn refused(error: AuditReadingError) -> Response {
             "Only an install administrator may do this.",
         )
         .into_response(),
-        AuditReadingError::Store(_) | AuditReadingError::Authorisation(_) => {
-            unavailable().into_response()
-        }
+        error => stopped(&error).unwrap_or_else(|| unavailable().into_response()),
     }
 }
 

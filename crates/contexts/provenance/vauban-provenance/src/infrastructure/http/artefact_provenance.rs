@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use utoipa::ToSchema;
 use vauban_identity_contract::{Caller, Sessions};
+use vauban_long_reads::stopped;
 use vauban_registry::contract::ArtefactPlacements;
 use vauban_storage::contract::Digest;
 
@@ -225,7 +226,7 @@ where
         Ok(None) => unknown(),
         Err(error) => {
             tracing::error!(%error, "an artefact's provenance could not be read");
-            unavailable()
+            stopped(&error).unwrap_or_else(unavailable)
         }
     }
 }
