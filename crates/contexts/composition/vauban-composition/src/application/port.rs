@@ -155,6 +155,15 @@ pub trait CompositionRecords: Send + Sync {
         held_as: &Occurrence,
     ) -> impl Future<Output = Result<bool, RecordsError>> + Send;
 
+    /// Keeps that nothing composes `digest`, pushed to `repository`, and announces it undetermined,
+    /// once, where an SBOM was supplied for it before it arrived.
+    fn record_never_composed(
+        &self,
+        repository: &str,
+        media_type: &str,
+        digest: &Digest,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
     /// Records what `sbom`, pushed to `repository`, claims of `subject`, once, reconciled with the
     /// subject's composition if it is already recorded; a subject recorded unknown is announced
     /// undetermined again, as an SBOM may now stand in for it.

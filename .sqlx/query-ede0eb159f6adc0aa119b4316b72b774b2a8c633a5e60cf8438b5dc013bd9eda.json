@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(bool_and(NOT is_composable AND media_type <> ALL($2)), false)\n                      AS \"is_never_composed!\"\n             FROM artefact_composability WHERE artefact_digest = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_never_composed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ede0eb159f6adc0aa119b4316b72b774b2a8c633a5e60cf8438b5dc013bd9eda"
+}

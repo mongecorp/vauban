@@ -9,7 +9,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use support::{
-    DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, image_manifest, layer, referrer_manifest,
+    DPKG_STATUS, Entry, Held, IMAGE_MANIFEST, MemoryStore, NO_ROOT_FILESYSTEM, image_manifest,
+    layer, manifest_with_config, referrer_manifest,
 };
 use vauban_composition::contract::{ArtefactCompositions, COMPOSITION_UNDETERMINED, SuppliedSboms};
 use vauban_composition::domain::{Composer, Extractor, TraversalLimits};
@@ -24,6 +25,8 @@ use vauban_storage::contract::Digest;
 
 const LOCAL_DATABASE: &str = "postgres://vauban_app:app_pw@localhost:5432/vauban";
 const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
+const IMAGE_INDEX: &str = "application/vnd.oci.image.index.v1+json";
+const HELM_CONFIG: &str = "application/vnd.cncf.helm.config.v1+json";
 const PUBLISHER: &str = "0192a6b4-1c2d-7e3f-8a9b-0c1d2e3f4a5b";
 const ZLIB: &str = "pkg:deb/zlib1g@1.3?arch=amd64";
 const ZLIB_PACKAGE: &[u8] =
@@ -46,6 +49,30 @@ struct Pushed {
 fn pushed(image_layers: &[Vec<u8>]) -> Pushed {
     let (store, layer_digests) = MemoryStore::of(image_layers);
     let image = store.hold_manifest(image_manifest(&layer_digests));
+    with_its_sbom(store, image)
+}
+
+/// A Helm chart, of a type nothing composes, and an SBOM pushed as its referrer.
+fn chart() -> Pushed {
+    let (store, layer_digests) = MemoryStore::of(&[]);
+    let config = store.hold_manifest(NO_ROOT_FILESYSTEM.to_vec());
+    let chart = manifest_with_config(HELM_CONFIG, &config, &layer_digests);
+    let chart = store.hold_manifest(chart);
+    with_its_sbom(store, chart)
+}
+
+/// An image index listing no image, and an SBOM pushed as its referrer.
+fn index() -> Pushed {
+    let (store, _) = MemoryStore::of(&[]);
+    let index = json!({
+        "schemaVersion": 2, "mediaType": IMAGE_INDEX, "manifests": [],
+        "annotations": { "marked": uuid::Uuid::now_v7().to_string() },
+    });
+    let index = store.hold_manifest(index.to_string().into_bytes());
+    with_its_sbom(store, index)
+}
+
+fn with_its_sbom(store: MemoryStore, image: Digest) -> Pushed {
     let document = serde_json::to_vec(&json!({
         "bomFormat": "CycloneDX",
         "specVersion": "1.6",
@@ -72,7 +99,12 @@ fn readable() -> Pushed {
 
 /// The registry's `artefact.ingested` of `digest` delivered, both still held.
 async fn delivered(pushed: &Pushed, pool: &PgPool, digest: &Digest) {
-    delivered_while(both_held(pushed), pushed, pool, digest).await;
+    delivered_as(IMAGE_MANIFEST, pushed, pool, digest).await;
+}
+
+/// The registry's `artefact.ingested` of `digest`, of `media_type`, delivered, both still held.
+async fn delivered_as(media_type: &'static str, pushed: &Pushed, pool: &PgPool, digest: &Digest) {
+    ingested_while(both_held(pushed), media_type, pushed, pool, digest).await;
 }
 
 /// The registry's `artefact.ingested` of `digest` delivered while `holdings` stand.
@@ -82,17 +114,27 @@ async fn delivered_while(
     pool: &PgPool,
     digest: &Digest,
 ) {
+    ingested_while(holdings, IMAGE_MANIFEST, pushed, pool, digest).await;
+}
+
+async fn ingested_while(
+    holdings: impl ArtefactHoldings + 'static,
+    media_type: &'static str,
+    pushed: &Pushed,
+    pool: &PgPool,
+    digest: &Digest,
+) {
     let traversal = StoredLayerTraversal::new(pushed.store.clone(), TraversalLimits::default());
     let composer = Composer::new(
         StoredImageManifests::new(pushed.store.clone()),
         Extractor::new(traversal, TemporaryRpmSqlite::default()),
         PostgresCompositionRecords::new(pool.clone()),
-        Held::As(IMAGE_MANIFEST),
+        Held::As(media_type),
     );
     let ingested = serde_json::to_value(ArtefactIngested {
         repository: "library/app".to_owned(),
         digest: digest.to_string(),
-        media_type: IMAGE_MANIFEST.to_owned(),
+        media_type: media_type.to_owned(),
         pushed_by: Some(PUBLISHER.to_owned()),
         held_as: None,
     })
@@ -625,4 +667,106 @@ async fn a_signature_replayed_after_one_announced_without_its_revision_announces
     provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
 
     assert_eq!(undetermined(&pool, &pushed.image).await.len(), 4);
+}
+
+/// How often the chart was announced, and whether its facts moved past `before`.
+async fn announced_since(pool: &PgPool, chart: &Digest, before: i64) -> (usize, bool) {
+    (
+        undetermined(pool, chart).await.len(),
+        facts_version(pool, chart).await > before,
+    )
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_for_a_chart_announces_it_though_nothing_composes_it() {
+    let pool = pool().await;
+    let pushed = chart();
+    delivered(&pushed, &pool, &pushed.image).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        announced_since(&pool, &pushed.image, before).await,
+        (1, true)
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_signed_for_a_chart_announces_it_once() {
+    let pool = pool().await;
+    let pushed = chart();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(
+        announced_since(&pool, &pushed.image, before).await,
+        (2, true)
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_of_a_chart_deleted_announces_the_chart() {
+    let pool = pool().await;
+    let pushed = chart();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    let before = facts_version(&pool, &pushed.image).await;
+
+    holdings_changed(sbom_deleted(&pushed), &pool, &pushed.sbom).await;
+
+    assert_eq!(
+        announced_since(&pool, &pushed.image, before).await,
+        (2, true)
+    );
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_before_its_image_is_composed_announces_nothing_of_it_yet() {
+    let pool = pool().await;
+    let pushed = unreadable();
+
+    delivered(&pushed, &pool, &pushed.sbom).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 0);
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_and_signed_before_its_chart_announces_the_chart_once_it_arrives() {
+    let pool = pool().await;
+    let pushed = chart();
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.image).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_chart_no_sbom_is_supplied_for_is_not_announced() {
+    let pool = pool().await;
+    let pushed = chart();
+
+    delivered(&pushed, &pool, &pushed.image).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 0);
+}
+
+#[tokio::test]
+async fn an_sbom_supplied_for_an_image_index_announces_nothing_of_it() {
+    let pool = pool().await;
+    let pushed = index();
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    delivered_as(IMAGE_INDEX, &pushed, &pool, &pushed.image).await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 0);
 }
