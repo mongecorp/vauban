@@ -471,7 +471,8 @@ does: give the route to `serve` a `BackendTrafficPolicy` whose `timeout.http.con
 is below the stalled-connection limit, such as `60s`.
 
 An access proxy that asks for its own sign-in must let `/v2`, `/npm` and `/maven` through: Docker, npm,
-Maven and the like sign in to Vauban itself, and cannot answer another sign-in page.
+Maven and the like sign in to Vauban itself, and cannot answer another sign-in page. The same goes for
+`/api/verdict` and `/api/promotions` where a pipeline calls them with a token.
 
 HAProxy built on OpenSSL 3.5 takes the same group list in `curves`; Envoy, Traefik and the
 others offer the hybrid exchange from their own versions.
