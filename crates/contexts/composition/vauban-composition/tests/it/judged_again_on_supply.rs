@@ -607,3 +607,22 @@ async fn an_sbom_signed_before_its_supply_is_delivered_is_announced_by_its_suppl
 
     assert_eq!(undetermined(&pool, &pushed.image).await.len(), 2);
 }
+
+#[tokio::test]
+async fn a_signature_replayed_after_one_announced_without_its_revision_announces_nothing_more() {
+    let pool = pool().await;
+    let pushed = unreadable();
+    delivered(&pushed, &pool, &pushed.image).await;
+    delivered(&pushed, &pool, &pushed.sbom).await;
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+    provenance_announced(
+        both_held(&pushed),
+        &pool,
+        json!({ "artefact": pushed.sbom.to_string() }),
+    )
+    .await;
+
+    provenance_changed(both_held(&pushed), &pool, &pushed.sbom, 10).await;
+
+    assert_eq!(undetermined(&pool, &pushed.image).await.len(), 4);
+}
