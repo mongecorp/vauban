@@ -325,6 +325,26 @@ describe('Affected', () => {
     expect(section(fixture, 'undetermined')).toMatch(/left-pad@1\.0\.0.*Partial composition/);
   });
 
+  it('shows only the count of a group that lists no artefact, without a heading', async () => {
+    const fixture = await opened(
+      answer({
+        affected: { count: 0, artefacts: [], links: {} },
+        undetermined: {
+          count: 2,
+          causes: [{ cause: 'not-analysed', count: 2 }],
+          artefacts: [],
+          links: {},
+        },
+      }),
+    );
+
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('h2')).toHaveLength(0);
+    expect(figures(fixture).slice(0, 2)).toEqual([
+      '✕ Affected 0',
+      '⚠ Undetermined — cannot tell 2 2 Not yet analysed',
+    ]);
+  });
+
   it('says no feed knows an id it resolves to no record', async () => {
     const fixture = await opened(
       answer({

@@ -8,7 +8,7 @@ mod answer;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
-use vauban_composition::contract::{CompleteCompositions, ReadModelError};
+use vauban_composition::contract::{CompleteCompositions, IncompleteComposition, ReadModelError};
 use vauban_identity_contract::Caller;
 use vauban_registry::contract::{
     HeldArtefactsUnavailable, HeldUnder, Placement, PlacementsAmong, PlacementsError,
@@ -17,7 +17,8 @@ use vauban_registry::contract::{
 use vauban_storage::contract::Digest;
 
 use super::port::{
-    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, FeedsAccessError,
+    AdvisoryReference, AdvisoryResolution, AffectedAccess, AffectedArtefacts, ArtefactFound,
+    FeedsAccessError,
 };
 use crate::contract::FindingsUnavailable;
 use answer::{cause_of, causes, in_list_order, page_after};
@@ -127,13 +128,8 @@ where
         })
     }
 
-    /// The artefacts `counted` that any of `advisories` is found in, in list order.
-    async fn affected(
-        &self,
-        advisories: &[AdvisoryReference],
-        counted: &Counted,
-    ) -> Result<Vec<AffectedArtefact>, FindingsUnavailable> {
-        let found = self.findings.affected(advisories).await?;
+    /// The artefacts `counted` among those `found`, in list order.
+    fn affected(found: Vec<ArtefactFound>, counted: &Counted) -> Vec<AffectedArtefact> {
         let mut affected: Vec<AffectedArtefact> = found
             .into_iter()
             .filter_map(|artefact| {
@@ -145,17 +141,16 @@ where
             })
             .collect();
         in_list_order(&mut affected);
-        Ok(affected)
+        affected
     }
 
-    /// The artefacts `counted` of partial or unknown composition not among `affected`, in list
-    /// order.
-    async fn incomplete(
-        &self,
+    /// The artefacts `counted` among those of partial or unknown composition, not among
+    /// `affected`, in list order.
+    fn incomplete(
+        incomplete: Vec<IncompleteComposition>,
         affected: &HashSet<&str>,
         counted: &Counted,
-    ) -> Result<Vec<UndeterminedArtefact>, ReadModelError> {
-        let incomplete = self.compositions.incomplete().await?;
+    ) -> Vec<UndeterminedArtefact> {
         let mut undetermined: Vec<UndeterminedArtefact> = incomplete
             .into_iter()
             .filter(|composition| !affected.contains(composition.artefact_digest.as_str()))
@@ -168,7 +163,7 @@ where
             })
             .collect();
         in_list_order(&mut undetermined);
-        Ok(undetermined)
+        undetermined
     }
 
     /// How many of the artefacts `counted` are of complete composition and not among `affected`.
@@ -220,7 +215,6 @@ where
         id: &str,
         pages: Pages,
     ) -> Result<Option<AffectedAnswer>, AffectedByError> {
-        let counted = self.counted_for(caller).await?;
         let advisories = self.resolution.resolve(id).await?;
         if advisories.is_empty() {
             return Ok(None);
@@ -229,9 +223,14 @@ where
             .iter()
             .map(|resolved| resolved.advisory.clone())
             .collect();
-        let affected = self.affected(&references, &counted).await?;
+        let (counted, found, incomplete) = tokio::try_join!(
+            self.counted_for(caller),
+            async { Ok(self.findings.affected(&references).await?) },
+            async { Ok(self.compositions.incomplete().await?) },
+        )?;
+        let affected = Self::affected(found, &counted);
         let are_affected: HashSet<&str> = affected.iter().map(|a| a.digest.as_str()).collect();
-        let incomplete = self.incomplete(&are_affected, &counted).await?;
+        let incomplete = Self::incomplete(incomplete, &are_affected, &counted);
         let unaffected = self.unaffected(&are_affected, &counted).await?;
         let held = counted.held.len() as u64;
         let undetermined = held.saturating_sub(affected.len() as u64 + unaffected);
