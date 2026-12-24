@@ -1236,7 +1236,7 @@ refused:
 while :; do
   state=$(curl -sS --fail-with-body -H "Authorization: Bearer $VAUBAN_TOKEN" \
       "$VAUBAN/api/verdict?repository=released&reference=1.4.2" \
-    | jq -r '[.images[].verdict] | if index("non-compliant") then "refused"
+    | jq -r '[.verdict, (.images[]?.verdict)] | if index("non-compliant") then "refused"
              elif index("pending") then "pending" else "judged" end')
   [ "$state" = pending ] || break
   sleep 10
