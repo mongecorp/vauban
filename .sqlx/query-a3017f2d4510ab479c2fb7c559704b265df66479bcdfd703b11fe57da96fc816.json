@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id",
+  "query": "SELECT feed, id FROM advisory WHERE changed_in_set = $1 ORDER BY feed, id LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -28,6 +28,7 @@
     ],
     "parameters": {
       "Left": [
+        "Int8",
         "Int8"
       ]
     },
@@ -36,5 +37,5 @@
       false
     ]
   },
-  "hash": "1e90a5417a53d9b5f2f9a98abcd4f506e4111e334243edd64c5540602c0f96a3"
+  "hash": "a3017f2d4510ab479c2fb7c559704b265df66479bcdfd703b11fe57da96fc816"
 }

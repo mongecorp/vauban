@@ -28,6 +28,9 @@ pub const WAIVERS: &str = "/api/waivers";
 pub const WAIVER: &str = "/api/waivers/{id}";
 pub const CONSEQUENCES: &str = "/api/waiver-consequences";
 
+/// The most records a waiver names in an answer.
+const RECORDS: usize = 10;
+
 /// What the waiver routes answer from.
 pub struct WaiversApi<W, A, N, F, Z, U, S> {
     waivers: W,
@@ -129,6 +132,9 @@ pub struct WaiverView {
     pub advisory: String,
     /// The records the advisory named when it was granted, which the findings it covers carry.
     pub records: Vec<String>,
+    /// Whether it also covers the records that come from the advisory alone, published before it was
+    /// granted or after.
+    pub covers_upstream: bool,
     pub scope: ScopeView,
     /// The repository it was granted in; null once the registry no longer declares it.
     pub repository: Option<String>,
@@ -194,8 +200,17 @@ pub struct ConsiderWaiver {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsequenceView {
-    /// The records the waiver would cover, which the findings it suppresses carry.
+    /// The records the waiver would cover, which the findings it suppresses carry: every one found
+    /// in what it waives, and up to ten others.
     pub covers: Vec<CoveredRecordView>,
+    /// How many more records it would cover than `covers` names.
+    pub more_covered: usize,
+    /// The advisories found in what it waives that it would not cover, since they concern other
+    /// CVEs too: each is waived by its own id. Absent for a scope broader than an artefact, whose
+    /// findings are not read yet.
+    #[schema(example = json!(["DSA-5000-1"]))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leaves_out: Option<Vec<String>>,
     /// Absent for a scope broader than an artefact, whose findings are not counted yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suppressed_findings: Option<usize>,
@@ -274,16 +289,30 @@ fn unknown_advisory(advisory: &str) -> Response {
 
 /// A waiver asked by one CVE of a record that stands for others too, which it would accept as well.
 fn shared_record(advisory: &str, records: &[String], others: &[String]) -> Response {
-    let records = records.join(" and ");
+    let records = listed(records);
     problem(
         StatusCode::UNPROCESSABLE_ENTITY,
         "waiver-advisory-shared",
         format!(
             "{advisory} is kept under {records}, which also stands for {}. \
              Waive {records} to accept them all.",
-            others.join(", ")
+            listed(others)
         ),
     )
+}
+
+/// The first [`RECORDS`] of `ids` as a sentence lists them, and how many more there are.
+fn listed(ids: &[String]) -> String {
+    let (named, unnamed) = ids.split_at(ids.len().min(RECORDS));
+    let mut parts = named.to_vec();
+    if !unnamed.is_empty() {
+        parts.push(format!("{} more", unnamed.len()));
+    }
+    match parts.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, before)) => format!("{} and {last}", before.join(", ")),
+        None => String::new(),
+    }
 }
 
 fn waiver_refusal(error: WaiverError) -> Response {
@@ -336,6 +365,7 @@ fn view(visible: VisibleWaiver, now: OffsetDateTime) -> WaiverView {
         id: waiver.id,
         advisory: waiver.advisory,
         records: waiver.records,
+        covers_upstream: waiver.covers_upstream,
         scope: waiver.scope.into(),
         repository: visible.repository,
         justification: waiver.justification,
@@ -597,6 +627,8 @@ where
                     also_known_as: named.aliases,
                 })
                 .collect(),
+            more_covered: consequence.more_covered,
+            leaves_out: consequence.leaves_out,
             suppressed_findings: consequence.suppressed_findings,
         })
         .into_response(),

@@ -58,7 +58,7 @@ pub struct HeldSnapshotFile {
 }
 
 /// What a snapshot's `maven-metadata.xml` states: its newest build, and for each file its builds
-/// hold, by classifier and extension, the newest build that holds it.
+/// hold, by extension then classifier, the newest build that holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotVersions {
     pub newest: SnapshotBuild,
@@ -84,6 +84,15 @@ impl SnapshotVersions {
                 files.push(newest.clone());
             }
         }
+        files.sort_by(|one, other| {
+            let file = |held: &HeldSnapshotFile| {
+                (
+                    held.coordinates.extension.clone(),
+                    held.coordinates.classifier.clone(),
+                )
+            };
+            file(one).cmp(&file(other))
+        });
         let newest = held
             .iter()
             .filter_map(|file| SnapshotBuild::of(&file.coordinates.version))
@@ -256,6 +265,26 @@ mod tests {
                 ],
                 last_updated: DEPLOYED_AT,
             })
+        );
+    }
+
+    #[test]
+    fn states_each_file_in_one_order_whatever_order_its_builds_are_held_in() {
+        let held = [
+            file("1.0-20261224.000000-2", None, "pom"),
+            file("1.0-20261223.021500-1", Some("sources"), "jar"),
+            file("1.0-20261223.021500-1", None, "jar"),
+        ];
+
+        let stated = SnapshotVersions::of(&held).map(|stated| stated.files);
+
+        assert_eq!(
+            stated,
+            Some(vec![
+                file("1.0-20261223.021500-1", None, "jar"),
+                file("1.0-20261223.021500-1", Some("sources"), "jar"),
+                file("1.0-20261224.000000-2", None, "pom"),
+            ])
         );
     }
 

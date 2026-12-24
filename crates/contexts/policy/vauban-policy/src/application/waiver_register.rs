@@ -6,7 +6,7 @@ use vauban_intel::contract::{AdvisoryRecords, ArtefactFindings, NamedRecord};
 
 use super::port::{RepositoryNames, WaiverAccess, WaiverRegister};
 use super::waivers::named_advisories;
-use crate::domain::{InvalidWaiver, RegisteredWaiver, WaiverScope, named_whole};
+use crate::domain::{InvalidWaiver, RegisteredWaiver, WaiverScope, reach_of};
 
 /// A registered waiver as its caller may see it: the repository it was granted in, by name, and
 /// whether the caller may take it back.
@@ -143,11 +143,20 @@ pub async fn authority_named(
         .ok_or_else(|| RegisterError::UnknownRepository(name.to_owned()))
 }
 
-/// What a waiver would do before it is granted: the records its advisory names, each with every id
-/// it stands for, and how many findings it would suppress where that is counted.
+/// The most records a waiver covers that are named without a finding it would suppress.
+const RECORDS: usize = 10;
+
+/// What a waiver would do before it is granted: the records it covers, each with every id it stands
+/// for, those that concern other CVEs too and keep a finding, and how many findings it would
+/// suppress where that is counted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Consequence {
+    /// Those with a finding first, and up to [`RECORDS`] of the others.
     pub covers: Vec<NamedRecord>,
+    /// How many more it covers than named.
+    pub more_covered: usize,
+    /// `None` where findings are not counted.
+    pub leaves_out: Option<Vec<String>>,
     pub suppressed_findings: Option<usize>,
 }
 
@@ -173,30 +182,72 @@ pub async fn suppressed_findings(
     if records.is_empty() {
         return Err(RegisterError::UnknownAdvisory(advisory.to_owned()));
     }
-    named_whole(advisory, &named_advisories(&records))?;
+    let reach = reach_of(advisory, &named_advisories(&records))?;
+    let covered = records
+        .into_iter()
+        .filter(|record| !reach.leaves_out.contains(&record.id))
+        .collect::<Vec<_>>();
+    let Some(found) = found_within(findings, scope).await? else {
+        let (covers, more_covered) = named_first(asked_first(covered, advisory), &HashSet::new());
+        return Ok(Consequence {
+            covers,
+            more_covered,
+            leaves_out: None,
+            suppressed_findings: None,
+        });
+    };
+    let suppressed_findings = found
+        .iter()
+        .filter(|advisory| covered.iter().any(|record| record.id == **advisory))
+        .count();
+    let found: HashSet<String> = found.into_iter().collect();
+    let (covers, more_covered) = named_first(asked_first(covered, advisory), &found);
+    Ok(Consequence {
+        covers,
+        more_covered,
+        leaves_out: Some(
+            reach
+                .leaves_out
+                .into_iter()
+                .filter(|record| found.contains(record))
+                .collect(),
+        ),
+        suppressed_findings: Some(suppressed_findings),
+    })
+}
+
+/// The advisory of each finding within `scope`; `None` for a scope broader than an artefact, which
+/// waits for a read across artefacts.
+async fn found_within(
+    findings: &impl ArtefactFindings,
+    scope: &WaiverScope,
+) -> Result<Option<Vec<String>>, RegisterError> {
     let (artefact, component) = match scope {
         WaiverScope::Finding {
             artefact,
             component,
         } => (artefact, Some(component)),
         WaiverScope::Artefact { artefact } => (artefact, None),
-        WaiverScope::Repository { .. } | WaiverScope::Component { .. } => {
-            return Ok(Consequence {
-                covers: asked_first(records, advisory),
-                suppressed_findings: None,
-            });
-        }
+        WaiverScope::Repository { .. } | WaiverScope::Component { .. } => return Ok(None),
     };
     let found = findings.of(artefact).await.map_err(unavailable)?;
-    let suppressed_findings = found
-        .iter()
-        .filter(|finding| records.iter().any(|record| record.id == finding.advisory))
-        .filter(|finding| component.is_none_or(|component| &finding.component == component))
-        .count();
-    Ok(Consequence {
-        covers: asked_first(records, advisory),
-        suppressed_findings: Some(suppressed_findings),
-    })
+    Ok(Some(
+        found
+            .into_iter()
+            .filter(|finding| component.is_none_or(|component| &finding.component == component))
+            .map(|finding| finding.advisory)
+            .collect(),
+    ))
+}
+
+/// The records `found` holds, then up to [`RECORDS`] of the others, and how many are left unnamed.
+fn named_first(records: Vec<NamedRecord>, found: &HashSet<String>) -> (Vec<NamedRecord>, usize) {
+    let (mut named, others): (Vec<_>, Vec<_>) = records
+        .into_iter()
+        .partition(|record| found.contains(&record.id));
+    let unnamed = others.len().saturating_sub(RECORDS);
+    named.extend(others.into_iter().take(RECORDS));
+    (named, unnamed)
 }
 
 /// Each record with `advisory`, the id the waiver was asked for, first among its other ids.

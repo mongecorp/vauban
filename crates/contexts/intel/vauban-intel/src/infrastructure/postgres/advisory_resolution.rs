@@ -94,10 +94,19 @@ impl AdvisoryRecords for PostgresAdvisoryResolution {
     async fn named(&self, id: &str) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
         let id = spelled_as_feeds_do(id);
         let rows = sqlx::query!(
-            r#"SELECT feed AS "feed!", id AS "id!", aliases AS "aliases!" FROM advisory WHERE id = $1
-               UNION
-               SELECT feed, id, aliases FROM advisory WHERE aliases @> ARRAY[$1]
-               ORDER BY 1, 2"#,
+            r#"WITH named AS (
+                 SELECT feed, id FROM advisory WHERE id = $1
+                 UNION
+                 SELECT feed, id FROM advisory WHERE aliases @> ARRAY[$1]
+                 UNION
+                 SELECT feed, id FROM advisory WHERE document->'upstream' @> to_jsonb($1::text))
+               SELECT id AS "id!", aliases AS "aliases!",
+                      CASE jsonb_typeof(document->'upstream')
+                        WHEN 'array' THEN array(
+                          SELECT jsonb_array_elements_text(document->'upstream'))
+                        ELSE '{}' END AS "upstream!"
+                 FROM named JOIN advisory USING (feed, id)
+                ORDER BY feed, id"#,
             id,
         )
         .fetch_all(&self.pool)
@@ -108,6 +117,36 @@ impl AdvisoryRecords for PostgresAdvisoryResolution {
             .map(|row| NamedRecord {
                 id: row.id,
                 aliases: row.aliases,
+                upstream: row.upstream,
+            })
+            .collect())
+    }
+
+    async fn recorded(&self, ids: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        let rows = sqlx::query!(
+            r#"WITH RECURSIVE kept AS (
+                 SELECT min(feed) AS feed FROM advisory
+                 UNION ALL
+                 SELECT (SELECT min(next.feed) FROM advisory AS next WHERE next.feed > kept.feed)
+                   FROM kept WHERE kept.feed IS NOT NULL)
+               SELECT id AS "id!", aliases AS "aliases!",
+                      CASE jsonb_typeof(document->'upstream')
+                        WHEN 'array' THEN array(
+                          SELECT jsonb_array_elements_text(document->'upstream'))
+                        ELSE '{}' END AS "upstream!"
+                 FROM kept CROSS JOIN unnest($1::text[]) AS asked (id)
+                 JOIN advisory USING (feed, id)"#,
+            ids,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| FindingsUnavailable(Box::new(error)))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| NamedRecord {
+                id: row.id,
+                aliases: row.aliases,
+                upstream: row.upstream,
             })
             .collect())
     }

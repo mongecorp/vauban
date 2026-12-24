@@ -37,7 +37,7 @@ use vauban_intel::infrastructure::postgres::{
 };
 use vauban_outbox::Worker;
 use vauban_policy::application::LiveWaivers;
-use vauban_policy::infrastructure::postgres::PostgresWaivers;
+use vauban_policy::infrastructure::postgres::{PostgresJudgedOnClaims, PostgresWaivers};
 use vauban_registry::contract::{HOLDINGS_CHANGED, REPOSITORY_HOLDINGS_CHANGED};
 use vauban_registry::infrastructure::postgres::{PostgresArtefactHoldings, PostgresPlacements};
 
@@ -170,7 +170,10 @@ pub fn screens(screens: &Screens) -> Router {
             screens.reading(),
             PostgresFindings::new(reads.clone()),
             PostgresArtefactHoldings::new(reads.clone()),
-            LiveWaivers::new(PostgresWaivers::new(reads.clone())),
+            LiveWaivers::new(
+                PostgresWaivers::new(reads.clone()),
+                PostgresFindings::new(reads.clone()),
+            ),
             PostgresAdvisorySets::new(reads.clone()),
             screens.caller(),
         ),
@@ -184,6 +187,7 @@ pub fn screens(screens: &Screens) -> Router {
             PostgresCompositionRecords::new(reads.clone()),
             PostgresArtefactHoldings::new(reads.clone()),
             PostgresPlacements::new(reads.clone()),
+            PostgresJudgedOnClaims::new(reads.clone()),
         ),
         screens.caller(),
     )))

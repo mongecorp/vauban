@@ -69,7 +69,9 @@ And across them:
   refusal, the first time each reader meets that refusal.
 - **Waivers.** A finding can be waived for one artefact, a repository or a component, with a
   justification and an end date; waivers lapse on their own and every grant and revocation is
-  audited.
+  audited. A waiver of a CVE also covers each advisory that comes from it alone, such as
+  `DEBIAN-CVE-2026-1234`, even one published after it was granted, until it expires. An advisory that
+  concerns other CVEs too, as many a DSA, USN or RHSA does, is waived by its own id.
 - **Advisories.** OSV feeds, from a mirror the operator hosts or downloaded by `maintain`. A new
   advisory changes the verdict of every artefact already stored, without reading it again; one its
   feed withdraws or no longer lists stops producing findings. A version that cannot be compared
@@ -457,7 +459,7 @@ the web interface. Both listen on port 8080 and run as an unprivileged user.
 | `vauban migrate` | once, to its end, before every other command and at each upgrade | nowhere |
 | `vauban serve` | always, one or more | `VAUBAN_LISTEN`: the API, the registry, `/health` and `/metrics` |
 | `vauban work` | always, one or more | `VAUBAN_LISTEN`: `/metrics` only |
-| `vauban maintain` | on a schedule, once a day in the chart, never two at a time | nowhere |
+| `vauban maintain` | on a schedule, every hour in the chart, never two at a time | nowhere |
 | `vauban maintain --apply-declaration` | once, each time the list of repositories changes | nowhere |
 | `vauban-web`, with no command | always, one or more | port 8080: the web interface |
 
@@ -762,8 +764,8 @@ repository's verdict it says whether that repository judged on it, and a denial 
 component it claims that Vauban compares with no advisory counts as read only in part, which
 `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
-advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
-all leave it out counts for nothing. A
+advisories are filed under; one that leaves it out is compared under its own name and counts as not
+compared, so an SBOM of such packages that all leave it out counts for nothing. A
 repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
@@ -953,7 +955,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS` | `serve` | How long a pull from a repository that enforces policy is held while its artefact is still being evaluated, 20 by default, before it is answered 503 with `Retry-After`. Keep it under what every client and proxy in front of `serve` waits for an answer: Docker and containerd give up after 30 seconds, and a proxy that gives up sooner needs its own timeout raised. `registry.pullEvaluationTimeoutSeconds` in the chart |
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
-| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
+| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
@@ -998,9 +1000,23 @@ Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without 
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
 (whether pulls are refused by policy, applied with the list and audited; declared, the screen
 offers no switch for it, and left out, it stays as it is and the screen decides), `keep-days=N` and
-`keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
+`keep-last=N` (`vauban maintain` deletes the images neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
+
+Retention counts images, not manifests. An image is a manifest no other one in the repository lists
+and that is attached to none: an index, or an image pushed on its own. What it lists, its platforms
+and the indexes it holds, and what is attached to it, its signatures, attestations and SBOMs, by
+reference or under a tag such as `sha256-….sig`, are kept while it is and deleted with it. So
+`keep-last=20` keeps the twenty images pushed last, each whole: one built with Docker's defaults,
+signed and given an SBOM, is five manifests or so, all kept. An attachment whose image is not held,
+as one pushed before it, counts as no image, and only `keep-days` deletes it. Nor does a manifest
+nothing tags or lists yet, as a platform pushed before its index, while it is younger than
+`VAUBAN_GC_GRACE_SECONDS`: it is kept as part of a push still under way. Once older, it counts as
+an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
+and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
+left. An image's age is counted from when it was first pushed, however often it is tagged since. A
+manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository

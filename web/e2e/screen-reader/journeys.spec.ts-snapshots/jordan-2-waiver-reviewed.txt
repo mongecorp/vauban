@@ -100,6 +100,13 @@ paragraph
 Covers JOURNEYS-ROBIN-<n>, also known as CVE-<n>-<n>.
 end of paragraph
 paragraph
+It also covers any other advisory that comes from
+code
+JOURNEYS-ROBIN-<n>
+end of code
+alone, even one published after it is granted, until it expires.
+end of paragraph
+paragraph
 It expires on <moment> at <n>:<n> UTC.
 end of paragraph
 paragraph

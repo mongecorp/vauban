@@ -35,7 +35,8 @@ fn refusal() -> Denial {
     )
 }
 
-/// Advisory set 12 follows 11 and changed GHSA-1; no other set was committed.
+/// Advisory set 12 follows 11 and changed 41,350 advisories, GHSA-1 the first listed; no other
+/// set was committed.
 struct Changes;
 
 impl AdvisorySetChanges for Changes {
@@ -46,6 +47,7 @@ impl AdvisorySetChanges for Changes {
                 feed: "npm".to_owned(),
                 id: "GHSA-1".to_owned(),
             }],
+            changed_count: 41_350,
         }))
     }
 }
@@ -179,6 +181,12 @@ async fn answers_the_set_its_predecessor_and_the_advisories_it_changed() {
             &serde_json::json!([{ "feed": "npm", "id": "GHSA-1" }])
         )
     );
+}
+
+#[tokio::test]
+async fn answers_how_many_advisories_the_set_changed_in_all() {
+    let (_, body, _) = get("12").await;
+    assert_eq!(body["changedAdvisoryCount"], serde_json::json!(41_350));
 }
 
 #[tokio::test]

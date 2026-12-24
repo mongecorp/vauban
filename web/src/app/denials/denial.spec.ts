@@ -1025,7 +1025,7 @@ describe('Denial', () => {
     button(fixture, 'Review')!.click();
     await settled(fixture);
     const asked = server.expectOne({ method: 'POST', url: CONSEQUENCE.href });
-    asked.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
+    asked.flush({ covers: COVERS, moreCovered: 0, leavesOut: [], suppressedFindings: 1 }, OK);
     await settled(fixture);
     return asked.request.body;
   }
@@ -1340,7 +1340,7 @@ describe('Denial', () => {
         },
       }),
     );
-    counting.flush({ covers: COVERS, suppressedFindings: 1 }, OK);
+    counting.flush({ covers: COVERS, moreCovered: 0, leavesOut: [], suppressedFindings: 1 }, OK);
     await settled(fixture);
 
     expect(button(fixture, 'Grant waiver')).toBeUndefined();

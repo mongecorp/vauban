@@ -64,7 +64,7 @@ import { HeldAs } from './components/held-as';
             @if (answer.moreAdvisories > 0) {
               <li class="text-muted-foreground" i18n="@@affected.moreAdvisories">
                 {answer.moreAdvisories, plural,
-                  =1 {and 1 more advisory, none found in an artefact you read}
+                  =1 {and 1 more advisory, not found in an artefact you read}
                   other {
                     and {{ answer.moreAdvisories | number }} more advisories, none found in an
                     artefact you read
@@ -83,6 +83,20 @@ import { HeldAs } from './components/held-as';
                 <span aria-hidden="true">✕</span> <ng-container i18n>Affected</ng-container>
               </p>
               <p class="text-3xl font-semibold tabular-nums">{{ answer.affected.count }}</p>
+              @if (answer.judgedOnSupplied; as judged) {
+                <p class="text-muted-foreground text-sm" i18n>
+                  {judged, plural,
+                    =1 {
+                      1 artefact judged on a supplied SBOM is not searched here; its page shows its
+                      findings from that SBOM.
+                    }
+                    other {
+                      {{ judged }} artefacts judged on a supplied SBOM are not searched here; each
+                      one’s page shows its findings from that SBOM.
+                    }
+                  }
+                </p>
+              }
             </div>
             <div class="flex flex-col gap-1 border-t p-4 sm:border-t-0 sm:border-l">
               <p class="flex items-center gap-1 text-sm font-semibold">

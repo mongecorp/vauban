@@ -1563,7 +1563,14 @@ export interface components {
             advisorySet: number;
             /** @description Released artefacts only: every other verdict is judged when it is asked for. */
             becameNonCompliant: components["schemas"]["BecameNonCompliantView"][];
+            /** @description The first 100 it changed, by feed and id. */
             changedAdvisories: components["schemas"]["AdvisorySetChangedAdvisoryView"][];
+            /**
+             * Format: int64
+             * @description How many advisories it changed in all.
+             * @example 41350
+             */
+            changedAdvisoryCount: number;
             /**
              * Format: int64
              * @description The set committed before it: 0 before the first.
@@ -1629,6 +1636,12 @@ export interface components {
              */
             advisories: components["schemas"]["ResolvedAdvisoryView"][];
             affected: components["schemas"]["AffectedGroupView"];
+            /**
+             * Format: int64
+             * @description How many of the undetermined were judged on the SBOM their publisher signed, which is not
+             *     searched here; absent when none was.
+             */
+            judgedOnSupplied?: number;
             /**
              * Format: int64
              * @description How many more it names, none found in what the caller may read.
@@ -1942,8 +1955,22 @@ export interface components {
         };
         /** @description What a waiver would cover and suppress. */
         ConsequenceView: {
-            /** @description The records the waiver would cover, which the findings it suppresses carry. */
+            /**
+             * @description The records the waiver would cover, which the findings it suppresses carry: every one found
+             *     in what it waives, and up to ten others.
+             */
             covers: components["schemas"]["CoveredRecordView"][];
+            /**
+             * @description The advisories found in what it waives that it would not cover, since they concern other
+             *     CVEs too: each is waived by its own id. Absent for a scope broader than an artefact, whose
+             *     findings are not read yet.
+             * @example [
+             *       "DSA-5000-1"
+             *     ]
+             */
+            leavesOut?: string[] | null;
+            /** @description How many more records it would cover than `covers` names. */
+            moreCovered: number;
             /** @description Absent for a scope broader than an artefact, whose findings are not counted yet. */
             suppressedFindings?: number | null;
         };
@@ -3925,6 +3952,11 @@ export interface components {
         WaiverView: {
             /** @example CVE-2026-1234 */
             advisory: string;
+            /**
+             * @description Whether it also covers the records that come from the advisory alone, published before it was
+             *     granted or after.
+             */
+            coversUpstream: boolean;
             /** @description When it was revoked or lapsed; RFC 3339. */
             endedAt?: string | null;
             /** @description RFC 3339. */

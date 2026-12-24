@@ -158,7 +158,12 @@ impl AdvisoryRecords for Unfound {
         Ok(vec![NamedRecord {
             id: id.to_owned(),
             aliases: Vec::new(),
+            upstream: Vec::new(),
         }])
+    }
+
+    async fn recorded(&self, _: &[String]) -> Result<Vec<NamedRecord>, FindingsUnavailable> {
+        unreachable!("no artefact is judged here")
     }
 }
 
