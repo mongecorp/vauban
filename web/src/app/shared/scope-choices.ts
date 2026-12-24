@@ -11,15 +11,18 @@ type ScopeEntry = components['schemas']['ScopeEntry'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @for (entry of choices(); track entry.repository + entry.action) {
-      <div class="flex items-center gap-2 text-sm">
+      <div class="flex items-start gap-2 text-sm">
         <input
+          class="mt-0.5 shrink-0"
           type="checkbox"
           [id]="idPrefix() + $index"
           [checked]="isChosen(entry)"
           [attr.aria-describedby]="isImageWrite(entry) ? idPrefix() + $index + '-hint' : null"
           (change)="toggled.emit(entry)"
         />
-        <label [for]="idPrefix() + $index" i18n>{{ entry.action }} on {{ entry.repository }}</label>
+        <label class="min-w-0 wrap-anywhere" [for]="idPrefix() + $index" i18n
+          >{{ entry.action }} on {{ entry.repository }}</label
+        >
       </div>
       @if (isImageWrite(entry)) {
         <p [id]="idPrefix() + $index + '-hint'" role="status" class="pl-6 text-sm empty:-mt-2">
