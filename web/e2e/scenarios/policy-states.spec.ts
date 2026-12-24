@@ -193,6 +193,27 @@ test('a draft whose preview can no longer be read keeps its counts and says they
   });
 });
 
+test('a draft disabling a rule for a repository nobody declared names it and may still be saved', async ({
+  page,
+}) => {
+  await signedIn(page);
+  const misspelt = `scenarios/draftd-${Date.now()}`;
+
+  const preview = await drafted(
+    page,
+    HIGH(`undeclared-${Date.now()}`).replace(
+      '\n[rules.rule]',
+      `disabled_for = ["${misspelt}"]\n\n[rules.rule]`,
+    ),
+  );
+
+  await expect(preview).toContainText(
+    `No repository is declared as ${misspelt}, so disabling rules for it changes nothing yet.`,
+  );
+  await expect(preview.getByRole('button', { name: 'Save policy' })).toBeEnabled();
+  await expectAccessible(page, 'the preview of a draft naming a repository nobody declared');
+});
+
 test('saving a draft after someone else changed the policy is refused in the dialog', async ({
   page,
 }) => {

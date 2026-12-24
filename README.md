@@ -657,10 +657,13 @@ The policy is one TOML text, under **Policy as text** on the Policies screen, or
 `disabled_for`, the repositories that do not inherit it, if any. Name a repository as it is declared:
 nothing reached under it inherits the rule either, so `hub` covers `hub/library/nginx`, while
 `hub/library/nginx` covers that image alone. What a virtual repository serves is still judged where a
-member enforces policy, unless the rule is disabled for that member too. `author` and `modified_at`
-must be there, but are not taken from the text: whoever saves a changed rule becomes its author, then.
-Paste a rule below those in the text and choose **Save…**: what the draft would refuse is shown
-before it is in force.
+member enforces policy, unless the rule is disabled for that member too. A name no repository is
+declared as changes nothing, and saving accepts it, since the repository may be declared later: the
+preview and the Policies screen name each one to whoever may change the policy, but a mistake below
+a remote's name can't be told from an image not pulled yet. `author` and `modified_at` must be
+there, but are not taken from the text: whoever saves a changed rule becomes its author, then. Paste
+a rule below those in the text and choose **Save…**: what the draft would refuse is shown before it
+is in force.
 
 A finding of severity `high` or above refuses the artefact. The severities are `low`, `medium`,
 `high` and `critical`, and an advisory that states none counts as `critical`:
