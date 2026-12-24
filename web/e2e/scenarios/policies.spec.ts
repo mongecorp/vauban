@@ -71,12 +71,23 @@ test('an administrator drafts a rule, sees what it would refuse, adjusts it, sav
   await page.getByRole('button', { name: 'Save…' }).click();
   await expect(preview).toContainText(/This draft would refuse [1-9]\d* of the \d+ artefacts held/);
   await listenForAnnouncements(page);
+  await page.evaluate(() => {
+    const status = document.querySelector('header [role="status"]')!;
+    const seen = window as unknown as { focusedWhenSaid?: string };
+    new MutationObserver((_, observer) => {
+      seen.focusedWhenSaid = document.activeElement?.textContent?.trim();
+      observer.disconnect();
+    }).observe(status, { childList: true, subtree: true, characterData: true });
+  });
   await preview.getByRole('button', { name: 'Save policy' }).click();
 
   await expect(preview).toBeHidden();
   await expect(page.getByText(/^Version \d+ in force\.$/)).toBeVisible();
   await expect.poll(() => announced(page)).toMatch(/^Policy saved: version \d+ in force\.$/);
   await expect(page.getByRole('button', { name: 'Save…' })).toBeFocused();
+  expect(
+    await page.evaluate(() => (window as unknown as { focusedWhenSaid?: string }).focusedWhenSaid),
+  ).toBe('Save…');
   await expect(page.getByRole('region', { name: /rules in force/i })).toContainText(
     'minimum: high',
   );
