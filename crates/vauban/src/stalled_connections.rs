@@ -187,7 +187,7 @@ impl<S: AsyncRead + AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing
         this.writing.after(polled, this.limit, context)
     }
 
-    /// Stops sending, then waits for the peer to close, which it does once it has read it all.
+    /// Stops sending, then waits one deadline for the peer to close, as it does once it has read all.
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = &mut *self;
         if !this.has_stopped_sending {
@@ -204,8 +204,10 @@ impl<S: AsyncRead + Unpin> Progressing<S> {
         let mut discarded = [0; 512];
         loop {
             let mut buffer = ReadBuf::new(&mut discarded);
-            let polled = Pin::new(&mut self.inner).poll_read(context, &mut buffer);
-            ready!(self.reading.after(polled, self.limit, context))?;
+            if self.reading.has_run_out(self.limit, context) {
+                return Poll::Ready(Err(stalled()));
+            }
+            ready!(Pin::new(&mut self.inner).poll_read(context, &mut buffer))?;
             if buffer.filled().is_empty() {
                 return Poll::Ready(Ok(()));
             }
