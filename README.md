@@ -151,7 +151,8 @@ DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path pro
 ### Try it on your machine
 
 With Docker and Docker Compose, this builds Vauban from this repository and starts it, with a first
-operator and the repository Get started names:
+operator and the repository Get started names. Building takes about ten minutes on four cores and
+about 5 GB of disk, most of it the build's cache, which `docker builder prune` gives back after:
 
 ```bash
 docker compose -f deploy/try/compose.yaml up -d --wait
@@ -160,10 +161,14 @@ docker compose -f deploy/try/compose.yaml logs secrets
 
 The second command prints the address and the password to sign in with as `operator`. Every
 password and key is generated at the first start and kept in a volume of its own, so the file holds
-none. To start from a published image rather than build one, name it with `VAUBAN_IMAGE` and
-`VAUBAN_WEB_IMAGE`; `VAUBAN_PORT` moves it off port 8080.
+none. The password is printed again at every start and stays in that container's log while it
+exists; `docker compose -f deploy/try/compose.yaml rm -f secrets` clears it until the next start.
+To start from a published image rather than build one, name it with `VAUBAN_IMAGE` and
+`VAUBAN_WEB_IMAGE`, after a `docker login ghcr.io` if the pull is refused; `VAUBAN_PORT` moves it
+off port 8080.
 
-Then open `http://localhost:8080`, sign in, and follow Get started: its `docker login` works as
+Then open `http://localhost:8080`, by that name: a change sent from another address, `127.0.0.1`
+included, is refused. Sign in, and follow Get started: its `docker login` works as
 shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB:
 
 ```bash
@@ -176,6 +181,17 @@ Docker may note that not all multi-platform content is present: only your platfo
 pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
 have a fix, once Alpine's are downloaded, a minute or two after the start.
 
+It downloads Alpine's advisories only, about 10 MB, at each start. To compare npm packages and
+Maven artefacts too, name the feeds as `maintain` takes them:
+
+```bash
+VAUBAN_ADVISORY_FEEDS=Alpine,npm,Maven docker compose -f deploy/try/compose.yaml up -d --wait
+```
+
+Name them at every `up`: a start without them downloads Alpine's alone. npm's and Maven's add about
+240 MB to each start's download, npm's for the most part, and about 1.2 GB to the database,
+and the advisories take about a minute and a half longer to be in place.
+
 It is for trying Vauban, not for running it: one copy of everything, no backups and no TLS, open to
 this machine only. [Installing](#installing) covers an install others use, from the chart. To stop
 it and remove all it holds:
@@ -183,6 +199,9 @@ it and remove all it holds:
 ```bash
 docker compose -f deploy/try/compose.yaml down -v
 ```
+
+Remove its volumes together, as `down -v` does, or not at all: new passwords beside the database
+kept from before leave Vauban unable to sign in to it.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
@@ -283,7 +302,8 @@ With the registry on, `maintain` runs on `maintain.schedule` as every role it ne
 database Secrets, the store's, and the TOTP keys if named. A failed run is not retried, so it can
 page, and a run never overlaps the last (`concurrencyPolicy: Forbid`). `maintain.advisories.feeds`
 syncs those feeds each run, from the bundle on `maintain.advisories.mirrorClaim`, mounted
-read-only, or from `maintain.advisories.source`, downloaded into scratch space. `npm audit` is
+read-only, or from `maintain.advisories.source`, downloaded into scratch space; the chart's README
+says how much room each feed needs and how long its first import takes. `npm audit` is
 answered from every feed synced, to anyone who may read an npm repository, so a private feed
 mirrored here is readable through it. Vauban answers the audits of npm 10, pnpm 11 and later, and
 yarn 4; pnpm 10's is refused, and yarn 1 sends its audit to registry.yarnpkg.com whatever registry

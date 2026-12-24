@@ -6,6 +6,7 @@ import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInputImports } from '@spartan-ng/helm/input';
 import { OwnFactors } from '../own-factors.service';
 import { Refusal } from '@shared/refusal';
+import { Sending } from '@shared/sending';
 import { passkeyCreationSaid } from '../words';
 
 type Affordance = components['schemas']['Affordance'];
@@ -14,7 +15,15 @@ type Problem = components['schemas']['Problem'];
 /** Adds a passkey as offered: its name, then the passkey the browser creates. */
 @Component({
   selector: 'vb-passkey-enrolment',
-  imports: [FormRoot, FormField, HlmButtonImports, HlmFieldImports, HlmInputImports, Refusal],
+  imports: [
+    FormRoot,
+    FormField,
+    HlmButtonImports,
+    HlmFieldImports,
+    HlmInputImports,
+    Refusal,
+    Sending,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (isNaming()) {
@@ -29,7 +38,7 @@ type Problem = components['schemas']['Problem'];
           }
         </hlm-field>
         <div class="flex gap-2">
-          <button hlmBtn size="sm" type="submit" [disabled]="passkeyForm().submitting()">
+          <button hlmBtn size="sm" type="submit" [vbSending]="passkeyForm().submitting()">
             {{ creationSaid(passkeyForm().submitting()) }}
           </button>
           <button hlmBtn variant="ghost" size="sm" type="button" (click)="isNaming.set(false)" i18n>

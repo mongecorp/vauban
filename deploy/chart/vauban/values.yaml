@@ -241,6 +241,8 @@ maintain:
     # run downloads the feeds into scratch space of downloadSize, then imports them as a bundle.
     # Empty: the install has no egress for feeds, and imports mirrorClaim.
     source: ""
+    # Room for every feed named, together: the eight distributions weigh 2.8 GB (the chart's README,
+    # Advisory feeds, gives each).
     downloadSize: 2Gi
     # The share of a feed's advisories, in percent, one complete sync may find it no longer
     # lists. A sync finding more drops none of them and logs the feed and both counts; raise it

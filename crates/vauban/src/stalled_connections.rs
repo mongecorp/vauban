@@ -5,7 +5,7 @@
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use axum::Router;
@@ -66,6 +66,7 @@ pub struct Progressing<S> {
     limit: Duration,
     reading: Waiting,
     writing: Waiting,
+    has_stopped_sending: bool,
 }
 
 /// A stream that can tell whether its peer has made room for more bytes before the runtime is
@@ -138,6 +139,7 @@ impl<S> Progressing<S> {
             limit,
             reading: Waiting::new(),
             writing: Waiting::new(),
+            has_stopped_sending: false,
         }
     }
 }
@@ -154,7 +156,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Progressing<S> {
     }
 }
 
-impl<S: AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing<S> {
+impl<S: AsyncRead + AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing<S> {
     fn poll_write(
         mut self: Pin<&mut Self>,
         context: &mut Context<'_>,
@@ -185,7 +187,30 @@ impl<S: AsyncWrite + SendsAtOnce + Unpin> AsyncWrite for Progressing<S> {
         this.writing.after(polled, this.limit, context)
     }
 
+    /// Stops sending, then waits one deadline for the peer to close, as it does once it has read all.
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(context)
+        let this = &mut *self;
+        if !this.has_stopped_sending {
+            ready!(Pin::new(&mut this.inner).poll_shutdown(context))?;
+            this.has_stopped_sending = true;
+            this.reading.end();
+        }
+        this.poll_peer_closed(context)
+    }
+}
+
+impl<S: AsyncRead + Unpin> Progressing<S> {
+    fn poll_peer_closed(&mut self, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut discarded = [0; 512];
+        loop {
+            let mut buffer = ReadBuf::new(&mut discarded);
+            if self.reading.has_run_out(self.limit, context) {
+                return Poll::Ready(Err(stalled()));
+            }
+            ready!(Pin::new(&mut self.inner).poll_read(context, &mut buffer))?;
+            if buffer.filled().is_empty() {
+                return Poll::Ready(Ok(()));
+            }
+        }
     }
 }
