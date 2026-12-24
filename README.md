@@ -169,8 +169,9 @@ To start from a published image rather than build one, name it with `VAUBAN_IMAG
 `VAUBAN_WEB_IMAGE`, after a `docker login ghcr.io` if the pull is refused; `VAUBAN_PORT` moves it
 off port 8080.
 
-Then open `http://localhost:8080`, by that name: a change sent from another address, `127.0.0.1`
-included, is refused. Sign in, and follow Get started: its `docker login` works as
+Then open `http://localhost:8080`; another address that reaches it, such as `127.0.0.1`, works too,
+but passkeys, the links Vauban writes and the address it gives docker for tokens name `localhost`.
+Sign in, and follow Get started: its `docker login` works as
 shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB:
 
 ```bash
@@ -459,7 +460,7 @@ the web interface. Both listen on port 8080 and run as an unprivileged user.
 | `vauban migrate` | once, to its end, before every other command and at each upgrade | nowhere |
 | `vauban serve` | always, one or more | `VAUBAN_LISTEN`: the API, the registry, `/health` and `/metrics` |
 | `vauban work` | always, one or more | `VAUBAN_LISTEN`: `/metrics` only |
-| `vauban maintain` | on a schedule, once a day in the chart, never two at a time | nowhere |
+| `vauban maintain` | on a schedule, every hour in the chart, never two at a time | nowhere |
 | `vauban maintain --apply-declaration` | once, each time the list of repositories changes | nowhere |
 | `vauban-web`, with no command | always, one or more | port 8080: the web interface |
 
@@ -757,13 +758,16 @@ rule = { kind = "advisory_data_staleness", maximum_age_hours = 48 }
 
 With `accepts_signed_supply = true` beside `refuses_partial`, `composition_quality` lets an SBOM
 stand in for a composition Vauban could not read: one its publisher pushed as a referrer of the
-artefact and signed, by a signer or a key the artefact's repository trusts. The artefact is judged
-on what the first such SBOM claims, and the verdict, like any refusal, names that SBOM and its
-signer. A component it claims that Vauban compares with no advisory counts as read only in part,
-which `refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
+artefact and signed, by a signer or a key the artefact's repository trusts. Where it has several,
+the artefact is judged on what the first such SBOM to be recorded claims. Its page says the
+composition was supplied, names that SBOM's signer or key, and leads to the SBOM; beside each
+repository's verdict it says whether that repository judged on it, and a denial names it too. A
+component it claims that Vauban compares with no advisory counts as read only in part, which
+`refuses_partial` refuses; an SBOM that claims none Vauban compares stands in for nothing.
 For a Debian, Ubuntu or Alpine package, the purl's `upstream=` names the source package its
-advisories are filed under; one that leaves it out is not compared, so an SBOM of such packages that
-all leave it out counts for nothing. A
+advisories are filed under. Where some packages of that kind in the SBOM name theirs, as syft names
+those whose source differs, one that names none is its own source; where none of them does, one is
+compared under its own name and counts as not compared, so such an SBOM counts for nothing. A
 repository where a licence rule is in force judges no artefact on an SBOM, which names no licence.
 Turn it on once every `serve` runs this release, which
 `kubectl -n vauban rollout status deployment/vauban-serve` reports as rolled out; until then, an
@@ -1114,10 +1118,13 @@ tells whether it has become non-compliant. A recorded refusal is never removed.
 neither, any provenance that counts will do. What the rule rests on is the signer: a provenance counts
 only when its Sigstore bundle verifies against the trusted root, offline, and its signer is one the
 trust policy of the repository holding the image names. The signer states the builder and the source,
-so that trust policy decides whose word counts. A refusal names the attestation that came closest and
-why it did not count: none attached, its signature not holding, its signer not trusted, or another
-builder or source than required. Vauban reads provenance for images only, so the rule refuses every
-npm and Maven package, saying so: a policy an npm or Maven repository inherits should not carry it.
+so that trust policy decides whose word counts. A provenance signed with a key never counts, whatever
+keys the trust policy declares: they vouch for an image's signature, not its provenance. One with no
+transparency log entry is refused as not proved to be in the transparency log. A refusal names the
+attestation that came closest and why it did not count: none attached, its signature not holding,
+its signer not trusted, or another builder or source than required. Vauban reads provenance for
+images only, so the rule refuses every npm and Maven package, saying so: a policy an npm or Maven
+repository inherits should not carry it.
 
 In a repository holding an index, a provenance attached to the index that names the required builder
 and source counts for every image the index lists, whoever built that image. It counts where none of
