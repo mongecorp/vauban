@@ -105,3 +105,6 @@ updates:
      # The PostgreSQL majors the gates and `just up` run are chosen, not bumped.
      - dependency-name: "library/postgres"
        update-types: ["version-update:semver-major"]
+     # podman 6 starts only on cgroups v2, which not every machine the gates run on has.
+     - dependency-name: "podman/stable"
+       update-types: ["version-update:semver-major"]

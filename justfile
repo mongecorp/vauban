@@ -292,6 +292,10 @@ gradle-clients:
 maven-clients: gradle-clients
     ./tests/maven-clients/run.sh
 
+# podman and Helm push to Vauban and pull from it, unmodified; podman is refused an unsigned image.
+oci-clients: empty-outbox
+    ./tests/oci-clients/run.sh
+
 # A refused pull reads as DENIED to docker and crane, an outage as a served pull.
 enforcement:
     ./tests/enforcement/run.sh
@@ -548,7 +552,7 @@ ci-static: (disk "before ci-static") lint shell-check workflow-check secret-chec
 
 ci-test: (disk "before ci-test") test budget && (disk "after ci-test")
 
-ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
+ci-system: (disk "before ci-system") golden-corpus e2e provider-journey conformance oci-clients npm-clients gradle-clients maven-clients enforcement acceptance airgap-test screen-reader && (disk "after ci-system")
 
 # The disk in use and the build output's share of it, for reading CI's peak from its log (#153).
 disk moment:
