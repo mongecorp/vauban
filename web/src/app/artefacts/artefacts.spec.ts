@@ -190,6 +190,24 @@ describe('Artefacts', () => {
     ]);
   });
 
+  it('names each artefact link by the words it shows, then its tags and its digest', async () => {
+    await opened(page({ artefacts: [RELEASED, PENDING] }));
+
+    expect(links().map((link) => link.getAttribute('aria-label'))).toEqual([
+      'released/app, tagged 1.4.2, stable, sha256:4f2a9c0e4f2a',
+      'team/app, sha256:b1d6b1d6b1d6',
+    ]);
+  });
+
+  it('tells two artefacts of one repository with the same tags apart by their links alone', async () => {
+    const twin = { ...RELEASED, digest: `sha256:${'c0de'.repeat(16)}` };
+    await opened(page({ artefacts: [RELEASED, twin] }));
+
+    const [one, other] = links().map((link) => link.getAttribute('aria-label'));
+
+    expect(one).not.toEqual(other);
+  });
+
   it('moves between artefacts with the arrow keys', async () => {
     await opened(page({ artefacts: [RELEASED, PENDING] }));
     links()[0].focus();
