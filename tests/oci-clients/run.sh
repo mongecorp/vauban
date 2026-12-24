@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # podman and Helm, unmodified, against `serve` with `work` beside it: each signs in with a token and
 # pushes, then pulls back what it pushed; and where a signature is required, podman is refused an
-# unsigned image and prints why and the page to open. Real installs use TLS: the plain HTTP both are
-# let use here is the test's alone.
+# unsigned image and prints why and the page to open; a chart signed with cosign where no signature
+# is required is promoted where one is, and Helm pulls it there. Real installs use TLS: the plain
+# HTTP both are let use here is the test's alone.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
 PODMAN_IMAGE="$(just image podman)"
+COSIGN_IMAGE="$(just image cosign-2)"
 PORT="${VAUBAN_OCI_CLIENTS_PORT:-18086}"
 STAMP="$(date +%s)"
 PRINCIPAL="oci-clients-${STAMP}"
@@ -16,6 +18,8 @@ IMAGES="clients/images-${STAMP}"
 # Helm adds the chart's name to the address it is given: the repository ends in it.
 CHARTS="clients/charts-${STAMP}/hello"
 GUARDED="clients/guarded-${STAMP}"
+STAGED="clients/staged-${STAMP}/hello"
+RELEASED="clients/released-${STAMP}/hello"
 PODMAN="vauban-oci-clients-${STAMP}"
 RULE="oci-clients-signed-${STAMP}"
 REGISTRY="127.0.0.1:${PORT}"
@@ -30,6 +34,12 @@ podman() { docker exec -i -w /work "${PODMAN}" podman "$@"; }
 
 helm() {
   HELM_CONFIG_HOME="${WORK}/helm" HELM_CACHE_HOME="${WORK}/helm" HELM_DATA_HOME="${WORK}/helm" command helm "$@"
+}
+
+# cosign, signed in through this run's own config, with the keys it makes in ${WORK}.
+cosign() {
+  docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/work -e TMPDIR=/work -v "${WORK}:/work" -w /work \
+    -e DOCKER_CONFIG=/work -e COSIGN_PASSWORD= "${COSIGN_IMAGE}" "$@"
 }
 
 api() { curl -s -H "cookie: ${session}" -H 'sec-fetch-site: same-origin' "$@"; }
@@ -61,10 +71,12 @@ echo "helm $(helm version --short)"
 
 echo "→ serving on ${REGISTRY}, with work beside it"
 export VAUBAN_PUBLIC_URL="http://localhost:${PORT}"
-serve_vauban "${PORT}" "$(printf '%s,%s,%s' \
+serve_vauban "${PORT}" "$(printf '%s,%s,%s,%s,%s' \
   "${IMAGES};read=${PRINCIPAL};write=${PRINCIPAL}" \
   "${CHARTS};read=${PRINCIPAL};write=${PRINCIPAL}" \
-  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce")"
+  "${GUARDED};read=${PRINCIPAL};write=${PRINCIPAL};enforce" \
+  "${STAGED};read=${PRINCIPAL};write=${PRINCIPAL};promote=${PRINCIPAL}" \
+  "${RELEASED};read=${PRINCIPAL};promote=${PRINCIPAL};set-policy=${PRINCIPAL};enforce")"
 ./target/debug/vauban work --listen 127.0.0.1:0 > "${WORK}/work.log" 2>&1 &
 WORK_PID=$!
 TOKEN="$(mint_token)"
@@ -115,5 +127,35 @@ for told in "rule \`${RULE}\`" "It is unsigned" "${VAUBAN_PUBLIC_URL}/supply/den
     { cat "${WORK}/refused" >&2; tail -n 20 "${WORK}/work.log" >&2; fail "podman did not print: ${told}"; }
 done
 tail -n 1 "${WORK}/refused"
+
+echo "→ Helm pushes a chart where no signature is required, cosign signs it there, and Helm pulls it where it is promoted"
+helm push --plain-http "${WORK}/hello-1.0.0.tgz" "oci://${REGISTRY}/${STAGED%/*}" 2>/dev/null
+bearer="$(curl -s -u "${PRINCIPAL}:${TOKEN}" "${BASE}/v2/token" | jq -r .token)"
+chart="$(curl -s -o /dev/null -D - -H "authorization: Bearer ${bearer}" \
+  -H 'accept: application/vnd.oci.image.manifest.v1+json' "${BASE}/v2/${STAGED}/manifests/1.0.0" |
+  tr -d '\r' | sed -n 's/^docker-content-digest: //Ip')"
+printf '{"auths":{"%s":{"auth":"%s"}}}' "${REGISTRY}" "$(printf '%s:%s' "${PRINCIPAL}" "${TOKEN}" | base64 -w0)" \
+  > "${WORK}/config.json"
+cosign generate-key-pair --output-key-prefix chart >/dev/null 2>&1
+cosign sign --key chart.key --tlog-upload=false --allow-http-registry --yes "${REGISTRY}/${STAGED}@${chart}" \
+  > "${WORK}/sign.out" 2>&1 || { cat "${WORK}/sign.out" >&2; fail "cosign did not sign the chart"; }
+trust="$(jq -n --rawfile key "${WORK}/chart.pub" '{signers: [], keys: [$key]}')"
+etag="$(api -o /dev/null -D - "${BASE}/api/repository-trust/${RELEASED}" | tr -d '\r' | sed -n 's/^etag: //Ip')"
+status="$(api -o /dev/null -w '%{http_code}' -X PUT -H "if-match: ${etag}" -H 'content-type: application/json' \
+  -d "${trust}" "${BASE}/api/repository-trust/${RELEASED}")"
+[[ "${status}" == 204 || "${status}" == 200 ]] || fail "the chart's key was not declared trusted: ${status}"
+promotion="{\"source\":\"${STAGED}\",\"target\":\"${RELEASED}\",\"digest\":\"${chart}\",\"tag\":\"1.0.0\"}"
+for _ in $(seq 60); do
+  status="$(api -o "${WORK}/promoted" -w '%{http_code}' -H 'content-type: application/json' -d "${promotion}" \
+    "${BASE}/api/promotions")"
+  [[ "${status}" == 201 ]] && break
+  sleep 1
+done
+[[ "${status}" == 201 ]] || { cat "${WORK}/promoted" >&2; fail "the signed chart was not promoted: ${status}"; }
+mkdir -p "${WORK}/released"
+helm pull --plain-http --version 1.0.0 --destination "${WORK}/released" "oci://${REGISTRY}/${RELEASED}" 2>/dev/null ||
+  fail "Helm did not pull the signed chart where it was promoted"
+cmp "${WORK}/hello-1.0.0.tgz" "${WORK}/released/hello-1.0.0.tgz" ||
+  fail "Helm pulled another chart than the one promoted"
 
 echo "oci-clients: pass in $(( $(date +%s) - started )) s"

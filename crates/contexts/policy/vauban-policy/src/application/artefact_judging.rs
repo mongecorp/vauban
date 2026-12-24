@@ -690,7 +690,7 @@ where
         arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(match arriving_with {
+        let judged = match arriving_with {
             Some(index) => {
                 self.judged_arriving(repository, authority, digest, pushed_at, index)
                     .await
@@ -699,7 +699,8 @@ where
                 self.judge(repository, authority, digest, pushed_at, now)
                     .await
             }
-        })
+        };
+        self.promotion_of(digest, judged).await
     }
 }
 
@@ -726,7 +727,7 @@ where
         arriving_with: Option<&Digest>,
     ) -> PromotionDecision {
         let now = OffsetDateTime::now_utc();
-        promotion_decision(match arriving_with {
+        let judged = match arriving_with {
             Some(index) => {
                 self.judged_arriving(repository, authority, digest, pushed_at, index)
                     .await
@@ -735,7 +736,39 @@ where
                 self.foresee(repository, authority, digest, pushed_at, now)
                     .await
             }
-        })
+        };
+        self.promotion_of(digest, judged).await
+    }
+}
+
+impl<K, C, O, N, F, A, P, W, E, S> ArtefactJudging<K, C, O, N, F, A, P, W, E, S>
+where
+    N: AwaitedCompositions,
+{
+    /// What promoting `digest` judged so does: what nothing composes is promoted as a compliant
+    /// artefact is, where no rule refuses it.
+    async fn promotion_of(
+        &self,
+        digest: &Digest,
+        judged: Result<Verdict, JudgingError>,
+    ) -> PromotionDecision {
+        let is_composition_unknown = matches!(
+            judged,
+            Ok(Verdict::Unevaluable {
+                reason: UnevaluableReason::CompositionUnknown,
+                ..
+            })
+        );
+        let is_never_composed = || async {
+            matches!(
+                self.awaited.why_uncomposed(digest).await,
+                Ok(Uncomposed::Never)
+            )
+        };
+        if is_composition_unknown && is_never_composed().await {
+            return PromotionDecision::Promote;
+        }
+        promotion_decision(judged)
     }
 }
 

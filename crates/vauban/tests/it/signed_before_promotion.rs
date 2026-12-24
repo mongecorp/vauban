@@ -272,3 +272,58 @@ async fn its_signature_is_found_under_its_tag_where_it_is_promoted() {
     );
     assert_eq!((found.status, found.body), (200, signature));
 }
+
+/// Pushes a Helm chart into [`BUILT`], and answers its digest.
+fn built_chart(registry: &ServedRegistry) -> String {
+    let config = br#"{"name":"hello","version":"1.0.0","apiVersion":"v2"}"#;
+    let chart = b"\x1f\x8b a chart";
+    let manifest = json!({
+        "schemaVersion": 2, "mediaType": IMAGE,
+        "config": {
+            "mediaType": "application/vnd.cncf.helm.config.v1+json",
+            "digest": registry.uploads(BUILT, config), "size": config.len(),
+        },
+        "layers": [{
+            "mediaType": "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
+            "digest": registry.uploads(BUILT, chart), "size": chart.len(),
+        }],
+    });
+    registry.pushes(BUILT, IMAGE, &manifest.to_string())
+}
+
+#[tokio::test]
+async fn a_chart_signed_where_no_signature_is_required_is_pulled_where_it_is_promoted() {
+    let signing = requiring_a_signature_in_released().await;
+    let chart = built_chart(&signing.registry);
+    signed_in_built(&signing, &chart).await;
+
+    let answer = promoted(&signing.registry, &chart);
+    assert_eq!(answer.status, 201, "{}", answer.body);
+
+    let pulled = signing
+        .registry
+        .asks("GET", &format!("/v2/{RELEASED}/manifests/1.0"), IMAGE, b"");
+    assert_eq!(pulled.status, 200, "{}", pulled.body);
+}
+
+#[tokio::test]
+async fn an_unsigned_chart_is_not_promoted_where_a_signature_is_required() {
+    let signing = requiring_a_signature_in_released().await;
+    let chart = built_chart(&signing.registry);
+
+    let answer = promoted(&signing.registry, &chart);
+
+    let refused: serde_json::Value = serde_json::from_str(&answer.body).expect("a problem");
+    assert_eq!(
+        (
+            answer.status,
+            &refused["rule"],
+            refused["explanation"]
+                .as_str()
+                .map(|told| told.starts_with("It is unsigned"))
+        ),
+        (403, &json!("signed"), Some(true)),
+        "{}",
+        answer.body
+    );
+}
