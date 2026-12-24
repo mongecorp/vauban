@@ -77,8 +77,12 @@ pub enum UpstreamError {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("the Docker config cannot be read: {0}")]
-pub struct DockerConfigError(String);
+pub enum DockerConfigError {
+    #[error("the Docker config is not JSON: {0}")]
+    NotJson(#[from] serde_json::Error),
+    #[error("the Docker config's credentials for {registry} are not user:password in base64")]
+    Credentials { registry: String },
+}
 
 impl Default for HttpUpstream {
     fn default() -> Self {
@@ -155,12 +159,15 @@ impl HttpUpstream {
 
     /// Signs in to upstreams with the credentials a Docker `config.json` holds for their host.
     pub fn with_docker_config(json: &str) -> Result<Self, DockerConfigError> {
-        let config: serde_json::Value =
-            serde_json::from_str(json).map_err(|error| DockerConfigError(error.to_string()))?;
+        let config: serde_json::Value = serde_json::from_str(json)?;
         let auths = config["auths"].as_object().cloned().unwrap_or_default();
         let mut credentials = HashMap::new();
         for (registry, entry) in auths {
-            credentials.insert(host_of(&registry), credentials_in(&entry)?);
+            let registry = host_of(&registry);
+            let Some(read) = credentials_in(&entry) else {
+                return Err(DockerConfigError::Credentials { registry });
+            };
+            credentials.insert(registry, read);
         }
         Ok(Self {
             credentials,
@@ -507,10 +514,10 @@ fn host_of(registry: &str) -> String {
     let without_scheme = registry
         .split_once("://")
         .map_or(registry, |(_, rest)| rest);
-    without_scheme
-        .split('/')
-        .next()
-        .unwrap_or_default()
+    let authority = without_scheme.split('/').next().unwrap_or_default();
+    authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
         .to_owned()
 }
 
@@ -519,20 +526,13 @@ fn is_downgraded(url: &str, realm: &str) -> bool {
     realm.starts_with("http://") && !url.starts_with("http://")
 }
 
-fn credentials_in(entry: &serde_json::Value) -> Result<(String, String), DockerConfigError> {
+fn credentials_in(entry: &serde_json::Value) -> Option<(String, String)> {
     if let (Some(user), Some(password)) = (entry["username"].as_str(), entry["password"].as_str()) {
-        return Ok((user.to_owned(), password.to_owned()));
+        return Some((user.to_owned(), password.to_owned()));
     }
-    let auth = entry["auth"].as_str().unwrap_or_default();
-    let decoded = BASE64
-        .decode(auth)
-        .map_err(|error| DockerConfigError(error.to_string()))?;
-    let decoded =
-        String::from_utf8(decoded).map_err(|error| DockerConfigError(error.to_string()))?;
-    let (user, password) = decoded
-        .split_once(':')
-        .ok_or_else(|| DockerConfigError("an auth that is not user:password".to_owned()))?;
-    Ok((user.to_owned(), password.to_owned()))
+    let decoded = BASE64.decode(entry["auth"].as_str()?).ok()?;
+    let (user, password) = str::from_utf8(&decoded).ok()?.split_once(':')?;
+    Some((user.to_owned(), password.to_owned()))
 }
 
 /// The `key="value"` pairs of a challenge.
@@ -603,6 +603,35 @@ mod tests {
     #[test]
     fn reads_no_wait_from_a_retry_after_that_is_neither() {
         assert_eq!(retry_after("soon<script>"), None);
+    }
+
+    #[test]
+    fn names_the_registry_whose_credentials_it_cannot_read() {
+        let auth = |held: &str| serde_json::json!({ "auth": BASE64.encode(held) });
+        for unreadable in [
+            auth("no colon"),
+            serde_json::json!({ "auth": "*" }),
+            serde_json::json!({}),
+        ] {
+            let config = serde_json::json!({
+                "auths": { "https://ghcr.io/v2/": auth("user:password"), "quay.io": unreadable }
+            });
+
+            let refused = HttpUpstream::with_docker_config(&config.to_string()).err();
+
+            assert_eq!(
+                refused.map(|error| error.to_string()).as_deref(),
+                Some("the Docker config's credentials for quay.io are not user:password in base64")
+            );
+        }
+    }
+
+    #[test]
+    fn a_registry_is_its_host_and_port_whatever_its_url_holds() {
+        assert_eq!(
+            host_of("https://robot:s3cret@quay.example:5000/v2/"),
+            "quay.example:5000"
+        );
     }
 
     #[test]

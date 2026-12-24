@@ -13,7 +13,7 @@ use crate::{migration_runs, migration_timings};
 #[derive(clap::Args)]
 pub struct Settings {
     /// Connect as the migration role — the only one holding DDL.
-    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL")]
+    #[arg(long, env = "VAUBAN_MIGRATION_DATABASE_URL", hide_env_values = true)]
     database_url: String,
     #[command(flatten)]
     store: StoreSettings,

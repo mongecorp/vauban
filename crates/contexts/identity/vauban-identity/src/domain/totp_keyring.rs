@@ -22,11 +22,10 @@ pub struct SealedTotpSecret {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum InvalidTotpKeyring {
-    #[error("TOTP keys are `id=key` pairs, comma-separated")]
-    Shape,
-    #[error("TOTP key `{0}` is not base64 of exactly {KEY_BYTES} bytes")]
-    Key(String),
+#[error("key {place} is not `id=key`, the key in base64 of exactly {KEY_BYTES} bytes")]
+pub struct InvalidTotpKeyring {
+    /// Its place in the list, from 1.
+    pub place: usize,
 }
 
 /// The keyring holds no key, so no TOTP secret can be kept.
@@ -44,19 +43,20 @@ impl FromStr for TotpKeyring {
         text.split(',')
             .map(str::trim)
             .filter(|entry| !entry.is_empty())
-            .map(|entry| {
-                let (id, encoded) = entry.split_once('=').ok_or(InvalidTotpKeyring::Shape)?;
-                let key = URL_SAFE_NO_PAD
-                    .decode(encoded.trim_end_matches('='))
-                    .or_else(|_| STANDARD.decode(encoded))
-                    .ok()
-                    .and_then(|key| Aes256Gcm::new_from_slice(&key).ok())
-                    .ok_or_else(|| InvalidTotpKeyring::Key(id.to_owned()))?;
-                Ok((id.to_owned(), key))
-            })
+            .zip(1..)
+            .map(|(entry, place)| key_in(entry).ok_or(InvalidTotpKeyring { place }))
             .collect::<Result<_, _>>()
             .map(Self)
     }
+}
+
+fn key_in(entry: &str) -> Option<(String, Aes256Gcm)> {
+    let (id, encoded) = entry.split_once('=')?;
+    let key = URL_SAFE_NO_PAD
+        .decode(encoded.trim_end_matches('='))
+        .or_else(|_| STANDARD.decode(encoded))
+        .ok()?;
+    Some((id.to_owned(), Aes256Gcm::new_from_slice(&key).ok()?))
 }
 
 impl fmt::Debug for TotpKeyring {
@@ -187,7 +187,7 @@ mod tests {
         let short = "short=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         assert_eq!(
             short.parse::<TotpKeyring>().unwrap_err(),
-            InvalidTotpKeyring::Key("short".to_owned())
+            InvalidTotpKeyring { place: 1 }
         );
     }
 

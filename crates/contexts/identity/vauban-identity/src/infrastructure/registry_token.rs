@@ -39,10 +39,13 @@ pub struct SigningKeys(Vec<(String, Vec<u8>)>);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidSigningKeys {
-    #[error("signing keys are `id=key` pairs, comma-separated, and at least one")]
-    Shape,
-    #[error("signing key `{0}` is not base64, or holds fewer than {SHORTEST_KEY} bytes")]
-    Key(String),
+    #[error("no key is listed")]
+    Empty,
+    #[error("key {place} is not `id=key`, the key in base64 of {SHORTEST_KEY} bytes at least")]
+    Key {
+        /// Its place in the list, from 1.
+        place: usize,
+    },
 }
 
 impl FromStr for SigningKeys {
@@ -53,22 +56,23 @@ impl FromStr for SigningKeys {
             .split(',')
             .map(str::trim)
             .filter(|entry| !entry.is_empty())
-            .map(|entry| {
-                let (id, encoded) = entry.split_once('=').ok_or(InvalidSigningKeys::Shape)?;
-                let key = URL_SAFE_NO_PAD
-                    .decode(encoded.trim_end_matches('='))
-                    .or_else(|_| STANDARD.decode(encoded))
-                    .ok()
-                    .filter(|key| key.len() >= SHORTEST_KEY)
-                    .ok_or_else(|| InvalidSigningKeys::Key(id.to_owned()))?;
-                Ok((id.to_owned(), key))
-            })
+            .zip(1..)
+            .map(|(entry, place)| key_in(entry).ok_or(InvalidSigningKeys::Key { place }))
             .collect::<Result<Vec<_>, _>>()?;
         if keys.is_empty() {
-            return Err(InvalidSigningKeys::Shape);
+            return Err(InvalidSigningKeys::Empty);
         }
         Ok(Self(keys))
     }
+}
+
+fn key_in(entry: &str) -> Option<(String, Vec<u8>)> {
+    let (id, encoded) = entry.split_once('=')?;
+    let key = URL_SAFE_NO_PAD
+        .decode(encoded.trim_end_matches('='))
+        .or_else(|_| STANDARD.decode(encoded))
+        .ok()?;
+    (key.len() >= SHORTEST_KEY).then(|| (id.to_owned(), key))
 }
 
 impl fmt::Debug for SigningKeys {
@@ -410,11 +414,11 @@ mod tests {
         let short = format!("a={}", STANDARD.encode([7_u8; 16]));
         assert_eq!(
             short.parse::<SigningKeys>().err(),
-            Some(InvalidSigningKeys::Key("a".to_owned()))
+            Some(InvalidSigningKeys::Key { place: 1 })
         );
         assert_eq!(
             "".parse::<SigningKeys>().err(),
-            Some(InvalidSigningKeys::Shape)
+            Some(InvalidSigningKeys::Empty)
         );
     }
 
