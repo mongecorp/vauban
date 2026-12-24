@@ -150,62 +150,39 @@ DDL. `just migrate` runs the binary, not the sqlx CLI, so CI proves the path pro
 
 ### Try it on your machine
 
-With Docker, Rust, pnpm, `just`, `curl` and `openssl` installed, this runs Vauban from this
-repository, with a first operator and the repository Get started names:
+With Docker and Docker Compose, this builds Vauban from this repository and starts it, with a first
+operator and the repository Get started names:
 
 ```bash
-just up
-export DATABASE_URL=postgres://vauban_app:app_pw@localhost:5432/vauban
-export VAUBAN_MIGRATION_DATABASE_URL=postgres://vauban_migration:migration_pw@localhost:5432/vauban
-export VAUBAN_AUDIT_DATABASE_URL=postgres://vauban_audit_writer:audit_pw@localhost:5432/vauban
-export VAUBAN_S3_ENDPOINT=http://localhost:9000 VAUBAN_S3_REGION=garage VAUBAN_S3_BUCKET=vauban
-export VAUBAN_S3_ACCESS_KEY_ID=GK00000000000000000000000a
-export VAUBAN_S3_SECRET_ACCESS_KEY=0000000000000000000000000000000000000000000000000000000000000000
-export VAUBAN_PUBLIC_URL=http://localhost:4200
-export VAUBAN_BOOTSTRAP_PRINCIPAL=operator VAUBAN_BOOTSTRAP_PASSWORD=choose-a-long-password
-export VAUBAN_OCI_ENABLED=true
-export VAUBAN_TOKEN_SIGNING_KEYS="local=$(openssl rand -base64 32)"
-export VAUBAN_TOTP_KEYS="local=$(openssl rand -base64 32)"
-cargo run --bin vauban -- serve --listen 127.0.0.1:8080 &
-cargo run --bin vauban -- work --listen 127.0.0.1:0 &
-until curl -sf http://127.0.0.1:8080/health; do sleep 1; done
-VAUBAN_REPOSITORIES="released;read=operator;write=operator;set-policy=operator" \
-  cargo run --bin vauban -- maintain --apply-declaration
-VAUBAN_ADVISORY_FEEDS=Alpine VAUBAN_ADVISORY_MIRROR="$(mktemp -d)" \
-  VAUBAN_ADVISORY_SOURCE=https://osv-vulnerabilities.storage.googleapis.com \
-  cargo run --bin vauban -- maintain
-(cd web && pnpm install && pnpm start)
+docker compose -f deploy/try/compose.yaml up -d --wait
+docker compose -f deploy/try/compose.yaml logs secrets
 ```
 
-With nothing cached, that takes about five minutes on four cores and a fast connection, downloads
-about 450 MB beside the Rust toolchain, and fills 5 GB of disk. Alpine's advisories are 10 MB of
-that download and under two of those minutes.
+The second command prints the address and the password to sign in with as `operator`. Every
+password and key is generated at the first start and kept in a volume of its own, so the file holds
+none. To start from a published image rather than build one, name it with `VAUBAN_IMAGE` and
+`VAUBAN_WEB_IMAGE`; `VAUBAN_PORT` moves it off port 8080.
 
-Then open `http://localhost:4200`, sign in as `operator`, and follow Get started: its `docker login`
-works as shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB, in
-another terminal:
+Then open `http://localhost:8080`, sign in, and follow Get started: its `docker login` works as
+shown, with a token from Get set up as the password. Push an old Alpine image, 3 MB:
 
 ```bash
 docker pull alpine:3.18.0
-docker tag alpine:3.18.0 localhost:4200/released:3.18.0
-docker push localhost:4200/released:3.18.0
+docker tag alpine:3.18.0 localhost:8080/released:3.18.0
+docker push localhost:8080/released:3.18.0
 ```
 
 Docker may note that not all multi-platform content is present: only your platform's image was
 pulled, so only that one is pushed. Findings then lists the advisories that affect it, and which
-have a fix.
+have a fix, once Alpine's are downloaded, a minute or two after the start.
 
-To stop it all, press Ctrl+C in the first terminal, which ends the web server. Then, in that same
-terminal, end `serve` and `work`, and remove the database and the store with all they hold:
+It is for trying Vauban, not for running it: one copy of everything, no backups and no TLS, open to
+this machine only. [Installing](#installing) covers an install others use, from the chart. To stop
+it and remove all it holds:
 
 ```bash
-kill %1 %2
-just down
+docker compose -f deploy/try/compose.yaml down -v
 ```
-
-The development server forwards the API, `/v2`, `/npm` and `/maven` to `serve`, as the chart's edge
-does. These values are for your machine only; [Installing](#installing) covers an install others
-use.
 
 Working on the code needs more: `cargo-watch` for `just serve`, `gitleaks` for the commit hook,
 and `sqlx-cli`, `cargo-deny`, `oasdiff` and `helm` for the gates. The devcontainer in
