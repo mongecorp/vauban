@@ -194,8 +194,16 @@ rule = { kind = "components_known" }
 
 For each artefact the preview would refuse, push an SBOM of it as its referrer, signed by a signer its
 repository trusts
-([how](https://github.com/mongecorp/vauban#pushing-a-chart-with-helm)), or disable the rule for that repository with `disabled_for = ["charts"]`. Where a
-licence rule is in force, no SBOM stands in, so disable it there.
+([how, for a chart](https://github.com/mongecorp/vauban#pushing-a-chart-with-helm)), or disable the rule
+for its repository, `charts` here. Where a licence rule is in force no SBOM stands in, so disable it
+there:
+
+```toml
+[[rules]]
+id = "known-components"
+disabled_for = ["charts"]
+rule = { kind = "components_known" }
+```
 
 A large index is built while pushes go on; a long pull or a database backup under way delays it, and
 the hook with it. If the hook is stopped during such a build, the next one may refuse to migrate over

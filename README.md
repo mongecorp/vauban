@@ -40,10 +40,11 @@ compliant, and what enforcing a policy would refuse leaves it out.
 
 The signature, provenance and age rules judge every type of artefact: a Helm chart, or any other
 OCI artefact, as an image. An image index is judged image by image. What Vauban reads no
-composition of is refused by the default policy until a signed SBOM its repository trusts names its
-components. Where the policy in force allows it, it is served as unevaluable, as an image whose
-composition is unknown is: the composition, severity and licence rules judge nothing of it. Judged on
-a signed SBOM, it answers to the severity rules on what that SBOM claims.
+composition of is refused, where its repository enforces the default policy, until a signed SBOM that
+repository trusts names its components. Where the policy in force allows it, it is served as
+unevaluable, as an image whose composition is unknown is: the composition, severity and licence rules
+judge nothing of it. Judged on a signed SBOM, it answers to the severity rules on what that SBOM
+claims.
 
 Once it has read an image's composition, Vauban attaches it to the image as a CycloneDX SBOM, a
 referrer whose layer is named `sbom.cdx.json`, the file `oras pull` writes. An SBOM attached before
@@ -1512,7 +1513,8 @@ an SBOM of the chart is needed. The repository first trusts whoever signs it: de
 the key ([Naming whom a repository trusts](#naming-whom-a-repository-trusts)). The rule takes a signed
 SBOM without any other setting, unless a licence rule applies there. Then push the chart, attach the
 SBOM to the chart's digest, which `helm push` prints, sign the SBOM by the digest `oras attach` prints,
-and push the chart again a few seconds later, once Vauban has verified the signature:
+and push the chart again a few seconds later, once Vauban has verified the signature. Helm reads the
+chart back as it pushes, so the first push ends refused; the second gives the chart its version:
 
 ```sh
 helm push web-1.0.0.tgz oci://vauban.example/charts
