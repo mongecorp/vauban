@@ -3,6 +3,7 @@
 mod access;
 mod audit_names;
 mod awaited_grants;
+mod declared_service_accounts;
 mod enrolment;
 mod grants;
 mod invitations;
@@ -24,6 +25,7 @@ mod totp_factors;
 
 pub use access::PostgresPersonAccess;
 pub use audit_names::PostgresAuditNames;
+pub use declared_service_accounts::PostgresDeclaredServiceAccounts;
 pub use grants::PostgresGrants;
 pub use invitations::PostgresInvitations;
 pub use passkey_ceremonies::PostgresPasskeyCeremonies;

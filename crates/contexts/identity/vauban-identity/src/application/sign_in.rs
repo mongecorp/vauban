@@ -203,6 +203,13 @@ mod tests {
             Ok(None)
         }
 
+        async fn service_in_use(
+            &self,
+            _: &PrincipalName,
+        ) -> Result<Option<PrincipalId>, IdentityStoreError> {
+            Ok(None)
+        }
+
         async fn named(
             &self,
             _: &PrincipalName,

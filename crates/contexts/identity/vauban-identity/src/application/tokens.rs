@@ -115,7 +115,7 @@ pub async fn mint_service_token(
     let decision = administering(authorisation, session.principal.id).await?;
     refuse_unless_fresh(session, &decision, audit).await?;
     let owner = principals
-        .service_named(account)
+        .service_in_use(account)
         .await?
         .ok_or_else(|| TokenError::NoSuchServiceAccount(account.clone()))?;
     mint(tokens, owner, TokenKind::Service, request).await
@@ -189,7 +189,7 @@ async fn service_account(
 ) -> Result<PrincipalId, TokenError> {
     administering(authorisation, caller).await?;
     principals
-        .service_named(account)
+        .service_in_use(account)
         .await?
         .ok_or_else(|| TokenError::NoSuchServiceAccount(account.clone()))
 }

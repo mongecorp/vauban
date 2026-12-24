@@ -341,6 +341,39 @@ async fn appointing_a_name_nobody_holds_the_install_s_administrator_says_nobody_
 }
 
 #[tokio::test]
+async fn a_name_the_declaration_made_a_service_account_s_is_never_the_install_s_administrator_s() {
+    use vauban_identity::application::{DeclaredServiceAccounts, appoint_install_administrator};
+    use vauban_identity::infrastructure::postgres::{
+        PostgresDeclaredServiceAccounts, PostgresPrincipals,
+    };
+    let pool = pool().await;
+    let accounts = PostgresDeclaredServiceAccounts::new(pool.clone());
+    let name = format!("declared-{}", uuid::Uuid::now_v7().simple())
+        .parse()
+        .unwrap();
+    accounts.declare(&name).await.unwrap();
+    sqlx::query("UPDATE principal SET state = 'ended' WHERE name = $1")
+        .bind(name.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let appointed = appoint_install_administrator(
+        &PostgresPrincipals::new(pool.clone()),
+        &PostgresGrants::new(pool),
+        &name,
+    )
+    .await;
+
+    assert_eq!(
+        appointed.map_err(|error| error.to_string()),
+        Err(format!(
+            "the identity store failed: `{name}` is a service account, and the install's administrator is a person"
+        ))
+    );
+}
+
+#[tokio::test]
 async fn a_service_account_is_refused_as_the_install_s_administrator_saying_it_is_no_person() {
     use vauban_identity::application::{Principals, appoint_install_administrator};
     use vauban_identity::infrastructure::postgres::PostgresPrincipals;

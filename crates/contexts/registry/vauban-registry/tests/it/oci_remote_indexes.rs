@@ -98,6 +98,22 @@ async fn answers_that_a_platform_is_not_held_yet_when_the_upstream_is_gone() {
 }
 
 #[tokio::test]
+async fn serves_the_platforms_pulled_before_its_remote_was_retired_and_no_other() {
+    let mirrored = Mirrored::start().await;
+    mirrored.mirror.manifest("latest").await;
+    mirrored.mirror.manifest(&mirrored.amd64).await;
+    mirrored.mirror.retire().await;
+
+    let pulled = mirrored.mirror.manifest(&mirrored.amd64).await;
+    let never_pulled = mirrored.mirror.manifest(&mirrored.arm64).await;
+
+    assert_eq!(
+        (pulled.status, never_pulled.status),
+        (StatusCode::OK, StatusCode::NOT_FOUND)
+    );
+}
+
+#[tokio::test]
 async fn keeps_a_platform_its_index_lists_however_late_it_was_asked_for() {
     let _turn = crate::retention::ONE_AT_A_TIME.lock().await;
     let mirrored = Mirrored::ruled(";keep-last=1").await;
