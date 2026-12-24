@@ -51,7 +51,4 @@ JOURNEYS-ROBIN-<n>
 end of listitem, level 1, position 1, set size 1
 end of list
 end of region, Affected
-region, Undetermined
-heading, Undetermined, level 2
-end of region, Undetermined
 end of main
