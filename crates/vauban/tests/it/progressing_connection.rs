@@ -411,3 +411,92 @@ async fn stops_without_waiting_out_the_limit_on_an_idle_connection() {
     );
     client.abort();
 }
+
+/// How many bytes arrive when `piece` bytes are read after each `pause`, until `enough` have; the
+/// stream stays open after.
+async fn received_without_closing(
+    mut stream: tokio::net::TcpStream,
+    piece: usize,
+    pause: Duration,
+    enough: usize,
+) -> tokio::net::TcpStream {
+    let mut buffer = vec![0; piece];
+    let mut total = 0;
+    while total < enough {
+        tokio::time::sleep(pause).await;
+        match stream.read(&mut buffer).await {
+            Ok(0) | Err(_) => break,
+            Ok(read) => total += read,
+        }
+    }
+    stream
+}
+
+/// When a server stopped at once over `listener` serving `app` with the limit has stopped.
+async fn stopped_after(listener: tokio::net::TcpListener, app: axum::Router) -> Duration {
+    let started = tokio::time::Instant::now();
+    stalled_connections::serve_until(listener, app, LIMIT, tokio::time::sleep(LIMIT / 4)).await;
+    started.elapsed()
+}
+
+#[tokio::test]
+async fn stops_within_the_limit_on_a_client_that_neither_reads_nor_closes() {
+    let listener = listening_with_large_send_buffers();
+    let address = listener
+        .local_addr()
+        .expect("the port is bound")
+        .to_string();
+    let server = tokio::spawn(stopped_after(listener, a_large_download()));
+    let _client = requested(&address).await;
+
+    let stopped_after = server.await.expect("the server stops");
+
+    assert!(stopped_after < LIMIT * 3, "stopped after {stopped_after:?}");
+}
+
+#[tokio::test]
+async fn stops_within_the_limit_on_a_client_that_reads_the_answer_but_never_closes() {
+    let listener = listening_with_large_send_buffers();
+    let address = listener
+        .local_addr()
+        .expect("the port is bound")
+        .to_string();
+    let app = axum::Router::new().route("/ping", axum::routing::get(|| async { "pong" }));
+    let server = tokio::spawn(stopped_after(listener, app));
+    let mut stream = tokio::net::TcpStream::connect(&address)
+        .await
+        .expect("the server accepts");
+    stream
+        .write_all(b"GET /ping HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("the request goes");
+    let _client = received_without_closing(stream, 128, Duration::ZERO, 1).await;
+
+    let stopped_after = server.await.expect("the server stops");
+
+    assert!(
+        (LIMIT..LIMIT * 3).contains(&stopped_after),
+        "stopped after {stopped_after:?}"
+    );
+}
+
+#[tokio::test]
+async fn waits_for_the_last_bytes_of_a_download_no_longer_than_the_limit() {
+    let listener = listening_with_large_send_buffers();
+    let address = listener
+        .local_addr()
+        .expect("the port is bound")
+        .to_string();
+    let server = tokio::spawn(stopped_after(listener, a_large_download()));
+    let so_far = Arc::new(AtomicUsize::new(0));
+    let client = tokio::spawn(counted(requested(&address).await, Arc::clone(&so_far)));
+
+    server.await.expect("the server stops");
+    let read_when_stopped = so_far.load(Ordering::SeqCst);
+    client.await.expect("the client reads");
+
+    assert!(
+        read_when_stopped < so_far.load(Ordering::SeqCst),
+        "{read_when_stopped} bytes read when the server stopped"
+    );
+}
