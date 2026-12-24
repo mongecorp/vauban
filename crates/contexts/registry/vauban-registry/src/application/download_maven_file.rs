@@ -343,7 +343,7 @@ where
     ) -> Result<Option<KeptMavenFile>, PackageReadingUnavailable> {
         let name = repository.name();
         let held = self.kept(name, coordinates).await?;
-        if held.is_some() || repository.upstream().is_none() {
+        if held.is_some() || repository.fetches_from().is_none() {
             return Ok(held);
         }
         let _turn = self.pull_through.turn(name, &coordinates.path()).await;

@@ -200,6 +200,19 @@ async fn are_not_downloaded_by_a_repository_that_has_no_upstream() {
 }
 
 #[tokio::test]
+async fn are_not_downloaded_by_a_remote_that_is_retired() {
+    let install = Install::start().await;
+    install.registry.retire_repository(&install.remote).await;
+
+    let (_, answer) = install.images(&install.index, &[&install.remote]).await;
+
+    assert_eq!(
+        answer["images"][1]["notHeldIn"],
+        json!([{ "repository": install.remote, "isDownloadedWhenPulled": false }])
+    );
+}
+
+#[tokio::test]
 async fn are_none_for_a_single_image_nor_for_an_index_the_caller_may_not_read() {
     let install = Install::start().await;
 

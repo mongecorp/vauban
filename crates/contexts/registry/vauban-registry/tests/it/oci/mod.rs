@@ -2657,6 +2657,14 @@ impl Registry {
             .expect("the repository is retired");
     }
 
+    /// Returns this registry's repository to service, as a start whose declaration names it again.
+    pub async fn unretire(&self) {
+        PostgresRepositories::new(self.pool.clone())
+            .unretire(&self.repository())
+            .await
+            .expect("the repository is back in service");
+    }
+
     /// Applies every repository's retention rules, accounting to this registry's trail.
     pub async fn apply_retention(&self) {
         apply_retention(

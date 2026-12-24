@@ -350,13 +350,13 @@ impl<P: Placements, R: Repositories, A: RepositoryReading> ReadablePlacements<P,
         Ok((read, has_more))
     }
 
-    /// Whether `repository` has an upstream it downloads from.
+    /// Whether `repository` downloads what it does not hold from an upstream.
     pub(super) async fn is_remote(&self, repository: &str) -> Result<bool, PlacementsError> {
         let Ok(name) = repository.parse::<RepositoryName>() else {
             return Ok(false);
         };
         let found = self.repositories.find(&name).await.map_err(unreadable)?;
-        Ok(found.is_some_and(|repository| repository.upstream().is_some()))
+        Ok(found.is_some_and(|repository| repository.fetches_from().is_some()))
     }
 
     /// What a pull of `reference` from `repository` reads, and where, under `readable`.

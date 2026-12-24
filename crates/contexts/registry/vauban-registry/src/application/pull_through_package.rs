@@ -54,18 +54,22 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
     /// The upstream document of `package` the remote `repository` answers from: the one kept,
     /// a worker asked to read it again once it is older than the interval, else the one its
     /// upstream serves, kept; none for a repository that is not a remote or a package its
-    /// upstream does not know.
+    /// upstream does not know. A retired remote answers from the one kept alone.
     pub async fn packument(
         &self,
         repositories: &impl Repositories,
         repository: &Repository,
         package: &str,
     ) -> Result<Option<KeptPackument>, PullThroughFailed> {
-        let Some(upstream) = repository.upstream() else {
+        if repository.upstream().is_none() {
             return Ok(None);
-        };
+        }
         let name = repository.name();
-        if let Some(kept_packument) = self.packuments.kept(name, package).await.map_err(kept)? {
+        let kept_packument = self.packuments.kept(name, package).await.map_err(kept)?;
+        let Some(upstream) = repository.fetches_from() else {
+            return Ok(kept_packument);
+        };
+        if let Some(kept_packument) = kept_packument {
             if kept_packument.fetched_at < OffsetDateTime::now_utc() - self.refresh_after {
                 self.ask_refresh(repository, package).await;
             }
@@ -101,7 +105,7 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
             .packument(repositories, repository, package)
             .await?
             .and_then(|kept| kept.packument.version(version));
-        let (Some(listed), Some(upstream)) = (listed, repository.upstream()) else {
+        let (Some(listed), Some(upstream)) = (listed, repository.fetches_from()) else {
             return Ok(PulledThrough::Unlisted);
         };
         let read = self.upstream.tarball(upstream, &listed.tarball).await;
@@ -143,7 +147,7 @@ impl<U: PackageUpstream, K: UpstreamPackuments> PackagePullThrough<U, K> {
         repository: &Repository,
         package: &str,
     ) -> Result<(), PullThroughFailed> {
-        let Some(upstream) = repository.upstream() else {
+        let Some(upstream) = repository.fetches_from() else {
             return Ok(());
         };
         let name = repository.name();

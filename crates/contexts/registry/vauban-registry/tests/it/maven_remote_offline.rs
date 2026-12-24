@@ -355,3 +355,47 @@ async fn keeps_a_group_its_upstream_lists_plugins_of_and_no_version_after_a_whil
 
     assert_eq!(kept_artifacts(&registry).await, [("plugins".to_owned(), 0)]);
 }
+
+#[tokio::test]
+async fn once_retired_serves_and_lists_what_it_holds_alone_asking_its_upstream_nothing() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    upstream.serve(METADATA_PATH, ok(metadata(&["1.0", "2.0"])));
+    let registry = mirroring(&upstream).await;
+    served_bytes(&registry).await;
+    let asked = upstream.asked();
+    registry.retire().await;
+
+    let listed = listed(&registry).await;
+    let served = served_bytes(&registry).await;
+
+    assert_eq!((listed, served), (vec!["1.0".to_owned()], bytes));
+    assert_eq!(upstream.asked(), asked);
+}
+
+#[tokio::test]
+async fn once_retired_finds_no_file_it_does_not_hold_and_asks_its_upstream_nothing() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+    registry.retire().await;
+
+    let downloaded = downloaded(&registry).await;
+
+    assert!(matches!(downloaded, Ok(MavenDownloaded::NotKept)));
+    assert_eq!(upstream.asked(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn back_in_service_pulls_through_again() {
+    let upstream = an_upstream().await;
+    let bytes = jar_bytes();
+    upstream.serve_jar(&bytes, &[("sha1", sha1_of(&bytes))]);
+    let registry = mirroring(&upstream).await;
+    registry.retire().await;
+    registry.unretire().await;
+
+    assert_eq!(served_bytes(&registry).await, bytes);
+}

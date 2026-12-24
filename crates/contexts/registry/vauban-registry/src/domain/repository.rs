@@ -177,6 +177,11 @@ impl Repository {
         self.upstream.as_ref()
     }
 
+    /// The upstream it fetches what it does not hold from; none once retired.
+    pub fn fetches_from(&self) -> Option<&Upstream> {
+        self.upstream().filter(|_| !self.is_retired)
+    }
+
     /// The names a virtual repository resolves through, as declared; none for another kind.
     pub fn members(&self) -> &[RepositoryName] {
         &self.members
@@ -270,6 +275,21 @@ mod tests {
         );
         assert_eq!(repository.kind(), RepositoryKind::Remote);
         assert_eq!(repository.upstream(), Some(&upstream));
+    }
+
+    #[test]
+    fn a_retired_remote_names_its_upstream_and_fetches_nothing_from_it() {
+        let upstream: Upstream = "registry-1.docker.io".parse().unwrap();
+        let retired = Repository::remote(
+            "dockerhub".parse().unwrap(),
+            Ecosystem::Oci,
+            upstream.clone(),
+        )
+        .with_retirement(true);
+        assert_eq!(
+            (retired.upstream(), retired.fetches_from()),
+            (Some(&upstream), None)
+        );
     }
 
     #[test]

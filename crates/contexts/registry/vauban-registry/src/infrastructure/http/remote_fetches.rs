@@ -62,7 +62,7 @@ where
             return Ok(());
         };
         let held = remote.manifests.media_type(repository, digest).await?;
-        let (Some(upstream), Some(_)) = (found.upstream(), held) else {
+        let (Some(upstream), Some(_)) = (found.fetches_from(), held) else {
             return Ok(());
         };
         if remote.keep_attachments(&found, upstream, digest).await {
@@ -124,7 +124,7 @@ where
     let found = found.map_err(|error| not_fetched(repository, digest, &error))?;
     let Some((repository, upstream)) = found
         .as_ref()
-        .and_then(|repository| Some((repository, repository.upstream()?)))
+        .and_then(|repository| Some((repository, repository.fetches_from()?)))
     else {
         return Err(NotFetched::NoUpstream);
     };

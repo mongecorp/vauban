@@ -405,7 +405,7 @@ where
     E: Enforcement,
 {
     let held = recorded(oci, repository.name(), reference).await?;
-    let (digest, media_type) = match (held, repository.upstream()) {
+    let (digest, media_type) = match (held, repository.fetches_from()) {
         (Some(held), _) => held,
         (None, Some(upstream)) => {
             if let Err(error) = oci.remote.pull(repository, upstream, reference).await {

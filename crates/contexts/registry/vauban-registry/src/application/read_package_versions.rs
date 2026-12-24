@@ -94,7 +94,7 @@ where
     }
 
     /// The versions of `package` a repository that is not virtual holds, and a remote's
-    /// upstream lists.
+    /// upstream lists unless it is retired.
     async fn listed_in(
         &self,
         repository: &Repository,
@@ -105,6 +105,9 @@ where
             .of(repository.name(), package)
             .await
             .map_err(unavailable)?;
+        if repository.is_retired() {
+            return Ok(held.into_iter().map(ListedVersion::from).collect());
+        }
         let upstream = self
             .pull_through
             .packument(&self.repositories, repository, package)
@@ -158,7 +161,7 @@ where
     }
 
     /// The tags of `package` in a repository that is not virtual, a remote's as its upstream
-    /// lists them.
+    /// lists them; a retired one's as last read, those of the versions it holds.
     async fn tags_in(
         &self,
         repository: &Repository,
@@ -168,14 +171,19 @@ where
             .pull_through
             .packument(&self.repositories, repository, package)
             .await?;
-        match upstream {
-            Some(upstream) => Ok(upstream.packument.dist_tags().into_iter().collect()),
-            None => self
-                .versions
-                .tags(repository.name(), package)
-                .await
-                .map_err(unavailable),
+        let name = repository.name();
+        let Some(upstream) = upstream else {
+            let tags = self.versions.tags(name, package).await;
+            return tags.map_err(unavailable);
+        };
+        let tags = upstream.packument.dist_tags().into_iter();
+        if !repository.is_retired() {
+            return Ok(tags.collect());
         }
+        let held = self.versions.of(name, package).await.map_err(unavailable)?;
+        Ok(tags
+            .filter(|(_, version)| held.iter().any(|kept| kept.version == *version))
+            .collect())
     }
 }
 
