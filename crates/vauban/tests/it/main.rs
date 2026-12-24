@@ -43,6 +43,7 @@ mod maven_findings_register;
 mod maven_judged;
 mod migration_timings;
 mod migrations_beside_transactions;
+mod migrations_of_a_later_release;
 mod multi_arch_promotion;
 mod npm_findings;
 mod npm_findings_register;

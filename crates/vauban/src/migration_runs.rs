@@ -30,6 +30,22 @@ pub enum MigrationError {
     Database(#[from] sqlx::Error),
 }
 
+/// Lets the run go over a schema a later release migrated, and counts the migrations of that release;
+/// one unknown among those this release knows is still refused.
+pub fn accept_newer(migrator: &mut Migrator, applied: &[i64]) -> usize {
+    let newest_known = migrator.iter().map(|migration| migration.version).max();
+    let unknown: Vec<i64> = applied
+        .iter()
+        .copied()
+        .filter(|version| !migrator.version_exists(*version))
+        .collect();
+    if unknown.iter().any(|version| Some(*version) < newest_known) {
+        return 0;
+    }
+    migrator.set_ignore_missing(true);
+    unknown.len()
+}
+
 /// Applies the migrations not in `applied`. One that waits for a table gives up soon and tries
 /// again, for `patience` over the whole run; one outside a transaction holds nobody up, and waits.
 pub async fn migrate(
