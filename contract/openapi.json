@@ -3478,7 +3478,7 @@
             }
           },
           "401": {
-            "description": "A bearer token that names nobody, or no session",
+            "description": "A bearer token that names nobody, a token's secret sent as one (`token-not-exchanged`: exchange it at /v2/token), or no session",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7899,7 +7899,7 @@
             }
           },
           "401": {
-            "description": "A bearer token that names nobody",
+            "description": "A bearer token that names nobody, or a token's secret sent as one: `token-not-exchanged` says to exchange it at /v2/token",
             "content": {
               "application/problem+json": {
                 "schema": {

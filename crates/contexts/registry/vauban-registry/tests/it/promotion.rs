@@ -398,6 +398,35 @@ async fn refuses_a_bearer_token_that_names_nobody() {
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn tells_a_token_secret_sent_as_the_bearer_to_be_exchanged_at_v2_token_first() {
+    let secret = "shaped-like-a-token-secret-and-nothing-more";
+    let (registry, target) = source_and_target("").await;
+    let registry = registry.promoting(AskedGate::deciding(PromotionDecision::Promote));
+    let (_, digest) = registry.pushed_manifest("1.0").await;
+
+    let response = registry
+        .promote(&target, &digest, "1.0", Some(secret))
+        .await;
+
+    let problem = response.json();
+    let detail = problem["detail"].as_str().unwrap_or_default();
+    assert_eq!(
+        (
+            response.status,
+            problem["type"].clone(),
+            detail.contains("/v2/token"),
+            detail.contains(&secret[..8])
+        ),
+        (
+            StatusCode::UNAUTHORIZED,
+            serde_json::json!("urn:vauban:problem:token-not-exchanged"),
+            true,
+            false
+        )
+    );
+}
+
 #[test]
 fn the_api_document_describes_the_promotion_route() {
     let document = vauban_registry::infrastructure::http::openapi();

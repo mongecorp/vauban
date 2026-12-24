@@ -503,6 +503,30 @@ async fn answers_a_bearer_token_that_names_nobody_with_a_problem() {
     );
 }
 
+/// What a token's secret looks like as a client holds it: 32 bytes, URL-safe base64 unpadded.
+const A_TOKEN_SECRET: &str = "shaped-like-a-token-secret-and-nothing-more";
+
+#[tokio::test]
+async fn tells_a_token_secret_sent_as_the_bearer_to_be_exchanged_at_v2_token_first() {
+    let (status, problem) = get_with(vec![placement(REPOSITORY)], A_TOKEN_SECRET).await;
+
+    let detail = problem["detail"].as_str().unwrap_or_default();
+    assert_eq!(
+        (
+            status,
+            problem["type"].clone(),
+            detail.contains("/v2/token"),
+            detail.contains(&A_TOKEN_SECRET[..8])
+        ),
+        (
+            StatusCode::UNAUTHORIZED,
+            json!("urn:vauban:problem:token-not-exchanged"),
+            true,
+            false
+        )
+    );
+}
+
 #[tokio::test]
 async fn answers_that_the_verdict_cannot_be_read_while_identity_cannot_say_who_a_token_names() {
     let (status, problem) = get_with(vec![placement(REPOSITORY)], "down").await;

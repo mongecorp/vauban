@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use utoipa::{OpenApi, ToSchema};
-use vauban_identity_contract::Sessions;
+use vauban_identity_contract::{EXCHANGE_THE_SECRET, Sessions, is_token_secret};
 use vauban_policy_contract::{PromotionGate, Refusal, Unevaluable};
 
 use crate::application::port::{
@@ -153,7 +153,7 @@ pub struct PromotionUnevaluableProblem {
     responses(
         (status = 201, description = "The artefact is in its target, under its tag", body = PromotedView),
         (status = 400, description = "A name, digest or tag that is not well formed", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "A bearer token that names nobody, or no session", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "A bearer token that names nobody, a token's secret sent as one (`token-not-exchanged`: exchange it at /v2/token), or no session", body = Problem, content_type = "application/problem+json"),
         (status = 403, description = "Policy refused the artefact for its target", body = PromotionRefusedProblem, content_type = "application/problem+json"),
         (status = 404, description = "No artefact the caller may promote is known there", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The tag is held on another artefact in an immutable target, the target is full, or it is no longer declared", body = Problem, content_type = "application/problem+json"),
@@ -190,6 +190,13 @@ where
         },
         token => match api.promotions.access.caller(token).await {
             Asking::As(caller) => caller,
+            Asking::Nobody if token.is_some_and(is_token_secret) => {
+                return problem(
+                    StatusCode::UNAUTHORIZED,
+                    "token-not-exchanged",
+                    EXCHANGE_THE_SECRET,
+                );
+            }
             Asking::Nobody => {
                 return problem(
                     StatusCode::UNAUTHORIZED,

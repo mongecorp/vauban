@@ -1333,12 +1333,29 @@ The last answer holds the token in `secret`, shown this once, and what is known 
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
 
+A pipeline asks the API with the bearer token `/v2/token` gives for the secret, never with the
+secret itself, which the API answers `token-not-exchanged`. The bearer token lasts five minutes:
+
+```sh
+# The account's name and the token's secret as Basic credentials; the answer holds `token`.
+TOKEN=$(curl -sS --fail-with-body -u "ci-releases:$VAUBAN_TOKEN" "$VAUBAN/v2/token" | jq -r .token)
+
+# The verdict a pull of staging:1.4 would meet.
+curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  "$VAUBAN/api/verdict?repository=staging&reference=1.4"
+
+# Promote that image into released, which the account may promote into: 201, or why not.
+curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
+  --json "{\"source\": \"staging\", \"target\": \"released\", \"digest\": \"$DIGEST\", \"tag\": \"1.4\"}" \
+  "$VAUBAN/api/promotions"
+```
+
 ### What a pull would meet
 
-`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with a token as
-`Authorization: Bearer`, answers the verdict a pull of that reference would meet: `compliant`,
-`non-compliant` with its refusal, `pending` while it is still being judged, or another state the API
-names. An index is judged image by image. `images` lists each image it lists, its attestations left
+`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with the bearer token
+`/v2/token` gives for a token's secret as `Authorization: Bearer`, as above, answers the verdict a
+pull of that reference would meet: `compliant`, `non-compliant` with its refusal, `pending` while
+it is still being judged, or another state the API names. An index is judged image by image. `images` lists each image it lists, its attestations left
 out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
 whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
 
@@ -1347,7 +1364,8 @@ refused:
 
 ```sh
 while :; do
-  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $VAUBAN_TOKEN" \
+  TOKEN=$(curl -sS --fail-with-body -u "ci-releases:$VAUBAN_TOKEN" "$VAUBAN/v2/token" | jq -r .token)
+  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" \
       "$VAUBAN/api/verdict?repository=released&reference=1.4.2" \
     | jq -r '[.verdict, (.images[]?.verdict)] | if index("non-compliant") then "refused"
              elif index("pending") then "pending" else "judged" end')

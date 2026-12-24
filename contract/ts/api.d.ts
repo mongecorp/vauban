@@ -6797,7 +6797,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A bearer token that names nobody, or no session */
+            /** @description A bearer token that names nobody, a token's secret sent as one (`token-not-exchanged`: exchange it at /v2/token), or no session */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -10421,7 +10421,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A bearer token that names nobody */
+            /** @description A bearer token that names nobody, or a token's secret sent as one: `token-not-exchanged` says to exchange it at /v2/token */
             401: {
                 headers: {
                     [name: string]: unknown;
