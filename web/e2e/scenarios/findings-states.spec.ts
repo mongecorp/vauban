@@ -21,11 +21,7 @@ const PAGED = 'scenarios/findings-paged';
 const PER_PAGE = 50;
 
 test.use({
-  refusals: [
-    '403 GET /api/getting-started',
-    '502 GET /api/findings',
-    '502 GET /api/findings/total',
-  ],
+  refusals: ['403 GET /api/getting-started'],
 });
 
 async function signedIn(page: Page): Promise<void> {
