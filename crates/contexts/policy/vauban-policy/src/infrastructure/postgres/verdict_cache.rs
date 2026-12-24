@@ -49,6 +49,7 @@ struct DenialRow {
     advisory_set_version: Option<i64>,
     severity: Option<String>,
     severity_stated: Option<bool>,
+    score_stated: Option<bool>,
     score: Option<f64>,
     fixed_version: Option<String>,
     signature: Option<String>,
@@ -349,12 +350,13 @@ async fn keep_denials(
            (ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
            repository, artefact_digest, advisory_set_version, severity, score, fixed_version,
             signature, signature_signer, signature_signer_issuer, signature_trusted_by,
-            signature_algorithm, provenance, age_counted_from, rule_kind, licence, severity_stated)
+            signature_algorithm, provenance, age_counted_from, rule_kind, licence, severity_stated,
+            score_stated)
          SELECT ref, rule, rule_author, rule_modified_at, advisory, component, path, authority,
                 repository, artefact_digest, advisory_set_version, severity, score,
                 fixed_version, signature, signature_signer, signature_signer_issuer,
                 signature_trusted_by, signature_algorithm, provenance, age_counted_from, rule_kind,
-                licence, severity_stated
+                licence, severity_stated, score_stated
            FROM jsonb_populate_recordset(NULL::denial, $1)
           ORDER BY ref
          ON CONFLICT (ref) DO NOTHING",
@@ -478,6 +480,7 @@ fn denial_row(denial: &Denial) -> Result<Value, serde_json::Error> {
         advisory_set_version: judged.map(|judged| judged.advisory_set),
         severity: denial.severity.map(|severity| severity.as_str().to_owned()),
         severity_stated: denial.is_severity_stated,
+        score_stated: denial.is_score_stated,
         score: denial.score.map(BaseScore::value),
         fixed_version: denial.fixed_version.clone(),
         signature: denial
@@ -587,7 +590,8 @@ pub(super) async fn denial_under(
                   fixed_version, signature, signature_signer, signature_signer_issuer,
                   signature_trusted_by, signature_algorithm,
                   provenance AS "provenance: Json<ProvenanceShortfall>", age_counted_from,
-                  rule_kind, licence AS "licence: Json<LicenceShortfall>", severity_stated
+                  rule_kind, licence AS "licence: Json<LicenceShortfall>", severity_stated,
+                  score_stated
            FROM denial WHERE ref = $1"#,
         reference,
     )
@@ -617,6 +621,7 @@ fn denial_from(reference: &str, row: DenialRow) -> Denial {
             .as_deref()
             .map(|stated| Severity::as_stated(Some(stated))),
         is_severity_stated: row.severity_stated,
+        is_score_stated: row.score_stated,
         score: row.score.and_then(BaseScore::new),
         fixed_version: row.fixed_version,
         signature: row.signature.as_deref().and_then(|stated| {

@@ -2069,6 +2069,12 @@ export interface components {
             /** @description The version that fixes the finding, as known when it was judged. */
             fixedVersion?: string | null;
             /**
+             * @description Whether the source of the finding states its CVSS base score; one it does not is counted
+             *     as 10.0. Absent for a refusal by another rule than a score rule, or one kept before it was
+             *     recorded.
+             */
+            isScoreStated?: boolean | null;
+            /**
              * @description Whether the source of the finding states its severity; one it does not is counted as
              *     critical. Absent for a refusal naming no finding, or one kept before it was recorded.
              */
