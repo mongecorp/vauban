@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { form, FormRoot, pattern, required } from '@angular/forms/signals';
 import { components } from '@contract';
 import { FirstCodeField } from '@shared/first-code-field';
@@ -21,7 +29,7 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
     @if (enrolled(); as enrolled) {
       <hlm-field-group>
         <div class="flex flex-col items-center gap-1 text-center">
-          <h1 class="text-2xl font-bold" i18n>Save your recovery codes</h1>
+          <h1 tabindex="-1" class="text-2xl font-bold" i18n>Save your recovery codes</h1>
           <p class="text-muted-foreground text-sm text-balance" i18n>
             Each code signs you in once if you lose your second factor. Keep them somewhere safe:
             they are shown only now.
@@ -108,6 +116,14 @@ type TotpEnrolmentView = components['schemas']['TotpEnrolmentView'];
 })
 export class EnrolmentForm {
   protected readonly enrolment = inject(Enrolment);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  constructor() {
+    afterRenderEffect(() => {
+      const start = this.enrolled() ? 'h1' : this.awaiting() ? 'input' : 'button';
+      this.host.nativeElement.querySelector<HTMLElement>(start)?.focus();
+    });
+  }
 
   /** The URL the person was on before signing in was asked of them. */
   public readonly returnTo = input<string>();

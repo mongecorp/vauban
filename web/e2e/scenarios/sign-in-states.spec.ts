@@ -214,8 +214,10 @@ test.describe('enrolling', () => {
       await page.getByLabel('Choose a password (required)').fill(PASSWORD);
       await page.getByRole('button', { name: 'Join' }).click();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Set up a second factor');
+      await expect(page.getByRole('button', { name: 'Use an authenticator app' })).toBeFocused();
       await page.getByRole('button', { name: 'Use an authenticator app' }).click();
       const code = page.getByLabel(/Code from your authenticator app/);
+      await expect(code).toBeFocused();
       await code.fill('000000');
       await page.getByRole('button', { name: 'Confirm' }).click();
 

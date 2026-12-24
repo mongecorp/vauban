@@ -39,6 +39,7 @@ does yet.
 | The password reveal is one button, announced as pressed or not, and keeps focus                            |        |      |
 | A refusal is announced once, and focus stays where the person was                                          |        |      |
 | Focus starts in the name field, and in the code field once "Finish signing in" asks for it                 |        |      |
+| On "Set up a second factor", focus starts on the first choice, then the code, then the codes' heading      |        |      |
 | On "Finish signing in", each way to finish is reachable in turn, and a refused code is read with its field |        |      |
 | Recovery codes are read one by one, and "Copy the 10 recovery codes" says it copied                        |        |      |
 

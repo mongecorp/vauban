@@ -16,6 +16,9 @@ export type Change<T> = Sent<T> | { readonly isCancelled: true };
 /** How a screen sends a request it was offered. */
 export type Send = <T>(offered: Affordance, body?: object) => Promise<Sent<T>>;
 
+/** How a proof is given: typed, as a code or a password, or by a passkey. */
+export type Proving = 'typed' | 'passkey';
+
 /** A change the server holds until the second factor is proven again. */
 export interface ProofAsked {
   /** What is being changed, in words. */
@@ -48,8 +51,8 @@ export class FreshProof {
   readonly asked = signal<ProofAsked | undefined>(undefined);
   /** Why the last proof was refused. */
   readonly refusal = signal<string | undefined>(undefined);
-  /** Whether a proof is on its way, while no other is sent. */
-  readonly isProving = signal(false);
+  /** The proof on its way, while no other is sent. */
+  readonly proving = signal<Proving | undefined>(undefined);
 
   async change<T>(
     send: Send,
@@ -70,21 +73,21 @@ export class FreshProof {
 
   /** Proves the second factor with a code, then sends the change held again. */
   proveWithCode(code: string): Promise<void> {
-    return this.proveOnce(() =>
+    return this.proveOnce('typed', () =>
       this.proveThenResend(this.asked()?.refusal.affordances.proveWithTotp, { code }),
     );
   }
 
   /** Proves the session of a principal holding no second factor by its password. */
   proveWithPassword(password: string): Promise<void> {
-    return this.proveOnce(() =>
+    return this.proveOnce('typed', () =>
       this.proveThenResend(this.asked()?.refusal.affordances.proveWithPassword, { password }),
     );
   }
 
   /** Proves the second factor with the browser's passkey, then sends the change held again. */
   proveWithPasskey(): Promise<void> {
-    return this.proveOnce(() => this.answerThenResend());
+    return this.proveOnce('passkey', () => this.answerThenResend());
   }
 
   private async answerThenResend(): Promise<void> {
@@ -117,15 +120,15 @@ export class FreshProof {
     this.settle({ isCancelled: true });
   }
 
-  private async proveOnce(prove: () => Promise<void>): Promise<void> {
-    if (this.isProving()) {
+  private async proveOnce(proving: Proving, prove: () => Promise<void>): Promise<void> {
+    if (this.proving()) {
       return;
     }
-    this.isProving.set(true);
+    this.proving.set(proving);
     try {
       await prove();
     } finally {
-      this.isProving.set(false);
+      this.proving.set(undefined);
     }
   }
 

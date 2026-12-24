@@ -147,6 +147,29 @@ describe('EnrolmentForm', () => {
     expect(button(fixture, 'Use a passkey')).toBeDefined();
   });
 
+  it('puts focus on the first way to set up a second factor', async () => {
+    const fixture = await opened();
+
+    expect(document.activeElement).toBe(button(fixture, 'Use an authenticator app'));
+  });
+
+  it('puts focus in the code field once an authenticator app is chosen', async () => {
+    const fixture = await opened();
+
+    await awaitingItsFirstCode(fixture);
+
+    expect(document.activeElement).toBe(element(fixture).querySelector('#enrolment-code'));
+  });
+
+  it('puts focus on the heading that introduces the recovery codes once they are shown', async () => {
+    const fixture = await opened();
+
+    await shownTheRecoveryCodes(fixture);
+
+    expect(document.activeElement).toBe(element(fixture).querySelector('h1'));
+    expect(document.activeElement?.textContent?.trim()).toBe('Save your recovery codes');
+  });
+
   it('shows the secret and its URI for the authenticator app once enrolment begins', async () => {
     const fixture = await opened();
 

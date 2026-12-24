@@ -39,6 +39,7 @@ test('a principal enrols a code, keeps its recovery codes once, and lands where 
   await page.getByRole('button', { name: 'Confirm' }).click();
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Save your recovery codes');
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   await expect(page.getByRole('listitem')).toHaveCount(10);
   const firstCode = (await page.getByRole('listitem').first().textContent())!.trim();
   await expectNoAccessibilityViolations(page, 'the recovery codes');

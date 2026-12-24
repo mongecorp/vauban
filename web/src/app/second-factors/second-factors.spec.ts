@@ -549,6 +549,7 @@ describe('SecondFactors', () => {
 
     server.expectOne({ method: 'PUT', url: PHONE.rename.href });
     expectFocusedAndBusy(sending);
+    expect(sending.textContent?.trim()).toBe('Saving…');
   });
 
   it('removes a factor through the remove it offers', async () => {
@@ -706,6 +707,7 @@ describe('SecondFactors', () => {
 
     server.expectOne({ method: 'POST', url: PROVE_WITH_CODE.href });
     expectFocusedAndBusy(sending);
+    expect(sending.textContent?.trim()).toBe('Confirming…');
   });
 
   it('keeps the focus on a busy button while a password is proven, and sends nothing more when pressed again', async () => {
@@ -728,6 +730,43 @@ describe('SecondFactors', () => {
 
     server.expectOne({ method: 'POST', url: PROVE_WITH_CODE.href });
     expectFocusedAndBusy(sending);
+    expect(sending.textContent?.trim()).toBe('Confirming…');
+  });
+
+  /** Asks to remove a factor, held until it is proven by a code or a passkey. */
+  async function askedForProof(fixture: ComponentFixture<SecondFactors>) {
+    control('Remove Phone')!.click();
+    answer(
+      { method: 'DELETE', url: PHONE.remove.href },
+      proofRequired({ proveWithTotp: PROVE_WITH_CODE, proveWithPasskey: PROVE_WITH_PASSKEY }),
+      FORBIDDEN,
+    );
+    await settled(fixture);
+  }
+
+  it('says it waits for the passkey only where the passkey proves', async () => {
+    const fixture = await opened();
+    await askedForProof(fixture);
+
+    control('Use a passkey')!.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: PROVE_WITH_PASSKEY.href });
+    expect(control('Waiting for your passkey…')).toBeDefined();
+    expect(control('Confirm')).toBeDefined();
+  });
+
+  it('says it confirms only where the code proves', async () => {
+    const fixture = await opened();
+    await askedForProof(fixture);
+    type('Code from your authenticator app (required)', '654321');
+
+    control('Confirm')!.click();
+    await settled(fixture);
+
+    server.expectOne({ method: 'POST', url: PROVE_WITH_CODE.href });
+    expect(control('Confirming…')).toBeDefined();
+    expect(control('Use a passkey')).toBeDefined();
   });
 
   it('shows the refusal to remove the last factor under the factor, with its code', async () => {

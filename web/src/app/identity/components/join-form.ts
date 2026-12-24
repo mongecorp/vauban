@@ -81,7 +81,13 @@ import { InvitationAcceptance, JoinRefusal } from '../invitation-acceptance';
                 }
               </div>
             }
-            <button hlmBtn type="submit" [vbSending]="joinForm().submitting()" i18n>Join</button>
+            <button hlmBtn type="submit" [vbSending]="joinForm().submitting()">
+              @if (joinForm().submitting()) {
+                <ng-container i18n="@@join.joining">Joining…</ng-container>
+              } @else {
+                <ng-container i18n>Join</ng-container>
+              }
+            </button>
           </hlm-field-group>
         </form>
       }

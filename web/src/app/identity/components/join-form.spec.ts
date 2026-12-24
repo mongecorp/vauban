@@ -115,6 +115,7 @@ describe('JoinForm', () => {
 
     server.expectOne({ method: 'POST', url: ACCEPT.href });
     expectFocusedAndBusy(button);
+    expect(button.textContent?.trim()).toBe('Joining…');
   });
 
   it('joins with the secret the link carries and the password chosen, then signs the person in', async () => {
