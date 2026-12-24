@@ -1262,6 +1262,30 @@ The last answer holds the token in `secret`, shown this once, and what is known 
 Without `scope`, the token reaches everything its account may do. A push needs both `read` and
 `write`: docker asks for the two.
 
+### What a pull would meet
+
+`GET /api/verdict?repository=<repository>&reference=<tag or digest>`, with a token as
+`Authorization: Bearer`, answers the verdict a pull of that reference would meet: `compliant`,
+`non-compliant` with its refusal, `pending` while it is still being judged, or another state the API
+names. An index is judged image by image. `images` lists each image it lists, its attestations left
+out, with its platform, its verdict and, in `affordances.read`, where to read that image's verdict
+whole. Where the index has no verdict of its own, `verdict` reads `judged-by-image`.
+
+A pipeline shipping a multi-platform image asks again while an image is pending, and fails when one is
+refused:
+
+```sh
+while :; do
+  state=$(curl -sS --fail-with-body -H "Authorization: Bearer $VAUBAN_TOKEN" \
+      "$VAUBAN/api/verdict?repository=released&reference=1.4.2" \
+    | jq -r '[.verdict, (.images[]?.verdict)] | if index("non-compliant") then "refused"
+             elif index("pending") then "pending" else "judged" end')
+  [ "$state" = pending ] || break
+  sleep 10
+done
+[ "$state" = judged ]
+```
+
 ### When someone leaves
 
 Under Settings, Principals, an install administrator ends a person's access with "End access…" in
