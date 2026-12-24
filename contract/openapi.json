@@ -3078,6 +3078,15 @@
         "operationId": "list_principals",
         "parameters": [
           {
+            "name": "accessEnded",
+            "in": "query",
+            "description": "Only the people whose access has ended, when `true`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "after",
             "in": "query",
             "description": "The page to answer, as a previous answer's `next` names it.",
@@ -3142,6 +3151,76 @@
       }
     },
     "/api/principals/{name}/access": {
+      "get": {
+        "tags": [
+          "principals"
+        ],
+        "summary": "What ending a person's access would stop, and the repositories they administer.",
+        "operationId": "read_held_access",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The person whose access is read",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What their access holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeldAccessView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is malformed: a parameter or the body cannot be read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller does not administer the install",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person of that name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "principals"
@@ -10283,6 +10362,41 @@
           }
         }
       },
+      "HeldAccessView": {
+        "type": "object",
+        "description": "What ending a person's access would stop, for an administrator to read before ending it.",
+        "required": [
+          "sessions",
+          "tokens",
+          "administeredRepositories",
+          "signsInWithAPassword"
+        ],
+        "properties": {
+          "administeredRepositories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The declared repositories they administer, by name."
+          },
+          "sessions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their live sessions, which end.",
+            "minimum": 0
+          },
+          "signsInWithAPassword": {
+            "type": "boolean",
+            "description": "Whether they sign in here with a password, rather than through the identity provider."
+          },
+          "tokens": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their live tokens, which are revoked.",
+            "minimum": 0
+          }
+        }
+      },
       "HeldPackageView": {
         "type": "object",
         "description": "A package's version, as its ecosystem names it.",
@@ -11833,6 +11947,17 @@
               {
                 "$ref": "#/components/schemas/Affordance",
                 "description": "Ends a person's access; absent for the caller's own."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "heldAccess": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Affordance",
+                "description": "What a person's access holds, where it may be ended or restored."
               },
               {
                 "type": "null"

@@ -1,6 +1,7 @@
 import { clearTranslations, loadTranslations } from '@angular/localize';
 import {
   approveSaid,
+  endingSaid,
   declineSaid,
   invitationLinkSaid,
   issueResetLinkSaid,
@@ -157,6 +158,25 @@ describe('the principals vocabulary', () => {
 
     expect(invitationLinkLeavingQuestion('alex')).toBe(
       'Quitter ? Le lien d’invitation de alex n’est montré qu’ici, et partir le perd.',
+    );
+  });
+
+  const NOTHING = {
+    sessions: 0,
+    tokens: 0,
+    administeredRepositories: [],
+    signsInWithAPassword: true,
+  };
+
+  it('says plainly that a person holds no session and no token', () => {
+    expect(endingSaid(NOTHING)).toBe(
+      'They have no session open. They hold no token. Service accounts’ tokens are not theirs and keep working: revoke any they could have copied.',
+    );
+  });
+
+  it('says one session and one token in the singular', () => {
+    expect(endingSaid({ ...NOTHING, sessions: 1, tokens: 1 })).toBe(
+      'Their session ends now. Their token is refused from its next request. Service accounts’ tokens are not theirs and keep working: revoke any they could have copied.',
     );
   });
 });

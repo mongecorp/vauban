@@ -28,6 +28,11 @@ does yet.
 | Proof asked                              | "Prove it is you"                                | `scenarios/fresh-proof.spec.ts` (password only)                                             |
 | Proof refused                            | the server's words in the dialog                 | `scenarios/principal-states.spec.ts` › "a wrong password asked as proof…"                   |
 | A principal's second factors reset       | "The second factors of {name} are reset."        | `scenarios/principal-states.spec.ts` › "resetting a person’s second factors…"               |
+| Asked before ending access               | "End {name}’s access?"                           | `scenarios/end-access.spec.ts`                                                              |
+| Access ended                             | "Access ended" beside the name                   | `scenarios/end-access.spec.ts`                                                              |
+| Only those whose access ended            | the people, or "Nobody’s access has ended."      | `scenarios/end-access.spec.ts`                                                              |
+| Asked before restoring access            | "Restore {name}’s access?"                       | `scenarios/end-access.spec.ts`                                                              |
+| Access restored                          | the reset link, shown once                       | `scenarios/end-access.spec.ts`                                                              |
 | A switch or reset refused                | the server's words                               | `scenarios/principal-states.spec.ts` › "a switch the server cannot answer…"                 |
 
 ## Checks
@@ -38,5 +43,6 @@ does yet.
 | Each switch says what it does and its current state in words                                            |        |      |
 | The proof dialog takes focus, offers each way to prove, and gives focus back where the change was asked |        |      |
 | The invitation link shown once can be copied by keyboard, and says leaving loses it                     |        |      |
+| After ending access focus is on that person’s row, and after restoring on the link’s copy button        |        |      |
 
 **Notes**

@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id,\n                      (SELECT count(*) FROM session\n                       WHERE session.principal_id = principal.id\n                         AND created_at > now() - make_interval(secs => $2::bigint)\n                         AND last_seen_at > now() - make_interval(secs => $3::bigint)) AS \"sessions!\",\n                      (SELECT count(*) FROM token\n                       WHERE token.owner_id = principal.id\n                         AND revoked_at IS NULL AND expires_at > now()) AS \"tokens!\",\n                      EXISTS (SELECT 1 FROM password_credential\n                              WHERE password_credential.principal_id = principal.id)\n                        AND NOT EXISTS (SELECT 1 FROM provider_identity\n                                        WHERE provider_identity.principal_id = principal.id)\n                        AS \"signs_in_with_a_password!\"\n               FROM principal\n               WHERE name = $1 AND kind = 'person' AND state <> 'pre_activated'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sessions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "tokens!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "signs_in_with_a_password!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f37e5fb22891b51fb505fe83bb9dec7bb161c57d8a1b2d1c62e66b82b8335564"
+}

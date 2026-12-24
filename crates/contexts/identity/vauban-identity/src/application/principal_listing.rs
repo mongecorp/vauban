@@ -30,6 +30,7 @@ pub async fn list_principals(
     authorisation: &impl Authorisation,
     caller: PrincipalId,
     after: Option<&str>,
+    is_ended_only: bool,
 ) -> Result<PrincipalPage, PrincipalListingError> {
     let decision = authorisation
         .check(caller, Action::Administer, Resource::install())
@@ -37,7 +38,9 @@ pub async fn list_principals(
     if decision.outcome() != Outcome::Permitted {
         return Err(PrincipalListingError::NotAdministrator);
     }
-    let mut principals = directory.listed_after(after, PRINCIPALS_PAGE + 1).await?;
+    let mut principals = directory
+        .listed_after(after, is_ended_only, PRINCIPALS_PAGE + 1)
+        .await?;
     let next_after = (principals.len() > PRINCIPALS_PAGE).then(|| {
         principals.truncate(PRINCIPALS_PAGE);
         principals[PRINCIPALS_PAGE - 1].name.to_string()

@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, kind = 'service' AS \"is_service_account!\",\n                    state = 'ended' AS \"has_access_ended!\",\n                    kind = 'person' AND state = 'active'\n                      AND EXISTS (SELECT 1 FROM password_credential\n                                  WHERE password_credential.principal_id = principal.id)\n                      AND NOT EXISTS (SELECT 1 FROM provider_identity\n                                      WHERE provider_identity.principal_id = principal.id)\n                      AS \"signs_in_with_a_password!\"\n             FROM principal\n             WHERE state <> 'pre_activated' AND ($1::text IS NULL OR name COLLATE \"C\" > $1)\n               AND (NOT $3 OR state = 'ended')\n             ORDER BY name COLLATE \"C\"\n             LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "principal",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_service_account!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "has_access_ended!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "signs_in_with_a_password!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b94ef15eba1b727d69c2b28686096f83215da7f6f308259bd4b3a4d02750240a"
+}
