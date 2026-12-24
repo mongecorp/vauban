@@ -129,13 +129,13 @@ describe('FreshProof', () => {
     await Promise.resolve();
 
     const proven = proof.proveWithCode('000000');
-    const isProving = proof.isProving();
+    const proving = proof.proving();
     await Promise.all([proof.proveWithCode('000000'), proof.proveWithPasskey()]);
     await proven;
 
     expect(sent.map(({ href }) => href)).toEqual([REMOVE.href, PROVE_WITH_CODE.href]);
-    expect(isProving).toBe(true);
-    expect(proof.isProving()).toBe(false);
+    expect(proving).toBe('typed');
+    expect(proof.proving()).toBeUndefined();
   });
 
   it('settles a held change as cancelled when the proof is given up', async () => {
