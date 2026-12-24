@@ -43,6 +43,8 @@ impl Upkeep {
         let mut steps = Steps::default();
         let step = identity::upkeep::keep_audit_partitions(&audit);
         steps.run("the audit partitions", step).await;
+        let step = registry::upkeep::forget_refusals_met_past_retention(&durable, &audit);
+        steps.run("the refusals met past retention", step).await;
         let step = identity::upkeep::tidy_sign_in(&durable, &lifetime);
         steps.run("the sign-in clean-up", step).await;
         let step = identity::upkeep::reseal_totp(&durable, &totp);

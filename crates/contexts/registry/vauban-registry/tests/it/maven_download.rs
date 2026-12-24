@@ -823,3 +823,31 @@ async fn lists_no_versions_of_an_artifact_whose_files_were_all_withdrawn() {
 
     assert_eq!(versions_in(&registry, None).await, None);
 }
+
+/// The refused pulls `registry` accounted for so far.
+fn refused_pulls(registry: &Registry) -> Vec<crate::oci::Accounted> {
+    registry
+        .accounted()
+        .into_iter()
+        .filter(|accounted| matches!(accounted, crate::oci::Accounted::PullRefused { .. }))
+        .collect()
+}
+
+#[tokio::test]
+async fn accounts_for_a_file_policy_refuses_naming_its_release_s_main_archive_and_its_refusal() {
+    let (registry, jar_bytes) = holding_a_release().await;
+    registry.enforcing_policy().await;
+
+    registry
+        .maven_downloaded(None, &pom(), Deciding::always(refused()))
+        .await;
+
+    assert_eq!(
+        refused_pulls(&registry),
+        [crate::oci::Accounted::PullRefused {
+            repository: registry.name.clone(),
+            digest: format!("sha256:{}", hex(&Sha256::digest(&jar_bytes))),
+            refusal: "dn_0000".to_owned(),
+        }]
+    );
+}

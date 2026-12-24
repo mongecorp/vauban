@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pull_refusal_met WHERE ctid = ANY (ARRAY(\n                     SELECT ctid FROM pull_refusal_met\n                     WHERE met_at < date_trunc('month', now()) - make_interval(months => $1)\n                     LIMIT $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e72191e390f70b8181bf8bc4cce237d06af79a68f05c5814001d8bfeb3a82b81"
+}

@@ -125,7 +125,7 @@ where
 {
     let repository = oci.readable(name, who).await?;
     let (digest, media_type, blob, holder) = locate(oci, who, &repository, reference).await?;
-    judged_where_enforced(oci, &repository, &holder, &digest).await?;
+    judged_where_enforced(oci, who, &repository, &holder, &digest).await?;
     oci.pulled.record(holder.name().clone(), digest.clone());
     let mut bytes = Vec::new();
     let mut content = blob.content;
@@ -280,17 +280,25 @@ where
 
 /// Asks policy whether a manifest may be served, for the repository requested and the one holding
 /// it, each that enforces policy.
-pub(super) async fn judged_where_enforced<R, M: Manifests, S: BlobStore, T, G, E: Enforcement>(
+pub(super) async fn judged_where_enforced<
+    R,
+    M: Manifests,
+    S: BlobStore,
+    T: AuditTrail,
+    G,
+    E: Enforcement,
+>(
     oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
     requested: &Repository,
     holder: &Repository,
     digest: &Digest,
 ) -> Result<(), OciError> {
     if requested.is_enforcement_enabled() {
-        judged(oci, requested, holder.name(), digest).await?;
+        judged(oci, who, requested, holder.name(), digest).await?;
     }
     if holder.name() != requested.name() && holder.is_enforcement_enabled() {
-        judged(oci, holder, holder.name(), digest).await?;
+        judged(oci, who, holder, holder.name(), digest).await?;
     }
     Ok(())
 }
@@ -298,8 +306,9 @@ pub(super) async fn judged_where_enforced<R, M: Manifests, S: BlobStore, T, G, E
 /// Asks policy whether a manifest read from a repository that enforces it may be served, as
 /// pushed into `holder`. A HEAD is never asked: its answer carries no body, so a refusal there
 /// would reach the client without its reason.
-async fn judged<R, M: Manifests, S: BlobStore, T, G, E: Enforcement>(
+async fn judged<R, M: Manifests, S: BlobStore, T: AuditTrail, G, E: Enforcement>(
     oci: &Oci<R, M, S, T, G, E>,
+    who: &Who,
     repository: &Repository,
     holder: &RepositoryName,
     digest: &Digest,
@@ -323,6 +332,9 @@ async fn judged<R, M: Manifests, S: BlobStore, T, G, E: Enforcement>(
         PullDecision::Serve => Ok(()),
         PullDecision::Refuse(refusal) => {
             want_attachments(&oci.manifests, holder, digest, &refusal).await;
+            oci.trail
+                .pull_refused(&who.caller(), repository, digest, &refusal.reference)
+                .await;
             Err(OciError::RefusedByPolicy {
                 address: oci.denial_address(refusal.reference.as_str()),
                 refusal: Box::new(refusal),

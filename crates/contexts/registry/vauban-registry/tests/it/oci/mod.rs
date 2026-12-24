@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use tower::ServiceExt;
 
 use vauban_identity_contract::{Action, Caller, IdentityError, PrincipalId, Sessions};
-use vauban_policy_contract::{Enforcement, PromotionDecision, PromotionGate};
+use vauban_policy_contract::{DenialReference, Enforcement, PromotionDecision, PromotionGate};
 use vauban_public_origin::PublicOrigin;
 use vauban_registry::application::port::{
     Access, Asking, AuditTrail, Manifests, MissingManifests, Repositories, RepositoryAccess,
@@ -461,6 +461,11 @@ pub enum Accounted {
         repository: String,
         digest: String,
     },
+    PullRefused {
+        repository: String,
+        digest: String,
+        refusal: String,
+    },
     EnforcementDeclared {
         repository: String,
         is_enforced: bool,
@@ -677,6 +682,25 @@ impl AuditTrail for RecordingTrail {
             repository: target.name().to_string(),
             digest: digest.to_string(),
         });
+    }
+
+    async fn pull_refused(
+        &self,
+        reader: &Caller,
+        repository: &Repository,
+        digest: &Digest,
+        refusal: &DenialReference,
+    ) -> bool {
+        self.1
+            .lock()
+            .expect("an unpoisoned trail")
+            .push(reader.clone());
+        self.keep(Accounted::PullRefused {
+            repository: repository.name().to_string(),
+            digest: digest.to_string(),
+            refusal: refusal.as_str().to_owned(),
+        });
+        true
     }
 
     async fn promotion_refused(&self, actor: &Caller, target: &Repository, digest: &Digest) {
@@ -1871,6 +1895,7 @@ impl Registry {
         E,
         HttpUpstream,
         PostgresRemoteMavenVersions,
+        RecordingTrail,
     > {
         MavenDownload {
             repositories: PostgresRepositories::new(self.pool.clone()),
@@ -1879,6 +1904,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement,
             pull_through: self.pull_through.clone(),
+            trail: self.trail.clone(),
         }
     }
 
@@ -2150,6 +2176,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement: crate::npm_remote::Unenforced,
             pull_through: self.pull_through(),
+            trail: self.trail.clone(),
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
@@ -2178,6 +2205,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement,
             pull_through: self.pull_through(),
+            trail: self.trail.clone(),
         }
         .tarball(&caller, &self.repository(), package, version)
         .await
@@ -2202,6 +2230,7 @@ impl Registry {
             store: self.store.clone(),
             enforcement,
             pull_through: self.pull_through(),
+            trail: self.trail.clone(),
         }
         .head(&caller, &self.repository(), package, version)
         .await

@@ -8,7 +8,7 @@ use vauban_composition::infrastructure::PostgresCompositionRecords;
 use vauban_identity::application::LocalAuthorisation;
 use vauban_identity::infrastructure::audit::PostgresAudit;
 use vauban_identity::infrastructure::postgres::PostgresGrants;
-use vauban_registry::application::port::RemovedFetches;
+use vauban_registry::application::port::{RefusalsMet, RemovedFetches};
 use vauban_registry::application::{
     apply_retention, expire_idle_uploads, forget_artifacts_upstreams_lack,
     ingest_uncomposed_images, ingest_uncomposed_maven_files, ingest_uncomposed_package_versions,
@@ -18,7 +18,7 @@ use vauban_registry::contract::ReferencedBlobs;
 use vauban_registry::infrastructure::audit_trail::AuditedTrail;
 use vauban_registry::infrastructure::postgres::{
     PostgresManifests, PostgresMavenFiles, PostgresPackageVersions, PostgresReferencedBlobs,
-    PostgresRemoteMavenVersions, PostgresRepositories,
+    PostgresRefusalsMet, PostgresRemoteMavenVersions, PostgresRepositories,
 };
 use vauban_storage::application::port::{BlobReferences, BlobReferencesError};
 use vauban_storage::contract::Digest;
@@ -120,6 +120,22 @@ pub async fn apply_repository_retention(
     )
     .await?;
     println!("vauban maintain: expired {} manifests", expired.len());
+    Ok(())
+}
+
+/// Forgets the refusals readers met before the audit record kept begins, so that meeting one again
+/// is recorded again; nothing is forgotten where the audit record is kept whole.
+pub async fn forget_refusals_met_past_retention(
+    durable: &DurableSettings,
+    audit: &AuditSettings,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(months) = audit.audit_retention_months else {
+        return Ok(());
+    };
+    let forgotten = PostgresRefusalsMet::new(durable.pool().await?)
+        .forget_met_past_retention(months)
+        .await?;
+    println!("vauban maintain: forgot {forgotten} refusals met past retention");
     Ok(())
 }
 

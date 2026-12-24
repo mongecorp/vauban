@@ -1,6 +1,7 @@
 //! An audit trail that keeps nothing, for properties that are not about the audit.
 
 use vauban_identity_contract::Caller;
+use vauban_policy_contract::DenialReference;
 use vauban_registry::application::port::AuditTrail;
 use vauban_registry::domain::{Repository, RepositoryName, Upstream};
 use vauban_storage::contract::Digest;
@@ -23,6 +24,16 @@ impl AuditTrail for Unaccounted {
     async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
 
     async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn pull_refused(
+        &self,
+        _: &Caller,
+        _: &Repository,
+        _: &Digest,
+        _: &DenialReference,
+    ) -> bool {
+        true
+    }
 
     async fn enforcement_enabled(&self, _: &Caller, _: &Repository) {}
 

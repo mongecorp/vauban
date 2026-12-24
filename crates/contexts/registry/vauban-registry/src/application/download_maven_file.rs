@@ -10,8 +10,8 @@ use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::Action;
 
 use super::port::{
-    Access, KeptUpstreamVersions, MavenFiles, MavenUpstream, RemoteMavenVersions, Repositories,
-    RepositoryAccess,
+    Access, AuditTrail, KeptUpstreamVersions, MavenFiles, MavenUpstream, RemoteMavenVersions,
+    Repositories, RepositoryAccess,
 };
 use super::pull_through_maven_file::{
     MavenPullThrough, MavenPullThroughFailed, PulledFile, pull_through,
@@ -29,7 +29,7 @@ const LARGEST_POM_READ: u64 = 1 << 20;
 
 /// Downloads the Maven files the repositories hold, as far as a caller may read them and policy
 /// lets their release pass.
-pub struct MavenDownload<R, G, F, S, E, U, K> {
+pub struct MavenDownload<R, G, F, S, E, U, K, T> {
     pub repositories: R,
     pub access: G,
     pub files: F,
@@ -37,6 +37,8 @@ pub struct MavenDownload<R, G, F, S, E, U, K> {
     pub enforcement: E,
     /// What a remote repository pulls a file it does not hold yet through.
     pub pull_through: MavenPullThrough<U, K>,
+    /// Where a download policy refuses is accounted for.
+    pub trail: T,
 }
 
 /// What a download of a Maven file comes to.
@@ -53,7 +55,7 @@ pub enum MavenDownloaded {
     NotKept,
 }
 
-impl<R, G, F, S, E, U, K> MavenDownload<R, G, F, S, E, U, K>
+impl<R, G, F, S, E, U, K, T> MavenDownload<R, G, F, S, E, U, K, T>
 where
     R: Repositories,
     G: RepositoryAccess,
@@ -62,6 +64,7 @@ where
     E: Enforcement,
     U: MavenUpstream,
     K: RemoteMavenVersions,
+    T: AuditTrail,
 {
     /// The file `coordinates` names in `repository`, served as far as policy lets its release
     /// pass where the repository enforces it.
@@ -79,11 +82,16 @@ where
         else {
             return Ok(MavenDownloaded::NotKept);
         };
-        if let Some(stopped) = self.judged(&kept, holder.name(), &coordinates).await? {
+        if let Some(stopped) = self
+            .judged(caller, &kept, holder.name(), &coordinates)
+            .await?
+        {
             return Ok(stopped);
         }
         if holder.name() != kept.name()
-            && let Some(stopped) = self.judged(&holder, holder.name(), &coordinates).await?
+            && let Some(stopped) = self
+                .judged(caller, &holder, holder.name(), &coordinates)
+                .await?
         {
             return Ok(stopped);
         }
@@ -438,6 +446,7 @@ where
     /// `holder`; none where it enforces none.
     async fn judged(
         &self,
+        caller: &Caller,
         repository: &Repository,
         holder: &RepositoryName,
         coordinates: &MavenCoordinates,
@@ -466,7 +475,12 @@ where
                 tracing::warn!(repository = %name, %digest, "download served unevaluated");
                 None
             }
-            PullDecision::Refuse(refusal) => Some(MavenDownloaded::Refused(Box::new(refusal))),
+            PullDecision::Refuse(refusal) => {
+                self.trail
+                    .pull_refused(caller, repository, digest, &refusal.reference)
+                    .await;
+                Some(MavenDownloaded::Refused(Box::new(refusal)))
+            }
             PullDecision::RefuseUnjudged | PullDecision::RefuseCompositionNotRecorded => {
                 Some(MavenDownloaded::Undecided(Undecided::BeingEvaluated))
             }

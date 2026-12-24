@@ -309,3 +309,52 @@ async fn tells_a_head_of_no_tarball_for_a_caller_who_may_not_read_the_repository
 
     assert!(matches!(headed, Downloaded::NotKept));
 }
+
+fn tarball_digest(tarball: &[u8]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let hex: String = Sha256::digest(tarball)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+/// The refused pulls `registry` accounted for so far.
+fn refused_pulls(registry: &Registry) -> Vec<crate::oci::Accounted> {
+    registry
+        .accounted()
+        .into_iter()
+        .filter(|accounted| matches!(accounted, crate::oci::Accounted::PullRefused { .. }))
+        .collect()
+}
+
+#[tokio::test]
+async fn accounts_for_a_tarball_policy_refuses_naming_its_refusal() {
+    let (registry, tarball) = holding_left_pad().await;
+    registry.enforcing_policy().await;
+
+    registry
+        .downloaded(None, "left-pad", "1.0.0", Deciding::always(refused()))
+        .await;
+
+    assert_eq!(
+        refused_pulls(&registry),
+        [crate::oci::Accounted::PullRefused {
+            repository: registry.name.clone(),
+            digest: tarball_digest(&tarball),
+            refusal: "dn_0000".to_owned(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn accounts_for_no_refusal_on_a_head_of_a_tarball_policy_refuses() {
+    let (registry, _) = holding_left_pad().await;
+    registry.enforcing_policy().await;
+
+    registry
+        .headed(None, "left-pad", "1.0.0", Deciding::always(refused()))
+        .await;
+
+    assert_eq!(refused_pulls(&registry), []);
+}

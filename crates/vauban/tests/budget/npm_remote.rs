@@ -219,6 +219,7 @@ async fn a_warm_download_of_a_tarball_a_remote_holds_is_decided_within_its_budge
         store: Arc::new(Instant0),
         enforcement: Unenforced,
         pull_through: pull_through(&pool),
+        trail: crate::unaccounted::Unaccounted,
     };
     let mut took = Vec::new();
     for _ in 0..READS {

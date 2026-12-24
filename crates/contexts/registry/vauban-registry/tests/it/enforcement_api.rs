@@ -12,7 +12,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 use vauban_ecosystem::contract::Ecosystem;
 use vauban_identity_contract::{Caller, IdentityError, PrincipalId, Sessions};
-use vauban_policy_contract::{Impact, ImpactPreview, PreviewUnavailable, RuleCount};
+use vauban_policy_contract::{
+    DenialReference, Impact, ImpactPreview, PreviewUnavailable, RuleCount,
+};
 use vauban_registry::application::port::{
     AuditTrail, PolicySetting, ReadingError, Repositories, RepositoriesError, RepositoryReading,
 };
@@ -233,6 +235,16 @@ impl AuditTrail for Trail {
     async fn manifest_expired(&self, _: &Repository, _: &Digest) {}
     async fn promoted(&self, _: &Caller, _: &Repository, _: &Digest) {}
     async fn promotion_refused(&self, _: &Caller, _: &Repository, _: &Digest) {}
+
+    async fn pull_refused(
+        &self,
+        _: &Caller,
+        _: &Repository,
+        _: &Digest,
+        _: &DenialReference,
+    ) -> bool {
+        true
+    }
 
     async fn enforcement_enabled(&self, _: &Caller, repository: &Repository) {
         self.0

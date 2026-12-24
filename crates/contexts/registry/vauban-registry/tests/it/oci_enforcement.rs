@@ -521,3 +521,54 @@ async fn an_image_pulled_is_not_told_to_be_an_index() {
 
     assert_eq!(*told.0.lock().expect("no test thread panics"), Some(false));
 }
+
+/// The refused pulls `registry` accounted for so far.
+fn refused_pulls(registry: &Registry) -> Vec<oci::Accounted> {
+    registry
+        .accounted()
+        .into_iter()
+        .filter(|accounted| matches!(accounted, oci::Accounted::PullRefused { .. }))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_pull_refused_by_policy_is_accounted_for_naming_its_refusal() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("v1").await;
+    let registry = registry.enforced_by(Deciding::always(refused())).await;
+
+    pull(&registry, Method::GET).await;
+
+    assert_eq!(
+        refused_pulls(&registry),
+        [oci::Accounted::PullRefused {
+            repository: registry.name.clone(),
+            digest,
+            refusal: "dn_0000".to_owned(),
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_manifest_refused_when_read_as_a_blob_is_accounted_for() {
+    let registry = Registry::start().await;
+    let (_, digest) = registry.pushed_manifest("v1").await;
+    let registry = registry.enforced_by(Deciding::always(refused())).await;
+
+    blob_read(&registry, &digest).await;
+
+    assert_eq!(refused_pulls(&registry).len(), 1);
+}
+
+#[tokio::test]
+async fn a_compliant_pull_is_accounted_for_as_no_refusal() {
+    let registry = Registry::start().await;
+    registry.pushed_manifest("v1").await;
+    let registry = registry
+        .enforced_by(Deciding::always(PullDecision::Serve))
+        .await;
+
+    pull(&registry, Method::GET).await;
+
+    assert_eq!(refused_pulls(&registry), []);
+}
