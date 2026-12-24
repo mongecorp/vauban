@@ -12460,7 +12460,8 @@
           "repository",
           "actions",
           "ecosystem",
-          "kind"
+          "kind",
+          "canPublish"
         ],
         "properties": {
           "actions": {
@@ -12468,6 +12469,10 @@
             "items": {
               "$ref": "#/components/schemas/ScopeAction"
             }
+          },
+          "canPublish": {
+            "type": "boolean",
+            "description": "A local repository in service the token may write to, where its clients publish."
           },
           "clientUrl": {
             "type": [

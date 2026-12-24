@@ -141,6 +141,8 @@ pub struct DeclaredRepository {
     pub shape: RepositoryShape,
     /// A virtual repository's members, in the order a pull resolves through them.
     pub members: Vec<DeclaredMember>,
+    /// Still named by the declaration; one no longer named is kept read-only.
+    pub is_in_service: bool,
 }
 
 /// A virtual repository's member, and the declared repository whose grants reach it.

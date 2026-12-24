@@ -6,6 +6,7 @@ import { KeepsSecret, ShowsASecret } from '@shared/leave-guard';
 import { Refusal } from '@shared/refusal';
 import { MintForm } from './components/mint-form';
 import { PackageClients } from './components/package-clients';
+import { PackagePublishing } from './components/package-publishing';
 import { Snippet } from '@shared/snippet';
 import { TokenRow } from '@shared/token-row';
 import { OwnTokens } from './own-tokens.service';
@@ -18,7 +19,16 @@ type TokenView = components['schemas']['TokenView'];
 /** Get set up: mint a token, copy the login that uses it, see what it reaches. */
 @Component({
   selector: 'vb-get-set-up',
-  imports: [FreshProofDialog, KeepsSecret, MintForm, PackageClients, Refusal, Snippet, TokenRow],
+  imports: [
+    FreshProofDialog,
+    KeepsSecret,
+    MintForm,
+    PackageClients,
+    PackagePublishing,
+    Refusal,
+    Snippet,
+    TokenRow,
+  ],
   providers: [FreshProof, OwnTokens],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -55,15 +65,20 @@ type TokenView = components['schemas']['TokenView'];
           <h2 id="use" class="text-muted-foreground text-xs font-semibold uppercase" i18n>
             2 · Use it
           </h2>
-          <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
-          <vb-snippet [text]="login()" names="the docker login command" i18n-names />
-          <p class="text-muted-foreground text-sm" i18n>
-            Paste the token when it asks for a password.
-          </p>
-          @if (!tokens.registry) {
+          @if (isNarrowedToNothing()) {
+            <p class="text-sm" i18n>This token reaches no repository a client can be pointed at.</p>
+          }
+          @if (reachesOci() || reachesNothingYet()) {
+            <h3 class="text-sm font-semibold" i18n>Docker and other OCI clients</h3>
+            <vb-snippet [text]="login()" names="the docker login command" i18n-names />
             <p class="text-muted-foreground text-sm" i18n>
-              The operator has not named where registry clients log in.
+              Paste the token when it asks for a password.
             </p>
+            @if (!tokens.registry) {
+              <p class="text-muted-foreground text-sm" i18n>
+                The operator has not named where registry clients log in.
+              </p>
+            }
           }
           @if (npmRepositories().length > 0) {
             <vb-package-clients
@@ -72,6 +87,9 @@ type TokenView = components['schemas']['TokenView'];
               [principal]="own.principal()"
             />
           }
+          @if (npmPublishable().length > 0) {
+            <vb-package-publishing [repositories]="npmPublishable()" />
+          }
           @if (mavenRepositories().length > 0) {
             <vb-package-clients
               [ecosystem]="'maven'"
@@ -79,7 +97,7 @@ type TokenView = components['schemas']['TokenView'];
               [principal]="own.principal()"
             />
           }
-          @if (npmRepositories().length > 0 || mavenRepositories().length > 0) {
+          @if (givesPackageClients()) {
             <p class="text-sm" i18n>
               These read the token from <code class="font-mono">VAUBAN_TOKEN</code>, so it never
               sits in a file: set it to the token above in the shell or CI job that runs them.
@@ -157,13 +175,38 @@ export class GetSetUp implements OnInit, ShowsASecret {
   protected readonly reached = computed(
     () => this.own.reach() ?? this.own.tokens()?.reachable ?? [],
   );
+  /** The account reaches no repository yet, as on a fresh install: the token can be used once one exists. */
+  protected readonly reachesNothingYet = computed(
+    () => (this.own.tokens()?.reachable.length ?? 0) === 0,
+  );
+  protected readonly isNarrowedToNothing = computed(
+    () => this.reached().length === 0 && !this.reachesNothingYet(),
+  );
+  protected readonly reachesOci = computed(() =>
+    this.reached().some((reached) => reached.ecosystem === 'oci'),
+  );
   protected readonly npmRepositories = computed(() => this.readableFrom('npm'));
   protected readonly mavenRepositories = computed(() => this.readableFrom('maven'));
+  protected readonly npmPublishable = computed(() => this.publishableTo('npm'));
+  protected readonly givesPackageClients = computed(
+    () =>
+      this.npmRepositories().length +
+        this.mavenRepositories().length +
+        this.npmPublishable().length >
+      0,
+  );
 
   protected readonly revoke = (token: TokenView) => this.own.revoke(token);
 
   ngOnInit(): Promise<void> {
     return this.own.load();
+  }
+
+  /** The repositories of `ecosystem` the server says the token may publish to. */
+  private publishableTo(ecosystem: ClientEcosystem): ReachableView[] {
+    return this.reached().filter(
+      (reached) => reached.ecosystem === ecosystem && reached.canPublish && !!reached.clientUrl,
+    );
   }
 
   /** The repositories of `ecosystem` the token may read and a client may be pointed at. */
