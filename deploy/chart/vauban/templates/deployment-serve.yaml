@@ -45,7 +45,7 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.serve.databaseSecret.key }}
             - name: VAUBAN_ADVISORY_STALE_AFTER_HOURS
-              value: {{ $.Values.maintain.advisories.staleAfterHours | int64 | quote }}
+              value: {{ include "vauban.advisoriesStaleAfterHours" $ | quote }}
             {{- with $.Values.serve.trustedProxies }}
             - name: VAUBAN_TRUSTED_PROXIES
               value: {{ . | quote }}

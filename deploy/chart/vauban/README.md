@@ -156,10 +156,11 @@ How old the advisories are is what the Overview, the `VaubanAdvisoryFeedStale` a
 succeeded. A feed read from the bundle on `maintain.advisories.mirrorClaim` is as old as the newest
 advisory in the whole bundle: some feeds go months without a new one, so none is dated apart.
 
-To renew a bundle, download every feed `maintain.advisories.feeds` names, and replace them all together:
+To renew a bundle, download every feed `maintain.advisories.feeds` names, and replace them all
+together: a feed left behind takes the date of the others, and nothing tells it apart.
 
 ```sh
-for feed in Debian npm; do
+for feed in Debian Alpine npm Maven; do
   mkdir -p "advisories/$feed"
   curl --fail --output "advisories/$feed/all.zip" \
     "https://osv-vulnerabilities.storage.googleapis.com/$feed/all.zip"

@@ -227,6 +227,11 @@ expect "the feed alert waits as long as an install says" \
 expect "the Overview waits as long as the feed alert" \
   "$(env "$serve" VAUBAN_ADVISORY_STALE_AFTER_HOURS) | .value" 192 \
   --set maintain.advisories.staleAfterHours=192
+for hours in 0 1.5 8d; do
+  refuses "the age a feed is stale at is a whole number of hours: ${hours} is none" \
+    "maintain.advisories.staleAfterHours must be a whole number of hours, 1 or more" \
+    --set "maintain.advisories.staleAfterHours=${hours}"
+done
 expect "pulls served unevaluated ask for a person" "$(rule VaubanPullsUnevaluated) | .labels.severity" ticket
 expect "the unevaluated alert reads policy's counter" \
   "$(rule VaubanPullsUnevaluated) | .expr | test(\"vauban_pulls_unevaluated_total\")" true
