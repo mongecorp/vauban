@@ -27,6 +27,48 @@ impl PostgresPlacements {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// What each of `held` refers to, by its repository and digest; a referrer of several
+    /// subjects is said by the first.
+    async fn referred_among(
+        &self,
+        held: &[(&str, &str)],
+    ) -> Result<HashMap<(String, String), Referred>, PlacementsError> {
+        let (repositories, digests): (Vec<&str>, Vec<&str>) = held.iter().copied().unzip();
+        let rows = sqlx::query!(
+            r#"SELECT DISTINCT ON (held.repository, held.digest)
+                      held.repository AS "repository!", held.digest AS "digest!",
+                      f.subject_digest AS "subject!", f.artifact_type,
+                      array(SELECT t.name FROM tag t JOIN artefact s ON s.id = t.artefact_id
+                             WHERE t.repository_id = f.repository_id
+                               AND s.digest = f.subject_digest
+                             ORDER BY t.name) AS "subject_tags!",
+                      EXISTS (SELECT 1 FROM manifest h JOIN artefact s ON s.id = h.artefact_id
+                               WHERE h.repository_id = f.repository_id
+                                 AND s.digest = f.subject_digest) AS "is_subject_held!"
+                 FROM unnest($1::text[], $2::text[]) AS held(repository, digest)
+                 JOIN repository r ON r.name = held.repository
+                 JOIN artefact a ON a.digest = held.digest
+                 JOIN referrer f ON f.repository_id = r.id AND f.artefact_id = a.id
+                ORDER BY held.repository, held.digest, f.subject_digest"#,
+            &repositories as &[&str],
+            &digests as &[&str],
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|row| {
+                let referred = Referred {
+                    subject: row.subject.parse().map_err(unavailable)?,
+                    subject_tags: row.subject_tags,
+                    is_subject_held: row.is_subject_held,
+                    artifact_type: row.artifact_type,
+                };
+                Ok(((row.repository, row.digest), referred))
+            })
+            .collect()
+    }
 }
 
 fn unavailable(error: impl std::error::Error + Send + Sync + 'static) -> PlacementsError {
@@ -39,25 +81,6 @@ fn held_package(name: Option<String>, version: Option<String>) -> Option<HeldPac
         name: name?,
         version: version?,
     })
-}
-
-/// The subject a listed referrer is about, none for anything else.
-fn referred(
-    subject: Option<String>,
-    subject_tags: Vec<String>,
-    is_subject_held: bool,
-    artifact_type: Option<String>,
-) -> Result<Option<Referred>, PlacementsError> {
-    subject
-        .map(|subject| {
-            Ok(Referred {
-                subject: subject.parse().map_err(unavailable)?,
-                subject_tags,
-                is_subject_held,
-                artifact_type,
-            })
-        })
-        .transpose()
 }
 
 impl HeldMediaTypes for PostgresPlacements {
@@ -458,22 +481,10 @@ impl Placements for PostgresPlacements {
                      array(SELECT t.name FROM tag t
                             WHERE t.repository_id = m.repository_id AND t.artefact_id = a.id
                             ORDER BY t.name) AS "tags!",
-                     NULL::text AS "package?", NULL::text AS "version?",
-                     f.subject_digest AS "subject?", f.artifact_type AS "artifact_type?",
-                     array(SELECT t.name FROM tag t JOIN artefact s ON s.id = t.artefact_id
-                            WHERE t.repository_id = m.repository_id AND s.digest = f.subject_digest
-                            ORDER BY t.name) AS "subject_tags!",
-                     EXISTS (SELECT 1 FROM manifest h JOIN artefact s ON s.id = h.artefact_id
-                              WHERE h.repository_id = m.repository_id
-                                AND s.digest = f.subject_digest) AS "is_subject_held!"
+                     NULL::text AS "package?", NULL::text AS "version?"
                 FROM manifest m
                 JOIN artefact a ON a.id = m.artefact_id
                 JOIN repository r ON r.id = m.repository_id
-                LEFT JOIN LATERAL (SELECT f.subject_digest, f.artifact_type FROM referrer f
-                                    WHERE f.repository_id = m.repository_id
-                                      AND f.artefact_id = a.id
-                                    ORDER BY f.subject_digest
-                                    LIMIT 1) f ON true
                WHERE coalesce(r.declared_by, r.id) = ANY($1)
                  AND ($2::text IS NULL
                       OR strpos(lower(r.name), lower($2)) > 0
@@ -494,7 +505,7 @@ impl Placements for PostgresPlacements {
                             WHERE t.repository_id = v.repository_id AND t.package = v.package
                               AND t.version = v.version
                             ORDER BY t.tag),
-                     v.package, v.version, NULL::text, NULL::text, '{}'::text[], false
+                     v.package, v.version
                 FROM package_version v
                 JOIN artefact a ON a.id = v.artefact_id
                 JOIN repository r ON r.id = v.repository_id
@@ -521,7 +532,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $10,
                      r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
-                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text, '{}'::text[], false
+                     f.group_id || ':' || f.artifact_id, f.version
                 FROM maven_file f
                 JOIN artefact a ON a.id = f.held_artefact_id
                 JOIN repository r ON r.id = f.repository_id
@@ -546,7 +557,7 @@ impl Placements for PostgresPlacements {
              UNION ALL
              (SELECT a.digest, r.name, coalesce(r.declared_by, r.id), r.ecosystem, $11,
                      r.is_immutable, f.deployed_at, f.deployed_at, '{}'::text[],
-                     f.group_id || ':' || f.artifact_id, f.version, NULL::text, NULL::text, '{}'::text[], false
+                     f.group_id || ':' || f.artifact_id, f.version
                 FROM pom_only_release f
                 JOIN artefact a ON a.id = f.artefact_id
                 JOIN repository r ON r.id = f.repository_id
@@ -584,12 +595,18 @@ impl Placements for PostgresPlacements {
         .await
         .map_err(unavailable)?;
         transaction.commit().await.map_err(unavailable)?;
+        let held: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|row| (row.repository.as_str(), row.digest.as_str()))
+            .collect();
+        let mut referred = self.referred_among(&held).await?;
         rows.into_iter()
             .filter_map(|row| {
                 let ecosystem = known_ecosystem(&row.repository, &row.ecosystem)?;
                 Some((row, ecosystem))
             })
             .map(|(row, ecosystem)| {
+                let referred = referred.remove(&(row.repository.clone(), row.digest.clone()));
                 Ok(ListedPlacement {
                     digest: row.digest.parse().map_err(unavailable)?,
                     ecosystem,
@@ -603,12 +620,7 @@ impl Placements for PostgresPlacements {
                         aged_from: row.aged_from,
                         package: held_package(row.package, row.version),
                     },
-                    referred: referred(
-                        row.subject,
-                        row.subject_tags,
-                        row.is_subject_held,
-                        row.artifact_type,
-                    )?,
+                    referred,
                 })
             })
             .collect()
