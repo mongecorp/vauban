@@ -104,6 +104,7 @@ pub async fn collect_unreferenced_blobs(
 pub async fn apply_repository_retention(
     durable: &DurableSettings,
     audit: &AuditSettings,
+    grace: Duration,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let pool = durable.pool().await?;
     let audit_pool = PgPoolOptions::new()
@@ -117,6 +118,7 @@ pub async fn apply_repository_retention(
         &PostgresRepositories::new(pool.clone()),
         &PostgresManifests::new(pool),
         &trail,
+        grace,
     )
     .await?;
     println!("vauban maintain: expired {} manifests", expired.len());

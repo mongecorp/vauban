@@ -1,5 +1,7 @@
 //! Pushed manifests, their tags and `artefact.ingested`, written in one transaction.
 
+use std::collections::HashMap;
+
 use sqlx::{PgConnection, PgPool};
 
 use super::holdings_changes::publish_holdings_changed;
@@ -115,35 +117,119 @@ impl Manifests for PostgresManifests {
         Ok(deleted)
     }
 
+    async fn expire(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+        read_at: time::OffsetDateTime,
+    ) -> Result<bool, ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let is_still_expired = sqlx::query_scalar!(
+            r#"SELECT NOT EXISTS (SELECT 1
+                                  FROM (SELECT repository_id, artefact_id, digest FROM listed_manifest
+                                        UNION ALL
+                                        SELECT repository_id, artefact_id, blob_digest
+                                        FROM manifest_reference) AS listed
+                                  JOIN manifest AS lister
+                                    ON lister.repository_id = listed.repository_id
+                                   AND lister.artefact_id = listed.artefact_id
+                                  WHERE listed.repository_id = manifest.repository_id
+                                    AND listed.artefact_id <> manifest.artefact_id
+                                    AND listed.digest = artefact.digest)
+                      AND NOT EXISTS (SELECT 1 FROM tag
+                                      WHERE tag.repository_id = manifest.repository_id
+                                        AND tag.artefact_id = manifest.artefact_id
+                                        AND tag.updated_at > $3) AS "is_still_expired!"
+               FROM manifest
+               JOIN artefact ON artefact.id = manifest.artefact_id
+               JOIN repository ON repository.id = manifest.repository_id
+               WHERE repository.name = $1 AND artefact.digest = $2"#,
+            repository.to_string(),
+            digest.to_string(),
+            read_at,
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if is_still_expired != Some(true) {
+            return Ok(false);
+        }
+        let deleted = delete(&mut transaction, repository, digest).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(deleted)
+    }
+
     async fn held(&self, repository: &RepositoryName) -> Result<Vec<HeldManifest>, ManifestsError> {
-        let rows = sqlx::query!(
+        let name = repository.to_string();
+        let manifests = sqlx::query!(
             r#"SELECT artefact.digest,
                       (EXTRACT(EPOCH FROM now() - manifest.pushed_at) * 1000000)::bigint AS "age_micros!",
-                      EXISTS (
-                        SELECT 1 FROM manifest_reference
-                        WHERE manifest_reference.repository_id = manifest.repository_id
-                          AND manifest_reference.artefact_id <> manifest.artefact_id
-                          AND manifest_reference.blob_digest = artefact.digest
-                      ) OR EXISTS (
-                        SELECT 1 FROM listed_manifest
-                        WHERE listed_manifest.repository_id = manifest.repository_id
-                          AND listed_manifest.digest = artefact.digest
-                      ) AS "is_referenced!"
+                      EXISTS (SELECT 1 FROM tag
+                              WHERE tag.repository_id = manifest.repository_id
+                                AND tag.artefact_id = manifest.artefact_id) AS "is_tagged!"
                FROM manifest
                JOIN artefact ON artefact.id = manifest.artefact_id
                JOIN repository ON repository.id = manifest.repository_id
                WHERE repository.name = $1"#,
-            repository.to_string(),
+            name,
         )
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
+        let listing = sqlx::query!(
+            r#"SELECT artefact.digest AS "manifest!", listed.digest AS "listed!"
+               FROM (SELECT repository_id, artefact_id, digest FROM listed_manifest
+                     UNION
+                     SELECT repository_id, artefact_id, blob_digest FROM manifest_reference) AS listed
+               JOIN repository ON repository.id = listed.repository_id
+               JOIN artefact ON artefact.id = listed.artefact_id
+               JOIN artefact AS listed_artefact ON listed_artefact.digest = listed.digest
+               JOIN manifest AS held
+                 ON held.repository_id = listed.repository_id
+                AND held.artefact_id = listed_artefact.id
+               WHERE repository.name = $1 AND listed.digest <> artefact.digest"#,
+            name,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let attaching = sqlx::query!(
+            r#"SELECT artefact.digest AS "attachment!", attached.subject AS "subject!"
+               FROM (SELECT repository_id, artefact_id, subject_digest AS subject FROM referrer
+                     UNION
+                     SELECT repository_id, artefact_id,
+                            'sha256:' || substring(name FROM '^sha256-([0-9a-f]{64})\.(sig|att|sbom)$')
+                     FROM tag
+                     WHERE name ~ '^sha256-[0-9a-f]{64}\.(sig|att|sbom)$') AS attached
+               JOIN repository ON repository.id = attached.repository_id
+               JOIN artefact ON artefact.id = attached.artefact_id
+               WHERE repository.name = $1"#,
+            name,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut lists: HashMap<String, Vec<Digest>> = HashMap::new();
+        for row in listing {
+            if let Ok(listed) = row.listed.parse() {
+                lists.entry(row.manifest).or_default().push(listed);
+            }
+        }
+        let mut attached_to: HashMap<String, Vec<Digest>> = HashMap::new();
+        for row in attaching {
+            if let Ok(subject) = row.subject.parse() {
+                attached_to.entry(row.attachment).or_default().push(subject);
+            }
+        }
+        manifests
+            .into_iter()
             .map(|row| {
                 Ok(HeldManifest {
+                    lists: lists.remove(&row.digest).unwrap_or_default(),
+                    attached_to: attached_to.remove(&row.digest).unwrap_or_default(),
                     digest: row.digest.parse().map_err(unavailable)?,
                     age: Duration::from_micros(u64::try_from(row.age_micros).unwrap_or_default()),
-                    is_referenced: row.is_referenced,
+                    is_tagged: row.is_tagged,
                 })
             })
             .collect()

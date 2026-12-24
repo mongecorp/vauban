@@ -951,7 +951,7 @@ lists them. The ones an operator sets:
 | `VAUBAN_CACHE_MEMORY_SIZE` · `VAUBAN_CACHE_DISK_SIZE` · `VAUBAN_CACHE_DIRECTORY` | `serve` | The read cache's two tiers, in bytes, claimed at startup; zero runs without the tier |
 | `VAUBAN_PULL_EVALUATION_TIMEOUT_SECONDS` | `serve` | How long a pull from a repository that enforces policy is held while its artefact is still being evaluated, 20 by default, before it is answered 503 with `Retry-After`. Keep it under what every client and proxy in front of `serve` waits for an answer: Docker and containerd give up after 30 seconds, and a proxy that gives up sooner needs its own timeout raised. `registry.pullEvaluationTimeoutSeconds` in the chart |
 | `VAUBAN_PULLS_WAITING_AT_ONCE` | `serve` | How many pulls each `serve` holds so at once, 64 by default; one more is answered that 503 at once. `vauban_pulls_waiting` counts those held. `registry.pullsWaitingAtOnce` in the chart |
-| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, a day by default; `maintain.gcGraceSeconds` in the chart |
+| `VAUBAN_GC_GRACE_SECONDS` | `maintain` | How long a blob stays unreferenced before collection may take it, and an untagged manifest nothing lists stays out of retention's count, a day by default; `maintain.gcGraceSeconds` in the chart |
 | `VAUBAN_EXTRACTION_INFLATED_BYTES_PER_LAYER` · `_PER_IMAGE` · `_ENTRIES` · `_PATH_DEPTH` · `_PACKAGE_DATABASE_BYTES` · `_DURATION_SECONDS` | `work` | The hard limits on reading an image's layers: 8 GiB inflated per layer and 16 GiB per image, a million entries, paths 64 deep, 512 MiB for a package database, 120 s per image by default. Crossing any of them ends the image's traversal. A Java archive, deployed to a Maven repository or found in a layer, and a jar inside it, are read whole up to the package database size or 128 MiB, whichever is smaller. Everything one archive inflates is bounded by four times that, past which nothing of the archive is recorded. A larger jar in a layer leaves the image's composition partial, naming the outermost archive that holds it; a larger deployed jar is recorded unknown, so the default policy's `known-composition` rule refuses it. Not set by the chart |
 | `VAUBAN_ADVISORY_FEEDS` | `maintain` | The advisory feeds to sync, as OSV names its ecosystems (`Debian,Alpine,npm,Maven`), comma-separated; unset, none is. The packages of an ecosystem left out count as not compared |
 | `VAUBAN_ADVISORY_MIRROR` | `maintain` | A bundle laid out as OSV publishes its data, `<ecosystem>/all.zip`, that each run imports; required with `VAUBAN_ADVISORY_FEEDS` |
@@ -996,9 +996,23 @@ Each may end in `;`-separated rules: `anonymous-read` (anyone may pull, without 
 off unless declared), `immutable` (a tag never moves once set), `enforce` and `enforce=off`
 (whether pulls are refused by policy, applied with the list and audited; declared, the screen
 offers no switch for it, and left out, it stays as it is and the screen decides), `keep-days=N` and
-`keep-last=N` (`vauban maintain` deletes manifests neither rule keeps), and `quota=SIZE` (bytes,
+`keep-last=N` (`vauban maintain` deletes the images neither rule keeps), and `quota=SIZE` (bytes,
 or `KiB`, `MiB`, `GiB`, `TiB`; a write past it is refused). For example,
 `releases;immutable,dev;keep-last=20;quota=50GiB`.
+
+Retention counts images, not manifests. An image is a manifest no other one in the repository lists
+and that is attached to none: an index, or an image pushed on its own. What it lists, its platforms
+and the indexes it holds, and what is attached to it, its signatures, attestations and SBOMs, by
+reference or under a tag such as `sha256-….sig`, are kept while it is and deleted with it. So
+`keep-last=20` keeps the twenty images pushed last, each whole: one built with Docker's defaults,
+signed and given an SBOM, is five manifests or so, all kept. An attachment whose image is not held,
+as one pushed before it, counts as no image, and only `keep-days` deletes it. Nor does a manifest
+nothing tags or lists yet, as a platform pushed before its index, while it is younger than
+`VAUBAN_GC_GRACE_SECONDS`: it is kept as part of a push still under way. Once older, it counts as
+an image, but an untagged image never takes a tagged one's place: tagged images are counted first,
+and untagged ones, an index `latest` was moved from or a push that never finished, keep the places
+left. An image's age is counted from when it was first pushed, however often it is tagged since. A
+manifest an index pushed while `maintain` runs lists, or a tag moved onto then, is kept.
 
 Where a repository enforces policy, it is enforced on an image's manifest, however it is fetched.
 Its layers may be shared with other images, so they're served to anyone who may read a repository

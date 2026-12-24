@@ -226,7 +226,8 @@ maintain:
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 256Mi }
-  # Seconds a blob stays unreferenced before garbage collection may take it. Empty: a day.
+  # Seconds a blob stays unreferenced before garbage collection may take it, and an untagged
+  # manifest nothing lists stays out of retention's count. Empty: a day.
   gcGraceSeconds: ""
   # Months of audit record kept before maintain drops their partitions. Empty: all of it is kept.
   auditRetentionMonths: ""

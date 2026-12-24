@@ -1685,6 +1685,25 @@ impl Registry {
         (manifest, digest)
     }
 
+    /// Pushes a fresh manifest by its digest alone, as a platform is pushed before its index;
+    /// returns its bytes and digest.
+    pub async fn pushed_untagged_manifest(&self) -> (Vec<u8>, String) {
+        let (manifest, digest) = self.image_manifest().await;
+        self.holding_blobs_of(&self.name, &manifest).await;
+        self.pushed_again(&digest, &manifest).await;
+        (manifest, digest)
+    }
+
+    /// Pushes `manifest`, an image manifest whose blobs are held, under `reference`.
+    pub async fn pushed_again(&self, reference: &str, manifest: &[u8]) {
+        let uri = format!("/v2/{}/manifests/{reference}", self.name);
+        let headers = [("content-type", OCI_MANIFEST)];
+        let response = self
+            .send(Method::PUT, &uri, &headers, manifest.to_vec())
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED);
+    }
+
     /// The tag list, with `query` appended as written.
     pub async fn tag_list(&self, query: &str) -> Response {
         let uri = format!("/v2/{}/tags/list{query}", self.name);
@@ -2625,6 +2644,7 @@ impl Registry {
             &PostgresRepositories::new(self.pool.clone()),
             &PostgresManifests::new(self.pool.clone()),
             &self.trail,
+            std::time::Duration::from_secs(24 * 60 * 60),
         )
         .await
         .expect("retention applies");

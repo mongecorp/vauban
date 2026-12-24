@@ -543,6 +543,15 @@ pub trait Manifests: Send + Sync {
         digest: &Digest,
     ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
 
+    /// Removes the manifest as `delete` does, unless a manifest still held lists it or a tag was
+    /// moved onto it after `read_at`; false when it is kept or was never there.
+    fn expire(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+        read_at: OffsetDateTime,
+    ) -> impl Future<Output = Result<bool, ManifestsError>> + Send;
+
     /// Every manifest the repository holds, as retention weighs it.
     fn held(
         &self,
