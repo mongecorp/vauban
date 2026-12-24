@@ -436,6 +436,15 @@ describe('GetSetUp', () => {
     expect(snippet('the Gradle repository')).toBe(GRADLE_REPOSITORY);
   });
 
+  it('lets Gradle read over http only on an install reached that way', async () => {
+    const clientUrl = 'http://localhost:8080/maven/maven';
+    await opened(tokens({ reachable: [reached('maven', 'maven', 'virtual', { clientUrl })] }));
+
+    expect(snippet('the Gradle repository')).toContain(
+      `url = uri("${clientUrl}")\n      isAllowInsecureProtocol = true\n      credentials {`,
+    );
+  });
+
   it.each([
     [
       'no package repository is reached',

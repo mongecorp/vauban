@@ -55,11 +55,12 @@ export function mavenSettings(url: string, principal: string): string {
 
 /** What makes `url` the only repository Gradle reads dependencies from, as `principal`. */
 export function gradleRepository(url: string, principal: string): string {
+  const overHttp = url.startsWith('http:') ? '\n      isAllowInsecureProtocol = true' : '';
   return `dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
     maven {
-      url = uri("${url}")
+      url = uri("${url}")${overHttp}
       credentials {
         username = "${principal}"
         password = System.getenv("VAUBAN_TOKEN")
