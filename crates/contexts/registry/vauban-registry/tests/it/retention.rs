@@ -1,10 +1,19 @@
 //! Retention: `vauban maintain` expires what no rule keeps, and accounts for each one.
 
+use std::time::Duration;
+
+use time::OffsetDateTime;
+use vauban_registry::application::port::Manifests;
+use vauban_registry::domain::expired;
+use vauban_storage::contract::Digest;
+
 use crate::oci;
 
 use axum::http::StatusCode;
 use oci::{Accounted, Registry, image_index};
 use tokio::sync::Mutex;
+
+const GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Retention runs over every repository, so these tests take turns rather than expire each
 /// other's manifests.
@@ -206,8 +215,8 @@ async fn keeps_the_last_image_while_the_platforms_of_one_being_pushed_wait_for_t
     let _turn = ONE_AT_A_TIME.lock().await;
     let registry = retaining("keep-last=2").await;
     let (_, image) = registry.pushed_manifest("1").await;
-    let amd64 = registry.pushed_untagged_manifest().await;
-    let arm64 = registry.pushed_untagged_manifest().await;
+    let (_, amd64) = registry.pushed_untagged_manifest().await;
+    let (_, arm64) = registry.pushed_untagged_manifest().await;
 
     registry.apply_retention().await;
 
@@ -224,11 +233,71 @@ async fn keeps_a_tagged_image_over_the_platform_of_a_push_that_never_finished() 
     let registry = retaining("keep-last=1").await;
     let (_, image) = registry.pushed_manifest("1").await;
     registry.backdate(&image, 3).await;
-    let abandoned = registry.pushed_untagged_manifest().await;
+    let (_, abandoned) = registry.pushed_untagged_manifest().await;
     registry.backdate(&abandoned, 2).await;
 
     registry.apply_retention().await;
 
     assert!(!is_held(&registry, &abandoned).await);
     assert!(is_held(&registry, &image).await);
+}
+
+/// What retention would expire in `registry` under `rules`, as read now; answers when it read.
+async fn read_for_expiry(registry: &Registry, rules: &str) -> (OffsetDateTime, Vec<Digest>) {
+    let read_at = OffsetDateTime::now_utc();
+    let held = registry
+        .manifests()
+        .held(&registry.repository())
+        .await
+        .expect("what the repository holds is read");
+    let rules = rules.parse().expect("retention rules");
+    (read_at, expired(GRACE, rules, held))
+}
+
+/// Expires each of `digests`, read at `read_at`, as retention does.
+async fn expire(registry: &Registry, digests: &[Digest], read_at: OffsetDateTime) {
+    for digest in digests {
+        registry
+            .manifests()
+            .expire(&registry.repository(), digest, read_at)
+            .await
+            .expect("the manifest is expired or kept");
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_platform_an_index_pushed_while_retention_runs_lists() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (amd64, amd64_digest) = registry.pushed_manifest("amd64").await;
+    let (arm64, arm64_digest) = registry.pushed_manifest("arm64").await;
+    let first = image_index(&[(&amd64, &amd64_digest), (&arm64, &arm64_digest)]);
+    registry.pushed_index("first", &first).await;
+    for digest in [&amd64_digest, &arm64_digest, &oci::blob_digest(&first)] {
+        registry.backdate(digest, 3).await;
+    }
+    registry.pushed_manifest("newest").await;
+    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    let (riscv, riscv_digest) = registry.pushed_manifest("riscv").await;
+    let second = image_index(&[(&amd64, &amd64_digest), (&riscv, &riscv_digest)]);
+    registry.pushed_index("second", &second).await;
+
+    expire(&registry, &expiring, read_at).await;
+
+    assert!(is_held(&registry, &amd64_digest).await);
+}
+
+#[tokio::test]
+async fn keeps_an_untagged_image_tagged_while_retention_runs() {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let registry = retaining("keep-last=1").await;
+    let (old, old_digest) = registry.pushed_untagged_manifest().await;
+    registry.backdate(&old_digest, 3).await;
+    registry.pushed_manifest("newest").await;
+    let (read_at, expiring) = read_for_expiry(&registry, "keep-last=1").await;
+    registry.pushed_again("rollback", &old).await;
+
+    expire(&registry, &expiring, read_at).await;
+
+    assert!(is_held(&registry, &old_digest).await);
 }

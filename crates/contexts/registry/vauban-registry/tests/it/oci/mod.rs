@@ -1686,21 +1686,22 @@ impl Registry {
     }
 
     /// Pushes a fresh manifest by its digest alone, as a platform is pushed before its index;
-    /// returns its digest.
-    pub async fn pushed_untagged_manifest(&self) -> String {
+    /// returns its bytes and digest.
+    pub async fn pushed_untagged_manifest(&self) -> (Vec<u8>, String) {
         let (manifest, digest) = self.image_manifest().await;
         self.holding_blobs_of(&self.name, &manifest).await;
-        let uri = format!("/v2/{}/manifests/{digest}", self.name);
+        self.pushed_again(&digest, &manifest).await;
+        (manifest, digest)
+    }
+
+    /// Pushes `manifest`, an image manifest whose blobs are held, under `reference`.
+    pub async fn pushed_again(&self, reference: &str, manifest: &[u8]) {
+        let uri = format!("/v2/{}/manifests/{reference}", self.name);
+        let headers = [("content-type", OCI_MANIFEST)];
         let response = self
-            .send(
-                Method::PUT,
-                &uri,
-                &[("content-type", OCI_MANIFEST)],
-                manifest,
-            )
+            .send(Method::PUT, &uri, &headers, manifest.to_vec())
             .await;
         assert_eq!(response.status, StatusCode::CREATED);
-        digest
     }
 
     /// The tag list, with `query` appended as written.

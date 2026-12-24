@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use time::OffsetDateTime;
 use vauban_storage::contract::Digest;
 
 use super::port::{AuditTrail, Manifests, ManifestsError, Repositories, RepositoriesError};
@@ -25,9 +26,13 @@ pub async fn apply_retention(
     let mut deleted = Vec::new();
     let retained = repositories.retained().await?;
     for repository in retained.iter().filter(|kept| !kept.is_retired()) {
+        let read_at = OffsetDateTime::now_utc();
         let held = manifests.held(repository.name()).await?;
         for digest in expired(grace, repository.rules(), held) {
-            if manifests.delete(repository.name(), &digest).await? {
+            if manifests
+                .expire(repository.name(), &digest, read_at)
+                .await?
+            {
                 trail.manifest_expired(repository, &digest).await;
                 deleted.push((repository.name().clone(), digest));
             }

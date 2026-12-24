@@ -117,6 +117,48 @@ impl Manifests for PostgresManifests {
         Ok(deleted)
     }
 
+    async fn expire(
+        &self,
+        repository: &RepositoryName,
+        digest: &Digest,
+        read_at: time::OffsetDateTime,
+    ) -> Result<bool, ManifestsError> {
+        let mut transaction = self.pool.begin().await.map_err(unavailable)?;
+        let is_still_expired = sqlx::query_scalar!(
+            r#"SELECT NOT EXISTS (SELECT 1
+                                  FROM (SELECT repository_id, artefact_id, digest FROM listed_manifest
+                                        UNION ALL
+                                        SELECT repository_id, artefact_id, blob_digest
+                                        FROM manifest_reference) AS listed
+                                  JOIN manifest AS lister
+                                    ON lister.repository_id = listed.repository_id
+                                   AND lister.artefact_id = listed.artefact_id
+                                  WHERE listed.repository_id = manifest.repository_id
+                                    AND listed.artefact_id <> manifest.artefact_id
+                                    AND listed.digest = artefact.digest)
+                      AND NOT EXISTS (SELECT 1 FROM tag
+                                      WHERE tag.repository_id = manifest.repository_id
+                                        AND tag.artefact_id = manifest.artefact_id
+                                        AND tag.updated_at > $3) AS "is_still_expired!"
+               FROM manifest
+               JOIN artefact ON artefact.id = manifest.artefact_id
+               JOIN repository ON repository.id = manifest.repository_id
+               WHERE repository.name = $1 AND artefact.digest = $2"#,
+            repository.to_string(),
+            digest.to_string(),
+            read_at,
+        )
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(unavailable)?;
+        if is_still_expired != Some(true) {
+            return Ok(false);
+        }
+        let deleted = delete(&mut transaction, repository, digest).await?;
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(deleted)
+    }
+
     async fn held(&self, repository: &RepositoryName) -> Result<Vec<HeldManifest>, ManifestsError> {
         let name = repository.to_string();
         let manifests = sqlx::query!(
