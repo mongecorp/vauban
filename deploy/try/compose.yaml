@@ -74,6 +74,7 @@ services:
   # PostgreSQL and Garage as deploy/local runs them, on generated passwords and with no port open.
   postgres:
     extends: { file: ../local/compose.yaml, service: postgres }
+    entrypoint: !reset null
     environment:
       POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /secrets/postgres
