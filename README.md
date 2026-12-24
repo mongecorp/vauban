@@ -1011,6 +1011,14 @@ signed before it gets there, by a signer the repository's trust policy names, or
 - **An image pushed straight to the repository after the rule is on:** push it again to a repository
   that does not require a signature, sign it there, and promote it. A refusal for a missing signature
   cannot be waived: a waiver names a finding, and this refusal has none.
+- **A Helm chart, or another artefact Vauban reads no composition of:** the same way. `helm push` it
+  to a repository that does not require a signature, `cosign sign` it there by its digest, then
+  promote it: it is promoted where the target's rules refuse nothing, and `helm pull` takes it from
+  there. Under the default policy, which wants a chart's components known, attach its SBOM and sign
+  that too where it is pushed ([Pushing a chart with Helm](#pushing-a-chart-with-helm)): the SBOM
+  goes with the chart into the target, as the chart's own signature does. Helm reads a chart back
+  as it pushes it, so a chart a rule refuses can't be pushed straight into a repository that enforces
+  that rule.
 - **A multi-platform image:** sign its index, as `cosign sign` does by default. In a repository
   holding the index, a signature on it by a signer the repository trusts counts for each image the
   index lists, and the verdict names the index. Promoting the index counts its signature the same
@@ -1559,6 +1567,9 @@ helm push web-1.0.0.tgz oci://vauban.example/charts
 ```
 
 An SBOM inside an attestation, as `cosign attest` makes one, does not count here.
+
+A chart can also be pushed, given its SBOM and signed in a repository that enforces no policy, then
+promoted where one is: what refers to it, its SBOM included, goes with it.
 
 ### Connecting npm, pnpm and Yarn
 

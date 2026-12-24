@@ -113,6 +113,10 @@ pub struct PromotionRefusedProblem {
     component: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     path: Option<String>,
+    /// What a pull of it from the target is told beyond its rule, and what clears it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "It is unsigned.")]
+    explanation: Option<String>,
     /// The image a multi-arch image lists that is behind it; absent when it is the artefact
     /// itself.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -262,6 +266,7 @@ fn refused(refusal: Refusal, listed: Option<ListedManifest>) -> Response {
         advisory: refusal.advisory,
         component: refusal.component,
         path: refusal.path,
+        explanation: refusal.explanation.map(String::from),
         image: listed.map(Into::into),
         links: PromotionRefusalLinks {
             denial: Affordance {

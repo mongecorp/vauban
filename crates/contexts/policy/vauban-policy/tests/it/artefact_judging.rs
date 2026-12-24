@@ -974,6 +974,47 @@ async fn promotion(judging: &Judging<'_>) -> PromotionDecision {
 }
 
 #[tokio::test]
+async fn promotes_what_nothing_composes_where_no_rule_refuses_it() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Never)),
+        ..judging(&cache, above_high(), vec![])
+    };
+    assert_eq!(promotion(&judging).await, PromotionDecision::Promote);
+}
+
+#[tokio::test]
+async fn foreseeing_a_promotion_promotes_what_nothing_composes_as_promoting_would() {
+    let cache = Cache::default();
+    let judging = ArtefactJudging {
+        compositions: Compositions::of(None),
+        awaited: Awaited(Ok(Uncomposed::Never)),
+        ..judging(&cache, above_high(), vec![])
+    };
+    let foreseen = judging
+        .foresee_promotion(REPOSITORY, AUTHORITY, &digest(), PUSHED_AT, None)
+        .await;
+    assert_eq!(foreseen, PromotionDecision::Promote);
+}
+
+#[tokio::test]
+async fn refuses_to_promote_an_image_whose_composition_is_unknown_where_no_rule_refuses_it() {
+    let cache = Cache::default();
+    let unknown = CompositionQuality::Unknown {
+        reason: UnknownReason::NoPackageDatabase,
+    };
+    let judging = ArtefactJudging {
+        compositions: Compositions::of(Some(unknown)),
+        ..judging(&cache, above_high(), vec![])
+    };
+    assert_eq!(
+        promotion(&judging).await,
+        PromotionDecision::RefuseUnevaluable(Unevaluable::CompositionUnknown)
+    );
+}
+
+#[tokio::test]
 async fn promotes_a_compliant_artefact() {
     let cache = Cache::default();
     let judging = judging(&cache, above_high(), vec![]);
