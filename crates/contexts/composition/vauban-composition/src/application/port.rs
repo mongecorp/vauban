@@ -160,6 +160,22 @@ pub trait CompositionRecords: Send + Sync {
         claims: &SuppliedClaims,
     ) -> impl Future<Output = Result<(), RecordsError>> + Send;
 
+    /// The subjects `sbom` is supplied for and not yet found deleted.
+    fn supplied_by(
+        &self,
+        sbom: &Digest,
+    ) -> impl Future<Output = Result<Vec<Digest>, RecordsError>> + Send;
+
+    /// Notes `sbom`'s provenance moved to `revision`, once for each revision, 0 always. Each subject
+    /// it is supplied for that is recorded unknown has its facts moved, and is announced undetermined
+    /// again in the repository `held` names for it.
+    fn announce_signed(
+        &self,
+        sbom: &Digest,
+        revision: i64,
+        held: &[(Digest, String)],
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+
     type Settling: SupplySettling;
 
     /// Holds what is recorded of `sbom` as supplied until it is settled, so the holdings asked
