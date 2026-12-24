@@ -28,6 +28,10 @@ test('a pull by tag and a pull by its digest meet the same verdict', async ({ pa
     { name: 'scenarios-asked-lib', version: '1.0' },
   ]);
 
+  await expect
+    .poll(async () => (await verdictOf(page, digest)).body['verdict'], { timeout: 60_000 })
+    .not.toBe('pending');
+
   const byTag = await verdictOf(page, tag);
   const byDigest = await verdictOf(page, digest);
 
