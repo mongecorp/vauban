@@ -51,6 +51,7 @@ tabpanel, Findings <n>
 list
 listitem, level 1, position 1, set size 1
 JOURNEYS-ROBIN-<n>
+No CVSS base score stated
 paragraph
 pkg:deb/debian/journeys-robin-lib@<n>.<n>?distro=debian-<n>
 end of paragraph
