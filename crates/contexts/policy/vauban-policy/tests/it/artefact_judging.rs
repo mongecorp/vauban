@@ -646,6 +646,21 @@ async fn a_refusal_for_a_finding_whose_feed_states_its_severity_says_it_is_state
 }
 
 #[tokio::test]
+async fn a_refusal_for_a_finding_matched_without_comparing_says_so() {
+    let cache = Cache::default();
+    let uncompared = PublishedFinding {
+        is_version_compared: false,
+        ..critical_finding()
+    };
+    let verdict = judged(&judging(&cache, above_high(), vec![uncompared])).await;
+    let is_version_compared = match &verdict {
+        Verdict::NonCompliant { denial, .. } => denial.is_version_compared,
+        _ => None,
+    };
+    assert_eq!(is_version_compared, Some(false));
+}
+
+#[tokio::test]
 async fn a_moderate_finding_counts_as_medium() {
     let cache = Cache::default();
     let moderate = PublishedFinding {
@@ -951,6 +966,7 @@ fn judged_critical_finding() -> Finding {
         path: "/var/lib/dpkg/status".to_owned(),
         severity: Severity::Critical,
         is_severity_stated: true,
+        is_version_compared: true,
         scoring: Scoring::NotScoredYet,
         fixed_version: None,
     }
