@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO supplied_sbom_recognition (artefact_digest, subject_digest) VALUES ($1, $2)\n             ON CONFLICT (artefact_digest) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2ae3ac5397b590fa79ea96733a8d9450b50159af494ddc6e0614c90296a7805a"
+}

@@ -53,7 +53,7 @@ fn pushed(image_layers: &[Vec<u8>]) -> Pushed {
     }))
     .expect("a JSON document");
     let document = store.hold_manifest(document);
-    let sbom = store.hold_manifest(referrer_manifest(&image, &document, CYCLONEDX));
+    let sbom = store.hold_manifest(referrer_manifest(&store, &image, &document, CYCLONEDX));
     Pushed {
         store: Arc::new(store),
         image,

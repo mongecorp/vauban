@@ -11,7 +11,7 @@ use vauban_storage::contract::Digest;
 use super::{Component, Composition, Occurrence, Package, PackageType, SuppliedClaims};
 use crate::application::port::{
     ComposeArtefact, CompositionFailure, CompositionRecords, ExtractComposition, ImageManifests,
-    ManifestError, SuppliedDocument,
+    LearntComposability, ManifestError, SuppliedDocument,
 };
 use crate::contract::{Licence, UnknownReason};
 
@@ -37,7 +37,7 @@ impl<M, E, R, H> ComposeArtefact for Composer<M, E, R, H>
 where
     M: ImageManifests,
     E: ExtractComposition,
-    R: CompositionRecords,
+    R: CompositionRecords + LearntComposability,
     H: HeldMediaTypes,
 {
     /// An artefact no repository holds any longer, its documents gone, is left uncomposed.
@@ -85,7 +85,7 @@ impl<M, E, R, H> Composer<M, E, R, H>
 where
     M: ImageManifests,
     E: ExtractComposition,
-    R: CompositionRecords,
+    R: CompositionRecords + LearntComposability,
     H: HeldMediaTypes,
 {
     async fn is_held(&self, digest: &Digest) -> Result<bool, CompositionFailure> {
@@ -106,14 +106,23 @@ where
             .supplied_sbom(digest, &ingested.media_type)
             .await?;
         if let Some(document) = supplied {
-            return self
-                .record_supplied(
-                    &ingested.repository,
-                    ingested.pushed_by.as_deref(),
-                    digest,
-                    document,
-                )
-                .await;
+            self.record_supplied(
+                &ingested.repository,
+                ingested.pushed_by.as_deref(),
+                digest,
+                document,
+            )
+            .await?;
+            if self
+                .manifests
+                .is_supplied_sbom(digest, &ingested.media_type)
+                .await?
+            {
+                return Ok(self
+                    .records
+                    .learn(digest, &ingested.media_type, false)
+                    .await?);
+            }
         }
         if self.records.is_recorded(digest).await? {
             if let Some(held_as) = &held_as {
@@ -124,12 +133,35 @@ where
             return Ok(());
         }
         let composition = match ingested.media_type.as_str() {
-            MAVEN_JAR => self.extractor.extract_java_archive(digest).await?,
-            NPM_TARBALL => self.extractor.extract_npm_tarball(digest).await?,
+            MAVEN_JAR => {
+                self.records
+                    .learn(digest, &ingested.media_type, true)
+                    .await?;
+                self.extractor.extract_java_archive(digest).await?
+            }
+            NPM_TARBALL => {
+                self.records
+                    .learn(digest, &ingested.media_type, true)
+                    .await?;
+                self.extractor.extract_npm_tarball(digest).await?
+            }
             media_type => match self.manifests.layers(digest, media_type).await {
-                Ok(Some(layers)) => self.extractor.extract(&layers).await?,
-                Ok(None) => return Ok(()),
+                Ok(Some(layers)) => {
+                    self.records
+                        .learn(digest, &ingested.media_type, true)
+                        .await?;
+                    self.extractor.extract(&layers).await?
+                }
+                Ok(None) => {
+                    return Ok(self
+                        .records
+                        .learn(digest, &ingested.media_type, false)
+                        .await?);
+                }
                 Err(ManifestError::Unreadable { detail, .. }) => {
+                    self.records
+                        .learn(digest, &ingested.media_type, true)
+                        .await?;
                     Composition::unknown(UnknownReason::UnreadableManifest { detail })
                 }
                 Err(error) => return Err(error.into()),

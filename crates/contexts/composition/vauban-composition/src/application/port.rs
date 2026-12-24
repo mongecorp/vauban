@@ -103,6 +103,13 @@ pub trait ImageManifests: Send + Sync {
         media_type: &str,
     ) -> impl Future<Output = Result<Option<SuppliedDocument>, ManifestError>> + Send;
 
+    /// Whether the manifest is an SBOM pushed as a referrer, recognised by what it holds.
+    fn is_supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<bool, ManifestError>> + Send;
+
     /// The bytes of an SBOM deployed on its own; none past the largest one read.
     fn supplied_document(
         &self,
@@ -291,6 +298,51 @@ pub trait RepositoryReading: Send + Sync {
 #[derive(Debug, thiserror::Error)]
 #[error("whether the caller may read could not be decided: {0}")]
 pub struct ReadingError(#[source] pub Box<dyn std::error::Error + Send + Sync>);
+
+/// The image a manifest is an SBOM pushed as a referrer of, recognised by what it holds.
+pub trait SbomReferrers: Send + Sync {
+    fn sbom_subject(
+        &self,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<Digest>, ManifestError>> + Send;
+}
+
+/// What a manifest was first recognised as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recognised {
+    SbomOf(Digest),
+    NotAnSbom,
+}
+
+/// What each manifest was first recognised as, kept since: its content never changes.
+pub trait RecognisedSboms: Send + Sync {
+    fn recognised(
+        &self,
+        manifest: &Digest,
+    ) -> impl Future<Output = Result<Option<Recognised>, ReadModelError>> + Send;
+
+    fn recognise(
+        &self,
+        manifest: &Digest,
+        recognised: &Recognised,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
+
+/// Whether anything composes an artefact held as a media type, as first learnt; `None` until then.
+pub trait LearntComposability: Send + Sync {
+    fn is_composable(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> impl Future<Output = Result<Option<bool>, ReadModelError>> + Send;
+
+    fn learn(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+        is_composable: bool,
+    ) -> impl Future<Output = Result<(), RecordsError>> + Send;
+}
 
 /// Whether nothing will compose an artefact not composed yet, until an operator acts.
 pub trait GivenUpCompositions: Send + Sync {

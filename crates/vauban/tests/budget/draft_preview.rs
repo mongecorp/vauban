@@ -193,6 +193,7 @@ fn preview_pages(pool: &PgPool, declared: (Uuid, String)) -> impl JudgePreviewPa
             PostgresProvenance::new(pool.clone()),
             PostgresArtefactHoldings::new(pool.clone()),
             PostgresPlacements::new(pool.clone()),
+            NoSbom,
         ),
     }
 }
@@ -278,4 +279,19 @@ async fn a_page_of_a_draft_s_preview_is_judged_within_its_budget() {
         "{refused:?}"
     );
     assert!(p95 < PREVIEW_BUDGET, "p95 {p95:?}");
+}
+
+/// No manifest is an SBOM pushed as a referrer.
+struct NoSbom;
+
+impl vauban_composition::contract::SuppliedSbomSubjects for NoSbom {
+    async fn subject_of(
+        &self,
+        _: &vauban_storage::contract::Digest,
+    ) -> Result<
+        Option<vauban_storage::contract::Digest>,
+        vauban_composition::contract::ReadModelError,
+    > {
+        Ok(None)
+    }
 }

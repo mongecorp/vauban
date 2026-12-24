@@ -3,6 +3,7 @@
 //! is tagged as cosign 2 stores what it attaches.
 
 use time::OffsetDateTime;
+use vauban_composition::contract::{ReadModelError as CompositionUnreadable, SuppliedSbomSubjects};
 use vauban_policy::application::port::{Attachment, Attachments, HeldAttachments};
 use vauban_policy::infrastructure::ReadAttachments;
 use vauban_provenance::contract::{AttachedTo, ProvenanceAttachments, ReadModelError};
@@ -82,16 +83,30 @@ impl HeldReferrers for Tagged {
     }
 }
 
+/// The image the manifest is an SBOM pushed as a referrer of, if it is one.
+struct SbomOf(Option<Digest>);
+
+impl SuppliedSbomSubjects for SbomOf {
+    async fn subject_of(&self, _: &Digest) -> Result<Option<Digest>, CompositionUnreadable> {
+        Ok(self.0.clone())
+    }
+}
+
 /// The tag cosign 2 stores the signatures of the image under.
 fn signature_tag() -> String {
     format!("{}.sig", image().to_string().replace(':', "-"))
 }
 
 async fn standing_tagged(provenance: AttachedTo, held_in: &'static str, tag: String) -> Attachment {
-    ReadAttachments::new(Provenance(provenance), HeldIn(held_in), Tagged(tag))
-        .standing(REPOSITORY, &manifest())
-        .await
-        .expect("the attachments are readable")
+    ReadAttachments::new(
+        Provenance(provenance),
+        HeldIn(held_in),
+        Tagged(tag),
+        SbomOf(None),
+    )
+    .standing(REPOSITORY, &manifest())
+    .await
+    .expect("the attachments are readable")
 }
 
 async fn standing(provenance: AttachedTo, held_in: &'static str) -> Attachment {
@@ -141,7 +156,12 @@ async fn a_manifest_attached_to_nothing_is_not_beside_any_subject() {
 #[tokio::test]
 async fn among_many_only_what_is_held_with_its_image_is_attached() {
     let provenance = Provenance(AttachedTo::Image(image()));
-    let attachments = ReadAttachments::new(provenance, HeldIn(REPOSITORY), Tagged(signature_tag()));
+    let attachments = ReadAttachments::new(
+        provenance,
+        HeldIn(REPOSITORY),
+        Tagged(signature_tag()),
+        SbomOf(None),
+    );
     let (manifest, another) = (manifest(), digest('c'));
 
     let attached = attachments
@@ -157,15 +177,88 @@ async fn among_many_only_what_is_held_with_its_image_is_attached() {
 }
 
 #[tokio::test]
-async fn among_many_a_manifest_that_refers_to_another_is_attached_whatever_it_holds() {
-    let provenance = Provenance(AttachedTo::Nothing);
-    let attachments = ReadAttachments::new(provenance, HeldIn(REPOSITORY), Tagged(signature_tag()));
-    let (sbom, another) = (digest('d'), digest('c'));
+async fn among_many_a_manifest_that_refers_to_another_and_holds_no_sbom_is_not_attached() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(REPOSITORY),
+        Tagged(signature_tag()),
+        SbomOf(None),
+    );
+    let referrer = digest('d');
 
     let attached = attachments
-        .are_attached(&[(REPOSITORY, &another), (REPOSITORY, &sbom)])
+        .are_attached(&[(REPOSITORY, &referrer)])
         .await
         .expect("the attachments are readable");
 
-    assert_eq!(attached, [false, true]);
+    assert_eq!(attached, [false]);
+}
+
+#[tokio::test]
+async fn among_many_an_sbom_pushed_as_a_referrer_is_attached_where_its_image_is_held() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(REPOSITORY),
+        Tagged(signature_tag()),
+        SbomOf(Some(image())),
+    );
+    let sbom = digest('d');
+
+    let attached = attachments
+        .are_attached(&[(REPOSITORY, &sbom), (ELSEWHERE, &sbom)])
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(attached, [true, false]);
+}
+
+#[tokio::test]
+async fn an_sbom_pushed_as_a_referrer_of_an_image_held_with_it_is_attached() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(REPOSITORY),
+        Tagged(String::new()),
+        SbomOf(Some(image())),
+    );
+
+    let standing = attachments
+        .standing(REPOSITORY, &digest('d'))
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(standing, Attachment::BesideItsSubject(image()));
+}
+
+#[tokio::test]
+async fn a_manifest_that_refers_to_nothing_is_no_sbom_beside_any_subject() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(REPOSITORY),
+        Tagged(String::new()),
+        SbomOf(Some(image())),
+    );
+
+    let standing = attachments
+        .standing(REPOSITORY, &manifest())
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(standing, Attachment::NotBesideItsSubject);
+}
+
+#[tokio::test]
+async fn an_sbom_pushed_as_a_referrer_of_an_image_held_elsewhere_is_not_attached() {
+    let attachments = ReadAttachments::new(
+        Provenance(AttachedTo::Nothing),
+        HeldIn(ELSEWHERE),
+        Tagged(String::new()),
+        SbomOf(Some(image())),
+    );
+
+    let standing = attachments
+        .standing(REPOSITORY, &manifest())
+        .await
+        .expect("the attachments are readable");
+
+    assert_eq!(standing, Attachment::NotBesideItsSubject);
 }

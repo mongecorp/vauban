@@ -262,6 +262,51 @@ async fn finds_no_verdict_an_earlier_version_kept_while_a_composition_was_not_re
     assert_eq!(found, None);
 }
 
+/// `key`'s verdict, unevaluable with its composition unknown, as a version before this one kept it.
+async fn kept_by_an_earlier_version(pool: &PgPool, key: &VerdictKey) {
+    sqlx::query(
+        "UPDATE verdict SET reason = 'composition_unknown'
+         WHERE repository = $1 AND artefact_digest = $2",
+    )
+    .bind(&key.repository)
+    .bind(&key.artefact_digest)
+    .execute(pool)
+    .await
+    .expect("the verdict is rewritten");
+}
+
+#[tokio::test]
+async fn finds_no_verdict_an_earlier_version_kept_with_its_composition_unknown() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let verdict = Verdict::Unevaluable {
+        key: key.clone(),
+        reason: UnevaluableReason::CompositionUnknown,
+    };
+    cache.keep(&verdict, None).await.unwrap();
+    kept_by_an_earlier_version(&pool, &key).await;
+
+    assert_eq!(cache.find(&key).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_verdict_an_earlier_version_kept_with_its_composition_unknown_is_replaced() {
+    let pool = pool().await;
+    let key = key_of_a_new_artefact(&pool).await;
+    let cache = PostgresVerdictCache::new(pool.clone());
+    let verdict = Verdict::Unevaluable {
+        key: key.clone(),
+        reason: UnevaluableReason::CompositionUnknown,
+    };
+    cache.keep(&verdict, None).await.unwrap();
+    kept_by_an_earlier_version(&pool, &key).await;
+
+    cache.keep(&verdict, None).await.unwrap();
+
+    assert_eq!(cache.find(&key).await.unwrap(), Some(verdict));
+}
+
 #[tokio::test]
 async fn keeps_a_partial_composition_as_the_reason() {
     let found = found_after_keeping(UnevaluableReason::CompositionPartial).await;

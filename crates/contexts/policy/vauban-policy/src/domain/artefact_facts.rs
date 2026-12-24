@@ -17,6 +17,9 @@ pub struct ArtefactFacts {
     /// Waivers that may cover its findings; each says which.
     pub waivers: Vec<Waiver>,
     pub composition: CompositionQuality,
+    /// Whether it is of a type composition reads, an image, a package or a jar: a rule that needs
+    /// its composition judges nothing else.
+    pub is_composed: bool,
     pub findings: Vec<Finding>,
     pub occurrences: Vec<Occurrence>,
     pub signature: SignatureStanding,

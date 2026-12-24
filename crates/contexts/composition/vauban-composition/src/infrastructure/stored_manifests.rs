@@ -7,15 +7,19 @@ use tokio::io::AsyncReadExt;
 use vauban_registry::contract::{Descriptor as ConfigDescriptor, ImageManifest};
 use vauban_storage::contract::{BlobStore, Digest};
 
-use crate::application::port::{ImageManifests, ManifestError, SuppliedDocument};
+use crate::application::port::{ImageManifests, ManifestError, SbomReferrers, SuppliedDocument};
 use crate::domain::IMAGE_MANIFESTS;
 
-const SUPPLIED_SBOMS: [&str; 2] = ["application/vnd.cyclonedx+json", "application/spdx+json"];
+const CYCLONEDX: &str = "application/vnd.cyclonedx+json";
+const SPDX: &str = "application/spdx+json";
+const SUPPLIED_SBOMS: [&str; 2] = [CYCLONEDX, SPDX];
 /// The most of a config read to tell whether it describes a root filesystem; past it, it is taken
 /// for an image's.
 const LARGEST_CONFIG_READ: u64 = 4 * 1024 * 1024;
 /// The most of a supplied SBOM read; past it, the document is not read and claims nothing.
 pub const LARGEST_SUPPLIED_SBOM_READ: u64 = 64 * 1024 * 1024;
+/// The most layers an SBOM pushed as a referrer holds; past them, it is not one.
+const MOST_SBOM_LAYERS: usize = 64;
 const IMAGE_CONFIGS: [&str; 2] = [
     "application/vnd.oci.image.config.v1+json",
     "application/vnd.docker.container.image.v1+json",
@@ -88,6 +92,38 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         if !IMAGE_MANIFESTS.contains(&media_type) {
             return Ok(None);
         }
+        let Some((subject, document)) = self.sbom_referrer(digest).await? else {
+            return Ok(None);
+        };
+        Ok(Some(SuppliedDocument {
+            subject,
+            content: self.supplied_content(&document).await?,
+        }))
+    }
+
+    async fn is_supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<bool, ManifestError> {
+        if !IMAGE_MANIFESTS.contains(&media_type) {
+            return Ok(false);
+        }
+        Ok(self.supplied_sbom_subject(digest).await?.is_some())
+    }
+
+    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
+        self.supplied_content(digest).await
+    }
+}
+
+impl<S: BlobStore> StoredImageManifests<S> {
+    /// The image an SBOM pushed as a referrer is about, and the layer holding the document; `None`
+    /// for any other manifest.
+    async fn sbom_referrer(
+        &self,
+        digest: &Digest,
+    ) -> Result<Option<(Digest, Digest)>, ManifestError> {
         let Ok(referrer) = serde_json::from_slice::<Referrer>(&self.read(digest).await?) else {
             return Ok(None);
         };
@@ -103,25 +139,75 @@ impl<S: BlobStore> ImageManifests for StoredImageManifests<S> {
         else {
             return Ok(None);
         };
-        let document: Digest = document
+        let parsed = |digest_text: &str| {
+            digest_text
+                .parse()
+                .map_err(|error| unreadable(digest, error))
+        };
+        Ok(Some((parsed(&subject.digest)?, parsed(&document.digest)?)))
+    }
+
+    /// The image an SBOM pushed as a referrer is about, when the manifest describes nothing an
+    /// image is and every layer is read whole as the SBOM its media type declares.
+    async fn supplied_sbom_subject(
+        &self,
+        digest: &Digest,
+    ) -> Result<Option<Digest>, ManifestError> {
+        let bytes = self.read(digest).await?;
+        let (Ok(referrer), Ok(manifest)) = (
+            serde_json::from_slice::<Referrer>(&bytes),
+            ImageManifest::read(&bytes),
+        ) else {
+            return Ok(None);
+        };
+        let Some(subject) = referrer.subject else {
+            return Ok(None);
+        };
+        let layers = manifest.layers.len();
+        if !(1..=MOST_SBOM_LAYERS).contains(&layers) || self.is_an_image(&manifest.config).await? {
+            return Ok(None);
+        }
+        let mut unread = LARGEST_SUPPLIED_SBOM_READ;
+        for layer in &manifest.layers {
+            let Some(read) = self.sbom_read_within(layer, unread).await? else {
+                return Ok(None);
+            };
+            unread -= read;
+        }
+        subject
             .digest
             .parse()
-            .map_err(|error| unreadable(digest, error))?;
-        Ok(Some(SuppliedDocument {
-            subject: subject
-                .digest
-                .parse()
-                .map_err(|error| unreadable(digest, error))?,
-            content: self.supplied_content(&document).await?,
-        }))
+            .map(Some)
+            .map_err(|error| unreadable(digest, error))
     }
 
-    async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
-        self.supplied_content(digest).await
+    /// How many bytes `layer` holds, when it is read whole within `most` as the SBOM its media
+    /// type declares; `None` otherwise.
+    async fn sbom_read_within(
+        &self,
+        layer: &ConfigDescriptor,
+        most: u64,
+    ) -> Result<Option<u64>, ManifestError> {
+        let Some(key) = sbom_key(&layer.media_type) else {
+            return Ok(None);
+        };
+        let Some(bytes) = self.read_at_most(&layer.digest, most).await? else {
+            return Ok(None);
+        };
+        let Ok(serde_json::Value::Object(document)) = serde_json::from_slice(&bytes) else {
+            return Ok(None);
+        };
+        let is_sbom = match key {
+            SbomKey::BomFormat => {
+                document.get("bomFormat").and_then(|format| format.as_str()) == Some("CycloneDX")
+            }
+            SbomKey::SpdxVersion => document
+                .get("spdxVersion")
+                .is_some_and(|version| version.is_string()),
+        };
+        Ok(is_sbom.then_some(bytes.len() as u64))
     }
-}
 
-impl<S: BlobStore> StoredImageManifests<S> {
     /// Whether `config` is an image's: declared so, or whatever it declares, unless it is read
     /// whole and names no root filesystem.
     async fn is_an_image(&self, config: &ConfigDescriptor) -> Result<bool, ManifestError> {
@@ -207,9 +293,29 @@ fn folds_to(name: &str, key: &str) -> bool {
         .eq(name.chars())
 }
 
+enum SbomKey {
+    BomFormat,
+    SpdxVersion,
+}
+
+/// The key a supplied SBOM of `media_type` is told by.
+fn sbom_key(media_type: &str) -> Option<SbomKey> {
+    match media_type {
+        CYCLONEDX => Some(SbomKey::BomFormat),
+        SPDX => Some(SbomKey::SpdxVersion),
+        _ => None,
+    }
+}
+
 fn unreadable(digest: &Digest, error: impl ToString) -> ManifestError {
     ManifestError::Unreadable {
         digest: digest.clone(),
         detail: error.to_string(),
+    }
+}
+
+impl<S: BlobStore> SbomReferrers for StoredImageManifests<S> {
+    async fn sbom_subject(&self, manifest: &Digest) -> Result<Option<Digest>, ManifestError> {
+        self.supplied_sbom_subject(manifest).await
     }
 }

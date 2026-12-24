@@ -75,7 +75,9 @@ pub enum Uncomposed {
     Awaited,
     /// One that nothing will record until an operator acts.
     GivenUp,
-    /// What composition records nothing of: an image index, or anything attached to an image.
+    /// An image index: each image it lists is composed on its own.
+    Listing,
+    /// What composition records nothing of: anything but an image, a package or a jar.
     Never,
 }
 

@@ -123,6 +123,7 @@ fn clean_facts() -> ArtefactFacts {
         authority: AUTHORITY,
         waivers: vec![],
         composition: CompositionQuality::Complete,
+        is_composed: true,
         findings: vec![],
         occurrences: vec![],
         signature: signed_by_a_trusted_signer(),
@@ -456,6 +457,43 @@ fn refuses_unknown_composition_under_the_composition_rule() {
         accepts_signed_supply: false,
     })
     .judge(key(), &facts, NOW);
+    assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
+}
+
+/// An artefact of a type composition reads nothing of: a chart, or any other OCI artefact.
+fn of_a_type_nothing_composes() -> ArtefactFacts {
+    ArtefactFacts {
+        composition: CompositionQuality::Unknown {
+            reason: UnknownReason::NoPackageDatabase,
+        },
+        is_composed: false,
+        ..clean_facts()
+    }
+}
+
+#[test]
+fn the_composition_rule_judges_nothing_of_an_artefact_of_a_type_nothing_composes() {
+    let verdict = only(Rule::CompositionQuality {
+        refuses_partial: true,
+        accepts_signed_supply: false,
+    })
+    .judge(key(), &of_a_type_nothing_composes(), NOW);
+    assert_eq!(
+        verdict,
+        Verdict::Unevaluable {
+            key: key(),
+            reason: UnevaluableReason::CompositionUnknown,
+        }
+    );
+}
+
+#[test]
+fn the_signature_rule_refuses_an_unsigned_artefact_of_a_type_nothing_composes() {
+    let facts = ArtefactFacts {
+        signature: SignatureStanding::Untrusted(SignatureShortfall::Unsigned),
+        ..of_a_type_nothing_composes()
+    };
+    let verdict = only(Rule::SignatureRequired).judge(key(), &facts, NOW);
     assert_eq!(refusing_rule(verdict), Some("the-rule".to_owned()));
 }
 

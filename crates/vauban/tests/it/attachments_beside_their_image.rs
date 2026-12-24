@@ -224,7 +224,11 @@ async fn an_sbom_pushed_as_a_referrer_of_an_image_is_served() {
     let manifest = manifest_of(
         &registry,
         &[(CYCLONEDX, cyclonedx())],
-        json!({ "artifactType": CYCLONEDX, "subject": { "mediaType": IMAGE, "digest": image, "size": 1 } }),
+        json!({
+            "artifactType": CYCLONEDX,
+            "config": { "mediaType": "application/vnd.oci.empty.v1+json", "digest": registry.uploads(APP, b"{}"), "size": 2 },
+            "subject": { "mediaType": IMAGE, "digest": image, "size": 1 },
+        }),
     );
 
     let sbom = registry.pushes(APP, IMAGE, &manifest);

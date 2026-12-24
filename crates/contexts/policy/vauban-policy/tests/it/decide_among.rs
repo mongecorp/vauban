@@ -314,12 +314,12 @@ impl ProvenanceEvidence for Unsigned {
     }
 }
 
-/// A draft counts every artefact without a composition alike, so it never asks which will have one.
-struct NeverAsked;
+/// Why every artefact without a composition has none.
+struct Uncomposable(Uncomposed);
 
-impl AwaitedCompositions for NeverAsked {
+impl AwaitedCompositions for Uncomposable {
     async fn why_uncomposed(&self, _: &Digest) -> Result<Uncomposed, ReadModelError> {
-        unreachable!("a draft asks nothing of an artefact without a composition")
+        Ok(self.0)
     }
 }
 
@@ -327,7 +327,7 @@ type Judging<'a> = ArtefactJudging<
     &'a Corpus,
     Untouched,
     &'a Corpus,
-    NeverAsked,
+    Uncomposable,
     &'a Corpus,
     &'a Corpus,
     Untouched,
@@ -336,12 +336,17 @@ type Judging<'a> = ArtefactJudging<
     NothingSupplied,
 >;
 
+/// Judging the corpus, whose artefacts without a composition are image indexes.
 fn judging(corpus: &Corpus) -> Judging<'_> {
+    judging_where_uncomposed(corpus, Uncomposed::Listing)
+}
+
+fn judging_where_uncomposed(corpus: &Corpus, uncomposed: Uncomposed) -> Judging<'_> {
     ArtefactJudging {
         keys: corpus,
         cache: Untouched,
         compositions: corpus,
-        awaited: NeverAsked,
+        awaited: Uncomposable(uncomposed),
         findings: corpus,
         advisory_set: corpus,
         policies: Untouched,
@@ -641,6 +646,57 @@ async fn a_draft_s_rule_disabled_for_a_declared_repository_refuses_nothing_reach
             decided[..],
             [Decision::NonCompliant(_), Decision::Compliant]
         ),
+        "{decided:?}"
+    );
+}
+
+/// Refuses anything no signer the repository trusts has signed.
+fn draft_requiring_a_signature() -> InheritedPolicy {
+    inherited(vec![AuthoredRule {
+        id: "signed".to_owned(),
+        author: "alice".to_owned(),
+        modified_at: datetime!(2026-12-01 09:00 UTC),
+        disabled_for: vec![],
+        rule: Rule::SignatureRequired,
+    }])
+}
+
+#[tokio::test]
+async fn a_draft_requiring_a_signature_refuses_an_unsigned_artefact_of_a_type_nothing_composes() {
+    let corpus = a_mixed_corpus();
+    let judging = judging_where_uncomposed(&corpus, Uncomposed::Never);
+
+    let decided = judging
+        .decide_among(
+            &draft_requiring_a_signature(),
+            &[held('c', "team/app", TEAM)],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert!(
+        matches!(decided[..], [Decision::NonCompliant(_)]),
+        "{decided:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_draft_requiring_a_signature_counts_an_image_index_as_unevaluable() {
+    let corpus = a_mixed_corpus();
+    let judging = judging(&corpus);
+
+    let decided = judging
+        .decide_among(
+            &draft_requiring_a_signature(),
+            &[held('c', "team/app", TEAM)],
+            NOW,
+        )
+        .await
+        .expect("every input is readable");
+
+    assert!(
+        matches!(decided[..], [Decision::Unevaluable(_)]),
         "{decided:?}"
     );
 }

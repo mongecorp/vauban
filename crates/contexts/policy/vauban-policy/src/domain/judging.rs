@@ -340,6 +340,7 @@ fn fires_on_the_artefact(rule: &Rule, facts: &ArtefactFacts, now: OffsetDateTime
             refuses_partial,
             accepts_signed_supply,
         } => match (&facts.composition, &facts.supplied) {
+            _ if !facts.is_composed => false,
             (CompositionQuality::Complete, _) => false,
             (CompositionQuality::Partial { .. }, _) => *refuses_partial,
             (CompositionQuality::Unknown { .. }, Some(SupplyStanding::JudgedOn(supplied)))

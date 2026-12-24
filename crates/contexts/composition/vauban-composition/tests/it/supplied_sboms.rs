@@ -63,7 +63,7 @@ fn pushed_as(image_layers: &[Vec<u8>], document: Vec<u8>, media_type: &str) -> P
     let (store, layer_digests) = MemoryStore::of(image_layers);
     let image = store.hold_manifest(image_manifest(&layer_digests));
     let document = store.hold_manifest(document);
-    let sbom = store.hold_manifest(referrer_manifest(&image, &document, media_type));
+    let sbom = store.hold_manifest(referrer_manifest(&store, &image, &document, media_type));
     Pushed {
         store: Arc::new(store),
         image,

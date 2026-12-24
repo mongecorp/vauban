@@ -12,7 +12,9 @@ use vauban_intel::contract::{
 };
 use vauban_registry::contract::Holding;
 
-use super::artefact_judging::{ArtefactJudging, JudgingError, failed, judged_finding, unmatched};
+use super::artefact_judging::{
+    ArtefactJudging, JudgingError, failed, judged_finding, nothing_composed, unmatched,
+};
 use super::port::{
     Evidence, InheritedPolicies, KeptVerdict, ProvenanceEvidence, SignedSupply, VerdictCache,
     VerdictKeys, Waivers,
@@ -35,7 +37,7 @@ impl PageFacts {
     pub(super) fn of(
         &self,
         holding: &Holding,
-        composition: CompositionQuality,
+        composition: Option<CompositionQuality>,
         evidence: Evidence,
     ) -> ArtefactFacts {
         let artefact = holding.digest.to_string();
@@ -44,7 +46,8 @@ impl PageFacts {
             repository: holding.repository.clone(),
             authority: holding.authority,
             waivers: self.waivers.clone(),
-            composition,
+            is_composed: composition.is_some(),
+            composition: composition.unwrap_or_else(nothing_composed),
             findings: findings.cloned().map(judged_finding).collect(),
             occurrences: self.occurrences.get(&artefact).cloned().unwrap_or_default(),
             signature: evidence.signature,
@@ -209,8 +212,8 @@ where
         inherited: &[Policy],
         holdings: &[Holding],
         keys: &[VerdictKey],
-        mut evaluated: Vec<Result<CompositionQuality, UnevaluableReason>>,
-    ) -> Result<Vec<Result<CompositionQuality, UnevaluableReason>>, JudgingError> {
+        mut evaluated: Vec<Result<Option<CompositionQuality>, UnevaluableReason>>,
+    ) -> Result<Vec<Result<Option<CompositionQuality>, UnevaluableReason>>, JudgingError> {
         let artefacts: Vec<_> = inherited
             .iter()
             .zip(keys)
@@ -233,7 +236,7 @@ where
     async fn evaluated_among(
         &self,
         holdings: &[Holding],
-    ) -> Result<Vec<Result<CompositionQuality, UnevaluableReason>>, JudgingError> {
+    ) -> Result<Vec<Result<Option<CompositionQuality>, UnevaluableReason>>, JudgingError> {
         let digests = digests_of(holdings);
         let qualities = self.compositions.quality_among(&digests).await;
         let qualities = qualities.map_err(failed)?;
@@ -243,12 +246,12 @@ where
         for holding in holdings {
             let artefact = holding.digest.to_string();
             evaluated.push(match qualities.get(&artefact) {
-                None => Err(self.why_uncomposed(&holding.digest).await?),
+                None => self.why_uncomposed(&holding.digest).await?,
                 Some(composition) => {
                     let matching = matchings.get(&artefact).copied();
                     match unmatched(matching.unwrap_or(Matching::Awaited)) {
                         Some(reason) => Err(reason),
-                        None => Ok(composition.clone()),
+                        None => Ok(Some(composition.clone())),
                     }
                 }
             });

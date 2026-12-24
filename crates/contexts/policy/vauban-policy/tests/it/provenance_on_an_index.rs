@@ -75,6 +75,7 @@ fn listed(own: ProvenanceRead, of_the_index: ProvenanceRead) -> ArtefactFacts {
         authority: AUTHORITY,
         waivers: vec![],
         composition: CompositionQuality::Complete,
+        is_composed: true,
         findings: vec![],
         occurrences: vec![],
         signature: SignatureStanding::TrustedKey {

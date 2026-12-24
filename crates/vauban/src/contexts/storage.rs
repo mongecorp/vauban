@@ -6,7 +6,9 @@ use std::sync::Arc;
 use axum::Router;
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use vauban_composition::application::port::{ImageManifests, ManifestError, SuppliedDocument};
+use vauban_composition::application::port::{
+    ImageManifests, ManifestError, SbomReferrers, SuppliedDocument,
+};
 use vauban_composition::infrastructure::StoredImageManifests;
 use vauban_long_reads::{READ_LIMIT, stopping_reads_after};
 use vauban_registry::application::port::{JsonDocumentError, JsonDocuments, ReadThrough};
@@ -157,8 +159,22 @@ impl ImageManifests for InstalledManifests {
         self.stored()?.supplied_sbom(digest, media_type).await
     }
 
+    async fn is_supplied_sbom(
+        &self,
+        digest: &Digest,
+        media_type: &str,
+    ) -> Result<bool, ManifestError> {
+        self.stored()?.is_supplied_sbom(digest, media_type).await
+    }
+
     async fn supplied_document(&self, digest: &Digest) -> Result<Vec<u8>, ManifestError> {
         self.stored()?.supplied_document(digest).await
+    }
+}
+
+impl SbomReferrers for InstalledManifests {
+    async fn sbom_subject(&self, manifest: &Digest) -> Result<Option<Digest>, ManifestError> {
+        self.stored()?.sbom_subject(manifest).await
     }
 }
 
